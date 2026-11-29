@@ -192,20 +192,7 @@ sentinelas_naniar <- c(-9, -99, -999, -9999, 9999, 66, 77, 88)
 # se confirma con el entero exacto.
 .identidad_sentinelas_numericas <- function(x, numeros_na,
                                             numero = suppressWarnings(as.numeric(x))) {
-  identidad <- match(numero, numeros_na)
-  if (inherits(x, "integer64") && .bit64_disponible()) {
-    candidatas <- which(!is.na(identidad))
-    if (length(candidatas)) {
-      exactos <- bit64::as.character.integer64(x[candidatas])
-      referencias <- numeros_na[identidad[candidatas]]
-      iguales <- referencias == trunc(referencias) &
-        exactos == bit64::as.character.integer64(
-          suppressWarnings(bit64::as.integer64(referencias))
-        )
-      identidad[candidatas[!(iguales %in% TRUE)]] <- NA_integer_
-    }
-  }
-  identidad
+  .centinela_ausencia(x, numeros_na, numero)
 }
 
 .detectar_faltantes_disfrazados <- function(

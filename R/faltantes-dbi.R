@@ -330,6 +330,9 @@
         "date|time|timestamp", .minusculas_ascii(as.character(tipo)),
         useBytes = TRUE
       ))
+    clase_ausencia <- .clase_comparacion_ausencia(
+      prototipo_campo, tipo_motor, senas
+    )
     integer64 <- inherits(prototipo_campo, "integer64") ||
       (length(tipo) == 1L && !is.na(tipo) && grepl(
         "bigint|int64", .minusculas_ascii(as.character(tipo)),
@@ -354,7 +357,8 @@
         exacta = soportado && length(candidatos) > 0L,
         parcial = any(!ascii) && !no_ascii_compatible && !sqlite_no_ascii,
         no_ascii = sqlite_no_ascii,
-        clase = "textual", candidatos = c(candidatos, sentinelas),
+        clase = "textual", clase_ausencia = clase_ausencia,
+        candidatos = c(candidatos, sentinelas),
         textuales = candidatos, numericos = sentinelas,
         declarados_texto = declarados_texto,
         normalizador = normalizador,
@@ -431,6 +435,7 @@
     }
     salida[[campo]] <- list(
       exacta = TRUE, parcial = FALSE, clase = "numerica",
+        clase_ausencia = clase_ausencia,
       candidatos = sentinelas, textuales = character(), numericos = sentinelas,
       declarados = length(declarados) > 0L,
       tipo = tipo,

@@ -1193,14 +1193,14 @@
   if (!length(valores) || !length(sentinelas_numericos)) {
     return(rep(FALSE, length(valores)))
   }
-  coincide <- tryCatch(
-    valores %in% sentinelas_numericos,
+  identidad <- tryCatch(
+    .centinela_ausencia(valores, sentinelas_numericos),
     error = function(e) NULL
   )
-  if (is.null(coincide) || length(coincide) != length(valores)) {
+  if (is.null(identidad) || length(identidad) != length(valores)) {
     return(rep(FALSE, length(valores)))
   }
-  !is.na(valores) & coincide
+  !is.na(valores) & !is.na(identidad)
 }
 
 # **Se probo descartar al candidato que tiene vecinos inmediatos y se retiro.**
