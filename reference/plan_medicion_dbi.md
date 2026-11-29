@@ -122,9 +122,11 @@ plan_medicion_dbi(
 Un `data.frame` de clase `plan_medicion_dbi` con una fila por métrica
 instanciada (`metrica_instanciada`, `metrica`, `entidad`, `atributos`,
 `via`, `motivo`, `columnas_bloque`) y atributos `motor` y `consultas`
-(`esquema`, `consolidadas`, `dedicadas`, `bloques` y, donde el contador
-de modificaciones del motor se lee aparte, `contador`: dos por tabla),
-y, cuando se pide, `compilacion`.
+(`esquema`, `consolidadas`, `dedicadas`, `bloques`, `crudos`: una por
+columna de texto cuyos valores crudos se agrupan para decidir la
+ausencia en R, anunciada sin mandarla, y, donde el contador de
+modificaciones del motor se lee aparte, `contador`: dos por tabla), y,
+cuando se pide, `compilacion`.
 
 ## Details
 

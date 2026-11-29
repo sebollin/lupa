@@ -189,9 +189,11 @@ sentencia en <code>attr(plan, "compilacion")</code>. Ver la sección Compilació
     <p>Un <code>data.frame</code> de clase <code>plan_medicion_dbi</code> con una fila por
 métrica instanciada (<code>metrica_instanciada</code>, <code>metrica</code>, <code>entidad</code>,
 <code>atributos</code>, <code>via</code>, <code>motivo</code>, <code>columnas_bloque</code>) y atributos <code>motor</code> y
-<code>consultas</code> (<code>esquema</code>, <code>consolidadas</code>, <code>dedicadas</code>, <code>bloques</code> y, donde el
-contador de modificaciones del motor se lee aparte, <code>contador</code>: dos por
-tabla), y, cuando se pide, <code>compilacion</code>.</p>
+<code>consultas</code> (<code>esquema</code>, <code>consolidadas</code>, <code>dedicadas</code>, <code>bloques</code>, <code>crudos</code>:
+una por columna de texto cuyos valores crudos se agrupan para decidir la
+ausencia en R, anunciada sin mandarla, y, donde el contador de
+modificaciones del motor se lee aparte, <code>contador</code>: dos por tabla), y,
+cuando se pide, <code>compilacion</code>.</p>
     </div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
