@@ -33,7 +33,7 @@ test_that("SQLite y DuckDB reproducen tipos habilitados y conservan la guarda Un
   mod_kelvin <- modelo(.mdt_inst(
     nuc$NoNulo, "TEXTO_kelvin", "d", "x", valores_nulos = "k"
   ))
-  .mdt_no_medible(
+  .mdt_comparar(
     con_sqlite, "lupa_medir_sqlite_k", "x TEXT COLLATE BINARY",
     paste0("('", kelvin, "'), ('k'), (NULL)"), mod_kelvin
   )

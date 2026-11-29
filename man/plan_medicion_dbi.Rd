@@ -79,9 +79,11 @@ sentencia en \code{attr(plan, "compilacion")}. Ver la sección Compilación.}
 Un \code{data.frame} de clase \code{plan_medicion_dbi} con una fila por
 métrica instanciada (\code{metrica_instanciada}, \code{metrica}, \code{entidad},
 \code{atributos}, \code{via}, \code{motivo}, \code{columnas_bloque}) y atributos \code{motor} y
-\code{consultas} (\code{esquema}, \code{consolidadas}, \code{dedicadas}, \code{bloques} y, donde el
-contador de modificaciones del motor se lee aparte, \code{contador}: dos por
-tabla), y, cuando se pide, \code{compilacion}.
+\code{consultas} (\code{esquema}, \code{consolidadas}, \code{dedicadas}, \code{bloques}, \code{crudos}:
+una por columna de texto cuyos valores crudos se agrupan para decidir la
+ausencia en R, anunciada sin mandarla, y, donde el contador de
+modificaciones del motor se lee aparte, \code{contador}: dos por tabla), y,
+cuando se pide, \code{compilacion}.
 }
 \description{
 Clasifica cada métrica del modelo según la vía con que se medirá en el motor

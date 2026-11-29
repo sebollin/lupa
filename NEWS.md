@@ -516,6 +516,21 @@
   su borde sin serlo (100,004 contra un máximo de 100) se escriben con las
   cifras que hagan falta.
 
+- `perfilar_dbi()`: la cuenta de faltantes disfrazados de una columna de texto
+  agrupa en el motor por el valor crudo, con cotejamiento binario, y decide cada
+  valor distinto en R con la regla de `perfilar()`: la lista incorporada,
+  `cadenas_ausencia`, los centinelas escritos como texto con la convención
+  decimal de la columna, las marcas de fecha y la guarda de la numeración, que
+  dependen del tipo inferido de la columna (con las filas que `perfilar()` lee
+  enteras para inferirlo: 100.000 o menos si la tabla es ancha; por encima,
+  cuando esas partes pueden cambiar la cuenta, se declara). La cifra es la de la
+  memoria o queda declarada: SQLite ya no declara las columnas con texto no
+  ASCII, MySQL, MariaDB y SQL Server publican la cifra en vez de declararla, y
+  PostgreSQL, SQLite y DuckDB dejan de publicar cifras distintas de la memoria
+  con fechas centinela escritas como texto. `medir_dbi()`: `NoNulo` con
+  `valores_nulos` de texto compara el valor crudo contra los valores que R
+  decide; `plan_medicion_dbi()` anuncia esa consulta (`crudos`) sin mandarla.
+
 ## Medir la calidad
 
 - **Cambia una cifra publicada.** En la pertenencia por valor —los dominios de

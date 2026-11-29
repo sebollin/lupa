@@ -6,8 +6,19 @@
 }
 
 .faltantes_dbi_tipo_texto <- function(prototipo, tipo) {
+  if (inherits(prototipo, c("character", "factor"))) {
+    base <- if (length(tipo) == 1L && !is.na(tipo)) {
+      .minusculas_ascii(as.character(tipo))
+    } else ""
+    if (grepl("date|time|timestamp", base, useBytes = TRUE)) {
+      return(FALSE)
+    }
+    if (grepl("blob/text", base, fixed = TRUE, useBytes = TRUE)) {
+      return(TRUE)
+    }
+    return(!.faltantes_dbi_tipo_binario(tipo))
+  }
   if (.faltantes_dbi_tipo_binario(tipo)) return(FALSE)
-  if (inherits(prototipo, c("character", "factor"))) return(TRUE)
   if (length(tipo) != 1L || is.na(tipo)) return(FALSE)
   base <- .minusculas_ascii(as.character(tipo))
   grepl("char|text|clob|string|varchar", base, useBytes = TRUE) &&
@@ -259,6 +270,267 @@
         senas, useBytes = TRUE)
 }
 
+.COTA_CARDINALIDAD_AUSENCIA_DBI <- 100000L
+
+# Las filas que `perfilar()` lee enteras para inferir el tipo (su `muestra` por
+# omision): hasta ahi, la columna reconstruida con las cuentas da su misma
+# inferencia.
+.MAX_FILAS_REGLA_COLUMNA_AUSENCIA_DBI <- 1e5
+
+# Hasta cuantas filas `perfilar()`, con sus valores por omision, infiere el tipo
+# sobre la tabla entera: su `muestra` y su tope de celdas repartido entre las
+# columnas de la tabla. Medido: con 100.000 filas y 11 columnas la inferencia
+# lee 90.909, y una columna con el 79,995 % de fechas validas se leia como
+# fecha en la memoria y como texto en la columna reconstruida entera: tres
+# marcas `0000-00-00` contaban 3 en la memoria y 0 en el motor (y al reves en
+# el otro lado del umbral). Por encima de estas filas la memoria muestrea, y su
+# muestra no se reproduce en el motor: la cuenta se declara.
+.filas_regla_columna_ausencia_dbi <- function(n_columnas) {
+  n_columnas <- suppressWarnings(as.numeric(n_columnas))
+  if (length(n_columnas) != 1L || is.na(n_columnas) || n_columnas < 1) {
+    n_columnas <- 1
+  }
+  min(.MAX_FILAS_REGLA_COLUMNA_AUSENCIA_DBI,
+      floor(as.numeric(.MAX_CELDAS_MUESTRA) / n_columnas))
+}
+
+# Si la cuenta de los valores distintos puede no ser la de `perfilar()` porque
+# la regla mira el tipo inferido de la columna. Las marcas de fecha cuentan solo
+# repetidas, y la repeticion se mide con las cuentas. La guarda de la
+# numeracion solo descarta centinelas que no se declararon, solo si alguno esta
+# en la columna, y solo en una columna que se lee como entero o doble: la
+# inferencia exige que el 80 % de los valores presentes se lea como numero, y
+# si ni contando todos los que se leen se llega, no puede ser numerica.
+.regla_ausencia_necesita_columna_dbi <- function(textos, pesos, deteccion,
+                                                 sentinelas, convencion) {
+  if (any(.centinelas_fecha_texto(textos, pesos = pesos))) return(TRUE)
+  if (length(.sentinelas_numericos_declarados(sentinelas)) ||
+      !any(deteccion$mascara_numerica)) {
+    return(FALSE)
+  }
+  formas <- trimws(textos)
+  presentes <- !is.na(formas) & nzchar(formas)
+  if (!any(presentes)) return(FALSE)
+  numero <- grepl("^[+-]?[0-9]+$", formas, perl = TRUE) |
+    is.finite(.leer_numeros_texto(formas, convencion))
+  sum(pesos[presentes & numero]) / sum(pesos[presentes]) >= 0.8
+}
+
+.motor_faltantes_dbi <- function(senas) {
+  if (grepl("sqlite", senas, useBytes = TRUE)) return("sqlite")
+  if (grepl("duckdb", senas, useBytes = TRUE)) return("duckdb")
+  if (grepl("postgres|pqconnection", senas, useBytes = TRUE)) {
+    return("postgresql")
+  }
+  if (grepl("mariadb", senas, useBytes = TRUE)) return("mariadb")
+  if (grepl("mysql", senas, useBytes = TRUE)) return("mysql")
+  if (grepl("sql server|microsoft sql|sqlserver|mssql", senas,
+            useBytes = TRUE)) return("sqlserver")
+  NA_character_
+}
+
+.sql_texto_binario_faltantes_dbi <- function(expr, motor) {
+  switch(
+    motor,
+    sqlite = expr,
+    duckdb = expr,
+    postgresql = paste0("(", expr, " COLLATE \"C\")"),
+    mysql = paste0(
+      "(CONVERT(", expr, " USING utf8mb4) COLLATE utf8mb4_bin)"
+    ),
+    mariadb = paste0(
+      "(CONVERT(", expr, " USING utf8mb4) COLLATE utf8mb4_bin)"
+    ),
+    sqlserver = paste0("(", expr, " COLLATE Latin1_General_100_BIN2)"),
+    expr
+  )
+}
+
+.limitar_distintos_faltantes_dbi <- function(sql, motor, limite) {
+  if (identical(motor, "sqlserver")) {
+    sub("^SELECT ", paste0("SELECT TOP (", as.integer(limite), ") "), sql)
+  } else {
+    paste0(sql, " LIMIT ", as.integer(limite))
+  }
+}
+
+.plegar_distintos_faltantes_dbi <- function(datos, policy, universo,
+                                            sql, motor, cota) {
+  vacio <- list(
+    exacta = FALSE, parcial = FALSE, n = NA_real_, universo = universo,
+    motivo = "No se pudo plegar en R la lista de valores crudos devuelta por el motor."
+  )
+  if (!is.data.frame(datos) || !nrow(datos) || ncol(datos) < 2L) {
+    if (is.data.frame(datos) && !nrow(datos)) {
+      vacio$motivo <- paste0(
+        "La tabla no contiene filas sobre las que decidir la guarda de ",
+        "faltantes disfrazados."
+      )
+    }
+    return(list(
+      ok = isTRUE(vacio$exacta), decision = vacio, sql = sql,
+      metadatos = list(n_distintos_crudos = 0L, cota = cota, motor = motor)
+    ))
+  }
+  raw_todos <- as.character(datos[[1L]])
+  pesos_todos <- suppressWarnings(as.numeric(datos[[2L]]))
+  presentes <- !is.na(raw_todos)
+  if (!any(presentes)) {
+    vacio$motivo <- paste0(
+      "La tabla no contiene filas sobre las que decidir la guarda de ",
+      "faltantes disfrazados."
+    )
+    return(list(
+      ok = FALSE, decision = vacio, sql = sql,
+      metadatos = list(n_distintos_crudos = 0L, cota = cota, motor = motor)
+    ))
+  }
+  raw <- raw_todos[presentes]
+  pesos <- pesos_todos[presentes]
+  if (length(raw) > cota || length(raw_todos) > cota + 1L) {
+    decision <- vacio
+    decision$motivo <- paste0(
+      "La cardinalidad de valores crudos supera la cota de ", cota,
+      "; no se publica una cifra de faltantes disfrazados."
+    )
+    return(list(
+      ok = FALSE, decision = decision, sql = sql,
+      metadatos = list(
+        n_distintos_crudos = length(raw), cota = cota, motor = motor
+      )
+    ))
+  }
+  if (anyNA(pesos_todos) || any(!is.finite(pesos_todos))) {
+    return(list(
+      ok = FALSE, decision = vacio, sql = sql,
+      metadatos = list(
+        n_distintos_crudos = length(raw), cota = cota, motor = motor
+      )
+    ))
+  }
+  # Cada valor distinto se decide con el detector de `perfilar()`, no con una
+  # copia suya: la lista incorporada con su guarda de abreviaturas, las cadenas
+  # declaradas para la columna y los centinelas numericos escritos como texto.
+  # Una copia de la rama textual buscaba lo declarado en un campo que la
+  # politica no tenia y contaba cero en toda columna con `cadenas_ausencia`.
+  # La cuenta del grupo es el peso del valor.
+  #
+  # La convencion decimal que lee esos centinelas es la de la columna entera,
+  # como en el perfil: el umbral de valores que empiezan como numero se mide en
+  # filas, asi que se pondera con las mismas cuentas.
+  textos <- .texto_analizable(raw)$valores
+  convencion <- .analizar_numeros_texto_directo(
+    textos, pesos = pesos
+  )$convencion
+  deteccion <- .detectar_faltantes_disfrazados(
+    raw, sentinelas_numericos = policy$numericos,
+    cadenas_ausencia = policy$cadenas, convencion = convencion
+  )
+  cuenta <- sum(pesos[deteccion$mascara])
+  # Dos partes de la regla las decide `perfilar()` con la inferencia de tipo
+  # de la columna, que cuenta filas: las marcas de fecha en texto (`00-00-00`)
+  # solo valen en una columna que se lee como fecha, y la guarda de la
+  # numeracion descarta centinelas de la lista por omision solo en una columna
+  # que se lee como numero. Donde alguna puede cambiar la cuenta, la columna se
+  # reconstruye con las cuentas y se decide con la funcion de la memoria; con
+  # mas filas de las que la inferencia lee enteras, no se reproduce y se
+  # declara. Medido antes de esto: MySQL, MariaDB y SQL Server publicaban una
+  # cifra distinta de la memoria donde antes declaraban.
+  if (.regla_ausencia_necesita_columna_dbi(
+    textos, pesos, deteccion, policy$numericos, convencion
+  )) {
+    filas <- sum(pesos_todos)
+    limite <- .filas_regla_columna_ausencia_dbi(policy$columnas_tabla)
+    if (filas > limite) {
+      decision <- vacio
+      decision$motivo <- paste0(
+        "La columna tiene marcas de fecha o centinelas que la guarda de la ",
+        "numeracion puede descartar: `perfilar()` los decide con la ",
+        "inferencia de tipo de la columna, que hace sobre la tabla entera ",
+        "hasta ", format(limite, scientific = FALSE), " filas con ",
+        format(policy$columnas_tabla %||% 1L, scientific = FALSE),
+        " columnas (`muestra` y `max_celdas_muestra` de `perfilar()`) y ",
+        "sobre una muestra por encima; esta tiene ",
+        format(filas, scientific = FALSE),
+        ". No se publica una cifra de faltantes disfrazados."
+      )
+      return(list(
+        ok = FALSE, decision = decision, sql = sql,
+        metadatos = list(
+          n_distintos_crudos = length(raw), cota = cota, motor = motor
+        )
+      ))
+    }
+    columna <- rep(raw_todos, pesos_todos)
+    cuenta <- sum(.contexto_casi_clave(
+      columna,
+      politica = list(sentinelas = policy$numericos, cadenas = policy$cadenas)
+    )$disfrazados)
+  }
+  decision <- list(
+    exacta = TRUE, parcial = FALSE, n = cuenta, universo = universo,
+    motivo = NA_character_, sql = sql
+  )
+  list(
+    ok = TRUE, decision = decision, sql = sql,
+    metadatos = list(
+      n_distintos_crudos = length(raw), cota = cota, motor = motor,
+      n_faltantes_r = cuenta
+    )
+  )
+}
+
+.faltantes_dbi_texto_crudos <- function(conexion, tabla_sql, columna_sql,
+                                        policy, presupuesto, etapa,
+                                        universo, alias) {
+  senas <- .senas_conexion_dbi(conexion)
+  motor <- .motor_faltantes_dbi(senas)
+  if (is.na(motor)) {
+    return(list(
+      ok = FALSE, decision = list(
+        exacta = FALSE, parcial = FALSE, n = NA_real_, universo = universo,
+        motivo = "El motor no tiene una comparacion binaria textual disponible."
+      ), sql = NA_character_, metadatos = list()
+    ))
+  }
+  binaria <- .sql_texto_binario_faltantes_dbi(columna_sql, motor)
+  raw_alias <- alias("lupa_fd_raw")
+  peso_alias <- alias("lupa_fd_n")
+  cota <- .COTA_CARDINALIDAD_AUSENCIA_DBI
+  # El grupo del NULL viaja con los demas: su cuenta completa las filas de la
+  # columna, que deciden si la regla entera se puede reproducir en R (ver
+  # `.plegar_distintos_faltantes_dbi()`). Por eso el limite deja lugar para el
+  # NULL ademas de la cota y un valor de mas.
+  sql <- paste0(
+    "SELECT ", binaria, " AS ", raw_alias, ", COUNT(*) AS ", peso_alias,
+    " FROM ", tabla_sql, " GROUP BY ", binaria
+  )
+  sql_limitado <- .limitar_distintos_faltantes_dbi(sql, motor, cota + 2L)
+  consulta <- .consultar_dbi(
+    conexion, sql_limitado, presupuesto, etapa = etapa
+  )
+  if (!isTRUE(consulta$ok)) {
+    decision <- list(
+      exacta = FALSE, parcial = FALSE, n = NA_real_, universo = universo,
+      motivo = consulta$motivo %||% "La consulta de valores crudos fallo."
+    )
+    return(list(
+      ok = FALSE, decision = decision, sql = sql_limitado,
+      metadatos = list(motor = motor, cota = cota), medicion = consulta
+    ))
+  }
+  salida <- .plegar_distintos_faltantes_dbi(
+    consulta$datos, policy, universo, sql_limitado, motor, cota
+  )
+  salida$metadatos$consulta_id <- consulta$consulta_id %||% NA_integer_
+  # La medicion de la consulta -su id, su etapa, su duracion, las filas y los
+  # bytes que devolvio- viaja con la cuenta, como la de cualquier otra metrica:
+  # la fila de `resumen_tabla$sql` la publica. Los valores ya se plegaron.
+  consulta$datos <- NULL
+  salida$medicion <- consulta
+  salida
+}
+
 .politicas_faltantes_dbi <- function(
     conexion, campos, prototipo, tipos_declarados, tipos_motor,
     es_numerico, sentinelas_numericos, cadenas_ausencia,
@@ -339,39 +611,27 @@
         useBytes = TRUE
       ) && !grepl("postgres|pqconnection", senas, useBytes = TRUE))
     if (es_texto) {
-      normalizador <- .normalizador_texto_faltantes_dbi(
-        conexion, "{columna}"
-      )
       todos <- .cadenas_ausencia_columna(character(), cadenas_ausencia)
-      ascii <- !grepl("[^\\x00-\\x7F]", todos, perl = TRUE, useBytes = TRUE)
       candidatos <- todos
-      soportado <- .faltantes_dbi_motor_texto(senas) && !is.null(normalizador)
-      # SQLite solo convierte a minusculas ASCII; una cadena no ASCII no puede
-      # afirmarse igual a la comparacion de `perfilar()`.
-      no_ascii_compatible <- grepl(
-        "duckdb|postgres|pqconnection", senas, useBytes = TRUE
-      )
-      sqlite_no_ascii <- grepl("sqlite", senas, useBytes = TRUE) &&
-        any(!ascii)
+      soportado <- .faltantes_dbi_motor_texto(senas)
       salida[[campo]] <- list(
         exacta = soportado && length(candidatos) > 0L,
-        parcial = any(!ascii) && !no_ascii_compatible && !sqlite_no_ascii,
-        no_ascii = sqlite_no_ascii,
+        parcial = FALSE, no_ascii = FALSE,
         clase = "textual", clase_ausencia = clase_ausencia,
         candidatos = c(candidatos, sentinelas),
         textuales = candidatos, numericos = sentinelas,
+        # Lo declarado tal como lo recibe `perfilar()`: el pliegue en R lo
+        # pasa al mismo detector, que lo normaliza igual que a la columna.
+        cadenas = cadenas_ausencia,
+        # Las columnas de la tabla: con ellas se sabe si `perfilar()` infiere
+        # el tipo sobre la tabla entera (ver
+        # `.filas_regla_columna_ausencia_dbi()`).
+        columnas_tabla = length(campos),
         declarados_texto = declarados_texto,
-        normalizador = normalizador,
+        normalizador = NULL,
+        convencion = NA_character_,
         motivo = if (!soportado) {
-          paste(
-            "La normalizacion textual de `perfilar()` no se puede reproducir",
-            "con exactitud en este motor."
-          )
-        } else if (any(!ascii) && !no_ascii_compatible && !sqlite_no_ascii) {
-          paste(
-            "Las cadenas no ASCII quedan estimadas en la muestra; SQL cuenta",
-            "solo el subconjunto ASCII reproducible."
-          )
+          "El motor no tiene una comparacion binaria textual disponible."
         } else {
           NA_character_
         }
@@ -1040,6 +1300,11 @@
     policy <- politicas[[campo]]
     base <- agregados$faltantes[[campo]]
     conteos <- agregados$conteos[[campo]]
+    if (is.list(base) && isTRUE(base$desde_r_distintos) &&
+        is.list(base$decision)) {
+      salida[[campo]] <- base$decision
+      next
+    }
     distintos_perfil <- if (is.list(conteos)) conteos$distintos else NULL
     if (is.list(base) && is.list(distintos_perfil) &&
         (!is.list(base$distintos) || !isTRUE(base$distintos$ok))) {

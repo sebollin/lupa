@@ -44,7 +44,9 @@ testthat::test_that("los candidatos viajan sin subconsultas de guarda", {
     drop = FALSE
   ]
   testthat::expect_true(nrow(fd) > 0L)
-  testthat::expect_false(any(grepl("GROUP BY", fd$sql, fixed = TRUE)))
+  # La cuenta agrupa los valores crudos de cada columna de texto en una sola
+  # consulta; los decide R con la regla de perfilar().
+  testthat::expect_true(any(grepl("GROUP BY", fd$sql, fixed = TRUE)))
   testthat::expect_false(any(
     perfil$resumen_tabla$sql$etapa == "faltantes_guardas"
   ))
@@ -162,26 +164,31 @@ testthat::test_that(
   }
 )
 
-testthat::test_that("SQLite declara texto no ASCII y convenciones ambiguas", {
+testthat::test_that("SQLite cuenta texto no ASCII y convenciones ambiguas como la memoria", {
   testthat::skip_if_not_installed("DBI")
   testthat::skip_if_not_installed("RSQLite")
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
   on.exit(DBI::dbDisconnect(con), add = TRUE)
   u <- intToUtf8
-  DBI::dbWriteTable(con, "bordes_texto", data.frame(
+  datos <- data.frame(
     acento = c("ok", paste0("SIN INFORMACI", u(211), "N"), "ok"),
     miles = c("1.234,56", "-9.999", "5"),
     stringsAsFactors = FALSE
-  ))
+  )
+  DBI::dbWriteTable(con, "bordes_texto", datos)
   perfil <- .csb_perfil(con, "bordes_texto")
   columnas <- perfil$resumen_tabla$columnas
-  testthat::expect_true(all(is.na(columnas$n_faltantes_disfrazados)))
-  motivos <- perfil$resumen_tabla$cobertura$motivo
-  testthat::expect_true(any(grepl("no ASCII", motivos, fixed = TRUE)))
-  testthat::expect_true(any(grepl("convencion", motivos, fixed = TRUE)))
+  esperado <- perfilar(
+    datos, analizar_dependencias = FALSE,
+    proteger_datos_personales = FALSE
+  )$columnas
+  testthat::expect_equal(
+    columnas$n_faltantes_disfrazados,
+    esperado$n_faltantes_disfrazados[match(columnas$columna, esperado$columna)]
+  )
 })
 
-testthat::test_that("SQLite no publica cero ante un plegado no reproducible", {
+testthat::test_that("SQLite publica la cifra de la memoria ante un plegado con acentos", {
   testthat::skip_if_not_installed("DBI")
   testthat::skip_if_not_installed("RSQLite")
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
@@ -203,7 +210,7 @@ testthat::test_that("SQLite no publica cero ante un plegado no reproducible", {
   DBI::dbWriteTable(con, "acentos_ambiguos", datos)
   perfil <- .csb_perfil(con, "acentos_ambiguos")
   obtenido <- perfil$resumen_tabla$columnas$n_faltantes_disfrazados
-  testthat::expect_true(is.na(obtenido))
+  testthat::expect_equal(obtenido, esperado)
 })
 
 # El `REAL` de DuckDB es su tipo de 4 bytes: guarda el numero de 4 bytes mas

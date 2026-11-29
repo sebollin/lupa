@@ -2894,7 +2894,14 @@
     is.finite(proporcion) && proporcion >= 0.8
 }
 
-.analizar_numeros_texto_directo <- function(x, umbral_compatibilidad = 0.8) {
+# `pesos`, si viene, es cuantas filas representa cada elemento de `x`: lo pasa
+# quien ya agrupo la columna por valor, como la cuenta de faltantes disfrazados
+# de `perfilar_dbi()`, y de la salida usa solo `convencion`. Para ella lo unico
+# que se mide en filas es el umbral de valores que empiezan como numero; lo
+# demas sale de que formas aparecen, no de cuantas veces. Los conteos que la
+# acompanan siguen siendo por elemento.
+.analizar_numeros_texto_directo <- function(x, umbral_compatibilidad = 0.8,
+                                            pesos = NULL) {
   vacio <- list(
     n = 0L, proporcion = NA_real_, ambiguo = FALSE, seguro = FALSE,
     evidencia = "", unidad = "", moneda = "", convencion = "",
@@ -2919,7 +2926,12 @@
   # ninguno", y es falso cuando SI los vio y decidio no contarlos. La regla vive
   # en dos funciones -esta es el camino directo- y las dos tienen que decir lo
   # mismo; que estuviera escrita dos veces es como se desincronizan.
-  proporcion_inicio <- mean(inicio_numerico)
+  proporcion_inicio <- if (is.null(pesos)) {
+    mean(inicio_numerico)
+  } else {
+    pesos_presentes <- as.numeric(pesos)[presentes]
+    sum(pesos_presentes[inicio_numerico]) / sum(pesos_presentes)
+  }
   if (proporcion_inicio < umbral_compatibilidad) {
     if (proporcion_inicio > 0) vacio$n <- NA_integer_
     return(vacio)

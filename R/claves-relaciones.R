@@ -96,8 +96,11 @@
 # disfrazados que `perfilar()` usa por omision -sus sentinelas numericos y sin
 # cadenas declaradas-, calculada por la misma funcion. Ver
 # `.faltantes_disfrazados_columna()`. Devuelve tambien el tipo inferido, que
-# `.resumen_casi_clave()` calculaba por su cuenta.
-.contexto_casi_clave <- function(x, perfil = NULL, columna = NULL) {
+# `.resumen_casi_clave()` calculaba por su cuenta. `politica`, si viene, es la
+# de la columna ya resuelta -`sentinelas` y `cadenas`-: la pasa
+# `perfilar_dbi()` cuando reconstruye una columna de texto con sus cuentas.
+.contexto_casi_clave <- function(x, perfil = NULL, columna = NULL,
+                                 politica = NULL) {
   preparacion <- .texto_analizable(x)
   x_analisis <- preparacion$valores
   n <- length(x_analisis)
@@ -124,7 +127,10 @@
   # La de ESTA columna si el perfil declaro por columna.
   sentinelas <- .numeros_na_locales
   cadenas <- NULL
-  if (inherits(perfil, "perfil") && is.list(perfil$meta)) {
+  if (is.list(politica)) {
+    sentinelas <- politica$sentinelas %||% numeric()
+    cadenas <- politica$cadenas
+  } else if (inherits(perfil, "perfil") && is.list(perfil$meta)) {
     politica <- .ausencias_de_columna(perfil$meta, columna)
     if (!is.null(politica$sentinelas)) {
       sentinelas <- politica$sentinelas

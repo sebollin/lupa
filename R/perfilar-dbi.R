@@ -17622,58 +17622,31 @@
       }
     }
   }
-  # La normalizacion textual puede obligar al motor a materializar una tabla
-  # derivada. Para las cuentas textuales se agrupa primero por el valor crudo:
-  # la normalizacion y la conversion numerica se hacen sobre cada valor
-  # distinto, no sobre cada fila, y el peso del grupo conserva las cuentas.
+  # El motor solo agrupa valores crudos bajo su comparacion binaria. El plegado
+  # que decide la regla se hace una vez por valor distinto en R, con su cuenta
+  # como peso.
   completar_faltantes_texto <- function(agregados, campos_texto) {
     for (campo in intersect(campos_texto, columnas)) {
       policy <- politicas_faltantes_texto[[campo]]
       if (!is.list(policy) || !isTRUE(policy$exacta)) next
-      posicion <- .indice_nombre(campo, columnas)
-      aliases <- .aliases_faltantes_dbi(
-        policy, alias, 9998L, posicion, conexion,
-        incluir_guardas = FALSE, incluir_distintos = TRUE
+      crudos <- .faltantes_dbi_texto_crudos(
+        conexion, tabla_sql, nombres_sql[[campo]], policy, presupuesto,
+        etapa = "conteos", universo = universo, alias = alias
       )
-      raw <- alias("lupa_fd_raw")
-      peso <- alias("lupa_fd_n")
-      normalizado <- alias("lupa_fd_normalizado")
-      numerico <- if (length(policy$numericos)) {
-        .expresion_numerica_texto_faltantes_dbi(conexion, normalizado)
-      } else NULL
-      fuente_agrupada <- paste0(
-        "(SELECT ", nombres_sql[[campo]], " AS ", raw,
-        ", COUNT(*) AS ", peso, " FROM ", tabla_sql,
-        " WHERE ", nombres_sql[[campo]], " IS NOT NULL GROUP\nBY ",
-        nombres_sql[[campo]], ") AS ", alias("lupa_fd_grupos")
-      )
-      fuente_normalizada <- paste0(
-        "(SELECT ", raw, ", ",
-        gsub("\\{columna\\}", raw, policy$normalizador),
-        " AS ", normalizado, ", ", peso, " FROM ", fuente_agrupada,
-        ") AS ",
-        alias("lupa_fd_normaliza")
-      )
-      grupos <- if (is.null(numerico)) fuente_normalizada else paste0(
-        "(SELECT ", raw, ", ", normalizado, ", ", numerico,
-        " AS ", alias("lupa_fd_numerico"), ", ", peso,
-        " FROM ", fuente_normalizada, ") AS ",
-        alias("lupa_fd_numericos")
-      )
-      expresiones <- .expresiones_faltantes_dbi(
-        conexion, policy, raw, aliases, grupos,
-        columna_original = raw, columna_normalizada = normalizado,
-        columna_numerica = if (is.null(numerico)) NULL else
-          alias("lupa_fd_numerico"), peso = peso
-      )
-      sql <- paste0(
-        "SELECT ", paste(expresiones, collapse = ", "), " FROM ", grupos
-      )
-      consulta <- .consultar_dbi(
-        conexion, sql, presupuesto, etapa = "conteos"
-      )
-      agregados$faltantes[[campo]] <- .resultado_faltantes_lote_dbi(
-        consulta, sql, aliases, .metadatos_lote_dbi(9998L, campo)
+      agregados$faltantes[[campo]] <- list(
+        ok = isTRUE(crudos$ok),
+        desde_r_distintos = TRUE,
+        decision = crudos$decision,
+        total = .adjuntar_medicion_dbi(list(
+          ok = isTRUE(crudos$ok),
+          valor = crudos$decision$n %||% NA_real_,
+          sql = crudos$sql,
+          motivo = crudos$decision$motivo %||% NA_character_,
+          consulta_id = crudos$metadatos$consulta_id %||% NA_integer_,
+          metadatos = crudos$metadatos
+        ), crudos$medicion),
+        sql = crudos$sql,
+        metadatos = crudos$metadatos
       )
     }
     agregados

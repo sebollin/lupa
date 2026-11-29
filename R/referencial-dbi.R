@@ -339,7 +339,7 @@
   n_clave <- length(referencia$clave)
   pares_clave <- pares[seq_len(n_clave)]
   grupo <- vapply(pares_clave, function(p) {
-    if (identical(p$cp, "texto")) .sql_texto_binario_dbi(p$pk, motor) else p$pk
+    if (identical(p$cp, "texto")) .sql_texto_igualdad_bytes_dbi(p$pk, motor) else p$pk
   }, character(1L))
   nn_clave <- .sql_y(vapply(pares_clave, function(p) paste0("(", p$pk, " IS NOT NULL)"), ""))
   validacion <- paste0(
@@ -362,7 +362,7 @@
     # identidad con que se empareja: `A` y `a` son una sola si el perfil pliega.
     lados <- vapply(pares, function(p) {
       if (identical(p$cp, "texto")) {
-        .sql_texto_binario_dbi(
+        .sql_texto_igualdad_bytes_dbi(
           if (isTRUE(p$plegar_r)) paste0("LOWER(", p$pk, ")") else p$pk, motor
         )
       } else p$pk
@@ -371,16 +371,16 @@
       p <- pares[[i]]
       u <- paste0("lupa_u.lupa_k", i)
       if (identical(p$cp, "entero") && identical(p$cf, "texto")) {
-        u <- .sql_texto_binario_dbi(
+        u <- .sql_texto_igualdad_bytes_dbi(
           .cast_entero_a_texto_dbi(u, esq, p$atributo, motor), motor
         )
       }
       fk <- if (identical(p$cf, "texto")) {
-        .sql_texto_binario_dbi(
+        .sql_texto_igualdad_bytes_dbi(
           if (isTRUE(p$plegar_d)) paste0("LOWER(", p$fk, ")") else p$fk, motor
         )
       } else if (identical(p$cf, "entero") && identical(p$cp, "texto")) {
-        .sql_texto_binario_dbi(
+        .sql_texto_igualdad_bytes_dbi(
           .cast_entero_a_texto_dbi(p$fk, esq_ref, p$columna_ref, motor), motor
         )
       } else p$fk
@@ -640,7 +640,7 @@
   expr <- vapply(columnas, function(cn) {
     e <- .columna_sql_medicion(conexion, esq, cn, motor, alias = alias,
                                normalizar_nan = TRUE)
-    if (identical(esq$clases[[cn]], "texto")) .sql_texto_binario_dbi(e, motor) else e
+    if (identical(esq$clases[[cn]], "texto")) .sql_texto_igualdad_bytes_dbi(e, motor) else e
   }, character(1L))
   nombres <- vapply(columnas, function(cn) .citar_col_dbi(conexion, cn), character(1L))
   paste0(

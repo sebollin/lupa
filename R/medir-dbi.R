@@ -1478,8 +1478,15 @@
   invisible(NULL)
 }
 
+# `cotejamiento_propio = TRUE` lo pide quien compara con su propia
+# intercalacion binaria y decide en R lo que el motor agrupa (NoNulo con
+# `valores_nulos` de texto, `.sql_texto_binario_dbi()`): ahi el cotejamiento de
+# la columna y su relleno PAD SPACE no cambian la cuenta, porque los valores que
+# solo difieren en espacios finales se recortan igual en R. Todo lo demas sigue
+# exigiendo una columna que compare por bytes.
 .validar_columna_comparacion_dbi <- function(esq, columna, motor,
-                                             requiere_no_pad = FALSE) {
+                                             requiere_no_pad = FALSE,
+                                             cotejamiento_propio = FALSE) {
   .validar_columna_base_dbi(esq, columna, motor)
   clase <- esq$clases[[columna]]
   tp <- if (!is.null(esq$tipos_base)) esq$tipos_base[[columna]] else NA_character_
@@ -1535,17 +1542,19 @@
     }
     # Un cotejamiento que el catalogo no publica -la columna de una vista- no
     # cambia la cuenta donde cada comparacion lleva la intercalacion binaria
-    # explicita (`.sql_texto_binario_dbi()`); uno declarado distinto del binario
+    # explicita (`.sql_texto_igualdad_bytes_dbi()`); uno declarado distinto del binario
     # sigue declinando.
     desconocido <- identical(esq$cotejamientos[[columna]], "desconocido") &&
       motor %in% .MOTORES_TEXTO_BINARIO_DBI
-    if (!desconocido && !.cotejamiento_binario_dbi(esq, columna, motor)) {
+    if (!isTRUE(cotejamiento_propio) && !desconocido &&
+        !.cotejamiento_binario_dbi(esq, columna, motor)) {
       .no_traducible_dbi(
         "la columna `", columna, "` no compara por bytes (cotejamiento `",
         esq$cotejamientos[[columna]], "`)"
       )
     }
-    if (isTRUE(requiere_no_pad) && motor %in% c("mysql", "mariadb") &&
+    if (!isTRUE(cotejamiento_propio) && isTRUE(requiere_no_pad) &&
+        motor %in% c("mysql", "mariadb") &&
         !isTRUE(esq$colacion_no_pad[[columna]])) {
       .no_traducible_dbi(
         "la columna `", columna, "` usa cotejamiento `",
@@ -2047,11 +2056,11 @@
         lado_b <- .sql_texto_por_bytes_dbi(lado_b, motor)
       } else {
         if (identical(a$clase, "texto") && !isTRUE(a$es_predicado)) {
-          lado_a <- .sql_texto_binario_dbi(lado_a, motor)
+          lado_a <- .sql_texto_igualdad_bytes_dbi(lado_a, motor)
         }
         if (!is.null(b$sql) && identical(b$clase, "texto") &&
             !isTRUE(b$es_predicado)) {
-          lado_b <- .sql_texto_binario_dbi(lado_b, motor)
+          lado_b <- .sql_texto_igualdad_bytes_dbi(lado_b, motor)
         }
       }
       op <- switch(f, "==" = "=", "!=" = "<>", f)
@@ -2092,7 +2101,7 @@
       )
       dentro <- if (length(lista)) {
         izquierda <- if (identical(a$clase, "texto")) {
-          .sql_texto_binario_dbi(a$sql, motor)
+          .sql_texto_igualdad_bytes_dbi(a$sql, motor)
         } else {
           a$sql
         }
@@ -2198,7 +2207,7 @@
 # verificada aca: la expresion queda igual y siguen sus guardas de cotejamiento.
 .MOTORES_TEXTO_BINARIO_DBI <- c("sqlite", "duckdb")
 
-.sql_texto_binario_dbi <- function(expr, motor) {
+.sql_texto_igualdad_bytes_dbi <- function(expr, motor) {
   switch(
     motor,
     sqlite = paste0("(", expr, " COLLATE BINARY)"),
@@ -2207,9 +2216,100 @@
   )
 }
 
+# La comparacion de NoNulo con `valores_nulos` de texto: el motor agrupa el
+# valor crudo y lo compara contra la lista que R decidio, siempre bajo una
+# intercalacion binaria fijada en la expresion -la misma que usa la cuenta de
+# faltantes disfrazados de `perfilar_dbi()`-. En MySQL, MariaDB y SQL Server esa
+# intercalacion rellena con espacios (PAD SPACE): `'a'` y `'a '` caen juntos,
+# lo que en esta regla no cambia nada, porque R los recorta igual. Por eso no
+# reemplaza a `.sql_texto_igualdad_bytes_dbi()`, que usan los duplicados, los
+# referenciales y los dominios, donde `'a'` y `'a '` son valores distintos.
+.sql_texto_binario_dbi <- function(expr, motor) {
+  if (motor %in% .MOTORES_TEXTO_BINARIO_DBI) {
+    return(.sql_texto_igualdad_bytes_dbi(expr, motor))
+  }
+  .sql_texto_binario_faltantes_dbi(expr, motor)
+}
+
 .citar_texto_centinela_dbi <- function(conexion, motor, texto) {
   citado <- as.character(DBI::dbQuoteString(conexion, enc2utf8(texto)))
   if (identical(motor, "sqlserver")) paste0("N", citado) else citado
+}
+
+.sql_crudos_no_nulos_medicion_dbi <- function(esq, columna_sql, universo_sql,
+                                              motor, cota) {
+  binaria <- .sql_texto_binario_dbi(columna_sql, motor)
+  alias_raw <- "lupa_m_raw"
+  base <- paste0(
+    "SELECT ", binaria, " AS ", alias_raw, " FROM ", esq$sql,
+    " WHERE ", .sql_y(universo_sql, paste0(columna_sql, " IS NOT NULL")),
+    " GROUP BY ", binaria
+  )
+  sql <- if (identical(motor, "sqlserver")) {
+    sub("^SELECT ", paste0("SELECT TOP (", as.integer(cota + 1L), ") "), base)
+  } else {
+    paste0(base, " LIMIT ", as.integer(cota + 1L))
+  }
+  .con_relaciones_conformidad(sql, esq$relaciones)
+}
+
+.crudos_no_nulos_medicion_dbi <- function(conexion, esq, columna_sql,
+                                          universo_sql, motor, cota,
+                                          contador = NULL) {
+  sql <- .sql_crudos_no_nulos_medicion_dbi(
+    esq, columna_sql, universo_sql, motor, cota
+  )
+  if (!is.null(contador) && contador$n >= contador$tope) {
+    return(list(
+      ok = FALSE, valores = character(), sql = sql,
+      motivo = "se agoto `max_consultas`"
+    ))
+  }
+  # Por el mismo envio que el resto de la medicion: la guarda de codificacion,
+  # la del punto de guardado y la lectura del texto que entrega el controlador.
+  datos <- tryCatch(
+    if (is.null(contador)) {
+      .traer_consulta_dbi(conexion, sql)
+    } else {
+      .consultar_medicion_dbi(conexion, sql, contador)
+    },
+    error = function(e) structure(
+      list(motivo = .mensaje_motor(e)), class = "lupa_crudos_error_dbi"
+    )
+  )
+  if (inherits(datos, "lupa_crudos_error_dbi")) {
+    return(list(ok = FALSE, valores = character(), sql = sql,
+                motivo = datos$motivo))
+  }
+  valores <- if (is.data.frame(datos) && ncol(datos)) {
+    as.character(datos[[1L]])
+  } else character()
+  if (length(valores) > cota) {
+    return(list(
+      ok = FALSE, valores = valores, sql = sql,
+      motivo = paste0(
+        "la cardinalidad de valores crudos supera la cota de ", cota
+      )
+    ))
+  }
+  list(ok = TRUE, valores = valores, sql = sql, motivo = NULL)
+}
+
+.crudos_objetivo_medicion_dbi <- function(conexion, esq, columna_sql,
+                                          universo_sql, motor, objetivos,
+                                          cota, contador = NULL) {
+  crudos <- .crudos_no_nulos_medicion_dbi(
+    conexion, esq, columna_sql, universo_sql, motor, cota, contador
+  )
+  if (!isTRUE(crudos$ok)) return(crudos)
+  # La misma lectura que `medir()` hace de la celda antes de compararla.
+  normalizados <- .minusculas_para_comparar(
+    .texto_analizable(crudos$valores)$valores
+  )
+  crudos$valores <- crudos$valores[
+    !is.na(normalizados) & normalizados %in% objetivos
+  ]
+  crudos
 }
 
 .mapa_plegado_centinela_dbi <- function(objetivos) {
@@ -2286,7 +2386,7 @@
 
 # La igualdad de una clave contra la del referencial, como la compara R: por el
 # texto canonico de cada valor. Misma clase o numero contra numero, por valor;
-# texto contra texto, por bytes (`.sql_texto_binario_dbi()`); texto contra
+# texto contra texto, por bytes (`.sql_texto_igualdad_bytes_dbi()`); texto contra
 # entero, con el entero escrito como texto. Con `plegar_ref`/`plegar_dep` el
 # lado de texto pasa por `LOWER()`: el pliegue de mayusculas de la
 # normalizacion, que solo es exacto sobre ASCII y por eso viaja con su guarda
@@ -2312,7 +2412,7 @@
 .igualdad_referencial_dbi <- function(motor, cp, cf, pk, fk, esq_ref, pk_col,
                                       esq, fk_col, plegar_ref = FALSE,
                                       plegar_dep = FALSE) {
-  texto_bin <- function(expr) .sql_texto_binario_dbi(expr, motor)
+  texto_bin <- function(expr) .sql_texto_igualdad_bytes_dbi(expr, motor)
   plegado <- function(expr, plegar) if (isTRUE(plegar)) paste0("LOWER(", expr, ")") else expr
   if ((.clases_compatibles_sql(cp, cf) &&
        !(cp %in% "entero64" || cf %in% "entero64")) ||
@@ -2376,8 +2476,14 @@
   NULL
 }
 
+# `leer_datos = FALSE` compila sin mandar nada que lea la tabla: lo usan el
+# plan, que anuncia las consultas sin recorrer los datos, y la comprobacion de
+# esquema de `conformidad_dbi()`, que compila contra un marcador sin columnas.
+# Lo que la traduccion le pediria a los datos -los valores crudos de NoNulo
+# sobre texto- se devuelve como consulta anunciada en `consultas_crudos`.
 .compilar_especificacion_dbi <- function(spec, instancia, esquemas, motor,
-                                         conexion, universos, max_valores_in) {
+                                         conexion, universos, max_valores_in,
+                                         contador = NULL, leer_datos = TRUE) {
   no <- function(...) list(via = "no_medible", motivo = paste0(...))
   ent <- spec$entidad
   ent_esq <- if (identical(spec$nodo, "cobertura_referencial")) {
@@ -2455,6 +2561,7 @@
       presentes <- if (isTRUE(spec$opcional)) paste0("(", x, " IS NOT NULL)") else ""
       universo <- .sql_y(U$sql, aplicable, presentes)
       centinela <- "(1 = 0)"
+      crudos_anunciados <- NULL
       vn <- spec$valores_nulos
       if (length(vn)) {
         es_texto <- identical(clase, "texto") || is.character(vn) || is.factor(vn)
@@ -2466,51 +2573,39 @@
             )
           }
           .validar_columna_comparacion_dbi(
-            esq, spec$columna, motor, requiere_no_pad = TRUE
+            esq, spec$columna, motor, requiere_no_pad = TRUE,
+            cotejamiento_propio = TRUE
           )
-          if (identical(motor, "postgresql")) {
-            if (!isTRUE(esq$sesion$es_utf8)) {
-              .no_traducible_dbi(
-                "centinela de texto en PostgreSQL: la codificaci\u00f3n del servidor ",
-                "no es UTF8 (`", esq$sesion$enc %||% "desconocida", "`)"
-              )
-            }
-            if (!isTRUE(esq$sesion$lower_i_es_i)) {
-              .no_traducible_dbi(
-                "centinela de texto en PostgreSQL: `lower('I')` no da `'i'` en este locale"
-              )
-            }
-          }
-          if (motor %in% c("mysql", "mariadb") && !isTRUE(esq$sesion$lower_i_es_i)) {
-            .no_traducible_dbi(
-              "centinela de texto en ", motor, ": `LOWER('I')` no da `'i'`"
-            )
-          }
           objetivos <- unique(.minusculas_para_comparar(.texto_analizable(vn)$valores))
           objetivos <- objetivos[!is.na(objetivos)]
           if (length(objetivos) > max_valores_in) {
             .no_traducible_dbi("demasiados centinelas")
           }
-          if (length(objetivos)) {
-            plegado <- .sql_plegado_centinela(
-              x, motor, conexion, objetivos = objetivos
+          if (length(objetivos) && !isTRUE(leer_datos)) {
+            crudos_anunciados <- .sql_crudos_no_nulos_medicion_dbi(
+              esq, x, universo, motor, .COTA_CARDINALIDAD_AUSENCIA_DBI
             )
-            no_admitido <- .sql_centinela_sin_no_ascii_dbi(
-              plegado, motor, conexion, objetivos
+          } else if (length(objetivos)) {
+            crudos <- .crudos_objetivo_medicion_dbi(
+              conexion, esq, x, universo, motor, objetivos,
+              .COTA_CARDINALIDAD_AUSENCIA_DBI, contador
             )
-            g_texto <- no_admitido
-            mot_texto <- paste0(
-              "la columna `", spec$columna,
-              "` contiene texto fuera del subconjunto de plegado Unicode ",
-              "que el motor puede reproducir con exactitud"
-            )
-            centinela <- paste0(
-              "(NOT ", no_admitido, " AND ",
-              .sql_texto_binario_dbi(plegado, motor), " IN (",
-              paste(vapply(objetivos, function(o) {
-                .citar_texto_centinela_dbi(conexion, motor, o)
-              }, character(1L)), collapse = ", "), "))"
-            )
+            if (!isTRUE(crudos$ok)) .no_traducible_dbi(crudos$motivo)
+            crudos <- unique(crudos$valores[!is.na(crudos$valores)])
+            # Sin ningun crudo que la regla marque, ninguna celda es ausencia:
+            # el centinela queda falso. `x IN (NULL)` no es falso sino
+            # desconocido, y `NOT` de desconocido tambien: la celda dejaba de
+            # cumplir y NoNulo daba 0 donde `medir()` contaba todas.
+            if (length(crudos)) {
+              centinela <- paste0(
+                "(", .sql_texto_binario_dbi(x, motor), " IN (",
+                paste(vapply(
+                  crudos,
+                  function(o) .citar_texto_centinela_dbi(conexion, motor, o),
+                  character(1L)
+                ), collapse = ", "), "))"
+              )
+            }
           }
         } else {
           .validar_columna_comparacion_dbi(esq, spec$columna, motor)
@@ -2545,7 +2640,7 @@
         g_extra = c(g_apl, g_texto),
         mot_extra = mot_apl %||% mot_texto
       )
-      list(
+      compilada <- list(
         via = "sql_consolidado",
         universo = universo,
         evaluable = universo,
@@ -2556,6 +2651,10 @@
         columnas_completas = spec$columna,
         aplicable_sql = .sql_y(aplicable, presentes)
       )
+      if (!is.null(crudos_anunciados)) {
+        compilada$consultas_crudos <- crudos_anunciados
+      }
+      compilada
     },
     en_conjunto = , en_rango = , fecha_en_rango = {
       clase <- esq$clases[[spec$columna]]
@@ -2617,7 +2716,7 @@
         .verificar_literal_espacios_dbi(lits, esq, spec$columna, motor)
         if (length(lits)) {
           x_cmp <- if (identical(clase, "texto")) {
-            .sql_texto_binario_dbi(x, motor)
+            .sql_texto_igualdad_bytes_dbi(x, motor)
           } else {
             x
           }
@@ -2783,7 +2882,7 @@
       cnt_inner <- if (identical(motor, "sqlserver")) "COUNT_BIG(*)" else "COUNT(*)"
       cols_grupo <- vapply(seq_along(cols_g), function(i) {
         if (identical(esq$clases[[spec$columnas[[i]]]], "texto")) {
-          .sql_texto_binario_dbi(cols_g[[i]], motor)
+          .sql_texto_igualdad_bytes_dbi(cols_g[[i]], motor)
         } else {
           cols_g[[i]]
         }
@@ -3187,7 +3286,8 @@
 .planificar_medicion_dbi <- function(modelo, conexion, tablas, aplicabilidad,
                                      motor, max_valores_in, estrategia_no_sql,
                                      tamano_lote = NULL, contador = NULL,
-                                     orden_texto = "idioma") {
+                                     orden_texto = "idioma",
+                                     leer_datos = TRUE) {
   resuelto <- .resolver_tablas_medir_dbi(modelo, conexion, tablas)
   con <- resuelto$conexion
   entidades <- resuelto$entidades
@@ -3309,7 +3409,8 @@
       return(c(base, list(via = "abstencion", abstencion = verif$abstencion)))
     }
     comp <- .compilar_especificacion_dbi(
-      spec, instancia, esquemas, motor, con, universos, max_valores_in
+      spec, instancia, esquemas, motor, con, universos, max_valores_in,
+      contador = contador, leer_datos = leer_datos
     )
     if (identical(comp$via, "no_medible")) return(a_bloques(comp$motivo))
     c(base, comp, list(columnas_bloque = cols_bloq))
@@ -3341,9 +3442,15 @@
     }
   }
   n_contador <- 2L * length(.contadores_aparte_medicion_dbi(con, esquemas, planes))
+  # Las consultas de crudos que la corrida mandaria al compilar y el plan solo
+  # anuncia (`leer_datos = FALSE`).
+  n_crudos <- sum(vapply(planes, function(x) {
+    length(x$consultas_crudos)
+  }, integer(1L)))
   list(
     conexion = con,
     planes = planes,
+    n_crudos = n_crudos,
     esquemas = esquemas,
     fisicas = fisicas,
     motor = motor,
@@ -3406,6 +3513,11 @@
           identical(x$entidad, entidad)
       }, p$planes)
       if (length(items)) {
+        for (item in items) {
+          for (sql in item$consultas_crudos %||% character()) {
+            agregar(sql, "crudos")
+          }
+        }
         spec_aparte <- aparte[[entidad]]
         sql_aparte <- if (is.list(spec_aparte)) {
           .sql_contador_aparte_medicion_dbi(conexion, spec_aparte, esq)
@@ -4325,9 +4437,11 @@
 #' @return Un `data.frame` de clase `plan_medicion_dbi` con una fila por
 #'   métrica instanciada (`metrica_instanciada`, `metrica`, `entidad`,
 #'   `atributos`, `via`, `motivo`, `columnas_bloque`) y atributos `motor` y
-#'   `consultas` (`esquema`, `consolidadas`, `dedicadas`, `bloques` y, donde el
-#'   contador de modificaciones del motor se lee aparte, `contador`: dos por
-#'   tabla), y, cuando se pide, `compilacion`.
+#'   `consultas` (`esquema`, `consolidadas`, `dedicadas`, `bloques`, `crudos`:
+#'   una por columna de texto cuyos valores crudos se agrupan para decidir la
+#'   ausencia en R, anunciada sin mandarla, y, donde el contador de
+#'   modificaciones del motor se lee aparte, `contador`: dos por tabla), y,
+#'   cuando se pide, `compilacion`.
 #' @inheritSection plan_perfilado_dbi Compilación
 #' @export
 #' @seealso [medir_dbi()], [medir()], [plan_perfilado_dbi()]
@@ -4370,7 +4484,8 @@ plan_medicion_dbi <- function(modelo, conexion, tablas = NULL,
     max_valores_in = args$max_valores_in,
     estrategia_no_sql = estrategia_no_sql,
     tamano_lote = args$tamano_lote,
-    orden_texto = orden_texto
+    orden_texto = orden_texto,
+    leer_datos = FALSE
   )
   filas <- lapply(p$planes, function(x) {
     data.frame(
@@ -4413,6 +4528,13 @@ plan_medicion_dbi <- function(modelo, conexion, tablas = NULL,
     ),
     bloques = as.integer(sum(plan$via %in% c("bloques_r", "distintos_r")))
   )
+  # NoNulo con `valores_nulos` de texto pide al motor los valores crudos antes
+  # de medir: una consulta por metrica, que el plan anuncia sin mandarla.
+  if (isTRUE(p$n_crudos > 0L)) {
+    attr(plan, "consultas") <- c(
+      attr(plan, "consultas"), crudos = as.integer(p$n_crudos)
+    )
+  }
   # El contador de modificaciones que el motor puede negar: dos sentencias por
   # tabla, antes y despues de sus consultas de agregados.
   if (isTRUE(p$n_contador > 0L)) {

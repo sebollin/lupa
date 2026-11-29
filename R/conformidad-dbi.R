@@ -1279,13 +1279,15 @@
 # ---------------------------------------------------------------------------
 
 .compilar_caso_conformidad <- function(conexion, motor, spec, instancia,
-                                       esquemas, aplicabilidad, max_valores_in) {
+                                       esquemas, aplicabilidad, max_valores_in,
+                                       leer_datos = TRUE) {
   universos <- .universos_medicion_dbi(
     aplicabilidad, esquemas, motor, conexion, max_valores_in
   )
   comp <- tryCatch(
     .compilar_especificacion_dbi(
-      spec, instancia, esquemas, motor, conexion, universos, max_valores_in
+      spec, instancia, esquemas, motor, conexion, universos, max_valores_in,
+      leer_datos = leer_datos
     ),
     error = function(e) list(via = "no_medible", motivo = conditionMessage(e))
   )
@@ -1296,6 +1298,15 @@
                                      aplicabilidad, max_valores_in,
                                      relaciones = list()) {
   con_relaciones <- function(sql) .con_relaciones_conformidad(sql, relaciones)
+  # La traduccion de NoNulo sobre texto consulta los valores crudos de la
+  # relacion: en un servidor la relacion es una expresion de tabla comun y esa
+  # consulta tambien la lleva delante.
+  if (length(relaciones)) {
+    esquemas <- lapply(esquemas, function(esq) {
+      esq$relaciones <- relaciones
+      esq
+    })
+  }
   compilado <- .compilar_caso_conformidad(
     conexion, motor, spec, instancia, esquemas, aplicabilidad, max_valores_in
   )
@@ -1388,12 +1399,15 @@
 .caso_conformidad <- function(conexion, motor, spec, instancia, esquemas_base,
                               datos, aplicabilidad, max_valores_in) {
   # Lo que el traductor rechaza por el esquema no depende de los valores.
+  # El marcador no tiene las columnas: lo que la traduccion le pediria a los
+  # datos (los valores crudos de NoNulo sobre texto) no se pide.
   marcadores <- lapply(esquemas_base, function(esq) {
     esq$sql <- "(SELECT 1 AS lupa_marcador)"
     esq
   })
   previo <- .compilar_caso_conformidad(
-    conexion, motor, spec, instancia, marcadores, aplicabilidad, max_valores_in
+    conexion, motor, spec, instancia, marcadores, aplicabilidad, max_valores_in,
+    leer_datos = FALSE
   )$comp
   if (!previo$via %in% .VIAS_SQL_CONFORMIDAD) {
     return(list(conformidad = "abstencion", causa = "traduccion",
@@ -1577,7 +1591,7 @@
   filas <- list()
   for (k in seq_along(perfiles)) {
     p <- perfiles[[k]]
-    lado <- function(e) .sql_texto_binario_dbi(
+    lado <- function(e) .sql_texto_igualdad_bytes_dbi(
       if (isTRUE(p$minusculas)) paste0("LOWER(", e, ")") else e, motor
     )
     sql <- paste0(

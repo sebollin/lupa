@@ -92,7 +92,11 @@ test_that("sql publica medicion real, identificador y etapa", {
   ) %in% names(sql)))
   emitidas <- sql[!is.na(sql$consulta_id), , drop = FALSE]
   expect_true(nrow(emitidas) > 0L)
-  expect_true(all(emitidas$n_filas_resultado == 1))
+  # Las cuentas devuelven una fila; la de los valores crudos de una columna
+  # de texto devuelve una por valor distinto.
+  agrupadas <- grepl("GROUP BY", emitidas$sql, fixed = TRUE)
+  expect_true(all(emitidas$n_filas_resultado[!agrupadas] == 1))
+  expect_true(all(emitidas$n_filas_resultado[agrupadas] >= 1))
   expect_true(all(emitidas$bytes_resultado_r > 0))
   expect_true(all(emitidas$etapa %in% c("conteo_filas", "conteos")))
   expect_true(any(!is.na(emitidas$duracion_ms)))
