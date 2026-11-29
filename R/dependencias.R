@@ -61,7 +61,11 @@
     # el entero exacto lo confirma. Comparar el texto del entero con el doble
     # (`"100000" %in% 1e5`) no encuentra el centinela redondo, que el doble
     # escribe `1e+05`.
-    return(!is.na(x) & !is.na(.identidad_sentinelas_numericas(x, declarados)))
+    identidad <- tryCatch(
+      .centinela_ausencia(x, declarados),
+      error = function(e) NULL
+    )
+    return(!is.na(x) & !is.na(identidad))
   }
   valores <- if (is.numeric(x)) {
     as.numeric(x)
@@ -91,7 +95,14 @@
   } else {
     return(rep(FALSE, length(x)))
   }
-  .mascara_sentinelas_resumen(valores, declarados)
+  identidad <- tryCatch(
+    .centinela_ausencia(valores, declarados),
+    error = function(e) NULL
+  )
+  if (is.null(identidad) || length(identidad) != length(valores)) {
+    return(rep(FALSE, length(valores)))
+  }
+  !is.na(valores) & !is.na(identidad)
 }
 
 # Una sola validacion para las tres puertas que reciben la declaracion: el
