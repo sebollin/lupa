@@ -2,6 +2,12 @@
 
 ## Perfilado
 
+- `perfilar_dbi()` en SQLite: una columna que guarda el entero `-2147483648`
+  (el faltante de los enteros de R, que RSQLite entrega como `NA`) publicaba
+  su mínimo, máximo y moda como no disponibles. El resumen de la tabla la lee
+  ahora como doble, la misma lectura que ya usaba la muestra; las columnas que
+  no lo guardan, y las que guardan un entero mayor que 2^53, se leen como antes.
+
 - `perfilar()` informa cuatro problemas de exactitud y consistencia:
   `texto_truncado` (sospechoso: valores cortados a mitad de palabra en un largo
   que se comporta como tope de campo, sin valores más largos y en una columna

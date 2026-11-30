@@ -201,7 +201,9 @@
 # (`nombres_tabla`) ni entre si.
 .auxiliares_tipo_mixto_dbi <- function(tipo_mixto, nombres_tabla) {
   if (!NROW(tipo_mixto)) return(tipo_mixto)
-  atributos <- attributes(tipo_mixto)[c("ok", "sql", "medidas")]
+  atributos <- attributes(tipo_mixto)[
+    c("ok", "sql", "medidas", "entero_minimo")
+  ]
   tipo_mixto$auxiliar_real <- .nombres_auxiliares_tipo_mixto_dbi(
     .PREFIJO_REAL_TIPO_MIXTO_DBI, nrow(tipo_mixto), nombres_tabla
   )
@@ -300,6 +302,7 @@
     attr(salida, "ok") <- FALSE
     return(salida)
   }
+  entero_minimo <- character()
   for (k in seq_along(indices)) {
     celda <- fila[[paste0("lupa_tm_tipos_", k)]]
     mascara <- if (is.null(celda) || !length(celda)) NA_integer_ else {
@@ -317,6 +320,12 @@
     if (is.na(afinidad_i)) next
     mezcla <- .clase_mezcla_tipo_mixto_dbi(mascara, afinidad_i)
     if (is.null(mezcla)) next
+    # El entero -2^31 que no comparte la columna con uno ancho: sus agregados
+    # lo leen como doble (ver `.lectura_entero_minimo_sqlite_dbi()`).
+    if (identical(mezcla$clase, "numeros") && !mezcla$ancho &&
+        bitwAnd(mascara, 64L) > 0L) {
+      entero_minimo <- c(entero_minimo, as.character(campos[[i]]))
+    }
     salida <- rbind(salida, data.frame(
       columna = as.character(campos[[i]]), clase = mezcla$clase,
       ancho = mezcla$ancho,
@@ -329,7 +338,27 @@
   salida <- .auxiliares_tipo_mixto_dbi(salida, nombres_tabla)
   attr(salida, "ok") <- TRUE
   attr(salida, "sql") <- sql
+  attr(salida, "entero_minimo") <- entero_minimo
   salida
+}
+
+# El entero -2^31 es el faltante de los enteros de R: RSQLite lo entrega como
+# `NA` en una columna de enteros y, en un agregado (`MIN`, `MAX`, la moda), una
+# columna que lo guarda publicaba un extremo faltante donde el motor tiene un
+# valor. Las columnas de solo numeros que lo guardan, sin un entero ancho que un
+# doble no representa, se miden como doble (`CAST(x AS REAL)`, la misma lectura
+# que la muestra): todo entero de valor absoluto menor que 2^53 es exacto. Es la
+# unica decision: los agregados toman la expresion de `.fuente_lectura_dbi()`.
+.columnas_entero_minimo_sqlite_dbi <- function(tipo_mixto, campos) {
+  salida <- rep(FALSE, length(campos))
+  columnas <- attr(tipo_mixto, "entero_minimo", exact = TRUE)
+  if (!length(columnas) || !length(campos)) return(salida)
+  .nombres_para_operar(as.character(campos)) %in%
+    .nombres_para_operar(as.character(columnas))
+}
+
+.lectura_entero_minimo_sqlite_dbi <- function(expresiones) {
+  paste0("CAST(", expresiones, " AS REAL)")
 }
 
 # La lista SELECT con que se lee una columna mezclada, sin el alias de la

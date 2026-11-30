@@ -22916,6 +22916,11 @@
     }, character(1L), USE.NAMES = FALSE),
     dobles_originales
   )
+  # Las columnas de SQLite que guardan el entero -2^31, que el controlador
+  # entrega como `NA`: los agregados las leen como doble.
+  entero_minimo <- .columnas_entero_minimo_sqlite_dbi(
+    preparacion$tipo_mixto, preparacion$campos
+  )
   proyeccion_faltantes_de <- function(indices = seq_along(preparacion$campos)) {
     campos_indices <- preparacion$campos[indices]
     originales <- campos_indices[campos_indices %in% dobles_originales]
@@ -22930,7 +22935,21 @@
         )
       }, character(1L), USE.NAMES = FALSE)
     } else character()
-    c(preparacion$campos_sql_proyeccion[indices], extras)
+    proyecciones <- preparacion$campos_sql_proyeccion[indices]
+    # Una columna de SQLite con el entero -2^31 se lee como doble: ver
+    # `.lectura_entero_minimo_sqlite_dbi()`.
+    if (any(entero_minimo[indices])) {
+      proyecciones[entero_minimo[indices]] <- paste0(
+        .lectura_entero_minimo_sqlite_dbi(
+          preparacion$campos_sql[indices][entero_minimo[indices]]
+        ), " AS ", vapply(
+          preparacion$campos[indices][entero_minimo[indices]],
+          function(campo) .citar_identificador_dbi(conexion, campo),
+          character(1L), USE.NAMES = FALSE
+        )
+      )
+    }
+    c(proyecciones, extras)
   }
   columnas_sql_originales_de <- function(campos) {
     vapply(campos, function(campo) {
@@ -22938,6 +22957,8 @@
         i <- match(campo, preparacion$campos)
         if (convertida) {
           .citar_identificador_dbi(conexion, campo)
+        } else if (entero_minimo[[i]]) {
+          .lectura_entero_minimo_sqlite_dbi(preparacion$campos_sql[[i]])
         } else preparacion$campos_sql[[i]]
       }
     }, character(1L), USE.NAMES = FALSE)
@@ -22960,7 +22981,13 @@
       vapply(campos, function(campo) {
         .citar_identificador_dbi(conexion, campo)
       }, character(1L), USE.NAMES = FALSE)
-    } else preparacion$campos_sql[match(campos, preparacion$campos)]
+    } else {
+      i <- match(campos, preparacion$campos)
+      salida <- preparacion$campos_sql[i]
+      leer_doble <- !is.na(i) & entero_minimo[i]
+      salida[leer_doble] <- .lectura_entero_minimo_sqlite_dbi(salida[leer_doble])
+      salida
+    }
   }
   list(
     contar_faltantes = contar_faltantes,
