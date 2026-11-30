@@ -16231,6 +16231,9 @@
       if (!is.null(aliases$blancos)) {
         norm_b <- .normalizador_texto_faltantes_dbi(conexion, nombres_sql[[campo]])
         if (!is.null(norm_b)) {
+          norm_b <- .sql_texto_binario_faltantes_dbi(
+            norm_b, .motor_faltantes_dbi(senas)
+          )
           paste0(
             .conteo_sql_dbi(
               .suma_condicion_faltantes_dbi(

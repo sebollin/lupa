@@ -2226,7 +2226,7 @@
   switch(
     motor,
     sqlite = paste0("(", expr, " COLLATE BINARY)"),
-    duckdb = paste0("(", expr, " COLLATE \"binary\")"),
+    duckdb = paste0("(CAST(", expr, " AS VARCHAR) COLLATE \"binary\")"),
     expr
   )
 }
@@ -2240,9 +2240,6 @@
 # reemplaza a `.sql_texto_igualdad_bytes_dbi()`, que usan los duplicados, los
 # referenciales y los dominios, donde `'a'` y `'a '` son valores distintos.
 .sql_texto_binario_dbi <- function(expr, motor) {
-  if (motor %in% .MOTORES_TEXTO_BINARIO_DBI) {
-    return(.sql_texto_igualdad_bytes_dbi(expr, motor))
-  }
   .sql_texto_binario_faltantes_dbi(expr, motor)
 }
 
@@ -2325,74 +2322,6 @@
     !is.na(normalizados) & normalizados %in% objetivos
   ]
   crudos
-}
-
-.mapa_plegado_centinela_dbi <- function(objetivos) {
-  objetivos <- unique(as.character(objetivos))
-  caracteres <- unique(unlist(lapply(objetivos, function(x) {
-    intToUtf8(utf8ToInt(x), multiple = TRUE)
-  }), use.names = FALSE))
-  no_ascii <- caracteres[grepl("[^\\001-\\177]", caracteres,
-                               perl = TRUE, useBytes = TRUE)]
-  if (!length(no_ascii) && !"i" %in% caracteres) return(data.frame())
-  candidatos <- intToUtf8(seq.int(0x00C0L, 0x024FL), multiple = TRUE)
-  filas <- lapply(no_ascii, function(objetivo) {
-    iguales <- vapply(candidatos, function(candidato) {
-      identical(as.character(.minusculas_para_comparar(candidato)), objetivo)
-    }, logical(1L))
-    candidatos[iguales & candidatos != objetivo]
-  })
-  altos <- unique(unlist(filas, use.names = FALSE))
-  if ("i" %in% caracteres) altos <- c(altos, intToUtf8(0x0130L))
-  altos <- unique(as.character(altos))
-  if (!length(altos)) return(data.frame())
-  bajos <- vapply(altos, function(alto) {
-    as.character(.minusculas_para_comparar(alto))
-  }, character(1L), USE.NAMES = FALSE)
-  data.frame(alto = altos, bajo = bajos, stringsAsFactors = FALSE)
-}
-
-.sql_centinela_sin_no_ascii_dbi <- function(expr, motor, conexion, objetivos) {
-  mapa <- .mapa_plegado_centinela_dbi(objetivos)
-  if (!nrow(mapa)) return(.sql_no_ascii(expr, motor))
-  resto <- expr
-  for (i in seq_len(nrow(mapa))) {
-    for (texto in c(mapa$alto[[i]], mapa$bajo[[i]])) {
-      resto <- paste0(
-        "REPLACE(", resto, ", ",
-        .citar_texto_centinela_dbi(conexion, motor, texto), ", '')"
-      )
-    }
-  }
-  .sql_no_ascii(resto, motor)
-}
-
-.sql_plegado_centinela <- function(col, motor, conexion, objetivos = character()) {
-  recortado <- switch(
-    motor,
-    sqlite = paste0("TRIM(", col, ", ' ' || char(9) || char(10) || char(13))"),
-    duckdb = paste0("TRIM(", col, ", ' ' || chr(9) || chr(10) || chr(13))"),
-    postgresql = paste0("BTRIM(", col, ", E' \\t\\n\\r')"),
-    mysql = , mariadb = paste0(
-      "REGEXP_REPLACE(", col, ", ",
-      as.character(DBI::dbQuoteString(conexion, "^[ \t\n\r]+|[ \t\n\r]+$")),
-      ", '')"
-    ),
-    sqlserver = paste0("LTRIM(RTRIM(", col, "))"),
-    .no_traducible_dbi("el recorte de bordes en ", motor)
-  )
-  mapa <- .mapa_plegado_centinela_dbi(objetivos)
-  plegado <- recortado
-  if (nrow(mapa)) {
-    for (i in seq_len(nrow(mapa))) {
-      plegado <- paste0(
-        "REPLACE(", plegado, ", ",
-        .citar_texto_centinela_dbi(conexion, motor, mapa$alto[[i]]), ", ",
-        .citar_texto_centinela_dbi(conexion, motor, mapa$bajo[[i]]), ")"
-      )
-    }
-  }
-  paste0("LOWER(", plegado, ")")
 }
 
 # ---------------------------------------------------------------------------

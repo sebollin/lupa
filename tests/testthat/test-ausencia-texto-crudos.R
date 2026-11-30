@@ -32,7 +32,7 @@ testthat::test_that("la cuenta textual pliega en R los crudos binarios", {
     drop = FALSE
   ]
   testthat::expect_equal(registro$estado, "calculado")
-  testthat::expect_false(grepl("COLLATE", registro$sql))
+  testthat::expect_match(registro$sql, "COLLATE BINARY")
   testthat::expect_false(grepl("LOWER|TRIM|REPLACE", registro$sql))
 })
 

@@ -147,8 +147,13 @@ testthat::test_that(
               perfil$resumen_tabla$sql$metrica == "n_faltantes_disfrazados", ,
             drop = FALSE
           ]
-          testthat::expect_false(
-            any(grepl("COLLATE", evidencia$sql, fixed = TRUE)),
+          colacion <- switch(
+            motor,
+            sqlite = "COLLATE BINARY",
+            duckdb = 'COLLATE "binary"'
+          )
+          testthat::expect_true(
+            any(grepl(colacion, evidencia$sql, fixed = TRUE)),
             info = paste(motor, caso, via)
           )
         }

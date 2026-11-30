@@ -329,11 +329,18 @@
   NA_character_
 }
 
-.sql_texto_binario_faltantes_dbi <- function(expr, motor) {
+.sql_texto_binario_faltantes_dbi <- function(expr, motor, tipo = NULL) {
+  si_tipo_texto <- is.null(tipo) ||
+    (length(tipo) == 1L && !is.na(tipo) && grepl(
+      "char|text|clob|string|varchar", .minusculas_ascii(as.character(tipo)),
+      useBytes = TRUE
+    ))
+  if (!si_tipo_texto) return(expr)
+  if (motor %in% c("sqlite", "duckdb") && si_tipo_texto) {
+    return(.sql_texto_igualdad_bytes_dbi(expr, motor))
+  }
   switch(
     motor,
-    sqlite = expr,
-    duckdb = expr,
     postgresql = paste0("(", expr, " COLLATE \"C\")"),
     mysql = paste0(
       "(CONVERT(", expr, " USING utf8mb4) COLLATE utf8mb4_bin)"
@@ -493,7 +500,9 @@
       ), sql = NA_character_, metadatos = list()
     ))
   }
-  binaria <- .sql_texto_binario_faltantes_dbi(columna_sql, motor)
+  binaria <- .sql_texto_binario_faltantes_dbi(
+    columna_sql, motor, tipo = policy$tipo_motor
+  )
   raw_alias <- alias("lupa_fd_raw")
   peso_alias <- alias("lupa_fd_n")
   cota <- .COTA_CARDINALIDAD_AUSENCIA_DBI
@@ -630,6 +639,7 @@
         declarados_texto = declarados_texto,
         normalizador = NULL,
         convencion = NA_character_,
+        tipo_motor = tipo_motor,
         motivo = if (!soportado) {
           "El motor no tiene una comparacion binaria textual disponible."
         } else {
