@@ -139,11 +139,12 @@ se comparan como siempre, con la salvedad de esas decisiones.
 Los patrones se buscan en las filas leídas, así que uno que está en un solo
 perfil sale \code{aparecido} sólo si la lectura anterior cubría su tabla y
 \code{desaparecido} sólo si la cubre la nueva; si no, sale \code{no_comparable} con
-sus dos valores —con la severidad que tenía si es del perfil nuevo, y
-\code{sospechoso} si es del anterior—. Vale también con la misma cantidad de
-filas leídas, y entonces sin fila \code{muestra}: dos muestras del mismo tamaño
-no son las mismas filas cuando la tabla cambió —una fila vieja sale de la
-muestra desplazada por una nueva, y entra cuando otras cambian o se van—.
+sus dos valores y la severidad que tenía —un formato que desaparece de toda
+la columna sigue siendo un \code{error}, aunque no se afirme—. Vale también con
+la misma cantidad de filas leídas, y entonces sin fila \code{muestra}: dos
+muestras del mismo tamaño no son las mismas filas cuando la tabla cambió
+—una fila vieja sale de la muestra desplazada por una nueva, y entra cuando
+otras cambian o se van—.
 
 Los nombres de columnas y las configuraciones que contienen texto del usuario
 se comparan por sus bytes, no por la marca de codificación ni por la

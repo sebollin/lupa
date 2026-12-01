@@ -3090,11 +3090,12 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' Los patrones se buscan en las filas leídas, así que uno que está en un solo
 #' perfil sale `aparecido` sólo si la lectura anterior cubría su tabla y
 #' `desaparecido` sólo si la cubre la nueva; si no, sale `no_comparable` con
-#' sus dos valores —con la severidad que tenía si es del perfil nuevo, y
-#' `sospechoso` si es del anterior—. Vale también con la misma cantidad de
-#' filas leídas, y entonces sin fila `muestra`: dos muestras del mismo tamaño
-#' no son las mismas filas cuando la tabla cambió —una fila vieja sale de la
-#' muestra desplazada por una nueva, y entra cuando otras cambian o se van—.
+#' sus dos valores y la severidad que tenía —un formato que desaparece de toda
+#' la columna sigue siendo un `error`, aunque no se afirme—. Vale también con
+#' la misma cantidad de filas leídas, y entonces sin fila `muestra`: dos
+#' muestras del mismo tamaño no son las mismas filas cuando la tabla cambió
+#' —una fila vieja sale de la muestra desplazada por una nueva, y entra cuando
+#' otras cambian o se van—.
 #'
 #' Los nombres de columnas y las configuraciones que contienen texto del usuario
 #' se comparan por sus bytes, no por la marca de codificación ni por la
@@ -5928,9 +5929,14 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
         .texto_numero_deriva(lectura$total), " filas de su tabla"
       )
     }
-    sin_afirmar <- function(x, descripcion, severidad = NULL) {
+    # La fila conserva la severidad que tendria afirmada. Tambien la del
+    # patron que falta: bajarla a `sospechoso` callaba un `error` verdadero.
+    # Medido: una columna que cambio de formato en todas sus filas, leida de a
+    # 100.000 de 120.000, publicaba `desaparecido / error` y pasaba a
+    # `no_comparable / sospechoso`. Informar de mas cuesta menos que callar, y
+    # la descripcion ya dice por que no se afirma.
+    sin_afirmar <- function(x, descripcion) {
       x$cambio <- "no_comparable"
-      if (!is.null(severidad)) x$severidad <- severidad
       x$descripcion <- descripcion
       x
     }
@@ -5956,7 +5962,7 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
             "Un patr\u00f3n del perfil anterior no est\u00e1 en el nuevo, pero no",
             " se afirma que desapareci\u00f3: ", leyo(lecturas$b, "nueva"),
             " y los patrones se buscan en las filas le\u00eddas."
-          ), severidad = "sospechoso"))
+          )))
         }
         return(x)
       }

@@ -752,7 +752,9 @@
   - **Un patrón que está en un solo perfil.** Sale `aparecido` sólo si la
     lectura anterior cubría su tabla, y `desaparecido` sólo si la cubre la
     nueva. También con la misma cantidad de filas leídas: dos muestras del
-    mismo tamaño no son las mismas filas cuando la tabla cambió.
+    mismo tamaño no son las mismas filas cuando la tabla cambió. La fila que
+    no se afirma conserva su severidad: un formato que desaparece de toda la
+    columna sigue siendo un `error`.
   - **Lo que el perfil decide sobre la muestra.** En una columna cuyo tipo se
     infiere de sus valores —texto o factor, también con otra clase encima,
     como `glue`—, el tipo inferido y los formatos de fecha detectados, cada uno

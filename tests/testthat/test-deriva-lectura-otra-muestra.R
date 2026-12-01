@@ -985,7 +985,9 @@ test_that("con la misma cantidad de filas leidas un patron que falta no se afirm
   fila <- falta(r)
   expect_equal(nrow(fila), 1L)
   expect_identical(fila$cambio, "no_comparable")
-  expect_identical(as.character(fila$severidad), "sospechoso")
+  # La fila conserva la severidad que tendria afirmada.
+  expect_identical(as.character(fila$severidad),
+                   as.character(falta(como_main)$severidad))
   expect_identical(fila$valor_anterior, falta(como_main)$valor_anterior)
   expect_match(fila$descripcion, "1000 de las 3000 filas", fixed = TRUE)
   expect_false("muestra" %in% r$aspecto)
@@ -1657,4 +1659,44 @@ test_that("con otra compuerta, lo que trae una muestra no se afirma aunque la ot
     expect_true(all(tipos[!is.na(tipos)] %in%
                       lupa:::.TIPOS_HALLAZGO_SIN_COMPUERTA_DERIVA))
   }
+})
+
+test_that("un formato que desaparece de toda la columna sigue siendo un error aunque no se afirme", {
+  skip_on_cran()
+  # La tabla vieja trae un formato en todas sus filas y la nueva, otro. Las
+  # dos se leen de a 1.000 de 3.000: no se puede afirmar que el formato viejo
+  # desaparecio, pero la fila no baja de `error`.
+  set.seed(20261201)
+  numeros <- sample.int(9000L, 3000L, TRUE)
+  vieja <- data.frame(id = seq_len(3000L), codigo = sprintf("AB-%04d", numeros),
+                      stringsAsFactors = FALSE)
+  nueva <- data.frame(id = seq_len(3000L), codigo = sprintf("%04d/zz", numeros),
+                      stringsAsFactors = FALSE)
+  p_vieja <- .lectura_perfil(vieja, muestra = 1000L)
+  p_nueva <- .lectura_perfil(nueva, muestra = 1000L)
+  expect_identical(as.numeric(p_nueva$meta$muestra_efectiva), 1000)
+  expect_identical(as.numeric(p_nueva$meta$filas_totales), 3000)
+  patrones <- function(x) {
+    x <- as.data.frame(x)
+    x[x$aspecto == "patron" & x$columna %in% "codigo", , drop = FALSE]
+  }
+  como_main <- patrones(testthat::with_mocked_bindings(
+    .lectura_comparar(p_vieja, p_nueva),
+    .lectura_memoria_deriva = function(lado) NULL
+  ))
+  # La premisa: sin la regla, el formato viejo sale `desaparecido / error`.
+  se_fue <- como_main[is.na(como_main$valor_actual), , drop = FALSE]
+  expect_equal(nrow(se_fue), 1L)
+  expect_identical(se_fue$cambio, "desaparecido")
+  expect_identical(as.character(se_fue$severidad), "error")
+  r <- patrones(.lectura_comparar(p_vieja, p_nueva))
+  expect_equal(nrow(r), nrow(como_main))
+  expect_true(all(r$cambio == "no_comparable"))
+  # Cada fila conserva sus dos valores y la severidad de la fila afirmada.
+  for (campo in c("valor_anterior", "valor_actual", "severidad", "delta")) {
+    expect_identical(as.character(r[[campo]]), as.character(como_main[[campo]]))
+  }
+  expect_identical(
+    as.character(r$severidad[is.na(r$valor_actual)]), "error"
+  )
 })
