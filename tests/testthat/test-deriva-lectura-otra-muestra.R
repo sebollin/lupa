@@ -386,6 +386,29 @@ test_that("la regla sola: cubre su tabla o el diagnostico lee la columna entera"
   expect_false(con_compuerta("faltantes_disfrazados")$afirma)
   expect_false(con_compuerta("fecha_invalida", 400)$afirma)
   expect_match(con_compuerta("outliers")$motivo, "tipo inferido", fixed = TRUE)
+  # La compuerta se mira primero: si muestreo el lado que trae el hallazgo,
+  # que la otra lectura cubra su tabla no alcanza. El hallazgo nace de lo que
+  # decidio esa muestra, y el motivo nombra a la lectura que muestreo.
+  la_otra_cubre <- function(tipo, con = muestra) {
+    lupa:::.otra_lectura_lo_habria_visto(
+      data.frame(tipo_hallazgo = tipo, evaluados_contables = NA_real_),
+      con, leida(200, 200), "nueva", compuerta_distinta = TRUE
+    )
+  }
+  no <- la_otra_cubre("tipo_declarado_distinto")
+  expect_false(no$afirma)
+  expect_match(no$motivo, "la lectura anterior ley", fixed = TRUE)
+  expect_match(no$motivo, "100 de las 600 filas", fixed = TRUE)
+  expect_match(no$motivo, "puede no estar en su tabla entera", fixed = TRUE)
+  expect_false(la_otra_cubre("faltantes_disfrazados")$afirma)
+  expect_false(la_otra_cubre("valor_fuera_dominio")$afirma)
+  # Lo que se mide igual con cualquier compuerta sigue la regla de siempre.
+  expect_true(la_otra_cubre("espacios_sobrantes")$afirma)
+  # Con la misma compuerta, contra una lectura que cubre se afirma.
+  expect_true(regla("tipo_declarado_distinto", muestra, leida(200, 200))$afirma)
+  # Si ninguna de las dos lecturas muestreo, la compuerta no sale de una
+  # muestra y no frena nada.
+  expect_true(la_otra_cubre("tipo_declarado_distinto", leida(300, 300))$afirma)
   # Un lado que no declara su lectura: no hay regla, se afirma como siempre.
   expect_true(regla("valor_fuera_dominio", NULL, muestra)$afirma)
   expect_true(regla("valor_fuera_dominio", leida(200, 200), NULL)$afirma)
@@ -1118,9 +1141,10 @@ test_that("un hallazgo sin cuenta de filas que lee la muestra no se afirma contr
   expect_identical(se_fue$cambio, "no_comparable")
   # Las dos muestras no detectaron los mismos formatos: la fila lo dice.
   expect_match(se_fue$descripcion, "formatos de fecha", fixed = TRUE)
-  # Contra una lectura que cubre su tabla si se afirma: la tabla nueva leida
-  # entera trae la fila, y el hallazgo persiste; leida entera sin esa fila,
-  # se resolvio.
+  # Contra la tabla nueva leida entera, que trae la fila, el hallazgo
+  # persiste. Leida entera sin esa fila, las dos lecturas no detectaron los
+  # mismos formatos y la que trae el hallazgo es una muestra: tampoco se
+  # afirma que se resolvio, aunque la lectura nueva cubra su tabla.
   entero <- .lectura_perfil(caso$nuevo, muestra = 3000L)
   expect_true(.lectura_tiene(entero, "formatos_fecha_mixtos", "fecha_texto"))
   expect_equal(nrow(.lectura_fila(
@@ -1128,11 +1152,15 @@ test_that("un hallazgo sin cuenta de filas que lee la muestra no se afirma contr
   )), 0L)
   sin_fila <- .lectura_perfil(caso$nuevo[-caso$fila, , drop = FALSE],
                               muestra = 3000L)
-  resuelto <- .lectura_fila(
+  contra_entera <- .lectura_fila(
     .lectura_comparar(viejo, sin_fila), "formatos_fecha_mixtos", "fecha_texto"
   )
-  expect_equal(nrow(resuelto), 1L)
-  expect_identical(resuelto$cambio, "resuelto")
+  expect_equal(nrow(contra_entera), 1L)
+  expect_identical(contra_entera$cambio, "no_comparable")
+  expect_match(contra_entera$descripcion, "la lectura anterior ley",
+               fixed = TRUE)
+  expect_match(contra_entera$descripcion, "1000 de las 2000 filas",
+               fixed = TRUE)
 })
 
 test_that("un hallazgo sin cuenta de filas que lee la columna entera se afirma", {
@@ -1555,4 +1583,78 @@ test_that("en una marca sin huella la fila sin afirmar dice de donde sale su sev
   expect_match(se_va$descripcion, "registro sin huella", fixed = TRUE)
   expect_match(se_va$descripcion, de_la_comparacion, fixed = TRUE)
   expect_false(grepl(del_perfil, se_va$descripcion, fixed = TRUE))
+})
+
+test_that("con otra compuerta, lo que trae una muestra no se afirma aunque la otra lectura cubra su tabla", {
+  skip_on_cran()
+  # Una columna de texto con el 79 % de numeros: la tabla entera infiere
+  # `texto`, y una muestra que trae mas de 80 numeros de cada 100 infiere
+  # `doble` y publica `tipo_declarado_distinto`, que la tabla entera no tiene.
+  tabla <- function(semilla, con_espacios) {
+    set.seed(semilla)
+    x <- sample(c("N/D", "s/d", "sin dato"), 1000L, TRUE)
+    numeros <- sample.int(1000L, 790L)
+    x[numeros] <- sprintf("%.1f", runif(790L, 10, 60))
+    if (con_espacios) {
+      con <- numeros[seq_len(60L)]
+      x[con] <- paste0(x[con], " ")
+    }
+    data.frame(id = seq_len(1000L), m = x, stringsAsFactors = FALSE)
+  }
+  inferido <- function(p) as.character(p$columnas$tipo_inferido[[2L]])
+  nueva <- NULL
+  for (semilla in 1:60) {
+    d <- tabla(semilla, TRUE)
+    leidas <- d$m[.lectura_indices(d, 100L)]
+    if (sum(grepl("^[0-9]+[.][0-9] ?$", leidas)) < 81L) next
+    muestra <- .lectura_perfil(d, muestra = 100L)
+    if (identical(inferido(muestra), "doble")) {
+      nueva <- list(d = d, muestra = muestra)
+      break
+    }
+  }
+  expect_false(is.null(nueva))
+  vieja <- .lectura_perfil(tabla(1L, FALSE))
+  entera <- .lectura_perfil(nueva$d)
+  # La premisa: las dos tablas enteras infieren `texto` y ninguna trae el
+  # hallazgo; lo trae solo la muestra, y la tabla nueva si trae los espacios.
+  expect_identical(c(inferido(vieja), inferido(entera)), c("texto", "texto"))
+  expect_true(.lectura_tiene(nueva$muestra, "tipo_declarado_distinto", "m"))
+  expect_false(.lectura_tiene(entera, "tipo_declarado_distinto", "m"))
+  expect_false(.lectura_tiene(vieja, "tipo_declarado_distinto", "m"))
+  expect_true(.lectura_tiene(entera, "espacios_sobrantes", "m"))
+  expect_false(.lectura_tiene(vieja, "espacios_sobrantes", "m"))
+  verdad <- .lectura_comparar(vieja, entera)
+  expect_equal(nrow(.lectura_fila(verdad, "tipo_declarado_distinto", "m")), 0L)
+
+  # La lectura anterior cubre su tabla y la nueva es la muestra.
+  llega <- .lectura_comparar(vieja, nueva$muestra)
+  fila <- .lectura_fila(llega, "tipo_declarado_distinto", "m")
+  expect_equal(nrow(fila), 1L)
+  expect_identical(fila$cambio, "no_comparable")
+  expect_match(fila$descripcion, "la lectura nueva ley", fixed = TRUE)
+  expect_match(fila$descripcion, "100 de las 1000 filas", fixed = TRUE)
+  expect_match(fila$descripcion, "puede no estar en su tabla entera",
+               fixed = TRUE)
+  # Lo que se mide igual con cualquier compuerta se afirma, y es verdad.
+  expect_identical(.lectura_fila(llega, "espacios_sobrantes", "m")$cambio,
+                   "aparecido")
+  # El espejo: la muestra es la lectura anterior.
+  se_va <- .lectura_comparar(nueva$muestra, vieja)
+  fila <- .lectura_fila(se_va, "tipo_declarado_distinto", "m")
+  expect_equal(nrow(fila), 1L)
+  expect_identical(fila$cambio, "no_comparable")
+  expect_identical(as.character(fila$severidad), "sospechoso")
+  expect_match(fila$descripcion, "la lectura anterior ley", fixed = TRUE)
+  expect_identical(.lectura_fila(se_va, "espacios_sobrantes", "m")$cambio,
+                   "resuelto")
+  # Ningun hallazgo de la columna que la compuerta condiciona sale afirmado.
+  for (r in list(llega, se_va)) {
+    r <- as.data.frame(r)
+    afirmados <- r[r$aspecto == "hallazgo" & r$columna %in% "m" &
+                     r$cambio %in% c("resuelto", "aparecido"), , drop = FALSE]
+    tipos <- c(afirmados$valor_anterior, afirmados$valor_actual)
+    expect_true(all(tipos[!is.na(tipos)] %in%
+                      lupa:::.TIPOS_HALLAZGO_SIN_COMPUERTA_DERIVA))
+  }
 })

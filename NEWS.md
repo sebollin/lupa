@@ -759,7 +759,9 @@
     con su estado (`candidato` o `confirmado`), salen de la muestra y
     condicionan qué diagnósticos corren y cómo se leen las fechas. Si no son
     los mismos en los dos perfiles, lo que condicionan no se afirma aunque se
-    calcule sobre la columna entera: los hallazgos de esa columna —los que
+    calcule sobre la columna entera, ni aunque la otra lectura cubra su tabla
+    —un hallazgo que nace de lo que decidió una muestra puede no estar en su
+    tabla entera—: los hallazgos de esa columna —los que
     están en un solo perfil, y el cambio de severidad o de cuenta de los que
     están en los dos—, su rango, el alcance del resumen, la deriva, la
     proporción de faltantes y el propio cambio de tipo. Una columna de texto

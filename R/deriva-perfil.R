@@ -2855,19 +2855,29 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 
 # La regla unica para un hallazgo que esta en un perfil y no en el otro. Lo que
 # una lectura vio existe en su tabla; lo que no vio, no se sabe, y una muestra
-# nunca prueba una ausencia. Que el hallazgo falte en la otra lectura dice que
-# se resolvio, o que antes no estaba, solo si esa lectura cubrio las filas
-# sobre las que se calcula su diagnostico:
+# nunca prueba una ausencia.
+# Primero se mira la compuerta de la columna (`.compuertas_deriva()`). Si lo
+# que el perfil decide sobre la muestra para esa columna no es lo mismo en los
+# dos lados, lo que esa decision condiciona no se afirma, lea lo que lea la
+# otra lectura:
+# * si muestreo el lado que no trae el hallazgo, que su diagnostico lea la
+#   columna entera no dice que haya corrido igual en esa lectura;
+# * si muestreo el lado que lo trae, el hallazgo nace de lo que decidio su
+#   muestra y puede no estar en su tabla entera, y que la otra lectura cubra
+#   la suya no lo prueba. Medido: con el 79 % de una columna de texto en
+#   numeros, la muestra infiere `doble` y trae `tipo_declarado_distinto` y
+#   `patron_raro`, que la tabla entera -`texto`- no tiene; contra una lectura
+#   entera salian `aparecido`, y al reves, `resuelto`.
+# Salvo que el diagnostico se calcule igual con cualquier compuerta
+# (`.TIPOS_HALLAZGO_SIN_COMPUERTA_DERIVA`).
+# Con la misma compuerta, que el hallazgo falte en la otra lectura dice que se
+# resolvio, o que antes no estaba, solo si esa lectura cubrio las filas sobre
+# las que se calcula su diagnostico:
 # 1. cubre su tabla; o
 # 2. el diagnostico se calcula sobre la columna entera aunque el perfil
 #    muestree: su tipo esta en `.TIPOS_HALLAZGO_COLUMNA_ENTERA_DERIVA`, o en el
 #    perfil que trae el hallazgo evaluo mas filas o valores que filas tiene su
-#    muestra. Y ademas la compuerta de su columna es la misma en los dos lados
-#    (`.compuertas_deriva()`): si lo que el perfil decide sobre la muestra
-#    para esa columna no es lo mismo, que el diagnostico lea la columna entera
-#    no dice que haya corrido igual en la otra lectura. Salvo que el
-#    diagnostico se calcule igual con cualquier compuerta
-#    (`.TIPOS_HALLAZGO_SIN_COMPUERTA_DERIVA`).
+#    muestra.
 # No hay atajo por probabilidad: que una muestra grande no traiga ninguna fila
 # afectada prueba que la otra tabla no tiene el hallazgo en esa proporcion, no
 # que no lo tenga. Medido: un valor fuera de dominio que pasaba de 40 de 1.000
@@ -2882,25 +2892,39 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
                                           compuerta_distinta = FALSE) {
   afirma <- list(afirma = TRUE, motivo = NA_character_)
   if (is.null(lectura_con) || is.null(lectura_sin)) return(afirma)
-  if (isTRUE(lectura_sin$cubre)) return(afirma)
-  leyo <- paste0(
-    "la lectura ", nombre_sin, " ley\u00f3 ",
-    .texto_numero_deriva(lectura_sin$filas), " de las ",
-    .texto_numero_deriva(lectura_sin$total), " filas de su tabla"
-  )
+  leyo <- function(lectura, nombre) {
+    paste0(
+      "la lectura ", nombre, " ley\u00f3 ",
+      .texto_numero_deriva(lectura$filas), " de las ",
+      .texto_numero_deriva(lectura$total), " filas de su tabla"
+    )
+  }
   tipo <- as.character(hallazgo[["tipo_hallazgo"]])
   tipo <- if (length(tipo) == 1L && !is.na(tipo)) tipo else ""
-  # La compuerta solo frena lo que habilita o condiciona: un diagnostico que
-  # se midio igual con cualquier compuerta sigue la regla de siempre.
+  # La compuerta, primero, y solo frena lo que habilita o condiciona: un
+  # diagnostico que se midio igual con cualquier compuerta sigue la regla de
+  # abajo. La compuerta sale de una muestra solo si algun lado muestreo.
+  sin_cubre <- isTRUE(lectura_sin$cubre)
   if (isTRUE(compuerta_distinta) &&
-      !tipo %in% .TIPOS_HALLAZGO_SIN_COMPUERTA_DERIVA) {
+      !tipo %in% .TIPOS_HALLAZGO_SIN_COMPUERTA_DERIVA &&
+      !(sin_cubre && isTRUE(lectura_con$cubre))) {
+    nombre_con <- if (identical(nombre_sin, "anterior")) "nueva" else "anterior"
     return(list(afirma = FALSE, motivo = paste0(
-      leyo, " y lo que el perfil decide sobre la muestra para esta columna",
+      if (sin_cubre) leyo(lectura_con, nombre_con) else {
+        leyo(lectura_sin, nombre_sin)
+      },
+      " y lo que el perfil decide sobre la muestra para esta columna",
       " -el tipo inferido, los formatos de fecha y su estado-, que condiciona",
-      " este diagn\u00f3stico, no es lo mismo en los dos perfiles: lo que una",
-      " muestra no ley\u00f3 no se sabe"
+      " este diagn\u00f3stico, no es lo mismo en los dos perfiles: ",
+      if (sin_cubre) {
+        paste0(
+          "un hallazgo que nace de lo que decidi\u00f3 una muestra puede",
+          " no estar en su tabla entera"
+        )
+      } else "lo que una muestra no ley\u00f3 no se sabe"
     )))
   }
+  if (sin_cubre) return(afirma)
   if (tipo %in% .TIPOS_HALLAZGO_COLUMNA_ENTERA_DERIVA) {
     return(afirma)
   }
@@ -2915,7 +2939,8 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
     return(afirma)
   }
   list(afirma = FALSE, motivo = paste0(
-    leyo, " y este diagn\u00f3stico no est\u00e1 entre los que se calculan",
+    leyo(lectura_sin, nombre_sin),
+    " y este diagn\u00f3stico no est\u00e1 entre los que se calculan",
     " sobre la columna entera: lo que una muestra no ley\u00f3 no se sabe"
   ))
 }
@@ -3040,7 +3065,9 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' Todo queda publicado (`columnas$tipo_inferido` y `formatos_fecha`). Si
 #' alguna lectura muestreó y esas decisiones no son las mismas en los dos
 #' perfiles, lo que condicionan no se afirma aunque su diagnóstico lea la
-#' columna entera: los hallazgos de esa columna que están en un solo perfil
+#' columna entera, ni aunque la otra lectura cubra su tabla —un hallazgo que
+#' nace de lo que decidió una muestra puede no estar en su tabla entera—: los
+#' hallazgos de esa columna que están en un solo perfil
 #' —atípicos, centinelas, fechas imposibles, faltantes disfrazados y todo tipo
 #' de hallazgo que no se midió igual con cualquiera de ellas—, el cambio de
 #' severidad o de cuenta de los que están en los dos, su rango, el alcance del
@@ -3603,11 +3630,13 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
             "uno ley\u00f3 una muestra de su tabla (otra `muestra`, otro",
             "`max_celdas_muestra`, otra cantidad de columnas, o una tabla que",
             "cruz\u00f3 el tope). Lo que un perfil en memoria calcula sobre la",
-            "muestra -los patrones, el tipo inferido de una columna de texto",
-            "y lo que ese tipo habilita- y un hallazgo que est\u00e1 en un solo",
-            "perfil se afirman s\u00f3lo donde la otra lectura cubri\u00f3 las filas",
-            "sobre las que se calculan; si no, salen `no_comparable` con sus",
-            "dos valores. Lo dem\u00e1s sale de la columna entera y se compara."
+            "muestra -los patrones, el tipo inferido de una columna de texto-",
+            "y un hallazgo que est\u00e1 en un solo perfil se afirman s\u00f3lo",
+            "donde la otra lectura cubri\u00f3 las filas sobre las que se",
+            "calculan; y lo que ese tipo y los formatos de fecha condicionan,",
+            "s\u00f3lo si son los mismos en los dos perfiles. Si no, salen",
+            "`no_comparable` con sus dos valores. Lo dem\u00e1s sale de la columna",
+            "entera y se compara."
           )
         } else paste(
           "Al menos uno de los perfiles DBI fue calculado sobre una muestra;",

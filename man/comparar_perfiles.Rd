@@ -115,7 +115,9 @@ ninguna fecha inequívoca deja en \code{candidato} el formato que otra confirma�
 Todo queda publicado (\code{columnas$tipo_inferido} y \code{formatos_fecha}). Si
 alguna lectura muestreó y esas decisiones no son las mismas en los dos
 perfiles, lo que condicionan no se afirma aunque su diagnóstico lea la
-columna entera: los hallazgos de esa columna que están en un solo perfil
+columna entera, ni aunque la otra lectura cubra su tabla —un hallazgo que
+nace de lo que decidió una muestra puede no estar en su tabla entera—: los
+hallazgos de esa columna que están en un solo perfil
 —atípicos, centinelas, fechas imposibles, faltantes disfrazados y todo tipo
 de hallazgo que no se midió igual con cualquiera de ellas—, el cambio de
 severidad o de cuenta de los que están en los dos, su rango, el alcance del
