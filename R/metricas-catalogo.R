@@ -353,7 +353,7 @@
   filas <- which(!is.na(x))
   valores <- x[filas]
   vigente <- if (!is.null(config$expresion_regular)) {
-    grepl(config$expresion_regular, as.character(valores), perl = TRUE)
+    grepl(config$expresion_regular, .texto_para_regla(valores), perl = TRUE)
   } else {
     .resultado_validador(
       config$validador(valores), length(valores),

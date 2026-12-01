@@ -2806,6 +2806,33 @@ match <- function(x, table, nomatch = NA_integer_, incomparables = NULL) {
   )
 }
 
+# El texto con que una regla de texto (una expresion regular) ve los valores de
+# una columna que no es de texto. Un doble que vale un entero se escribe con sus
+# digitos, sin notacion cientifica -`as.character(3e9)` es `"3e+09"`, y
+# `^[0-9]+$` fallaba sobre un entero-, con `sprintf("%.0f")`, que no mira
+# ninguna opcion de R: ni `scipen` ni `digits` ni `OutDec`. El cero con signo se
+# escribe `0`. Un doble que no es entero, o de 2^63 o mas, se escribe con
+# `as.character()` con las opciones fijadas en su valor por omision: bajo
+# `scipen = -5` daba `"2.5e+00"` y bajo `OutDec = ","` daba `"2,5"`. Un entero
+# ancho (`integer64`) ya se escribe con todos sus digitos. Memoria y motor leen
+# por esta misma funcion, asi que escriben lo mismo.
+.texto_para_regla <- function(x) {
+  if (!is.double(x) ||
+      inherits(x, c("integer64", "Date", "POSIXt", "difftime"))) {
+    return(as.character(x))
+  }
+  previas <- options(scipen = 0L, OutDec = ".", digits = 15L)
+  on.exit(options(previas), add = TRUE)
+  salida <- as.character(x)
+  entero <- !is.na(x) & is.finite(x) & x == trunc(x) & abs(x) < 2^63
+  if (any(entero)) {
+    v <- x[entero]
+    v[v == 0] <- 0
+    salida[entero] <- sprintf("%.0f", v)
+  }
+  salida
+}
+
 #' Preparar una columna para las etapas de texto
 #'
 #' Separa dos usos que no son el mismo:

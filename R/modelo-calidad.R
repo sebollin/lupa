@@ -1308,7 +1308,7 @@ modelo <- function(..., marco = NULL) {
   valores <- x[!is.na(x)]
   if (!is.null(config$expresion_regular)) {
     resultado <- grepl(
-      config$expresion_regular, as.character(valores), perl = TRUE
+      config$expresion_regular, .texto_para_regla(valores), perl = TRUE
     )
   } else {
     resultado <- .resultado_validador(

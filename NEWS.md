@@ -548,6 +548,13 @@
 
 ## Medir la calidad
 
+- `Formato` y `DesactualizacionPorFormato` con `expresion_regular` ven un doble
+  que vale un entero con sus dígitos: `3e9` se evalúa como `3000000000` y no como
+  `3e+09`, así que `^[0-9]+$` lo acepta, en memoria y en el motor (`medir_dbi()`
+  con una columna de SQLite que se lee como doble). La escritura no depende de
+  `scipen`, `digits` ni `OutDec`; un doble no entero también se escribe igual
+  bajo cualquier opción (`2.5`, no `2,5` ni `2.5e+00`).
+
 - **Cambia una cifra publicada.** En la pertenencia por valor —los dominios de
   `ValoresPosiblesPorExtension` y de `Formato` con diccionario, y los
   `valores_nulos` de `NoNulo`— `TRUE` es `1` y `FALSE` es `0` entre un lógico y
