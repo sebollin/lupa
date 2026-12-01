@@ -2239,8 +2239,18 @@
 # lo que en esta regla no cambia nada, porque R los recorta igual. Por eso no
 # reemplaza a `.sql_texto_igualdad_bytes_dbi()`, que usan los duplicados, los
 # referenciales y los dominios, donde `'a'` y `'a '` son valores distintos.
-.sql_texto_binario_dbi <- function(expr, motor) {
-  .sql_texto_binario_faltantes_dbi(expr, motor)
+.sql_texto_binario_dbi <- function(expr, motor, tipo = NULL) {
+  .sql_texto_binario_faltantes_dbi(expr, motor, tipo = tipo)
+}
+
+.tipo_texto_medicion_dbi <- function(esq, columna) {
+  tipo <- if (!is.null(esq$tipos_base)) esq$tipos_base[[columna]] else NULL
+  valido <- length(tipo) == 1L && !is.na(tipo) &&
+    nzchar(trimws(as.character(tipo)))
+  if (!valido && !is.null(esq$tipos)) tipo <- esq$tipos[[columna]]
+  valido <- length(tipo) == 1L && !is.na(tipo) &&
+    nzchar(trimws(as.character(tipo)))
+  if (!valido) NA_character_ else as.character(tipo)
 }
 
 .citar_texto_centinela_dbi <- function(conexion, motor, texto) {
@@ -2249,8 +2259,10 @@
 }
 
 .sql_crudos_no_nulos_medicion_dbi <- function(esq, columna_sql, universo_sql,
-                                              motor, cota) {
-  binaria <- .sql_texto_binario_dbi(columna_sql, motor)
+                                              motor, cota, tipo = NULL) {
+  binaria <- .sql_texto_binario_dbi(
+    columna_sql, motor, tipo = tipo
+  )
   alias_raw <- "lupa_m_raw"
   base <- paste0(
     "SELECT ", binaria, " AS ", alias_raw, " FROM ", esq$sql,
@@ -2267,9 +2279,9 @@
 
 .crudos_no_nulos_medicion_dbi <- function(conexion, esq, columna_sql,
                                           universo_sql, motor, cota,
-                                          contador = NULL) {
+                                          contador = NULL, tipo = NULL) {
   sql <- .sql_crudos_no_nulos_medicion_dbi(
-    esq, columna_sql, universo_sql, motor, cota
+    esq, columna_sql, universo_sql, motor, cota, tipo = tipo
   )
   if (!is.null(contador) && contador$n >= contador$tope) {
     return(list(
@@ -2309,9 +2321,10 @@
 
 .crudos_objetivo_medicion_dbi <- function(conexion, esq, columna_sql,
                                           universo_sql, motor, objetivos,
-                                          cota, contador = NULL) {
+                                          cota, contador = NULL, tipo = NULL) {
   crudos <- .crudos_no_nulos_medicion_dbi(
-    conexion, esq, columna_sql, universo_sql, motor, cota, contador
+    conexion, esq, columna_sql, universo_sql, motor, cota, contador,
+    tipo = tipo
   )
   if (!isTRUE(crudos$ok)) return(crudos)
   # La misma lectura que `medir()` hace de la celda antes de compararla.
@@ -2486,6 +2499,7 @@
         esq, spec$columna, motor, requiere_valor = FALSE
       )
       x <- col(spec$columna)
+      tipo_texto <- .tipo_texto_medicion_dbi(esq, spec$columna)
       clase <- esq$clases[[spec$columna]]
       aplicable <- ""
       g_apl <- character()
@@ -2527,12 +2541,14 @@
           }
           if (length(objetivos) && !isTRUE(leer_datos)) {
             crudos_anunciados <- .sql_crudos_no_nulos_medicion_dbi(
-              esq, x, universo, motor, .COTA_CARDINALIDAD_AUSENCIA_DBI
+              esq, x, universo, motor, .COTA_CARDINALIDAD_AUSENCIA_DBI,
+              tipo = tipo_texto
             )
           } else if (length(objetivos)) {
             crudos <- .crudos_objetivo_medicion_dbi(
               conexion, esq, x, universo, motor, objetivos,
-              .COTA_CARDINALIDAD_AUSENCIA_DBI, contador
+              .COTA_CARDINALIDAD_AUSENCIA_DBI, contador,
+              tipo = tipo_texto
             )
             if (!isTRUE(crudos$ok)) .no_traducible_dbi(crudos$motivo)
             crudos <- unique(crudos$valores[!is.na(crudos$valores)])
@@ -2542,7 +2558,9 @@
             # cumplir y NoNulo daba 0 donde `medir()` contaba todas.
             if (length(crudos)) {
               centinela <- paste0(
-                "(", .sql_texto_binario_dbi(x, motor), " IN (",
+                "(", .sql_texto_binario_dbi(
+                  x, motor, tipo = tipo_texto
+                ), " IN (",
                 paste(vapply(
                   crudos,
                   function(o) .citar_texto_centinela_dbi(conexion, motor, o),

@@ -15882,6 +15882,7 @@
     columnas_double_originales = character(),
     columnas_not_null_skip = character(),
     columnas_not_null_texto = character(),
+    tipos_motor = NULL,
     contador_estabilidad = NULL,
     columnas_medibles = NULL, agregados_extra = NULL) {
   fallas_lote_inicio <- if (is.null(presupuesto)) 0L else {
@@ -16229,11 +16230,13 @@
         .contar_no_nulos_sql_dbi(columna, senas), " AS ", aliases$validos
       ),
       if (!is.null(aliases$blancos)) {
-        norm_b <- .normalizador_texto_faltantes_dbi(conexion, nombres_sql[[campo]])
+        tipo_b <- .atributo_columna_dbi(tipos_motor, campo, i) %||%
+          NA_character_
+        binaria_b <- .sql_texto_binario_faltantes_dbi(
+          nombres_sql[[campo]], .motor_faltantes_dbi(senas), tipo = tipo_b
+        )
+        norm_b <- .normalizador_texto_faltantes_dbi(conexion, binaria_b)
         if (!is.null(norm_b)) {
-          norm_b <- .sql_texto_binario_faltantes_dbi(
-            norm_b, .motor_faltantes_dbi(senas)
-          )
           paste0(
             .conteo_sql_dbi(
               .suma_condicion_faltantes_dbi(
@@ -17183,6 +17186,7 @@
                                         columnas_double_originales = character(),
                                         columnas_not_null_skip = character(),
                                         columnas_not_null_texto = character(),
+                                        tipos_motor = NULL,
                                         contador_estabilidad = NULL,
                                         columnas_medibles = NULL,
                                         agregados_extra = NULL) {
@@ -17383,6 +17387,7 @@
         columnas_double_originales = dobles_originales,
         columnas_not_null_skip = columnas_not_null_skip,
         columnas_not_null_texto = columnas_not_null_texto,
+        tipos_motor = tipos_motor,
         contador_estabilidad = if (identical(numero, 1L)) contador_estabilidad else NULL,
         columnas_medibles = columnas_medibles,
         agregados_extra = agregados_extra
@@ -17585,6 +17590,7 @@
             infinitos_como_numeric = infinitos_como_numeric,
             centros_desvio = centros[columnas_desvio],
             tipos_declarados = tipos_por_nombre,
+            tipos_motor = tipos_motor,
             columnas_nan = columnas_nan,
             columnas_sql_originales = nombres_sql_originales,
             columnas_double_originales = dobles_originales,
@@ -20552,6 +20558,7 @@
     tabla_total_sql = tabla_total_sql, conteo_inicial = conteo,
     columnas_distintos = columnas_distintos_resumen,
     tipos_declarados = tipos_declarados_consolidados,
+    tipos_motor = tipos_motor,
     columnas_float8_numeric = columnas_float8_numeric,
     infinitos_como_numeric = infinitos_como_numeric,
     universo = universo, columnas_nan = columnas_nan,

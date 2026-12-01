@@ -2,6 +2,12 @@
 
 ## Perfilado
 
+- `perfilar_dbi()` y `medir_dbi()` comparan los faltantes disfrazados y los
+  blancos de columnas `NOT NULL` con la misma regla binaria que `perfilar()`.
+  El tipo declarado del motor decide las conversiones necesarias antes de
+  comparar, por lo que tipos como `ENUM`, `name` y `sql_variant` no confunden
+  cadenas distintas ni dependen de la colación de la base.
+
 - Las cuentas de faltantes disfrazados en columnas numéricas de `perfilar_dbi()`
   usan los mismos estadísticos y umbrales que `perfilar()`. Así los centinelas
   repetidos no se pierden cuando la tabla se consulta en SQLite o DuckDB.

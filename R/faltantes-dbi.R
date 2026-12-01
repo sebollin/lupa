@@ -330,25 +330,40 @@
 }
 
 .sql_texto_binario_faltantes_dbi <- function(expr, motor, tipo = NULL) {
-  si_tipo_texto <- is.null(tipo) ||
-    (length(tipo) == 1L && !is.na(tipo) && grepl(
-      "char|text|clob|string|varchar", .minusculas_ascii(as.character(tipo)),
-      useBytes = TRUE
-    ))
-  if (!si_tipo_texto) return(expr)
-  if (motor %in% c("sqlite", "duckdb") && si_tipo_texto) {
+  tipo_valido <- length(tipo) == 1L && !is.na(tipo) &&
+    nzchar(trimws(as.character(tipo)))
+  tipo_texto_directo <- tipo_valido && grepl(
+    "char|text|clob|string|varchar",
+    .minusculas_ascii(trimws(as.character(tipo))), useBytes = TRUE
+  ) && !grepl(
+    "binary|blob|bytea|raw|date|time|timestamp",
+    .minusculas_ascii(trimws(as.character(tipo))), useBytes = TRUE
+  )
+  if (motor %in% c("sqlite", "duckdb")) {
     return(.sql_texto_igualdad_bytes_dbi(expr, motor))
   }
+  expr_texto <- switch(
+    motor,
+    postgresql = if (tipo_texto_directo) expr else {
+      paste0("CAST(", expr, " AS TEXT)")
+    },
+    sqlserver = if (tipo_texto_directo) expr else {
+      paste0("CAST(", expr, " AS NVARCHAR(MAX))")
+    },
+    expr
+  )
   switch(
     motor,
-    postgresql = paste0("(", expr, " COLLATE \"C\")"),
+    postgresql = paste0("(", expr_texto, " COLLATE \"C\")"),
     mysql = paste0(
       "(CONVERT(", expr, " USING utf8mb4) COLLATE utf8mb4_bin)"
     ),
     mariadb = paste0(
       "(CONVERT(", expr, " USING utf8mb4) COLLATE utf8mb4_bin)"
     ),
-    sqlserver = paste0("(", expr, " COLLATE Latin1_General_100_BIN2)"),
+    sqlserver = paste0(
+      "(", expr_texto, " COLLATE Latin1_General_100_BIN2)"
+    ),
     expr
   )
 }
