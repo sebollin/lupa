@@ -853,8 +853,13 @@
   permite confirmar la marca: sus hallazgos se comparan con la severidad que
   les dio `perfilar()` en cada entrega, como los de cualquier columna, y la
   descripción de la fila lo dice; que la marca aparezca o desaparezca sigue
-  saliendo `ok`. Para tener un registro con huella hay que quitar la columna de
-  la marca y volver a planificar y aplicar.
+  saliendo `ok`. `planificar_limpieza()` sigue sin proponer acciones sobre una
+  columna con nombre de marca, pero si no la puede confirmar (registro sin
+  huella, o sin registro —lo que vuelve de un CSV—) el motivo en
+  `hallazgos_sin_accion` dice que no se pudo confirmar, en vez de explicarla
+  como una marca del plan. Para tener un registro con huella hay que quitar
+  las columnas de marca (`.fila_duplicada` y `.grupo_duplicado` van juntas) y
+  volver a planificar y aplicar.
 
 - `planificar_limpieza()` vuelve a ofrecer `winsorizar_outliers` en las
   columnas con `escala_mixta`, como en 0.1.2, sin recomendarla ni aplicarla por

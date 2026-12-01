@@ -1067,6 +1067,36 @@
           "planificar de nuevo."
         ))
       }
+      # Solo la marca cuya huella coincide esta confirmada. Con un registro
+      # sin huella o sin registro -lo que vuelve de un CSV- el plan sigue sin
+      # tocar la columna, pero no puede afirmar que sea una marca: lo
+      # afirmaba, y contradecia a `comparar_perfiles()`, que la compara como
+      # dato. Medido: una columna del usuario con 25,7 % de ausentes puesta en
+      # `.grupo_duplicado` se explicaba como "una marca que agrega el propio
+      # plan". Un nombre repetido en la tabla no llega aca: su hallazgo queda
+      # en `hallazgos_sin_accion_por_columna_ambigua`, con su motivo.
+      if (!identical(estado_marca[[i]], "coincide")) {
+        salida <- paste0(
+          " El plan no propone acciones sobre columnas con nombre de marca; el ",
+          "hallazgo queda para revisar. Para volver a tener un registro con ",
+          "huella, quitar las marcas y planificar y aplicar de nuevo ",
+          "(`.fila_duplicada` y `.grupo_duplicado` se quitan juntas): se ",
+          "vuelven a marcar sobre los datos de hoy."
+        )
+        if (identical(estado_marca[[i]], "sin_huella")) {
+          return(paste0(
+            "La columna lleva el nombre de una marca de `aplicar()` y figura ",
+            "en un registro sin huella: no se pudo confirmar que sea la que ",
+            "escribi\u00f3.", salida
+          ))
+        }
+        return(paste0(
+          "La columna lleva el nombre de una marca de `aplicar()`, pero los ",
+          "datos no traen un registro de marcas que permita confirmarla (el ",
+          "atributo `marcas_limpieza` se pierde, por ejemplo, al pasar por un ",
+          "CSV): no se pudo confirmar que sea la que escribi\u00f3.", salida
+        ))
+      }
       return(paste0(
         "La columna es una marca que agrega el propio plan de limpieza, no un ",
         "dato que limpiar: el plan no propone acciones sobre ella. En ",
@@ -1952,9 +1982,11 @@
 #' por de diseño ningún hallazgo de sus columnas, y [comparar_perfiles()]
 #' compara esos hallazgos con la severidad que tienen en cada perfil.
 #' `aplicar()` no firma una marca que llegó sin huella: para tener un registro
-#' con huella hay que quitar la columna de la marca y volver a planificar y
-#' aplicar. [planificar_limpieza()] no actúa sobre ninguna columna con
-#' nombre de marca, coincida o no.
+#' con huella hay que quitar las columnas de marca —`.fila_duplicada` y
+#' `.grupo_duplicado` van juntas— y volver a planificar y aplicar.
+#' [planificar_limpieza()] no actúa sobre ninguna columna con nombre de marca,
+#' coincida o no; si no la puede confirmar —registro sin huella, o sin
+#' registro—, el motivo en `hallazgos_sin_accion` lo dice.
 #'
 #' Las alternativas para un mismo hallazgo comparten `grupo`; las acciones
 #' independientes usan `NA`. Como máximo una alternativa de cada grupo puede
@@ -2357,7 +2389,12 @@
 #' las marcas que agrega —`.fila_duplicada`, `.grupo_duplicado`,
 #' `.clave_duplicada`, `.ausente_<columna>` y `.outlier_<columna>`—: sus hallazgos quedan en
 #' `hallazgos_sin_accion` con ese motivo, porque el `NA` de `.grupo_duplicado`
-#' significa que la fila no participa de ningún grupo y no una ausencia. Una
+#' significa que la fila no participa de ningún grupo y no una ausencia.
+#' Tampoco las propone sobre una columna con uno de esos nombres que no puede
+#' confirmar como marca —los datos no traen el registro `marcas_limpieza`, que
+#' se pierde por ejemplo al pasar por un CSV, o el registro no trae huella—:
+#' el motivo dice entonces que no se pudo confirmar que sea la que escribió
+#' [aplicar()], y cómo volver a tener un registro con huella. Una
 #' acción cuya columna de marca ya existe en los datos queda `bloqueada`:
 #' un plan nuevo no vuelve a recomendar crearla. Un plan anterior que se aplica
 #' otra vez recalcula `.clave_duplicada` sobre la entrega final y reutiliza su

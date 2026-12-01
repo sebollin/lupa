@@ -117,9 +117,11 @@ confirmar las marcas: \code{\link[=perfilar]{perfilar()}} publica su estado \cod
 por de diseño ningún hallazgo de sus columnas, y \code{\link[=comparar_perfiles]{comparar_perfiles()}}
 compara esos hallazgos con la severidad que tienen en cada perfil.
 \code{aplicar()} no firma una marca que llegó sin huella: para tener un registro
-con huella hay que quitar la columna de la marca y volver a planificar y
-aplicar. \code{\link[=planificar_limpieza]{planificar_limpieza()}} no actúa sobre ninguna columna con
-nombre de marca, coincida o no.
+con huella hay que quitar las columnas de marca —\code{.fila_duplicada} y
+\code{.grupo_duplicado} van juntas— y volver a planificar y aplicar.
+\code{\link[=planificar_limpieza]{planificar_limpieza()}} no actúa sobre ninguna columna con nombre de marca,
+coincida o no; si no la puede confirmar —registro sin huella, o sin
+registro—, el motivo en \code{hallazgos_sin_accion} lo dice.
 
 Las alternativas para un mismo hallazgo comparten \code{grupo}; las acciones
 independientes usan \code{NA}. Como máximo una alternativa de cada grupo puede
@@ -521,7 +523,12 @@ Al volver a planificar sobre lo aplicado, el plan no propone acciones sobre
 las marcas que agrega —\code{.fila_duplicada}, \code{.grupo_duplicado},
 \code{.clave_duplicada}, \verb{.ausente_<columna>} y \verb{.outlier_<columna>}—: sus hallazgos quedan en
 \code{hallazgos_sin_accion} con ese motivo, porque el \code{NA} de \code{.grupo_duplicado}
-significa que la fila no participa de ningún grupo y no una ausencia. Una
+significa que la fila no participa de ningún grupo y no una ausencia.
+Tampoco las propone sobre una columna con uno de esos nombres que no puede
+confirmar como marca —los datos no traen el registro \code{marcas_limpieza}, que
+se pierde por ejemplo al pasar por un CSV, o el registro no trae huella—:
+el motivo dice entonces que no se pudo confirmar que sea la que escribió
+\code{\link[=aplicar]{aplicar()}}, y cómo volver a tener un registro con huella. Una
 acción cuya columna de marca ya existe en los datos queda \code{bloqueada}:
 un plan nuevo no vuelve a recomendar crearla. Un plan anterior que se aplica
 otra vez recalcula \code{.clave_duplicada} sobre la entrega final y reutiliza su

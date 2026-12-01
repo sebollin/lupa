@@ -2866,13 +2866,18 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' confirmar la marca, y la comparación sigue lo que diagnosticó [perfilar()]
 #' en cada entrega: los hallazgos de la columna se comparan con la severidad
 #' que tienen en su perfil, como los de cualquier columna, y la descripción de
-#' la fila dice que el registro no trae huella. Que la marca aparezca o
-#' desaparezca sigue saliendo `ok`, como cuando la marca no coincide, y la
-#' evidencia dice que no se pudo confirmar; una marca sin huella no tiene
-#' estado que comparar y no publica la fila `modificado`. Para que la
-#' comparación vuelva a reconocerla hay que rehacer la marca sobre los datos de
-#' hoy: quitar su columna y volver a planificar y aplicar la limpieza deja un
-#' registro con huella.
+#' la fila dice que el registro no trae huella. Las filas que gradúa la
+#' comparación y no el perfil —un hallazgo `resuelto`, `no_evaluado` o
+#' `no_comparable`— lo dicen también, sin atribuirle la severidad a
+#' [perfilar()]; y si el nombre de la columna se repite en la tabla, la fila
+#' dice que no se sabe de cuál de las columnas es el hallazgo. Que la marca
+#' aparezca o desaparezca sigue saliendo `ok`, como cuando la marca no
+#' coincide, y la evidencia dice que no se pudo confirmar; una marca sin
+#' huella no tiene estado que comparar y no publica la fila `modificado`. Para
+#' que la comparación vuelva a reconocerla hay que rehacer la marca sobre los
+#' datos de hoy: quitar las columnas de marca —`.fila_duplicada` y
+#' `.grupo_duplicado` van juntas— y volver a planificar y aplicar la limpieza
+#' las marca de nuevo, con huella.
 #' El atributo sobrevive a quedarse con algunas filas
 #' (`datos[filas, ]`, `head()`, ordenar), a `rbind()` y a cambiar o quitar una
 #' columna con `$<-` o `[[<-`; lo pierden la selección de columnas con `[`
@@ -3202,6 +3207,7 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   # `.comparar_estructura_deriva()`.
   bajables <- estructura$bajables
   sin_confirmar <- estructura$sin_confirmar
+  sin_atribuir <- estructura$sin_atribuir
   proteccion_a <- estructura$proteccion_a
   proteccion_b <- estructura$proteccion_b
   politica_proteccion_cambiada <- estructura$politica_proteccion_cambiada
@@ -3269,7 +3275,7 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   .comparar_final_deriva(
     anterior, actual, mapa_a, mapa_b, capa_tabla, muestra_no_comparable,
     marcas_a, marcas_b, campos_protegidos, cambios, bajables = bajables,
-    sin_confirmar = sin_confirmar
+    sin_confirmar = sin_confirmar, sin_atribuir = sin_atribuir
   )
 }
 
@@ -3398,14 +3404,16 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     c(repetidas(anterior, mapa_a), repetidas(actual, mapa_b))
   )
   # Las columnas que alguna entrega trae como marca sin huella. Con un nombre
-  # repetido no se sabe de cual de las homonimas es el hallazgo: no se dice.
-  sin_confirmar <- setdiff(
-    unique(originales[
-      (en_a & estado_en(estados_a, mapa_a) %in% "sin_huella") |
-        (en_b & estado_en(estados_b, mapa_b) %in% "sin_huella")
-    ]),
-    c(repetidas(anterior, mapa_a), repetidas(actual, mapa_b))
-  )
+  # repetido no se sabe de cual de las homonimas es el hallazgo, y la fila dice
+  # eso (`sin_atribuir`): callarlo dejaba una alarma sobre el nombre de una
+  # marca sin ninguna razon.
+  sin_huella_alguna <- unique(originales[
+    (en_a & estado_en(estados_a, mapa_a) %in% "sin_huella") |
+      (en_b & estado_en(estados_b, mapa_b) %in% "sin_huella")
+  ])
+  nombres_repetidos <- c(repetidas(anterior, mapa_a), repetidas(actual, mapa_b))
+  sin_confirmar <- setdiff(sin_huella_alguna, nombres_repetidos)
+  sin_atribuir <- intersect(sin_huella_alguna, nombres_repetidos)
   evidencia_marca <- paste(
     "Es una marca del plan de limpieza: la agrega `aplicar()` y no es una",
     "columna de la entrega. No se comparan sus m\u00e9tricas."
@@ -3518,6 +3526,7 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     marcas_b = marcas_b,
     bajables = bajables,
     sin_confirmar = sin_confirmar,
+    sin_atribuir = sin_atribuir,
     proteccion_a = proteccion_a,
     proteccion_b = proteccion_b,
     politica_proteccion_cambiada = politica_proteccion_cambiada,
@@ -5188,7 +5197,7 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
 .comparar_final_deriva <- function(
     anterior, actual, mapa_a, mapa_b, capa_tabla, muestra_no_comparable,
     marcas_a, marcas_b, campos_protegidos, cambios, bajables = NULL,
-    sin_confirmar = NULL) {
+    sin_confirmar = NULL, sin_atribuir = NULL) {
   # Un hallazgo sobre una marca del plan no describe los datos: el `NA` de
   # `.grupo_duplicado` es "la fila no esta en ningun grupo", y despues de
   # `aplicar()` la deriva publicaba sus "faltantes" como hallazgo aparecido con
@@ -5221,21 +5230,55 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   }
   # La fila de una marca sin huella conserva la severidad que le dio el perfil
   # de su entrega, y lo dice: sin la razon, quien limpio con una version
-  # anterior ve una alarma sobre su marca y no sabe de donde sale.
-  if (length(sin_confirmar) && length(cambios)) {
+  # anterior ve una alarma sobre su marca y no sabe de donde sale. La razon
+  # depende de donde sale la severidad de la fila:
+  # - un hallazgo `aparecido` y un cambio de severidad (`agravado`, `atenuado`)
+  #   llevan la que el perfil de la entrega actual le dio al hallazgo;
+  # - las demas filas (`resuelto`, `no_evaluado`, `no_comparable`,
+  #   `modificado`) las gradua la comparacion: decir que "se compara como lo
+  #   publico perfilar()" mandaba a buscar en el perfil nuevo un hallazgo que
+  #   no esta. Medido: una marca de texto pasada a numero publicaba
+  #   `no_evaluado` `sospechoso` con esa frase, y el perfil no decia nada de
+  #   la columna.
+  # - con el nombre repetido en la tabla no se sabe de cual columna es.
+  if ((length(sin_confirmar) || length(sin_atribuir)) && length(cambios)) {
     claves_sin_confirmar <- .nombres_para_operar(as.character(sin_confirmar))
+    claves_sin_atribuir <- .nombres_para_operar(as.character(sin_atribuir))
+    sin_huella <- paste(
+      "La columna figura como marca de `aplicar()` en un registro sin huella,",
+      "que no permite confirmarla:"
+    )
+    razon_perfil <- paste(
+      sin_huella, "el hallazgo se compara como lo public\u00f3 `perfilar()`,",
+      "igual que el de cualquier columna."
+    )
+    razon_comparacion <- paste(
+      sin_huella, "la fila se compara como la de cualquier columna, y su",
+      "severidad es la que le da la comparaci\u00f3n, no una que publique",
+      "`perfilar()`."
+    )
+    razon_repetida <- paste(
+      "La columna figura como marca de `aplicar()` en un registro sin huella",
+      "y su nombre se repite en la tabla: un hallazgo solo trae el nombre,",
+      "as\u00ed que no se sabe de cu\u00e1l de las columnas es. Se compara como",
+      "el de cualquier columna."
+    )
     cambios <- lapply(cambios, function(x) {
-      if (x$aspecto[[1L]] %in% c("hallazgo", "severidad_hallazgo") &&
-          !is.na(x$columna[[1L]]) &&
-          .nombres_para_operar(as.character(x$columna[[1L]])) %in%
-            claves_sin_confirmar) {
-        x$descripcion <- paste(
-          x$descripcion, "La columna figura como marca de `aplicar()` en un",
-          "registro sin huella, que no permite confirmarla: el hallazgo se",
-          "compara como lo public\u00f3 `perfilar()`, igual que el de cualquier",
-          "columna."
-        )
+      aspecto <- as.character(x$aspecto[[1L]])
+      if (!aspecto %in% c("hallazgo", "severidad_hallazgo") ||
+          is.na(x$columna[[1L]])) {
+        return(x)
       }
+      clave <- .nombres_para_operar(as.character(x$columna[[1L]]))
+      cambio <- as.character(x$cambio[[1L]])
+      del_perfil <- (aspecto == "hallazgo" && cambio == "aparecido") ||
+        (aspecto == "severidad_hallazgo" && cambio %in% c("agravado", "atenuado"))
+      razon <- if (clave %in% claves_sin_atribuir) {
+        razon_repetida
+      } else if (clave %in% claves_sin_confirmar) {
+        if (del_perfil) razon_perfil else razon_comparacion
+      } else NULL
+      if (!is.null(razon)) x$descripcion <- paste(x$descripcion, razon)
       x
     })
   }

@@ -12,6 +12,12 @@ testthat::skip_on_cran()
 .PMSH_MARCAS <- c(".fila_duplicada", ".grupo_duplicado", ".ausente_x")
 .PMSH_ES_MARCA <- "La columna es una marca que agrega el plan"
 .PMSH_SIN_HUELLA <- "registro sin huella"
+# Las tres razones que puede llevar la fila de una marca sin huella: la
+# severidad es la que publico perfilar(), la pone la comparacion, o el nombre
+# se repite y no se sabe de cual columna es el hallazgo.
+.PMSH_DEL_PERFIL <- "el hallazgo se compara como lo public"
+.PMSH_DE_LA_COMPARACION <- "no una que publique"
+.PMSH_REPETIDA <- "su nombre se repite en la tabla"
 
 .pmsh_perfil <- function(d, fecha = .pmsh_a, ...) {
   suppressWarnings(suppressMessages(perfilar(d, fecha = fecha, ...)))
@@ -321,4 +327,98 @@ test_that("quitar las marcas y volver a marcar deja un registro con huella", {
   expect_true(all(as.character(filas$severidad) == "ok"))
   expect_false(any(.pmsh_dice(filas$descripcion, .PMSH_SIN_HUELLA)))
   expect_false(any(.pmsh_dice(filas$evidencia, .PMSH_SIN_HUELLA)))
+})
+
+test_that("la fila que gradua la comparacion no le atribuye su severidad a perfilar()", {
+  # Una columna de texto registrada como marca sin huella, con un hallazgo que
+  # solo se evalua sobre texto; en la entrega siguiente es un numero.
+  texto <- data.frame(
+    v = c(rep("1200%", 8L), "1201%", rep("3400%", 8L), "3401%", "10%", "20%"),
+    id = seq_len(20L), stringsAsFactors = FALSE
+  )
+  names(texto)[[1L]] <- ".grupo_duplicado"
+  attr(texto, "marcas_limpieza") <- data.frame(
+    marca = ".grupo_duplicado", columna = NA_character_, stringsAsFactors = FALSE
+  )
+  numero <- texto
+  numero$.grupo_duplicado <- as.numeric(sub("%", "", numero$.grupo_duplicado,
+                                            fixed = TRUE))
+  antes <- .pmsh_perfil(texto, analizar_dependencias = FALSE,
+                        casi_duplicados_vocabulario = TRUE)
+  despues <- .pmsh_perfil(numero, .pmsh_b, analizar_dependencias = FALSE,
+                          casi_duplicados_vocabulario = TRUE)
+  expect_identical(unname(.pmsh_estados(despues)), "sin_huella")
+  # La entrega actual no publica nada sobre la columna.
+  expect_false(any(as.character(despues$hallazgos$columna) %in% ".grupo_duplicado"))
+  filas <- .pmsh_hallazgos(.pmsh_comparar(antes, despues), ".grupo_duplicado")
+  expect_true(all(c("no_evaluado", "resuelto") %in% as.character(filas$cambio)))
+  expect_true(any(as.character(filas$severidad) != "ok"))
+  expect_true(all(.pmsh_dice(filas$descripcion, .PMSH_SIN_HUELLA)))
+  expect_true(all(.pmsh_dice(filas$descripcion, .PMSH_DE_LA_COMPARACION)))
+  expect_false(any(.pmsh_dice(filas$descripcion, .PMSH_DEL_PERFIL)))
+})
+
+test_that("la razon nombra a perfilar() solo en las filas que perfilar() publica", {
+  d0 <- .pmsh_datos()
+  limpio <- .pmsh_limpiar(d0)
+  usuario <- limpio
+  usuario$.grupo_duplicado <- ifelse(usuario$g == "a", NA_integer_, 1L)
+  usuario <- .pmsh_sin_huella(usuario)
+  pares <- list(
+    list(.pmsh_perfil(d0), .pmsh_perfil(.pmsh_sin_huella(limpio), .pmsh_b)),
+    list(.pmsh_perfil(limpio), .pmsh_perfil(usuario, .pmsh_b)),
+    list(.pmsh_perfil(usuario), .pmsh_perfil(limpio, .pmsh_b)),
+    list(.pmsh_perfil(usuario), .pmsh_perfil(.pmsh_sin_huella(limpio), .pmsh_b))
+  )
+  vistas <- character()
+  for (par in pares) {
+    filas <- .pmsh_hallazgos(.pmsh_comparar(par[[1L]], par[[2L]]), .PMSH_MARCAS)
+    expect_true(nrow(filas) > 0L)
+    expect_true(all(.pmsh_dice(filas$descripcion, .PMSH_SIN_HUELLA)))
+    del_perfil <- .pmsh_dice(filas$descripcion, .PMSH_DEL_PERFIL)
+    # Una de las dos razones, nunca las dos ni ninguna.
+    expect_identical(.pmsh_dice(filas$descripcion, .PMSH_DE_LA_COMPARACION),
+                     !del_perfil)
+    # Donde la razon nombra a perfilar(), la entrega actual publica ese
+    # hallazgo con esa severidad.
+    publicada <- .pmsh_publicada(filas, par[[2L]])
+    expect_false(anyNA(publicada[del_perfil]))
+    expect_identical(as.character(filas$severidad)[del_perfil],
+                     publicada[del_perfil])
+    # Y donde no la nombra, no lo publica.
+    expect_true(all(is.na(publicada[!del_perfil])))
+    vistas <- c(vistas, paste(filas$aspecto, filas$cambio))
+  }
+  # Los pares recorren las dos clases de fila.
+  expect_true(all(c("hallazgo aparecido", "severidad_hallazgo agravado",
+                    "severidad_hallazgo atenuado", "hallazgo resuelto") %in%
+                    vistas))
+})
+
+test_that("con el nombre de la marca repetido la fila dice que no se sabe de cual columna es", {
+  limpio <- .pmsh_limpiar(.pmsh_datos())
+  antes <- .pmsh_perfil(limpio)
+  # Una copia del usuario con el nombre de la marca, puesta antes de la marca.
+  copia <- data.frame(usuario = ifelse(limpio$g == "a", NA_integer_, 2L))
+  doble <- cbind(copia, limpio)
+  names(doble)[[1L]] <- ".grupo_duplicado"
+  attr(doble, "marcas_limpieza") <- attr(.pmsh_sin_huella(limpio), "marcas_limpieza")
+  despues <- .pmsh_perfil(doble, .pmsh_b)
+  expect_equal(sum(as.character(despues$columnas$columna) == ".grupo_duplicado"), 2L)
+  expect_identical(unname(.pmsh_estados(despues)[".grupo_duplicado"]), "sin_huella")
+  filas <- .pmsh_hallazgos(.pmsh_comparar(antes, despues), ".grupo_duplicado")
+  expect_true(nrow(filas) > 0L)
+  expect_true(any(as.character(filas$severidad) != "ok"))
+  expect_true(all(.pmsh_dice(filas$descripcion, .PMSH_REPETIDA)))
+  expect_true(all(.pmsh_dice(filas$descripcion, .PMSH_SIN_HUELLA)))
+  expect_false(any(.pmsh_dice(filas$descripcion, .PMSH_DEL_PERFIL)))
+  expect_false(any(.pmsh_dice(filas$descripcion, .PMSH_ES_MARCA)))
+  # Con la huella, las mismas homonimas no llevan esa razon.
+  con_huella <- doble
+  attr(con_huella, "marcas_limpieza") <- attr(limpio, "marcas_limpieza")
+  filas <- .pmsh_hallazgos(
+    .pmsh_comparar(antes, .pmsh_perfil(con_huella, .pmsh_b)), ".grupo_duplicado"
+  )
+  expect_true(nrow(filas) > 0L)
+  expect_false(any(.pmsh_dice(filas$descripcion, .PMSH_SIN_HUELLA)))
 })

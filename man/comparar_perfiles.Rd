@@ -304,13 +304,18 @@ uno armado con la tabla \code{general$marcas_limpieza} de un perfil— no permit
 confirmar la marca, y la comparación sigue lo que diagnosticó \code{\link[=perfilar]{perfilar()}}
 en cada entrega: los hallazgos de la columna se comparan con la severidad
 que tienen en su perfil, como los de cualquier columna, y la descripción de
-la fila dice que el registro no trae huella. Que la marca aparezca o
-desaparezca sigue saliendo \code{ok}, como cuando la marca no coincide, y la
-evidencia dice que no se pudo confirmar; una marca sin huella no tiene
-estado que comparar y no publica la fila \code{modificado}. Para que la
-comparación vuelva a reconocerla hay que rehacer la marca sobre los datos de
-hoy: quitar su columna y volver a planificar y aplicar la limpieza deja un
-registro con huella.
+la fila dice que el registro no trae huella. Las filas que gradúa la
+comparación y no el perfil —un hallazgo \code{resuelto}, \code{no_evaluado} o
+\code{no_comparable}— lo dicen también, sin atribuirle la severidad a
+\code{\link[=perfilar]{perfilar()}}; y si el nombre de la columna se repite en la tabla, la fila
+dice que no se sabe de cuál de las columnas es el hallazgo. Que la marca
+aparezca o desaparezca sigue saliendo \code{ok}, como cuando la marca no
+coincide, y la evidencia dice que no se pudo confirmar; una marca sin
+huella no tiene estado que comparar y no publica la fila \code{modificado}. Para
+que la comparación vuelva a reconocerla hay que rehacer la marca sobre los
+datos de hoy: quitar las columnas de marca —\code{.fila_duplicada} y
+\code{.grupo_duplicado} van juntas— y volver a planificar y aplicar la limpieza
+las marca de nuevo, con huella.
 El atributo sobrevive a quedarse con algunas filas
 (\code{datos[filas, ]}, \code{head()}, ordenar), a \code{rbind()} y a cambiar o quitar una
 columna con \verb{$<-} o \verb{[[<-}; lo pierden la selección de columnas con \code{[}
