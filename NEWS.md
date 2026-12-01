@@ -7,7 +7,10 @@
   `INTEGER` llega sin valor habiendo valores no nulos, la cobertura lo declara
   con su causa y la muestra no publica como calculado lo que depende de ese
   valor (mínimo, máximo, faltantes, distintos y moda); `BIGINT` y las columnas
-  sin ese valor no cambian.
+  sin ese valor no cambian. `comparar_perfiles()` no lee esa declaración como un
+  cambio de los datos: el faltantes, la cardinalidad y el rango de esa columna
+  salen `no_comparable`, con el motivo `entero_minimo_duckdb`, entre perfiles de
+  versiones distintas y entre entregas con y sin el valor.
 - `perfilar_dbi()` en SQLite: una columna que guarda el entero `-2147483648`
   (el faltante de los enteros de R, que RSQLite entrega como `NA`) publicaba
   su mínimo, máximo y moda como no disponibles. El resumen de la tabla la lee

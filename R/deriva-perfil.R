@@ -666,6 +666,17 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
         names(fila)) || !is.null(.rango_perfil(fila))
 }
 
+# Si un lado declara la columna con el entero -2^31 de DuckDB leido como
+# faltante (`meta$entero_minimo_duckdb` del resumen, ver
+# `.declarar_entero_minimo_duckdb_dbi()`): las cifras de su muestra no son de
+# los datos y no se comparan.
+.entero_minimo_duckdb_deriva <- function(lado, nombre) {
+  declaradas <- lado$resumen$meta$entero_minimo_duckdb
+  length(declaradas) > 0L && length(nombre) == 1L && !is.na(nombre) &&
+    .nombres_para_operar(as.character(nombre)) %in%
+      .nombres_para_operar(as.character(declaradas))
+}
+
 .rango_protegido_deriva <- function(fila) {
   campos <- intersect(
     c("minimo", "maximo", "minimo_fecha", "maximo_fecha",
@@ -3023,6 +3034,11 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' cifra y, si un lado no la pidió, la métrica de `perfilar_dbi()` que falta
 #' (por ejemplo `basicos` para el rango). La que la protección omitió se declara
 #' en `campos_protegidos`.
+#' Una columna `INTEGER` de DuckDB que un perfil declara con el entero `-2^31`
+#' leído como faltante (`resumen_tabla$meta$entero_minimo_duckdb`) no publica
+#' las cifras de su muestra: en cualquiera de los dos lados, su faltantes, su
+#' cardinalidad y su rango no se comparan, y una fila `no_comparable` por
+#' aspecto lo dice con el motivo `entero_minimo_duckdb`.
 #'
 #' El rango y la cardinalidad del resumen SQL se comparan sólo entre columnas de
 #' la misma familia de tipo —número, texto, fecha, lógico—: un booleano contra un
@@ -3547,6 +3563,14 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     }
     nombre_a <- mapa_a$original[match(columna, mapa_a$clave)]
     nombre_b <- mapa_b$original[match(columna, mapa_b$clave)]
+    # Una columna que un lado declara con el entero -2^31 leido como faltante no
+    # publica las cifras de su muestra como calculadas: leerlas como un cambio
+    # de los datos seria afirmar lo que el perfil ya dijo que no midio.
+    sin_cifras_muestra <- .entero_minimo_duckdb_deriva(lado_a, nombre_a) ||
+      .entero_minimo_duckdb_deriva(lado_b, nombre_b)
+    motivo_sin_cifras <- paste0(
+      nombre_a, ": entero_minimo_duckdb:cifras_de_la_muestra_no_publicadas"
+    )
     for (especificacion in list(
       c(campo = "prop_faltantes_totales", aspecto = "faltantes"),
       c(campo = "tasa_distintos", aspecto = "cardinalidad")
@@ -3554,6 +3578,12 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
       campo <- especificacion[["campo"]]
       aspecto <- especificacion[["aspecto"]]
       if (!aspecto %in% campos$comparables) next
+      if (sin_cifras_muestra) {
+        no_comparables_tabla[[aspecto]] <- c(
+          no_comparables_tabla[[aspecto]], motivo_sin_cifras
+        )
+        next
+      }
       valor_a <- a[[campo]]
       valor_b <- b[[campo]]
       distintos <- list(a$n_distintos, b$n_distintos)
@@ -3679,7 +3709,11 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
         )
       )
     }
-    if ("rango" %in% campos$comparables) {
+    if (sin_cifras_muestra && "rango" %in% campos$comparables) {
+      no_comparables_tabla$rango <- c(
+        no_comparables_tabla$rango, motivo_sin_cifras
+      )
+    } else if ("rango" %in% campos$comparables) {
       # Una columna protegida no publica su rango, y comparar un rango tapado
       # mentia de las dos maneras posibles. Protegida en los dos lados, los dos
       # rangos eran NULL y no salia nada: `telefono` pasaba de [20001066,
