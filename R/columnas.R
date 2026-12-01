@@ -587,7 +587,8 @@
 .resumen_secuencia_entera <- function(x, inferencia, formatos,
                                       umbral_densidad = .UMBRAL_DENSIDAD_SECUENCIA_ENTERA,
                                       min_distintos = .MIN_DISTINTOS_SECUENCIA_ENTERA,
-                                      cuantitativos = NULL) {
+                                      cuantitativos = NULL,
+                                      sentinelas_numericos = NULL) {
   vacio <- list(
     densa = FALSE, densidad = NA_real_, n_posiciones = NA_real_,
     n_huecos = NA_real_, hueco_maximo = NA_real_, salto_de_escala = FALSE,
@@ -735,6 +736,11 @@
   }
   moda_sobresale <- length(distintos) >= 3L &&
     isTRUE(salto_frecuencias >= .FACTOR_VALOR_CONCENTRADO)
+  densa <- length(distintos) >= min_distintos &&
+    densidad >= umbral_densidad &&
+    .numeracion_sin_repetir_conteos(
+      length(distintos), sum(frecuencias), max(frecuencias)
+    )
   huecos <- if (length(distintos) > 1L) diff(distintos) else numeric()
   hueco_tipico <- if (length(huecos)) stats::median(huecos) else NA_real_
   if (!is.finite(hueco_tipico) || hueco_tipico <= 0) hueco_tipico <- 1
@@ -747,11 +753,7 @@
     # centinelas la consulta, pero los escudos de numeración no deben depender
     # de que una moda legítima sobresalga, y por eso la regla descuenta el
     # excedente de la moda.
-    densa = length(distintos) >= min_distintos &&
-      densidad >= umbral_densidad &&
-      .numeracion_sin_repetir_conteos(
-        length(distintos), sum(frecuencias), max(frecuencias)
-      ),
+    densa = densa,
     densidad = as.numeric(densidad),
     n_posiciones = as.numeric(n_posiciones),
     n_huecos = as.numeric(n_posiciones - length(distintos)),
@@ -773,7 +775,26 @@
          hueco_maximo / n_posiciones >= .PROPORCION_SALTO_ESCALA),
     moda_sobresale = moda_sobresale,
     umbral_densidad = umbral_densidad,
-    min_distintos = as.integer(min_distintos)
+    min_distintos = as.integer(min_distintos),
+    estadisticos_guarda = if (is.null(sentinelas_numericos)) {
+      NULL
+    } else {
+      .estadisticos_guarda_numeracion(
+        valores, presentes, sentinelas_numericos,
+        resumen_con = if (densa) list(
+          n_valores = sum(presentes), n_distintos = length(distintos),
+          minimo = min(valores[presentes]), maximo = max(valores[presentes]),
+          frecuencia_moda = max(frecuencias),
+          top = ordenadas[seq_len(min(
+            length(ordenadas), .TOPE_SALTO_FRECUENCIAS + 1L
+          ))]
+        ) else NULL,
+        calcular_forma = densa,
+        distintos = distintos,
+        frecuencias = frecuencias,
+        ordenadas = ordenadas
+      )
+    }
   )
 }
 
@@ -815,6 +836,93 @@
   restantes <- valores[presentes & !(valores %in% candidatos)]
   if (!length(restantes)) return(NULL)
   range(restantes)
+}
+
+.resumen_frecuencias_guarda <- function(valores, resumen = NULL) {
+  if (!is.null(resumen)) return(resumen)
+  if (!length(valores)) {
+    return(list(
+      n_valores = 0L, n_distintos = 0L, minimo = NA_real_, maximo = NA_real_,
+      frecuencia_moda = NA_real_, top = numeric()
+    ))
+  }
+  distintos <- unique(valores)
+  frecuencias <- tabulate(
+    match(valores, distintos), nbins = length(distintos)
+  )
+  top <- .sort_por_bytes(frecuencias, decreasing = TRUE)
+  top <- top[seq_len(min(length(top), .TOPE_SALTO_FRECUENCIAS + 1L))]
+  list(
+    n_valores = length(valores), n_distintos = length(distintos),
+    minimo = min(valores), maximo = max(valores),
+    frecuencia_moda = max(frecuencias),
+    top = top
+  )
+}
+
+.estadisticos_guarda_numeracion <- function(
+    valores, presentes = !is.na(valores), sentinelas_numericos = numeric(),
+    resumen_con = NULL, calcular_forma = TRUE, distintos = NULL,
+    frecuencias = NULL, ordenadas = NULL) {
+  if (is.null(valores)) valores <- numeric()
+  if (length(presentes) != length(valores)) {
+    presentes <- rep(TRUE, length(valores))
+  }
+  presentes <- as.logical(presentes)
+  finitos <- !is.na(valores) & is.finite(valores)
+  valores_con <- valores[finitos]
+  lista <- .numeros_na(sentinelas_numericos)
+  if (length(distintos) && length(frecuencias) == length(distintos)) {
+    posiciones <- match(lista, distintos)
+    frecuencias_lista <- numeric(length(lista))
+    validas <- !is.na(posiciones)
+    frecuencias_lista[validas] <- frecuencias[posiciones[validas]]
+  } else {
+    frecuencias_lista <- vapply(lista, function(candidato) {
+      sum(valores_con == candidato)
+    }, numeric(1L))
+  }
+  candidatos <- lista[frecuencias_lista > 0]
+  frecuencias_candidatos <- frecuencias_lista[frecuencias_lista > 0]
+  rango_sin <- if (length(candidatos)) {
+    valores_sin <- if (length(distintos) &&
+                       length(frecuencias) == length(distintos)) {
+      distintos[!(distintos %in% candidatos)]
+    } else valores_con[!(valores_con %in% candidatos)]
+    if (length(valores_sin)) range(valores_sin) else NULL
+  } else {
+    NULL
+  }
+  con <- if (isTRUE(calcular_forma)) {
+    if (!is.null(resumen_con)) {
+      resumen_con
+    } else if (length(distintos) && length(frecuencias) == length(distintos)) {
+      top <- if (is.null(ordenadas)) {
+        .sort_por_bytes(frecuencias, decreasing = TRUE)
+      } else ordenadas
+      top <- top[seq_len(min(length(top), .TOPE_SALTO_FRECUENCIAS + 1L))]
+      list(
+        n_valores = sum(frecuencias), n_distintos = length(distintos),
+        minimo = min(distintos), maximo = max(distintos),
+        frecuencia_moda = max(frecuencias), top = top
+      )
+    } else .resumen_frecuencias_guarda(valores_con)
+  } else NULL
+  moda_sobresale <- if (is.list(con)) {
+    razones <- if (length(con$top) >= 2L) {
+      con$top[-length(con$top)] / pmax(1, con$top[-1L])
+    } else numeric()
+    razones <- razones[seq_len(min(length(razones), .TOPE_SALTO_FRECUENCIAS))]
+    con$n_distintos >= 3L && length(razones) > 0L &&
+      max(razones) >= .FACTOR_VALOR_CONCENTRADO
+  } else FALSE
+  list(
+    con = con,
+    candidatos = candidatos,
+    frecuencias_candidatos = as.numeric(frecuencias_candidatos),
+    rango_sin = rango_sin,
+    moda_sobresale = moda_sobresale
+  )
 }
 
 # La guarda se decide POR CANDIDATO, no por columna. Decidirla por columna fue
@@ -861,24 +969,24 @@
 # Una sola decision para las dos puertas que miran una numeracion: el resumen
 # de la columna y la cobertura de `perfilar_por()`. El grupo no debe volver a
 # inventar si la guarda de la columna entera estaba cerrada.
-.decision_guarda_numeracion <- function(valores, secuencia_entera,
+.decision_guarda_numeracion <- function(estadisticos, secuencia_entera,
                                         sentinelas_numericos,
                                         sentinelas_declarados =
                                           .sentinelas_numericos_declarados(
                                             sentinelas_numericos
                                           )) {
-  candidatos <- .candidatos_sentinelas_presentes(
-    valores, sentinelas_numericos
-  )
-  rango <- .rango_numeracion_sin_candidatos(valores, candidatos)
+  candidatos <- estadisticos$candidatos
+  rango <- estadisticos$rango_sin
   efectivos <- if (isTRUE(secuencia_entera$densa) &&
                    !length(sentinelas_declarados)) {
-    .sentinelas_que_abren_guarda(
-      valores, candidatos, rango, secuencia_entera
+    .sentinelas_que_abren_guarda_conteos(
+      candidatos, rango, estadisticos$frecuencias_candidatos,
+      estadisticos$con$frecuencia_moda, estadisticos$moda_sobresale
     )
   } else if (!length(sentinelas_declarados)) {
-    .sentinelas_sin_apariciones_unicas(
-      valores, candidatos, rango, sentinelas_numericos
+    .sentinelas_sin_apariciones_unicas_conteos(
+      candidatos, estadisticos$frecuencias_candidatos, rango,
+      sentinelas_numericos
     )
   } else {
     sentinelas_numericos
@@ -890,9 +998,7 @@
     detectar_sentinelas = length(sentinelas_declarados) > 0L ||
       !isTRUE(secuencia_entera$densa) || length(efectivos) > 0L,
     guarda_cerrada = isTRUE(secuencia_entera$densa) &&
-      !length(.sentinelas_que_abren_guarda(
-        valores, candidatos, rango, secuencia_entera
-      ))
+      !length(efectivos)
   )
 }
 
@@ -978,7 +1084,8 @@
   secuencia <- tryCatch(
     .resumen_secuencia_entera(
       x_analisis, inferencia, formatos,
-      cuantitativos = cuantitativos_secuencia
+      cuantitativos = cuantitativos_secuencia,
+      sentinelas_numericos = sentinelas_numericos
     ),
     error = function(e) NULL
   )
@@ -1034,11 +1141,16 @@
   ))
   guarda <- if (is.null(valores_numericos)) NULL else tryCatch(
     .decision_guarda_numeracion(
-      valores_numericos, secuencia, sentinelas_numericos,
+      secuencia$estadisticos_guarda %||% .estadisticos_guarda_numeracion(
+        valores_numericos, !is.na(x_analisis), sentinelas_numericos,
+        calcular_forma = isTRUE(secuencia$densa)
+      ),
+      secuencia, sentinelas_numericos,
       sentinelas_declarados
     ),
     error = function(e) NULL
   )
+  secuencia$estadisticos_guarda <- NULL
   # Benford decide sobre el universo del resumen, que es el que `perfilar()` le
   # pasa: lo que el usuario declaro centinela no es un valor de la columna.
   # Decidir sobre los valores crudos daba otra respuesta que la tabla entera.
@@ -3813,13 +3925,23 @@
   if (inherits(x_analisis, c("difftime", "units"))) {
     numeros <- suppressWarnings(as.numeric(x_analisis))
     como_numero <- list(tipo = "doble")
-    secuencia_entera <- .resumen_secuencia_entera(numeros, como_numero, NULL)
+    secuencia_entera <- .resumen_secuencia_entera(
+      numeros, como_numero, NULL,
+      sentinelas_numericos = sentinelas_numericos
+    )
     valores_numericos <- .valores_numericos_secuencia(
       numeros, como_numero, NULL
     )
   }
+  estadisticos_guarda <- secuencia_entera$estadisticos_guarda
+  if (is.null(estadisticos_guarda)) {
+    estadisticos_guarda <- .estadisticos_guarda_numeracion(
+      valores_numericos, !is.na(x_analisis), sentinelas_numericos,
+      calcular_forma = isTRUE(secuencia_entera$densa)
+    )
+  }
   guarda <- .decision_guarda_numeracion(
-    valores_numericos, secuencia_entera, sentinelas_numericos,
+    estadisticos_guarda, secuencia_entera, sentinelas_numericos,
     sentinelas_declarados
   )
   # Sobre una numeracion limpia la guarda no corre entera: corre SOLO para los
@@ -4184,7 +4306,8 @@
   } else NULL
   secuencia_entera <- .resumen_secuencia_entera(
     x_analisis_diagnostico, inferencia, formatos,
-    cuantitativos = cuantitativos_columna
+    cuantitativos = cuantitativos_columna,
+    sentinelas_numericos = sentinelas_numericos
   )
   # Los desvios de `patron_raro` se deciden cuando la fila ya esta armada, mas
   # abajo: la numeracion se lee de ella.
@@ -4195,6 +4318,7 @@
     sentinelas_declarados, cadenas_ausencia, aplicable, nombre = nombre,
     cuantitativos = cuantitativos_columna
   )
+  secuencia_entera$estadisticos_guarda <- NULL
   rol_propuesto <- .propuesta_escala(x, inferencia$tipo)$rol
   casi_clave <- .resumen_casi_clave(
     x_analisis_diagnostico, rol = rol_propuesto, tipo_implicito = inferencia$tipo,
