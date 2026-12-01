@@ -1458,6 +1458,37 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
   .sort_por_bytes(unique(as.character(x)))
 }
 
+# Las fechas declaradas como centinela, por su VALOR y no por su texto:
+# `2002-1-1` y `2002-01-01` son la misma fecha, y una fecha sola vale lo mismo
+# que la misma con las 00:00:00. Cada una se lee como el instante en UTC que le
+# da la regla de `centinelas_fecha` (`.dominio_fecha_numero()`), y el conjunto
+# queda sin repetidos y en orden. Una que no se puede leer conserva su texto,
+# marcada aparte: no se iguala a ninguna otra fecha.
+.clave_centinelas_fecha_deriva <- function(x) {
+  texto <- .lista_declarada_deriva(x)
+  if (!length(texto)) return(character())
+  claves <- vapply(texto, function(t) {
+    # La lectura de `strptime()` acepta texto de sobra detras de la fecha: se
+    # exige que el texto entero sea una fecha o una fecha con hora.
+    recortado <- trimws(t)
+    valor <- NA_real_
+    if (grepl("^[0-9]{1,4}-[0-9]{1,2}-[0-9]{1,2}$", recortado, perl = TRUE)) {
+      valor <- as.numeric(suppressWarnings(.strptime_utc(recortado, "%Y-%m-%d")))
+    } else if (grepl(
+      "^[0-9]{1,4}-[0-9]{1,2}-[0-9]{1,2} [0-9]{1,2}:[0-9]{1,2}:[0-9]{1,2}$",
+      recortado, perl = TRUE
+    )) {
+      valor <- as.numeric(suppressWarnings(
+        .strptime_utc(recortado, "%Y-%m-%d %H:%M:%S")
+      ))
+    }
+    if (length(valor) == 1L && is.finite(valor)) {
+      paste0("t:", sprintf("%.0f", valor))
+    } else paste0("x:", t)
+  }, character(1L), USE.NAMES = FALSE)
+  .sort_por_bytes(unique(claves))
+}
+
 # Si cambio lo que el usuario declara sobre ausencias, dominios o centinelas
 # entre las dos entregas: un hallazgo no se resuelve ni aparece porque se
 # declaro, y esa diferencia ya la publica `comparar_perfiles()` en su fila
@@ -1467,7 +1498,7 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
     meta <- perfil$meta
     list(
       dominios = list(meta$dominios$inferir, meta$dominios$declarados),
-      centinelas_fecha = .lista_declarada_deriva(meta$centinelas_fecha),
+      centinelas_fecha = .clave_centinelas_fecha_deriva(meta$centinelas_fecha),
       cadenas_ausencia = .lista_declarada_deriva(meta$cadenas_ausencia),
       sentinelas_numericos = .configuracion_sentinelas_perfil(perfil)
     )
@@ -4448,7 +4479,8 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   fechas_centinela <- function(x) .lista_declarada_deriva(x$meta$centinelas_fecha)
   fechas_a <- fechas_centinela(anterior)
   fechas_b <- fechas_centinela(actual)
-  if (!identical(fechas_a, fechas_b)) {
+  if (!identical(.clave_centinelas_fecha_deriva(fechas_a),
+                 .clave_centinelas_fecha_deriva(fechas_b))) {
     agregar(
       NA_character_, "configuracion_centinelas_fecha", "modificado", "error",
       .texto_lista_configuracion_deriva(fechas_a),

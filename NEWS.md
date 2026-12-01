@@ -711,6 +711,12 @@
 
 ## Comparar entregas
 
+- `comparar_perfiles()` compara las fechas declaradas en `centinelas_fecha` por su
+  valor y no por su texto: `2002-1-1` y `2002-01-01`, o una fecha y la misma con
+  las 00:00:00, ya no publican una fila `configuracion_centinelas_fecha /
+  modificado`. Otra fecha, una agregada, una quitada, o la misma con otra hora,
+  se siguen publicando; un texto que no se lee como fecha no se iguala a otro.
+
 - `comparar_perfiles()` compara por separado dos hallazgos del mismo tipo que
   cuentan filas en una columna (un `valor_fuera_dominio` por filas y otro de
   columna, o dos centinelas de fecha), cada uno con su par de la otra entrega, y
