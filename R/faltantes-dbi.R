@@ -751,6 +751,17 @@
     salida$n_frecuencias_moda <- .alias_agregado_dbi(
       alias, numero, posicion, "fd_n_frecuencias_moda"
     )
+    salida$n_valores <- .alias_agregado_dbi(
+      alias, numero, posicion, "fd_n_valores"
+    )
+    salida$n_no_enteras <- .alias_agregado_dbi(
+      alias, numero, posicion, "fd_n_no_enteras"
+    )
+    top <- lapply(seq_len(.TOPE_SALTO_FRECUENCIAS + 1L), function(i) {
+      .alias_agregado_dbi(alias, numero, posicion, paste0("fd_top", i))
+    })
+    names(top) <- paste0("top", seq_along(top))
+    salida$top <- top
   }
   if (identical(policy$clase, "textual") && length(policy$numericos)) {
     salida$ambiguos <- .alias_agregado_dbi(
@@ -805,9 +816,12 @@
   if (!is.null(aliases$minimo)) {
     for (nombre in c(
       "minimo", "maximo", "minimo_sin", "maximo_sin",
-      "frecuencia_moda", "frecuencia_segunda", "n_frecuencias_moda"
+      "frecuencia_moda", "n_valores", "n_no_enteras"
     )) {
       salida[[nombre]] <- leer(aliases[[nombre]])
+    }
+    if (is.list(aliases$top)) {
+      salida$top <- lapply(aliases$top, leer)
     }
   }
   requeridos <- c(list(salida$total), salida$candidatos,
@@ -826,8 +840,11 @@
       requeridos,
       salida[c(
         "minimo", "maximo", "minimo_sin", "maximo_sin",
-        "frecuencia_moda", "frecuencia_segunda", "n_frecuencias_moda"
+        "frecuencia_moda", "n_valores", "n_no_enteras"
       )]
+    )
+    if (is.list(aliases$top)) requeridos <- c(
+      requeridos, salida$top
     )
   }
   # Una fila puede llegar con los primeros alias y fallar al leer los demas.
@@ -1012,18 +1029,61 @@
       " FROM ", tabla_fuente, " WHERE ", columna,
       " IS NOT NULL GROUP BY ", valor_columna, ") lupa_fd_grupos"
     )
-    maximo_frecuencia <- paste0(
-      "(SELECT MAX(lupa_fd_n) FROM ", grupos, ")"
+    tipo_policy <- if (length(policy$tipo) && !is.na(policy$tipo[[1L]])) {
+      .minusculas_ascii(as.character(policy$tipo[[1L]]))
+    } else ""
+    como_numeric <- grepl(
+      "postgres|pqconnection", senas, useBytes = TRUE
+    ) && (grepl("numeric|decimal", tipo_policy, useBytes = TRUE) ||
+      isTRUE(any(is.infinite(policy$numericos), na.rm = TRUE)))
+    puede_no_finito <- grepl(
+      "double|float|real", tipo_policy, useBytes = TRUE
+    ) || como_numeric
+    infinitos <- if (puede_no_finito) {
+      .literales_infinito_dbi(conexion, como_numeric = como_numeric)
+    } else NULL
+    nan <- if (puede_no_finito) {
+      .literal_nan_dbi(conexion, como_numeric = como_numeric)
+    } else NULL
+    no_entera <- paste0(
+      valor_columna, " IS NOT NULL AND (",
+      valor_columna, " <> FLOOR(", valor_columna, ")",
+      if (length(infinitos)) paste0(
+        " OR ", valor_columna, " IN (", paste(infinitos, collapse = ", "), ")"
+      ) else "",
+      if (!is.null(nan)) paste0(" OR ", valor_columna, " = ", nan) else "",
+      ")"
     )
-    segunda_frecuencia <- paste0(
-      "(SELECT MAX(lupa_fd_n) FROM ", grupos,
-      " WHERE lupa_fd_n < ", maximo_frecuencia, ")"
-    )
-    n_maximos <- paste0(
-      "(SELECT COUNT(*) FROM ", grupos,
-      " WHERE lupa_fd_n = ", maximo_frecuencia, ")"
-    )
+    top_sql <- function(posicion) {
+      base <- paste0(
+        "(SELECT lupa_fd_n FROM ", grupos,
+        " ORDER BY lupa_fd_n DESC"
+      )
+      limite <- if (grepl(
+        "sql server|microsoft sql|sqlserver|mssql", senas,
+        useBytes = TRUE
+      )) {
+        paste0(
+          " OFFSET ", .entero_sql_dbi(posicion - 1L),
+          " ROWS FETCH NEXT 1 ROWS ONLY"
+        )
+      } else {
+        paste0(" LIMIT 1 OFFSET ", .entero_sql_dbi(posicion - 1L))
+      }
+      paste0(base, limite, ")")
+    }
+    top <- vapply(seq_len(.TOPE_SALTO_FRECUENCIAS + 1L), function(i) {
+      top_sql(i)
+    }, character(1L), USE.NAMES = FALSE)
+    top_con_alias <- vapply(seq_along(top), function(i) {
+      paste0(top[[i]], " AS ", aliases$top[[paste0("top", i)]])
+    }, character(1L), USE.NAMES = FALSE)
     guardas <- c(
+      distintos = paste0(
+        .conteo_sql_dbi(
+          paste0("COUNT(DISTINCT ", valor_columna, ")"), senas
+        ), " AS ", aliases$distintos
+      ),
       minimo = paste0("MIN(", valor_columna, ") AS ", aliases$minimo),
       maximo = paste0("MAX(", valor_columna, ") AS ", aliases$maximo),
       minimo_sin = paste0("MIN(CASE WHEN ", sin_candidatos, " THEN ",
@@ -1032,15 +1092,16 @@
       maximo_sin = paste0("MAX(CASE WHEN ", sin_candidatos, " THEN ",
                           valor_columna, " ELSE NULL END) AS ",
                           aliases$maximo_sin),
-      frecuencia_moda = paste0(
-        maximo_frecuencia, " AS ", aliases$frecuencia_moda
+      n_valores = paste0(
+        .contar_no_nulos_sql_dbi(valor_columna, senas), " AS ",
+        aliases$n_valores
       ),
-      frecuencia_segunda = paste0(
-        segunda_frecuencia, " AS ", aliases$frecuencia_segunda
+      n_no_enteras = paste0(
+        .suma_condicion_faltantes_dbi(no_entera, senas), " AS ",
+        aliases$n_no_enteras
       ),
-      n_frecuencias_moda = paste0(
-        n_maximos, " AS ", aliases$n_frecuencias_moda
-      )
+      frecuencia_moda = paste0(top[[1L]], " AS ", aliases$frecuencia_moda),
+      stats::setNames(top_con_alias, names(aliases$top))
     )
     pedidos <- attr(aliases, "guardas_pedidas", exact = TRUE)
     if (is.null(pedidos)) pedidos <- names(guardas)
@@ -1133,17 +1194,55 @@
       " FROM ", tabla_fuente, " WHERE ", valor_columna,
       " IS NOT NULL GROUP BY ", valor_columna, ") lupa_fd_grupos"
     )
-    maximo_frecuencia <- paste0(
-      "(SELECT MAX(lupa_fd_n) FROM ", grupos, ")"
+    tipo_policy <- if (length(policy$tipo) && !is.na(policy$tipo[[1L]])) {
+      .minusculas_ascii(as.character(policy$tipo[[1L]]))
+    } else ""
+    como_numeric <- grepl(
+      "postgres|pqconnection", senas, useBytes = TRUE
+    ) && (grepl("numeric|decimal", tipo_policy, useBytes = TRUE) ||
+      isTRUE(any(is.infinite(policy$numericos), na.rm = TRUE)))
+    puede_no_finito <- grepl(
+      "double|float|real", tipo_policy, useBytes = TRUE
+    ) || como_numeric
+    infinitos <- if (puede_no_finito) {
+      .literales_infinito_dbi(conexion, como_numeric = como_numeric)
+    } else NULL
+    nan <- if (puede_no_finito) {
+      .literal_nan_dbi(conexion, como_numeric = como_numeric)
+    } else NULL
+    no_entera <- paste0(
+      valor_columna, " IS NOT NULL AND (",
+      valor_columna, " <> FLOOR(", valor_columna, ")",
+      if (length(infinitos)) paste0(
+        " OR ", valor_columna, " IN (", paste(infinitos, collapse = ", "), ")"
+      ) else "",
+      if (!is.null(nan)) paste0(" OR ", valor_columna, " = ", nan) else "",
+      ")"
     )
-    segunda_frecuencia <- paste0(
-      "(SELECT MAX(lupa_fd_n) FROM ", grupos,
-      " WHERE lupa_fd_n < ", maximo_frecuencia, ")"
-    )
-    n_maximos <- paste0(
-      "(SELECT COUNT(*) FROM ", grupos,
-      " WHERE lupa_fd_n = ", maximo_frecuencia, ")"
-    )
+    top_sql <- function(posicion) {
+      base <- paste0(
+        "(SELECT lupa_fd_n FROM ", grupos,
+        " ORDER BY lupa_fd_n DESC"
+      )
+      limite <- if (grepl(
+        "sql server|microsoft sql|sqlserver|mssql", senas,
+        useBytes = TRUE
+      )) {
+        paste0(
+          " OFFSET ", .entero_sql_dbi(posicion - 1L),
+          " ROWS FETCH NEXT 1 ROWS ONLY"
+        )
+      } else {
+        paste0(" LIMIT 1 OFFSET ", .entero_sql_dbi(posicion - 1L))
+      }
+      paste0(base, limite, ")")
+    }
+    top <- vapply(seq_len(.TOPE_SALTO_FRECUENCIAS + 1L), function(i) {
+      top_sql(i)
+    }, character(1L), USE.NAMES = FALSE)
+    top_con_alias <- vapply(seq_along(top), function(i) {
+      paste0(top[[i]], " AS ", aliases$top[[paste0("top", i)]])
+    }, character(1L), USE.NAMES = FALSE)
     expresiones <- c(
       expresiones,
       paste0("MIN(", valor_columna, ") AS ", aliases$minimo),
@@ -1152,9 +1251,16 @@
              " ELSE NULL END) AS ", aliases$minimo_sin),
       paste0("MAX(CASE WHEN ", sin_candidatos, " THEN ", valor_columna,
              " ELSE NULL END) AS ", aliases$maximo_sin),
-      paste0(maximo_frecuencia, " AS ", aliases$frecuencia_moda),
-      paste0(segunda_frecuencia, " AS ", aliases$frecuencia_segunda),
-      paste0(n_maximos, " AS ", aliases$n_frecuencias_moda)
+      paste0(
+        .contar_no_nulos_sql_dbi(valor_columna, senas), " AS ",
+        aliases$n_valores
+      ),
+      paste0(
+        .suma_condicion_faltantes_dbi(no_entera, senas), " AS ",
+        aliases$n_no_enteras
+      ),
+      paste0(top[[1L]], " AS ", aliases$frecuencia_moda),
+      stats::setNames(top_con_alias, names(aliases$top))
     )
   }
   expresiones
@@ -1178,7 +1284,7 @@
     indice <- match(campo, campos)
     aliases <- .aliases_faltantes_dbi(
       policy, alias, 9999L, indice, conexion, incluir_guardas = TRUE,
-      incluir_distintos = FALSE
+      incluir_distintos = TRUE
     )
     aliases$columna_original <- nombres_sql_originales[[campo]] %||%
       nombres_sql[[campo]]
@@ -1201,9 +1307,9 @@
       }
     }
     pedidos <- setdiff(
-      c("minimo", "maximo", "minimo_sin", "maximo_sin",
-        "frecuencia_moda", "frecuencia_segunda", "n_frecuencias_moda"),
-      names(guardados)
+      c("distintos", "minimo", "maximo", "minimo_sin", "maximo_sin",
+        "frecuencia_moda", "n_valores", "n_no_enteras",
+        names(aliases$top)), names(guardados)
     )
     attr(aliases, "guardas_pedidas") <- pedidos
     expresiones <- .expresiones_faltantes_dbi(
@@ -1230,22 +1336,33 @@
         presupuesto$guardas_faltantes_bloqueadas <-
           (presupuesto$guardas_faltantes_bloqueadas %||% 0L) + 1L
       }
+      top_guardados <- list()
       for (nombre in pedidos) {
-        guardados[[nombre]] <- .resultado_lote_dbi(
-          consulta, sql, aliases[[nombre]], list()
+        alias_guardado <- if (nombre %in% names(aliases$top)) {
+          aliases$top[[nombre]]
+        } else aliases[[nombre]]
+        resultado_guardado <- .resultado_lote_dbi(
+          consulta, sql, alias_guardado, list()
         )
+        if (nombre %in% names(aliases$top)) {
+          top_guardados[[nombre]] <- resultado_guardado
+        } else {
+          guardados[[nombre]] <- resultado_guardado
+        }
       }
+      if (length(top_guardados)) guardados$top <- top_guardados
       base$metadatos <- .mezclar_metadatos_dbi(
         base$metadatos, list(sql_guardas = sql)
       )
     }
     for (nombre in names(guardados)) base[[nombre]] <- guardados[[nombre]]
     requeridos <- c(
-      "minimo", "maximo", "minimo_sin", "maximo_sin",
-      "frecuencia_moda", "frecuencia_segunda", "n_frecuencias_moda"
+      "distintos", "minimo", "maximo", "minimo_sin", "maximo_sin",
+      "frecuencia_moda", "n_valores", "n_no_enteras"
     )
     base$ok <- all(vapply(
-      base[requeridos], function(x) is.list(x) && isTRUE(x$ok), logical(1L)
+      c(base[requeridos], unname(base$top)),
+      function(x) is.list(x) && isTRUE(x$ok), logical(1L)
     ))
     if (!base$ok && is.null(base$motivo)) {
       fallas <- base[requeridos][!vapply(
@@ -1509,12 +1626,16 @@
       next
     }
     stats <- lapply(
-      base[c("distintos", "validos", "minimo", "maximo", "minimo_sin",
-             "maximo_sin", "frecuencia_moda", "frecuencia_segunda",
-             "n_frecuencias_moda")], .numero_faltante_dbi
+      base[c("distintos", "validos", "n_valores", "n_no_enteras",
+             "minimo", "maximo", "minimo_sin", "maximo_sin",
+             "frecuencia_moda")], .numero_faltante_dbi
     )
-    finitas_sin_segunda <- stats[setdiff(names(stats), "frecuencia_segunda")]
-    if (any(!is.finite(unlist(finitas_sin_segunda)))) {
+    top <- if (is.list(base$top)) {
+      vapply(base$top, .numero_faltante_dbi, numeric(1L))
+    } else numeric()
+    n_top <- min(length(top), stats$distintos)
+    if (any(!is.finite(unlist(stats))) || n_top < 1L ||
+        any(!is.finite(top[seq_len(n_top)]))) {
       salida[[campo]] <- vacio
       next
     }
@@ -1528,19 +1649,22 @@
       stats$distintos / n_posiciones
     } else NA_real_
     densa <- is.finite(densidad) &&
+      stats$n_no_enteras == 0 &&
       stats$distintos >= .MIN_DISTINTOS_SECUENCIA_ENTERA &&
       densidad >= .UMBRAL_DENSIDAD_SECUENCIA_ENTERA &&
       .numeracion_sin_repetir_conteos(
-        stats$distintos, stats$validos, stats$frecuencia_moda
+        stats$distintos, stats$n_valores, stats$frecuencia_moda
       )
+    razones <- if (length(top) >= 2L) {
+      top[-length(top)] / pmax(1, top[-1L])
+    } else numeric()
+    razones <- razones[seq_len(min(length(razones), .TOPE_SALTO_FRECUENCIAS))]
+    moda_sobresale <- stats$distintos >= 3L && length(razones) > 0L &&
+      max(razones) >= .FACTOR_VALOR_CONCENTRADO
     if (isTRUE(densa)) {
       efectivos <- .sentinelas_que_abren_guarda_conteos(
         candidatos_presentes, rango_sin, frecuencias_presentes,
-        stats$frecuencia_moda,
-        stats$n_frecuencias_moda == 1L &&
-          is.finite(stats$frecuencia_segunda) &&
-          stats$frecuencia_moda / max(1, stats$frecuencia_segunda) >=
-            .FACTOR_VALOR_CONCENTRADO
+        stats$frecuencia_moda, moda_sobresale
       )
     } else {
       efectivos <- .sentinelas_sin_apariciones_unicas_conteos(

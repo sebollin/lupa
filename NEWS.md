@@ -2,6 +2,10 @@
 
 ## Perfilado
 
+- Las cuentas de faltantes disfrazados en columnas numéricas de `perfilar_dbi()`
+  usan los mismos estadísticos y umbrales que `perfilar()`. Así los centinelas
+  repetidos no se pierden cuando la tabla se consulta en SQLite o DuckDB.
+
 - `perfilar_dbi()` en DuckDB: el cliente de R entrega el entero `-2147483648` de
   una columna `INTEGER` como faltante. Cuando el mínimo de una columna
   `INTEGER` llega sin valor habiendo valores no nulos, la cobertura lo declara
