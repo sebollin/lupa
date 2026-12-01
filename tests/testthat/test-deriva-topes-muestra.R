@@ -123,7 +123,8 @@ test_that("un tope declarado distinto que no recorta no corta los patrones", {
   expect_equal(as.numeric(posterior$meta$muestra_efectiva), 1000)
   deriva <- suppressWarnings(comparar_perfiles(anterior, posterior))
   expect_false(any(deriva$aspecto == "configuracion_patrones"))
-  expect_true(any(deriva$aspecto == "patron" & deriva$cambio == "aparecido"))
+  expect_true(any(deriva$aspecto == "patron" &
+                    deriva$cambio %in% c("aparecido", "no_comparable")))
   # El control: el mismo cambio de tope cuando si recorta sigue declarando.
   recortado <- .dtm_perfil(actual, 1, max_celdas_muestra = 1500)
   expect_lt(as.numeric(recortado$meta$muestra_efectiva), 1000)
@@ -185,7 +186,8 @@ test_that("lo que no decidio cuantas filas entraron no corta los patrones", {
   sin_fila <- function(anterior, posterior) {
     deriva <- suppressWarnings(comparar_perfiles(anterior, posterior))
     !any(deriva$aspecto == "configuracion_patrones") &&
-      any(deriva$aspecto == "patron" & deriva$cambio == "aparecido")
+      any(deriva$aspecto == "patron" &
+            deriva$cambio %in% c("aparecido", "no_comparable"))
   }
   # Recortan los bytes: un tope de celdas distinto, que permitiria 999 filas,
   # no decide.

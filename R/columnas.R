@@ -938,7 +938,7 @@
 
   inferencia <- .inferir_tipo_interno(
     if (!.es_columna_blob(x) &&
-        (is.character(x_analisis) || is.factor(x_analisis))) {
+        .tipo_se_infiere_de_los_valores(x_analisis)) {
       x_analisis
     } else {
       x_identidad
@@ -4055,8 +4055,8 @@
   # El perfilado conserva el resultado intermedio sólo durante esta llamada;
   # la función exportada `inferir_tipo()` nunca devuelve ese caché.
   inferencia <- .inferir_tipo_interno(
-    if (!.es_columna_blob(x) && (is.character(x_analisis_diagnostico) ||
-        is.factor(x_analisis_diagnostico))) {
+    if (!.es_columna_blob(x) &&
+        .tipo_se_infiere_de_los_valores(x_analisis_diagnostico)) {
       x_analisis_diagnostico
     } else {
       x_identidad

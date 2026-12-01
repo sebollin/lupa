@@ -35,6 +35,43 @@
   estructura
 }
 
+# El criterio que decide si el tipo de una columna se infiere de sus valores
+# -y entonces sobre las filas de la muestra- o es el de su clase: se infiere en
+# lo que R guarda como texto o como factor, con la clase que traiga encima
+# (`glue`, `noquote`). Es el unico lugar donde esta escrito:
+# `.inferir_tipo_interno()` decide con el, `.perfilar_columna()` elige con el
+# que vector le pasa, y quien lee un perfil ya hecho pregunta lo mismo con
+# `.fila_infirio_tipo_de_los_valores()`.
+.tipo_se_infiere_de_los_valores <- function(x) {
+  is.character(x) || is.factor(x)
+}
+
+# La misma pregunta sobre una fila de `columnas` de un perfil, que no guarda el
+# vector. Se responde con lo que la decision deja publicado: cuando el tipo no
+# se infiere, `.inferir_tipo_interno()` devuelve el declarado, asi que un tipo
+# inferido distinto del declarado solo sale de los valores. Los dos coinciden
+# tambien en una columna de texto que se infiere `texto`: por eso cuentan
+# ademas los tipos que `.tipo_declarado()` le da a lo que el criterio acepta
+# sin otra clase. Sin alguno de los dos datos no se sabe, y se responde que
+# si, que es la respuesta que frena.
+.fila_infirio_tipo_de_los_valores <- function(tipo_declarado, tipo_inferido) {
+  uno <- function(valor) {
+    valor <- as.character(valor)
+    if (length(valor) == 1L) valor else NA_character_
+  }
+  tipo_declarado <- uno(tipo_declarado)
+  tipo_inferido <- uno(tipo_inferido)
+  if (is.na(tipo_declarado) || is.na(tipo_inferido)) return(TRUE)
+  if (!identical(tipo_declarado, tipo_inferido)) return(TRUE)
+  sin_otra_clase <- list(
+    character(), factor(character()), factor(character(), ordered = TRUE)
+  )
+  sin_otra_clase <- sin_otra_clase[vapply(
+    sin_otra_clase, .tipo_se_infiere_de_los_valores, logical(1L)
+  )]
+  tipo_declarado %in% vapply(sin_otra_clase, .tipo_declarado, character(1L))
+}
+
 #' Inferir el tipo implícito de un vector
 #'
 #' Para columnas de texto distingue valores lógicos, enteros, dobles, fechas,
@@ -100,7 +137,7 @@ inferir_tipo <- function(x, umbral = 0.8, muestra = 1e5) {
   muestreo <- .muestrear_vector(x, muestra)
   declarada <- .tipo_declarado(x)
 
-  if (!is.character(x) && !is.factor(x)) {
+  if (!.tipo_se_infiere_de_los_valores(x)) {
     n <- sum(!is.na(muestreo$valores))
     candidatos <- .data_frame_simple(
       tipo = declarada, compatibles = n,
