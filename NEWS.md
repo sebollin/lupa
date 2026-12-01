@@ -2,6 +2,12 @@
 
 ## Perfilado
 
+- `perfilar_dbi()` en DuckDB: el cliente de R entrega el entero `-2147483648` de
+  una columna `INTEGER` como faltante. Cuando el mínimo de una columna
+  `INTEGER` llega sin valor habiendo valores no nulos, la cobertura lo declara
+  con su causa y la muestra no publica como calculado lo que depende de ese
+  valor (mínimo, máximo, faltantes, distintos y moda); `BIGINT` y las columnas
+  sin ese valor no cambian.
 - `perfilar_dbi()` en SQLite: una columna que guarda el entero `-2147483648`
   (el faltante de los enteros de R, que RSQLite entrega como `NA`) publicaba
   su mínimo, máximo y moda como no disponibles. El resumen de la tabla la lee
