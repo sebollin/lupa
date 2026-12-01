@@ -218,7 +218,7 @@
 }
 
 # El atributo de una version anterior no trae `huella`: sus marcas quedan sin
-# ella (`NA`), y valen como valian entonces.
+# ella (`NA`) y no se pueden confirmar (`sin_huella`).
 .marcas_limpieza_tabla <- function(datos) {
   marcas <- attr(datos, "marcas_limpieza", exact = TRUE)
   if (!is.data.frame(marcas) || !nrow(marcas) ||
@@ -354,8 +354,10 @@
 #   reordenadas o editadas, una columna recreada, el atributo de otra
 #   ejecucion pegado a columnas del usuario). Es una columna como cualquier otra.
 # - `sin_huella`: el atributo es de una version anterior, que no la guardaba, o
-#   es la tabla `general$marcas_limpieza` de un perfil, que no la publica. La
-#   marca vale como valia antes de la huella y nada se decide por ella.
+#   es la tabla `general$marcas_limpieza` de un perfil, que no la publica. No se
+#   puede confirmar y nada se decide por ella: sus hallazgos conservan la
+#   severidad, y `comparar_perfiles()` los compara con esa. Los diagnosticos de
+#   ausencia la siguen apartando (`.ESTADOS_MARCA_PROPIA`).
 # El contenido no decide: tres intentos de reconocer la marca por su forma (que
 # sea logica sin `NA`, que sus grupos cuadren entre si) dejaron pasar columnas
 # del usuario que la imitaban y marcas viejas pegadas a filas editadas.
@@ -1945,8 +1947,13 @@
 #' ordenadas, o editadas después, la marca o su columna reemplazadas, el
 #' atributo de otra tabla— [perfilar()] la diagnostica como cualquier columna.
 #' Un atributo sin `huella` —el de una versión anterior, o la tabla
-#' `general$marcas_limpieza` de un perfil pegada a los datos— se lee como antes
-#' de la huella. [planificar_limpieza()] no actúa sobre ninguna columna con
+#' `general$marcas_limpieza` de un perfil pegada a los datos— no permite
+#' confirmar las marcas: [perfilar()] publica su estado `sin_huella` y no da
+#' por de diseño ningún hallazgo de sus columnas, y [comparar_perfiles()]
+#' compara esos hallazgos con la severidad que tienen en cada perfil.
+#' `aplicar()` no firma una marca que llegó sin huella: para tener un registro
+#' con huella hay que quitar la columna de la marca y volver a planificar y
+#' aplicar. [planificar_limpieza()] no actúa sobre ninguna columna con
 #' nombre de marca, coincida o no.
 #'
 #' Las alternativas para un mismo hallazgo comparten `grupo`; las acciones

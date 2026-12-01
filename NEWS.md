@@ -846,9 +846,15 @@
   el nombre de una marca en otra posición es dato. `print()` nombra las marcas
   que ya no describen los datos. Lo limpiado con una versión anterior se
   diagnostica como antes. `comparar_perfiles()`: un hallazgo de una marca sale
-  `ok` sólo si la marca es `coincide` (o sin huella) en cada entrega donde está,
-  y una marca común que cambia de estado tiene su fila (`aspecto = "columna"`,
-  `cambio = "modificado"`).
+  `ok` sólo si la marca es `coincide` en cada entrega donde está, y una marca
+  común que cambia de estado tiene su fila (`aspecto = "columna"`,
+  `cambio = "modificado"`). Un registro sin huella (el de una versión anterior,
+  o la tabla `general$marcas_limpieza` de un perfil pegada a los datos) no
+  permite confirmar la marca: sus hallazgos se comparan con la severidad que
+  les dio `perfilar()` en cada entrega, como los de cualquier columna, y la
+  descripción de la fila lo dice; que la marca aparezca o desaparezca sigue
+  saliendo `ok`. Para tener un registro con huella hay que quitar la columna de
+  la marca y volver a planificar y aplicar.
 
 - `planificar_limpieza()` vuelve a ofrecer `winsorizar_outliers` en las
   columnas con `escala_mixta`, como en 0.1.2, sin recomendarla ni aplicarla por

@@ -1,5 +1,5 @@
 # comparar_perfiles() da por de diseno un hallazgo sobre una columna solo si la
-# columna es marca `coincide` -o sin huella- en cada entrega donde esta. Una
+# columna es marca `coincide` en cada entrega donde esta. Una
 # marca en una sola de dos entregas que tienen la columna no tapa el hallazgo
 # de la otra.
 testthat::skip_on_cran()

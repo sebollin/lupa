@@ -286,13 +286,14 @@ cualquiera. Una marca cuya huella ya no coincide con la que guardó
 limpiar, por ejemplo al quedarse con algunas filas o al ordenarla— sigue
 publicándose con \code{ok} al aparecer o desaparecer, y la evidencia lo dice.
 Un cambio de \code{hallazgo} o \code{severidad_hallazgo} sobre una columna sale \code{ok}
-solo si la columna es marca \code{coincide} —o sin huella— en cada entrega donde
+solo si la columna es marca \code{coincide} en cada entrega donde
 está, según el estado que publica \code{general$marcas_limpieza} por posición, y
 su nombre no se repite en un perfil que publica la posición: en las dos, si
 la columna está en las dos; en la que la tiene, si aparece o desaparece. Si
 es marca en una sola de dos entregas que tienen la columna —la otra volvió
 de un CSV, de \code{merge()}, \code{cbind()} o \code{\link[=perfilar_dbi]{perfilar_dbi()}}, o usa ese nombre para
-una columna del usuario—, o es \code{desactualizada} o \code{no_coincide} en alguna,
+una columna del usuario—, o es \code{desactualizada}, \code{no_coincide} o
+\code{sin_huella} en alguna,
 sus hallazgos se comparan como los de cualquier columna, con su severidad.
 Una marca que está en las dos
 entregas y cambió de estado —de \code{coincide} a \code{desactualizada} o a
@@ -300,8 +301,16 @@ entregas y cambió de estado —de \code{coincide} a \code{desactualizada} o a
 \code{cambio = "modificado"}, con los dos estados y severidad \code{sospechoso} si
 dejó de coincidir. Un registro sin huella —el de una versión anterior, o
 uno armado con la tabla \code{general$marcas_limpieza} de un perfil— no permite
-confirmar la marca: la comparación lo trata como antes de la huella, con sus
-hallazgos en \code{ok}, aunque \code{\link[=perfilar]{perfilar()}} diagnostique la columna como dato.
+confirmar la marca, y la comparación sigue lo que diagnosticó \code{\link[=perfilar]{perfilar()}}
+en cada entrega: los hallazgos de la columna se comparan con la severidad
+que tienen en su perfil, como los de cualquier columna, y la descripción de
+la fila dice que el registro no trae huella. Que la marca aparezca o
+desaparezca sigue saliendo \code{ok}, como cuando la marca no coincide, y la
+evidencia dice que no se pudo confirmar; una marca sin huella no tiene
+estado que comparar y no publica la fila \code{modificado}. Para que la
+comparación vuelva a reconocerla hay que rehacer la marca sobre los datos de
+hoy: quitar su columna y volver a planificar y aplicar la limpieza deja un
+registro con huella.
 El atributo sobrevive a quedarse con algunas filas
 (\code{datos[filas, ]}, \code{head()}, ordenar), a \code{rbind()} y a cambiar o quitar una
 columna con \verb{$<-} o \verb{[[<-}; lo pierden la selección de columnas con \code{[}

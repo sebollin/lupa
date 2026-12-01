@@ -2848,13 +2848,14 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' limpiar, por ejemplo al quedarse con algunas filas o al ordenarla— sigue
 #' publicándose con `ok` al aparecer o desaparecer, y la evidencia lo dice.
 #' Un cambio de `hallazgo` o `severidad_hallazgo` sobre una columna sale `ok`
-#' solo si la columna es marca `coincide` —o sin huella— en cada entrega donde
+#' solo si la columna es marca `coincide` en cada entrega donde
 #' está, según el estado que publica `general$marcas_limpieza` por posición, y
 #' su nombre no se repite en un perfil que publica la posición: en las dos, si
 #' la columna está en las dos; en la que la tiene, si aparece o desaparece. Si
 #' es marca en una sola de dos entregas que tienen la columna —la otra volvió
 #' de un CSV, de `merge()`, `cbind()` o [perfilar_dbi()], o usa ese nombre para
-#' una columna del usuario—, o es `desactualizada` o `no_coincide` en alguna,
+#' una columna del usuario—, o es `desactualizada`, `no_coincide` o
+#' `sin_huella` en alguna,
 #' sus hallazgos se comparan como los de cualquier columna, con su severidad.
 #' Una marca que está en las dos
 #' entregas y cambió de estado —de `coincide` a `desactualizada` o a
@@ -2862,8 +2863,16 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' `cambio = "modificado"`, con los dos estados y severidad `sospechoso` si
 #' dejó de coincidir. Un registro sin huella —el de una versión anterior, o
 #' uno armado con la tabla `general$marcas_limpieza` de un perfil— no permite
-#' confirmar la marca: la comparación lo trata como antes de la huella, con sus
-#' hallazgos en `ok`, aunque [perfilar()] diagnostique la columna como dato.
+#' confirmar la marca, y la comparación sigue lo que diagnosticó [perfilar()]
+#' en cada entrega: los hallazgos de la columna se comparan con la severidad
+#' que tienen en su perfil, como los de cualquier columna, y la descripción de
+#' la fila dice que el registro no trae huella. Que la marca aparezca o
+#' desaparezca sigue saliendo `ok`, como cuando la marca no coincide, y la
+#' evidencia dice que no se pudo confirmar; una marca sin huella no tiene
+#' estado que comparar y no publica la fila `modificado`. Para que la
+#' comparación vuelva a reconocerla hay que rehacer la marca sobre los datos de
+#' hoy: quitar su columna y volver a planificar y aplicar la limpieza deja un
+#' registro con huella.
 #' El atributo sobrevive a quedarse con algunas filas
 #' (`datos[filas, ]`, `head()`, ordenar), a `rbind()` y a cambiar o quitar una
 #' columna con `$<-` o `[[<-`; lo pierden la selección de columnas con `[`
@@ -3187,10 +3196,12 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   comunes <- estructura$comunes
   marcas_a <- estructura$marcas_a
   marcas_b <- estructura$marcas_b
-  # Las columnas cuyos hallazgos se dan por de diseno: marca `coincide` -o sin
-  # huella- en cada entrega donde esta la columna. Ver
+  # Las columnas cuyos hallazgos se dan por de diseno: marca `coincide` en cada
+  # entrega donde esta la columna. Y las que figuran como marca en un registro
+  # sin huella, cuyas filas de hallazgo dicen por que siguen al perfil. Ver
   # `.comparar_estructura_deriva()`.
   bajables <- estructura$bajables
+  sin_confirmar <- estructura$sin_confirmar
   proteccion_a <- estructura$proteccion_a
   proteccion_b <- estructura$proteccion_b
   politica_proteccion_cambiada <- estructura$politica_proteccion_cambiada
@@ -3257,7 +3268,8 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   cambios <- acumulador$obtener()
   .comparar_final_deriva(
     anterior, actual, mapa_a, mapa_b, capa_tabla, muestra_no_comparable,
-    marcas_a, marcas_b, campos_protegidos, cambios, bajables = bajables
+    marcas_a, marcas_b, campos_protegidos, cambios, bajables = bajables,
+    sin_confirmar = sin_confirmar
   )
 }
 
@@ -3339,9 +3351,11 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   cambiadas_b <- marcas_perfil(estados_b, mapa_b, "no_coincide")
   viejas_a <- marcas_perfil(estados_a, mapa_a, "desactualizada")
   viejas_b <- marcas_perfil(estados_b, mapa_b, "desactualizada")
+  sin_huella_a <- marcas_perfil(estados_a, mapa_a, "sin_huella")
+  sin_huella_b <- marcas_perfil(estados_b, mapa_b, "sin_huella")
   # Los hallazgos de una columna solo se dan por de diseno si es marca
-  # `coincide` -o sin huella, como antes- en CADA entrega donde esta la columna,
-  # leida por posicion. La union por nombre de las marcas de las dos entregas
+  # `coincide` en CADA entrega donde esta la columna, leida por posicion. La
+  # union por nombre de las marcas de las dos entregas
   # tapaba un empeoramiento: limpio contra lo que volvio de un CSV -sin el
   # atributo-, o contra una tabla que reasigno el nombre `.grupo_duplicado` a una
   # columna del usuario, publicaba `faltantes` `ok -> error` con severidad `ok`.
@@ -3357,7 +3371,16 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     claves <- .nombres_para_operar(mapa$original)
     mapa$original[duplicated(claves) | duplicated(claves, fromLast = TRUE)]
   }
-  propias <- c("coincide", "sin_huella")
+  # Una marca sin huella no entra. Su registro -el de una version anterior, o
+  # la tabla `general$marcas_limpieza` de un perfil pegada a los datos- no
+  # permite confirmar que la columna sea la que escribio `aplicar()`, y
+  # `perfilar()` la diagnostica como dato. Darla aca por marca desmentia al
+  # perfil de la misma entrega: una columna del usuario con 25,7 % de ausentes
+  # puesta en `.grupo_duplicado` publicaba `constante` y `faltantes`
+  # `sospechoso` en el perfil, y la comparacion, `ok -> sospechoso` con
+  # severidad `ok`. Medido. La fila sigue lo que diagnostico el perfil y dice
+  # por que (`sin_confirmar`), como la de una marca que no coincide.
+  propias <- "coincide"
   todas <- union(mapa_a$clave, mapa_b$clave)
   estado_en <- function(estados, mapa) {
     estados[mapa$indice[match(todas, mapa$clave)]]
@@ -3372,6 +3395,15 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   )
   bajables <- setdiff(
     unique(originales[bajable]),
+    c(repetidas(anterior, mapa_a), repetidas(actual, mapa_b))
+  )
+  # Las columnas que alguna entrega trae como marca sin huella. Con un nombre
+  # repetido no se sabe de cual de las homonimas es el hallazgo: no se dice.
+  sin_confirmar <- setdiff(
+    unique(originales[
+      (en_a & estado_en(estados_a, mapa_a) %in% "sin_huella") |
+        (en_b & estado_en(estados_b, mapa_b) %in% "sin_huella")
+    ]),
     c(repetidas(anterior, mapa_a), repetidas(actual, mapa_b))
   )
   evidencia_marca <- paste(
@@ -3389,9 +3421,18 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     "Sus grupos ya no son las filas duplicadas de los datos: cambiaron valores",
     "despu\u00e9s de marcarlas."
   )
-  evidencia_de <- function(columna, cambiadas, viejas) {
+  # Aparecer o desaparecer sigue siendo `ok` para una marca registrada, tambien
+  # sin huella; la evidencia dice que no se pudo confirmar.
+  evidencia_sin_huella <- paste(
+    "Figura como marca del plan de limpieza en un registro sin huella, que no",
+    "permite confirmar que la columna sea la que escribi\u00f3 `aplicar()`. No",
+    "se comparan sus m\u00e9tricas; sus hallazgos se comparan como los de",
+    "cualquier columna."
+  )
+  evidencia_de <- function(columna, cambiadas, viejas, sin_huella) {
     if (columna %in% cambiadas) evidencia_cambiada else
-      if (columna %in% viejas) evidencia_vieja else evidencia_marca
+      if (columna %in% viejas) evidencia_vieja else
+        if (columna %in% sin_huella) evidencia_sin_huella else evidencia_marca
   }
   for (columna in desaparecidas) {
     marca <- columna %in% marcas_a
@@ -3402,7 +3443,7 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
         "Desapareci\u00f3 una marca que agrega el plan de limpieza."
       } else "La columna desapareci\u00f3 de la entrega actual.",
       evidencia = if (marca) {
-        evidencia_de(columna, cambiadas_a, viejas_a)
+        evidencia_de(columna, cambiadas_a, viejas_a, sin_huella_a)
       } else {
         "No se comparan sus m\u00e9tricas, patrones ni rango."
       }
@@ -3417,7 +3458,7 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
         "Apareci\u00f3 una marca que agrega el plan de limpieza."
       } else "Apareci\u00f3 una columna que no estaba en la entrega anterior.",
       evidencia = if (marca) {
-        evidencia_de(columna, cambiadas_b, viejas_b)
+        evidencia_de(columna, cambiadas_b, viejas_b, sin_huella_b)
       } else {
         "No existe una base anterior para sus m\u00e9tricas."
       }
@@ -3476,6 +3517,7 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     marcas_a = marcas_a,
     marcas_b = marcas_b,
     bajables = bajables,
+    sin_confirmar = sin_confirmar,
     proteccion_a = proteccion_a,
     proteccion_b = proteccion_b,
     politica_proteccion_cambiada = politica_proteccion_cambiada,
@@ -5145,13 +5187,14 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
 # puede afirmar y armado del objeto `deriva_perfil`.
 .comparar_final_deriva <- function(
     anterior, actual, mapa_a, mapa_b, capa_tabla, muestra_no_comparable,
-    marcas_a, marcas_b, campos_protegidos, cambios, bajables = NULL) {
+    marcas_a, marcas_b, campos_protegidos, cambios, bajables = NULL,
+    sin_confirmar = NULL) {
   # Un hallazgo sobre una marca del plan no describe los datos: el `NA` de
   # `.grupo_duplicado` es "la fila no esta en ningun grupo", y despues de
   # `aplicar()` la deriva publicaba sus "faltantes" como hallazgo aparecido con
   # severidad `error`. Es el mismo motivo por el que el plan no propone acciones
   # sobre las marcas. La fila queda, con severidad `ok`. Solo la de una columna
-  # que es marca `coincide` -o sin huella- en cada entrega donde esta
+  # que es marca `coincide` en cada entrega donde esta
   # (`bajables`, de `.comparar_estructura_deriva()`): editada a constante, la
   # marca publicaba su hallazgo nuevo `ok` como si fuera la de `aplicar()`, y una
   # marca en una sola de dos entregas tapaba el `error` de la otra.
@@ -5171,6 +5214,26 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
         x$descripcion <- paste(
           x$descripcion, "La columna es una marca que agrega el plan de",
           "limpieza, no un dato de la entrega."
+        )
+      }
+      x
+    })
+  }
+  # La fila de una marca sin huella conserva la severidad que le dio el perfil
+  # de su entrega, y lo dice: sin la razon, quien limpio con una version
+  # anterior ve una alarma sobre su marca y no sabe de donde sale.
+  if (length(sin_confirmar) && length(cambios)) {
+    claves_sin_confirmar <- .nombres_para_operar(as.character(sin_confirmar))
+    cambios <- lapply(cambios, function(x) {
+      if (x$aspecto[[1L]] %in% c("hallazgo", "severidad_hallazgo") &&
+          !is.na(x$columna[[1L]]) &&
+          .nombres_para_operar(as.character(x$columna[[1L]])) %in%
+            claves_sin_confirmar) {
+        x$descripcion <- paste(
+          x$descripcion, "La columna figura como marca de `aplicar()` en un",
+          "registro sin huella, que no permite confirmarla: el hallazgo se",
+          "compara como lo public\u00f3 `perfilar()`, igual que el de cualquier",
+          "columna."
         )
       }
       x

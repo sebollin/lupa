@@ -112,8 +112,13 @@ una cuya huella ya no coincide —filas agregadas, quitadas, reordenadas u
 ordenadas, o editadas después, la marca o su columna reemplazadas, el
 atributo de otra tabla— \code{\link[=perfilar]{perfilar()}} la diagnostica como cualquier columna.
 Un atributo sin \code{huella} —el de una versión anterior, o la tabla
-\code{general$marcas_limpieza} de un perfil pegada a los datos— se lee como antes
-de la huella. \code{\link[=planificar_limpieza]{planificar_limpieza()}} no actúa sobre ninguna columna con
+\code{general$marcas_limpieza} de un perfil pegada a los datos— no permite
+confirmar las marcas: \code{\link[=perfilar]{perfilar()}} publica su estado \code{sin_huella} y no da
+por de diseño ningún hallazgo de sus columnas, y \code{\link[=comparar_perfiles]{comparar_perfiles()}}
+compara esos hallazgos con la severidad que tienen en cada perfil.
+\code{aplicar()} no firma una marca que llegó sin huella: para tener un registro
+con huella hay que quitar la columna de la marca y volver a planificar y
+aplicar. \code{\link[=planificar_limpieza]{planificar_limpieza()}} no actúa sobre ninguna columna con
 nombre de marca, coincida o no.
 
 Las alternativas para un mismo hallazgo comparten \code{grupo}; las acciones

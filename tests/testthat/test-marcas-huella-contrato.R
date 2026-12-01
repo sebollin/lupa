@@ -197,17 +197,24 @@ test_that("comparar_perfiles() compara como cualquier columna una marca que no c
   filas <- cmp[cmp$columna %in% ".ausente_x", , drop = FALSE]
   expect_identical(as.character(filas$aspecto), "columna")
   expect_identical(as.character(filas$severidad), "ok")
-  # Con el registro sin huella, como antes: el hallazgo de la marca sale `ok`.
+  # Con el registro sin huella la marca no se puede confirmar: el hallazgo sale
+  # con la severidad que le dio perfilar() en esa entrega, que no es `ok`.
   viejo <- editado
   attr(viejo, "marcas_limpieza") <- attr(editado, "marcas_limpieza")[, c("marca", "columna")]
   antes_viejo <- limpio
   attr(antes_viejo, "marcas_limpieza") <- attr(limpio, "marcas_limpieza")[, c("marca", "columna")]
+  despues_viejo <- .pmhc_perfil(viejo, as.POSIXct("2026-02-01", tz = "UTC"))
   cmp <- suppressWarnings(suppressMessages(comparar_perfiles(
-    .pmhc_perfil(antes_viejo), .pmhc_perfil(viejo, as.POSIXct("2026-02-01", tz = "UTC"))
+    .pmhc_perfil(antes_viejo), despues_viejo
   )))
   filas <- cmp[cmp$columna %in% ".ausente_x" & cmp$aspecto == "hallazgo", , drop = FALSE]
   expect_true(nrow(filas) > 0L)
-  expect_true(all(as.character(filas$severidad) == "ok"))
+  publicado <- .pmhc_sobre(despues_viejo, ".ausente_x")
+  expect_true(any(as.character(publicado$severidad) != "ok"))
+  expect_identical(
+    as.character(filas$severidad),
+    as.character(publicado$severidad[match(filas$valor_actual, publicado$tipo_hallazgo)])
+  )
 })
 
 test_that("el plan no actua sobre una marca que no coincide y dice por que", {
