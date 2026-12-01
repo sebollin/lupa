@@ -568,6 +568,11 @@
   notación científica— cambia de veredicto: `^[0-9]+,[0-9]+$` ya no reconoce
   `2.5` bajo `OutDec = ","`; hay que escribirla para el punto decimal. La ayuda
   de `modelo_calidad()` lo dice.
+- `medir_dbi()` en SQL Server lee los tipos y la identidad de una tabla con un
+  punto dentro del nombre (`[ventas.2024]`): la consulta de columnas buscaba
+  `ventas.2024` como la tabla `2024` del esquema `ventas`, no la encontraba y la
+  tabla perdía sus tipos y su identidad. Ahora la busca con el mismo nombre
+  citado con que se la lee.
 
 - **Cambia una cifra publicada.** En la pertenencia por valor —los dominios de
   `ValoresPosiblesPorExtension` y de `Formato` con diccionario, y los

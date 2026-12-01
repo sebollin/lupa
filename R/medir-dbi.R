@@ -1218,9 +1218,7 @@
         "c.collation_name, c.precision, c.scale", mascara_ss(con_mascara),
         "FROM sys.columns c ",
         "JOIN sys.types t ON t.user_type_id = c.user_type_id ",
-        "WHERE c.object_id = OBJECT_ID(",
-        DBI::dbQuoteString(conexion, nombre_cat),
-        ") ORDER BY c.column_id"
+        "WHERE ", resuelta, " ORDER BY c.column_id"
       )
     }
     info <- tryCatch(
