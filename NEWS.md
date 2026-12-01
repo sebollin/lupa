@@ -814,6 +814,13 @@
 
 ## Limpieza
 
+- La reparación de texto no arrastra el texto bien escrito de una celda con dos
+  codificaciones: en una celda con mojibake (`cafÃ©`) junto a una letra con un
+  espacio duro o un signo detrás que, leída como bytes, también forma UTF-8
+  válido (`SNÖ` + espacio duro, `SNÖ»`), la celda se repara por subcadenas y esa
+  letra se conserva, en vez de salir como un acento hebreo (U+05A0, U+05BB).
+  Lo que se reparaba sigue reparándose.
+
 - `clave_no_unica` tiene acción: `planificar_limpieza()` propone
   `marcar_claves_duplicadas`, que agrega `.clave_duplicada` y marca todas las
   filas que colisionan en la clave declarada, sin eliminar filas ni cambiar

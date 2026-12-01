@@ -1204,6 +1204,64 @@ names(.ftfy_tablas_bytes) <- c(
   salida <- intToUtf8(cps)
   if (identical(salida, texto)) NULL else salida
 }
+# Una celda con dos codificaciones: parte de su texto es mojibake y parte es
+# texto bien escrito que, leido como bytes, tambien forma UTF-8 valido (una
+# letra latina con un espacio duro detras es el par D6 A0, la letra hebrea
+# U+05A0). Decodificar la celda entera repara el mojibake y arrastra ese texto.
+# Se reconoce por corridas: cada corrida de caracteres no ASCII se mira en su
+# contexto, con dos caracteres a cada lado, y la celda arrastra si alguna es
+# mojibake y alguna no. Entonces no se decodifica entera: se repara por
+# subcadenas, que solo tocan lo que el detector reconoce. Una celda que
+# ninguna tabla decodifica entera -casi toda con una corrida bien escrita- ya
+# seguia ese camino.
+.ftfy_decodificacion_arrastra <- function(texto, usar_extensiones = TRUE) {
+  cps <- utf8ToInt(texto)
+  if (anyNA(cps)) return(FALSE)
+  no_ascii <- cps >= 128L
+  if (!any(no_ascii)) return(FALSE)
+  corridas <- rle(no_ascii)
+  fin <- cumsum(corridas$lengths)
+  inicio <- fin - corridas$lengths + 1L
+  cuales <- which(corridas$values)
+  if (length(cuales) < 2L) return(FALSE)
+  n <- length(cps)
+  roto <- vapply(cuales, function(k) {
+    desde <- max(1L, inicio[[k]] - 2L)
+    hasta <- min(n, fin[[k]] + 2L)
+    .ftfy_es_mojibake(intToUtf8(cps[desde:hasta]), usar_extensiones)
+  }, logical(1L))
+  # Solo arrastra una corrida bien escrita que contiene una secuencia UTF-8
+  # completa que decodifica a una marca de combinacion (un acento hebreo, un
+  # punto vocalico): un texto latino no quiere una marca suelta, y es lo que
+  # produce una letra con un espacio duro o un signo detras. Un espacio duro
+  # solo, o una letra sin su continuacion, no decodifica a nada.
+  decodifica <- vapply(cuales, function(k) {
+    corrida <- cps[inicio[[k]]:fin[[k]]]
+    bytes <- .ftfy_bytes_desde_codigos(corrida)
+    any(vapply(seq_along(corrida), function(i) {
+      b <- bytes[[i]]
+      largo <- if (is.na(b)) {
+        0L
+      } else if (b >= 0xc2L && b <= 0xdfL) {
+        2L
+      } else if (b >= 0xe0L && b <= 0xefL) {
+        3L
+      } else if (b >= 0xf0L && b <= 0xf4L) {
+        4L
+      } else 0L
+      if (!largo || i + largo - 1L > length(corrida)) return(FALSE)
+      secuencia <- bytes[i:(i + largo - 1L)]
+      if (anyNA(secuencia) || !all(secuencia[-1L] >= 0x80L &
+                                    secuencia[-1L] <= 0xbfL)) {
+        return(FALSE)
+      }
+      letra <- rawToChar(as.raw(secuencia))
+      Encoding(letra) <- "UTF-8"
+      validUTF8(letra) && grepl("^\\p{M}$", letra, perl = TRUE)
+    }, logical(1L)))
+  }, logical(1L))
+  any(roto) && any(!roto & decodifica)
+}
 .ftfy_reparar_uno <- function(x, max_iteraciones = 20L,
                               usar_extensiones_inicial = TRUE) {
   if (length(x) != 1L) {
@@ -1249,6 +1307,10 @@ names(.ftfy_tablas_bytes) <- c(
   for (i in seq_len(min(tope, 20L))) {
     if (!.ftfy_es_mojibake(actual, usar_extensiones)) break
     paso <- .ftfy_un_paso(actual, apartar_sueltos = entera)
+    if (!is.null(paso) && isTRUE(entera) &&
+        .ftfy_decodificacion_arrastra(actual, usar_extensiones)) {
+      paso <- NULL
+    }
     if (is.null(paso)) {
       entera <- FALSE
       inconsistente <- .ftfy_decode_inconsistent_utf8(actual, usar_extensiones)
