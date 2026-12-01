@@ -1117,6 +1117,23 @@
         info <- info[0L, , drop = FALSE]
       }
     }
+    # MySQL no lista las temporales en ninguna vista de catalogo: una que tapa a
+    # la permanente del mismo nombre leia los tipos y la identidad de la
+    # permanente. La unica senal es `SHOW CREATE TABLE`, una sentencia por
+    # tabla: si dice `TEMPORARY`, el catalogo no describe la tabla que se lee.
+    # Una falla de esa sentencia deja la lectura como estaba.
+    if (con_pad_attr && is.data.frame(info) && nrow(info)) {
+      crear_my <- tryCatch(
+        consultar(paste0("SHOW CREATE TABLE ", q)),
+        lupa_catalogo_medicion_dbi = function(e) NULL
+      )
+      n_consultas <- n_consultas + 1L
+      if (is.data.frame(crear_my) && ncol(crear_my) >= 2L &&
+          any(grepl("^CREATE TEMPORARY TABLE",
+                    as.character(crear_my[[2L]]), useBytes = TRUE))) {
+        info <- info[0L, , drop = FALSE]
+      }
+    }
     if (is.data.frame(info) && nrow(info)) {
       tiene_pad <- "pad_attribute" %in% names(info)
       for (i in seq_len(nrow(info))) {

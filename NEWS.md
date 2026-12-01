@@ -568,6 +568,12 @@
   notación científica— cambia de veredicto: `^[0-9]+,[0-9]+$` ya no reconoce
   `2.5` bajo `OutDec = ","`; hay que escribirla para el punto decimal. La ayuda
   de `modelo_calidad()` lo dice.
+- `medir_dbi()` en MySQL: una tabla temporal que tapa a la permanente del mismo
+  nombre ya no toma sus tipos ni su identidad (el catálogo de MySQL no lista las
+  temporales). Se pregunta con `SHOW CREATE TABLE`, una sentencia más por tabla
+  en MySQL; MariaDB, que sí las lista, no cambia. La temporal queda sin tipos del
+  catálogo ni identidad, como en MariaDB.
+
 - `medir_dbi()` en SQL Server lee los tipos y la identidad de una tabla con un
   punto dentro del nombre (`[ventas.2024]`): la consulta de columnas buscaba
   `ventas.2024` como la tabla `2024` del esquema `ventas`, no la encontraba y la
