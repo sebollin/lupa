@@ -20,7 +20,8 @@
   columna sin tipo declarado ya no dice que DBI «expuso la columna como
   `logical`», que describía una tabla sin filas y no lo que la columna guarda
   (por ejemplo enteros mayores que 2^53 y reales). Dice que la columna no
-  declara tipo, que cada valor guarda el suyo y que sus tipos se miden aparte.
+  declara tipo (una columna sin tipo o la expresión de una vista) y que el
+  controlador no dice qué valores devuelve; vale para una tabla y para una vista.
   Las columnas de texto, BLOB y las de otros motores conservan su texto.
 
 - `perfilar()` informa cuatro problemas de exactitud y consistencia:
@@ -712,10 +713,13 @@
 ## Comparar entregas
 
 - `comparar_perfiles()` compara las fechas declaradas en `centinelas_fecha` por su
-  valor y no por su texto: `2002-1-1` y `2002-01-01`, o una fecha y la misma con
-  las 00:00:00, ya no publican una fila `configuracion_centinelas_fecha /
-  modificado`. Otra fecha, una agregada, una quitada, o la misma con otra hora,
-  se siguen publicando; un texto que no se lee como fecha no se iguala a otro.
+  valor y no por su texto, con la misma lectura que usa la regla de los
+  centinelas: `2002-1-1` y `2002-01-01` ya no publican una fila
+  `configuracion_centinelas_fecha / modificado`. Otra fecha, una agregada o una
+  quitada se siguen publicando; un texto que la regla no lee no se iguala a otro.
+  Esa lectura toma la fecha y no mira la hora (`2002-01-01 12:00:00` es
+  `2002-01-01`), así que dos centinelas con la misma fecha y otra hora son el
+  mismo para el paquete y para la comparación.
 
 - `comparar_perfiles()` compara por separado dos hallazgos del mismo tipo que
   cuentan filas en una columna (un `valor_fuera_dominio` por filas y otro de

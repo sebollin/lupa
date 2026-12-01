@@ -17906,11 +17906,12 @@
 }
 
 # Por que una columna no recibe agregados cuantitativos. Una columna de SQLite
-# sin tipo declarado guarda el tipo de cada valor, y su controlador la expone
-# como `logical`: es el tipo de una tabla sin filas, no el de lo que guarda (una
-# columna asi con enteros mayores que 2^53 y reales daba "DBI expuso la columna
-# como `logical`", que no describe el caso). Para los demas, lo que dijo el
-# controlador.
+# sin tipo declarado -de una tabla sin tipo, o la expresion calculada de una
+# vista- se expone como `logical`: es el tipo de una tabla sin filas, no el de
+# lo que la columna devuelve (una con enteros mayores que 2^53 y reales daba
+# "DBI expuso la columna como `logical`", que no describe el caso). El texto
+# vale para una tabla y para una vista: no dice como se guardan los valores.
+# Para los demas, lo que dijo el controlador.
 .motivo_sin_agregados_cuantitativos_dbi <- function(conexion, prototipo,
                                                     tipo_declarado) {
   sin_tipo_sqlite <- .es_sqlite_tipo_mixto_dbi(conexion) &&
@@ -17919,10 +17920,10 @@
        identical(as.character(tipo_declarado), "logical"))
   if (sin_tipo_sqlite) {
     return(paste(
-      "La columna no declara tipo en SQLite: cada valor guarda su propio tipo,",
-      "y el controlador la expone como `logical`, el de una tabla sin filas;",
-      "no se aplicaron agregados cuantitativos. Los tipos que guarda se miden",
-      "aparte (`lectura_tipo_mixto`)."
+      "La columna no declara tipo en SQLite (una columna sin tipo, o la",
+      "expresion de una vista): el controlador la expone como `logical`, el de",
+      "una tabla sin filas, y no dice que valores devuelve; no se aplicaron",
+      "agregados cuantitativos."
     ))
   }
   paste0(

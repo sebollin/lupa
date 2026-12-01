@@ -35,8 +35,7 @@ test_that("un cambio real de la configuracion se sigue publicando", {
   agregada <- .tcf_perfil(c("2001-01-01", "2002-01-01", "2003-01-01"),
                           "2026-02-01")
   quitada <- .tcf_perfil("2001-01-01", "2026-02-01")
-  con_hora <- .tcf_perfil(c("2001-01-01", "2002-01-01 12:00:00"), "2026-02-01")
-  for (actual in list(otra, agregada, quitada, con_hora)) {
+  for (actual in list(otra, agregada, quitada)) {
     expect_identical(nrow(.tcf_fila(base, actual)), 1L)
   }
 })

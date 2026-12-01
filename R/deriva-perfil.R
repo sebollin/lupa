@@ -1458,30 +1458,23 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
   .sort_por_bytes(unique(as.character(x)))
 }
 
-# Las fechas declaradas como centinela, por su VALOR y no por su texto:
-# `2002-1-1` y `2002-01-01` son la misma fecha, y una fecha sola vale lo mismo
-# que la misma con las 00:00:00. Cada una se lee como el instante en UTC que le
-# da la regla de `centinelas_fecha` (`.dominio_fecha_numero()`), y el conjunto
-# queda sin repetidos y en orden. Una que no se puede leer conserva su texto,
-# marcada aparte: no se iguala a ninguna otra fecha.
+# Las fechas declaradas como centinela, por su VALOR y no por su texto: dos
+# centinelas son iguales si y solo si la regla que el paquete aplica los lee
+# igual. La clave sale de la MISMA funcion que usa la regla,
+# `.dominio_fecha_numero()`, sin otra lectura: `2002-1-1` y `2002-01-01` son la
+# misma fecha. Esa regla lee la fecha y no mira lo que sigue (`strptime()`
+# acepta texto de sobra), asi que dos textos con la misma fecha y otra hora son
+# el mismo centinela para el paquete; la comparacion hace lo mismo. Un texto que
+# la regla no lee conserva el suyo, marcado aparte: solo se iguala a si mismo.
+# El conjunto queda sin repetidos y en orden.
 .clave_centinelas_fecha_deriva <- function(x) {
   texto <- .lista_declarada_deriva(x)
   if (!length(texto)) return(character())
   claves <- vapply(texto, function(t) {
-    # La lectura de `strptime()` acepta texto de sobra detras de la fecha: se
-    # exige que el texto entero sea una fecha o una fecha con hora.
-    recortado <- trimws(t)
-    valor <- NA_real_
-    if (grepl("^[0-9]{1,4}-[0-9]{1,2}-[0-9]{1,2}$", recortado, perl = TRUE)) {
-      valor <- as.numeric(suppressWarnings(.strptime_utc(recortado, "%Y-%m-%d")))
-    } else if (grepl(
-      "^[0-9]{1,4}-[0-9]{1,2}-[0-9]{1,2} [0-9]{1,2}:[0-9]{1,2}:[0-9]{1,2}$",
-      recortado, perl = TRUE
-    )) {
-      valor <- as.numeric(suppressWarnings(
-        .strptime_utc(recortado, "%Y-%m-%d %H:%M:%S")
-      ))
-    }
+    valor <- tryCatch(
+      suppressWarnings(.dominio_fecha_numero(t, "centinelas_fecha")),
+      error = function(e) NA_real_
+    )
     if (length(valor) == 1L && is.finite(valor)) {
       paste0("t:", sprintf("%.0f", valor))
     } else paste0("x:", t)
