@@ -201,9 +201,16 @@ una cuya huella ya no coincide —filas agregadas, quitadas, reordenadas u
 ordenadas, o editadas después, la marca o su columna reemplazadas, el
 atributo de otra tabla— <code><a href="perfilar.html">perfilar()</a></code> la diagnostica como cualquier columna.
 Un atributo sin <code>huella</code> —el de una versión anterior, o la tabla
-<code>general$marcas_limpieza</code> de un perfil pegada a los datos— se lee como antes
-de la huella. <code>planificar_limpieza()</code> no actúa sobre ninguna columna con
-nombre de marca, coincida o no.</p>
+<code>general$marcas_limpieza</code> de un perfil pegada a los datos— no permite
+confirmar las marcas: <code><a href="perfilar.html">perfilar()</a></code> publica su estado <code>sin_huella</code> y no da
+por de diseño ningún hallazgo de sus columnas, y <code><a href="comparar_perfiles.html">comparar_perfiles()</a></code>
+compara esos hallazgos con la severidad que tienen en cada perfil.
+<code>aplicar()</code> no firma una marca que llegó sin huella: para tener un registro
+con huella hay que quitar las columnas de marca —<code>.fila_duplicada</code> y
+<code>.grupo_duplicado</code> van juntas— y volver a planificar y aplicar.
+<code>planificar_limpieza()</code> no actúa sobre ninguna columna con nombre de marca,
+coincida o no; si no la puede confirmar —registro sin huella, o sin
+registro—, el motivo en <code>hallazgos_sin_accion</code> lo dice.</p>
 <p>Las alternativas para un mismo hallazgo comparten <code>grupo</code>; las acciones
 independientes usan <code>NA</code>. Como máximo una alternativa de cada grupo puede
 tener <code>aplicar == TRUE</code>, invariante que <code>aplicar()</code> vuelve a validar. No se
@@ -587,7 +594,12 @@ clave compuesta se evalúa sólo entre sus filas completas.</p>
 las marcas que agrega —<code>.fila_duplicada</code>, <code>.grupo_duplicado</code>,
 <code>.clave_duplicada</code>, <code>.ausente_&lt;columna&gt;</code> y <code>.outlier_&lt;columna&gt;</code>—: sus hallazgos quedan en
 <code>hallazgos_sin_accion</code> con ese motivo, porque el <code>NA</code> de <code>.grupo_duplicado</code>
-significa que la fila no participa de ningún grupo y no una ausencia. Una
+significa que la fila no participa de ningún grupo y no una ausencia.
+Tampoco las propone sobre una columna con uno de esos nombres que no puede
+confirmar como marca —los datos no traen el registro <code>marcas_limpieza</code>, que
+se pierde por ejemplo al pasar por un CSV, o el registro no trae huella—:
+el motivo dice entonces que no se pudo confirmar que sea la que escribió
+<code>aplicar()</code>, y cómo volver a tener un registro con huella. Una
 acción cuya columna de marca ya existe en los datos queda <code>bloqueada</code>:
 un plan nuevo no vuelve a recomendar crearla. Un plan anterior que se aplica
 otra vez recalcula <code>.clave_duplicada</code> sobre la entrega final y reutiliza su

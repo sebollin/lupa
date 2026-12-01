@@ -130,9 +130,19 @@ marca o su columna reemplazadas, el atributo de otra tabla—
 [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md) la
 diagnostica como cualquier columna. Un atributo sin `huella` —el de una
 versión anterior, o la tabla `general$marcas_limpieza` de un perfil
-pegada a los datos— se lee como antes de la huella.
-`planificar_limpieza()` no actúa sobre ninguna columna con nombre de
-marca, coincida o no.
+pegada a los datos— no permite confirmar las marcas:
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
+publica su estado `sin_huella` y no da por de diseño ningún hallazgo de
+sus columnas, y
+[`comparar_perfiles()`](https://sebollin.github.io/lupa/reference/comparar_perfiles.md)
+compara esos hallazgos con la severidad que tienen en cada perfil.
+`aplicar()` no firma una marca que llegó sin huella: para tener un
+registro con huella hay que quitar las columnas de marca
+—`.fila_duplicada` y `.grupo_duplicado` van juntas— y volver a
+planificar y aplicar. `planificar_limpieza()` no actúa sobre ninguna
+columna con nombre de marca, coincida o no; si no la puede confirmar
+—registro sin huella, o sin registro—, el motivo en
+`hallazgos_sin_accion` lo dice.
 
 Las alternativas para un mismo hallazgo comparten `grupo`; las acciones
 independientes usan `NA`. Como máximo una alternativa de cada grupo
@@ -553,8 +563,13 @@ sobre las marcas que agrega —`.fila_duplicada`, `.grupo_duplicado`,
 `.clave_duplicada`, `.ausente_<columna>` y `.outlier_<columna>`—: sus
 hallazgos quedan en `hallazgos_sin_accion` con ese motivo, porque el
 `NA` de `.grupo_duplicado` significa que la fila no participa de ningún
-grupo y no una ausencia. Una acción cuya columna de marca ya existe en
-los datos queda `bloqueada`: un plan nuevo no vuelve a recomendar
+grupo y no una ausencia. Tampoco las propone sobre una columna con uno
+de esos nombres que no puede confirmar como marca —los datos no traen el
+registro `marcas_limpieza`, que se pierde por ejemplo al pasar por un
+CSV, o el registro no trae huella—: el motivo dice entonces que no se
+pudo confirmar que sea la que escribió `aplicar()`, y cómo volver a
+tener un registro con huella. Una acción cuya columna de marca ya existe
+en los datos queda `bloqueada`: un plan nuevo no vuelve a recomendar
 crearla. Un plan anterior que se aplica otra vez recalcula
 `.clave_duplicada` sobre la entrega final y reutiliza su columna, por lo
 que la corrida es idempotente.

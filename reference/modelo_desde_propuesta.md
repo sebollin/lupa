@@ -41,13 +41,13 @@ propuesta <- proponer_modelo(perfilar(datos), datos)
 modelo_propuesto <- modelo_desde_propuesta(propuesta)
 medir(modelo_propuesto, datos)
 #>                                              id_medida
-#> 1 medicion-20261129T230416.819295-8295-NoNulo:x-000001
-#> 2 medicion-20261129T230416.819295-8295-NoNulo:x-000002
-#> 3 medicion-20261129T230416.819295-8295-NoNulo:x-000003
+#> 1 medicion-20261201T163357.718036-8291-NoNulo:x-000001
+#> 2 medicion-20261201T163357.718036-8291-NoNulo:x-000002
+#> 3 medicion-20261201T163357.718036-8291-NoNulo:x-000003
 #>                            id_medicion               fecha metrica
-#> 1 medicion-20261129T230416.819295-8295 2026-11-29 23:04:16  NoNulo
-#> 2 medicion-20261129T230416.819295-8295 2026-11-29 23:04:16  NoNulo
-#> 3 medicion-20261129T230416.819295-8295 2026-11-29 23:04:16  NoNulo
+#> 1 medicion-20261201T163357.718036-8291 2026-12-01 16:33:57  NoNulo
+#> 2 medicion-20261201T163357.718036-8291 2026-12-01 16:33:57  NoNulo
+#> 3 medicion-20261201T163357.718036-8291 2026-12-01 16:33:57  NoNulo
 #>   metrica_especifica metrica_instanciada   dimension   factor orientacion
 #> 1    NoNuloPropuesto            NoNulo:x Completitud Densidad conformidad
 #> 2    NoNuloPropuesto            NoNulo:x Completitud Densidad conformidad

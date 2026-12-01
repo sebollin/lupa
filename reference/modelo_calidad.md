@@ -197,25 +197,34 @@ medible, como `Escala`—. Por eso declara
 
 `Formato` acepta exactamente una de las propiedades `expresion_regular`,
 `diccionario` o `validador`. Esta última permite conectar validadores
-externos sin incorporarlos como dependencias. Tanto `Formato` como
-`ValoresPosiblesPorExtension` omiten los valores `NA`: un ausente no
-genera una medida en esas métricas y, por lo tanto, tampoco integra el
-denominador de sus agregaciones. Sus dominios y los `valores_nulos` de
-`NoNulo` se comparan por valor; entre un lógico y un número sin clase
-`TRUE` es `1` y `FALSE` es `0`, como `%in%` de R base (una columna
-`BOOLEAN` que el controlador lee entera tiene sus `1` en el dominio
-`TRUE`). Un texto no se convierte en lógico ni en número: `"1"` no es
-`TRUE`; un dominio o un centinela lógico sobre una columna de texto se
-compara como texto (`"TRUE"` cuenta, y en `NoNulo` también `"true"` y
-`"True"`, porque el centinela de texto no distingue mayúsculas). Un
-dominio puede ser una columna BLOB —la clase `blob` o una lista de
-`raw`, un valor por elemento—: un BLOB sólo coincide con un BLOB de los
-mismos bytes, y nunca con un texto o un número, aunque el texto escriba
-sus bytes; un vector `raw` es un byte por posición, el dominio de una
-columna `raw`. Lo que lee texto o magnitudes no se aplica a un BLOB y la
-métrica se declara no medible, con el motivo: una `expresion_regular` de
-`Formato` o de `DesactualizacionPorFormato`, el rango de
-`ValoresPosiblesPorComprension` y la proximidad de
+externos sin incorporarlos como dependencias. La `expresion_regular` de
+`Formato` (y la de `DesactualizacionPorFormato`) se aplica a un número
+como a un texto escrito siempre igual, sin mirar ninguna opción de R
+(`scipen`, `digits`, `OutDec`): punto decimal, sin notación científica y
+con las cifras que hacen falta para recuperar su valor exacto. Un doble
+que vale un entero se escribe con todos sus dígitos (`3e9` es
+`3000000000`, `1e20` es `100000000000000000000`), `2.5` es `2.5` aunque
+la sesión use coma decimal, y `2.9999999999999996` es
+`2.9999999999999996`, no `3`. Una expresión escrita para otra convención
+—coma decimal, notación científica— no reconoce esos textos. Tanto
+`Formato` como `ValoresPosiblesPorExtension` omiten los valores `NA`: un
+ausente no genera una medida en esas métricas y, por lo tanto, tampoco
+integra el denominador de sus agregaciones. Sus dominios y los
+`valores_nulos` de `NoNulo` se comparan por valor; entre un lógico y un
+número sin clase `TRUE` es `1` y `FALSE` es `0`, como `%in%` de R base
+(una columna `BOOLEAN` que el controlador lee entera tiene sus `1` en el
+dominio `TRUE`). Un texto no se convierte en lógico ni en número: `"1"`
+no es `TRUE`; un dominio o un centinela lógico sobre una columna de
+texto se compara como texto (`"TRUE"` cuenta, y en `NoNulo` también
+`"true"` y `"True"`, porque el centinela de texto no distingue
+mayúsculas). Un dominio puede ser una columna BLOB —la clase `blob` o
+una lista de `raw`, un valor por elemento—: un BLOB sólo coincide con un
+BLOB de los mismos bytes, y nunca con un texto o un número, aunque el
+texto escriba sus bytes; un vector `raw` es un byte por posición, el
+dominio de una columna `raw`. Lo que lee texto o magnitudes no se aplica
+a un BLOB y la métrica se declara no medible, con el motivo: una
+`expresion_regular` de `Formato` o de `DesactualizacionPorFormato`, el
+rango de `ValoresPosiblesPorComprension` y la proximidad de
 `EntidadContradictoria`. Un `validador` o un `predicado` reciben los
 bytes, y las métricas de duplicación comparan un BLOB por sus bytes,
 también entre los demás valores de `EntidadDuplicada`. La completitud se
@@ -410,13 +419,13 @@ instancia <- instanciar(no_nulo, entidad = "personas", atributos = "edad")
 modelo_calidad <- modelo(instancia)
 medir(modelo_calidad, data.frame(edad = c(20, NA, 35)))
 #>                                                              id_medida
-#> 1 medicion-20261129T230416.394119-8295-NoNuloEdad@personas.edad-000001
-#> 2 medicion-20261129T230416.394119-8295-NoNuloEdad@personas.edad-000002
-#> 3 medicion-20261129T230416.394119-8295-NoNuloEdad@personas.edad-000003
+#> 1 medicion-20261201T163357.427917-8291-NoNuloEdad@personas.edad-000001
+#> 2 medicion-20261201T163357.427917-8291-NoNuloEdad@personas.edad-000002
+#> 3 medicion-20261201T163357.427917-8291-NoNuloEdad@personas.edad-000003
 #>                            id_medicion               fecha metrica
-#> 1 medicion-20261129T230416.394119-8295 2026-11-29 23:04:16  NoNulo
-#> 2 medicion-20261129T230416.394119-8295 2026-11-29 23:04:16  NoNulo
-#> 3 medicion-20261129T230416.394119-8295 2026-11-29 23:04:16  NoNulo
+#> 1 medicion-20261201T163357.427917-8291 2026-12-01 16:33:57  NoNulo
+#> 2 medicion-20261201T163357.427917-8291 2026-12-01 16:33:57  NoNulo
+#> 3 medicion-20261201T163357.427917-8291 2026-12-01 16:33:57  NoNulo
 #>   metrica_especifica      metrica_instanciada   dimension   factor orientacion
 #> 1         NoNuloEdad NoNuloEdad@personas.edad Completitud Densidad conformidad
 #> 2         NoNuloEdad NoNuloEdad@personas.edad Completitud Densidad conformidad
@@ -467,13 +476,13 @@ medir(
   data.frame(origen = c("sistema_a", "", NA), stringsAsFactors = FALSE)
 )
 #>                                                                    id_medida
-#> 1 medicion-20261129T230416.407715-8295-OrigenDeclarado@entrega.origen-000001
-#> 2 medicion-20261129T230416.407715-8295-OrigenDeclarado@entrega.origen-000002
-#> 3 medicion-20261129T230416.407715-8295-OrigenDeclarado@entrega.origen-000003
+#> 1 medicion-20261201T163357.436932-8291-OrigenDeclarado@entrega.origen-000001
+#> 2 medicion-20261201T163357.436932-8291-OrigenDeclarado@entrega.origen-000002
+#> 3 medicion-20261201T163357.436932-8291-OrigenDeclarado@entrega.origen-000003
 #>                            id_medicion               fecha         metrica
-#> 1 medicion-20261129T230416.407715-8295 2026-11-29 23:04:16 OrigenDeclarado
-#> 2 medicion-20261129T230416.407715-8295 2026-11-29 23:04:16 OrigenDeclarado
-#> 3 medicion-20261129T230416.407715-8295 2026-11-29 23:04:16 OrigenDeclarado
+#> 1 medicion-20261201T163357.436932-8291 2026-12-01 16:33:57 OrigenDeclarado
+#> 2 medicion-20261201T163357.436932-8291 2026-12-01 16:33:57 OrigenDeclarado
+#> 3 medicion-20261201T163357.436932-8291 2026-12-01 16:33:57 OrigenDeclarado
 #>   metrica_especifica            metrica_instanciada    dimension
 #> 1    OrigenDeclarado OrigenDeclarado@entrega.origen Trazabilidad
 #> 2    OrigenDeclarado OrigenDeclarado@entrega.origen Trazabilidad
@@ -505,11 +514,11 @@ medir(
   data.frame(fecha = as.Date(c("2026-06-29", "2026-07-01")))
 )
 #>                                                                   id_medida
-#> 1 medicion-20261129T230416.422153-8295-EntregaATiempo@entregas.fecha-000001
-#> 2 medicion-20261129T230416.422153-8295-EntregaATiempo@entregas.fecha-000002
+#> 1 medicion-20261201T163357.446128-8291-EntregaATiempo@entregas.fecha-000001
+#> 2 medicion-20261201T163357.446128-8291-EntregaATiempo@entregas.fecha-000002
 #>                            id_medicion               fecha
-#> 1 medicion-20261129T230416.422153-8295 2026-11-29 23:04:16
-#> 2 medicion-20261129T230416.422153-8295 2026-11-29 23:04:16
+#> 1 medicion-20261201T163357.446128-8291 2026-12-01 16:33:57
+#> 2 medicion-20261201T163357.446128-8291 2026-12-01 16:33:57
 #>                       metrica metrica_especifica           metrica_instanciada
 #> 1 OportunidadAtributoPorFecha     EntregaATiempo EntregaATiempo@entregas.fecha
 #> 2 OportunidadAtributoPorFecha     EntregaATiempo EntregaATiempo@entregas.fecha

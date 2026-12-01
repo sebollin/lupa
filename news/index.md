@@ -4,6 +4,37 @@
 
 ### Perfilado
 
+- [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+  en DuckDB: el cliente de R entrega el entero `-2147483648` de una
+  columna `INTEGER` como faltante. Cuando el mínimo de una columna
+  `INTEGER` llega sin valor habiendo valores no nulos, la cobertura lo
+  declara con su causa y la muestra no publica como calculado lo que
+  depende de ese valor (mínimo, máximo, faltantes, distintos y moda);
+  `BIGINT` y las columnas sin ese valor no cambian.
+  [`comparar_perfiles()`](https://sebollin.github.io/lupa/reference/comparar_perfiles.md)
+  no lee esa declaración como un cambio de los datos: el faltantes, la
+  cardinalidad y el rango de esa columna salen `no_comparable`, con el
+  motivo `entero_minimo_duckdb`, entre perfiles de versiones distintas y
+  entre entregas con y sin el valor.
+
+- [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+  en SQLite: una columna que guarda el entero `-2147483648` (el faltante
+  de los enteros de R, que RSQLite entrega como `NA`) publicaba su
+  mínimo, máximo y moda como no disponibles. El resumen de la tabla la
+  lee ahora como doble, la misma lectura que ya usaba la muestra; las
+  columnas que no lo guardan, y las que guardan un entero mayor que
+  2^53, se leen como antes.
+
+- [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+  en SQLite: el motivo de `no_aplica` de las magnitudes de una columna
+  sin tipo declarado ya no dice que DBI «expuso la columna como
+  `logical`», que describía una tabla sin filas y no lo que la columna
+  guarda (por ejemplo enteros mayores que 2^53 y reales). Dice que la
+  columna no declara tipo (una columna sin tipo o la expresión de una
+  vista) y que el controlador no dice qué valores devuelve; vale para
+  una tabla y para una vista. Las columnas de texto, BLOB y las de otros
+  motores conservan su texto.
+
 - [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
   informa cuatro problemas de exactitud y consistencia: `texto_truncado`
   (sospechoso: valores cortados a mitad de palabra en un largo que se
@@ -736,6 +767,39 @@
 
 ### Medir la calidad
 
+- `Formato` y `DesactualizacionPorFormato` con `expresion_regular` ven
+  un doble que vale un entero con sus dígitos: `3e9` se evalúa como
+  `3000000000` y no como `3e+09`, así que `^[0-9]+$` lo acepta, en
+  memoria y en el motor
+  ([`medir_dbi()`](https://sebollin.github.io/lupa/reference/medir_dbi.md)
+  con una columna de SQLite que se lee como doble). **Cambio de
+  conducta:** un número se escribe siempre igual antes de aplicarle la
+  expresión, sin mirar `scipen`, `digits` ni `OutDec`: punto decimal,
+  sin notación científica y con las cifras que hacen falta para
+  recuperar su valor exacto (`3e9` es `3000000000`, `1e20` es
+  `100000000000000000000`, `2.5` es `2.5` aunque la sesión use
+  `OutDec = ","`, y `2.9999999999999996` ya no se escribe `3`). Una
+  expresión escrita para la convención de la sesión —coma decimal,
+  notación científica— cambia de veredicto: `^[0-9]+,[0-9]+$` ya no
+  reconoce `2.5` bajo `OutDec = ","`; hay que escribirla para el punto
+  decimal. La ayuda de
+  [`modelo_calidad()`](https://sebollin.github.io/lupa/reference/modelo_calidad.md)
+  lo dice.
+
+- [`medir_dbi()`](https://sebollin.github.io/lupa/reference/medir_dbi.md)
+  en MySQL: una tabla temporal que tapa a la permanente del mismo nombre
+  ya no toma sus tipos ni su identidad (el catálogo de MySQL no lista
+  las temporales). Se pregunta con `SHOW CREATE TABLE`, una sentencia
+  más por tabla en MySQL; MariaDB, que sí las lista, no cambia. La
+  temporal queda sin tipos del catálogo ni identidad, como en MariaDB.
+
+- [`medir_dbi()`](https://sebollin.github.io/lupa/reference/medir_dbi.md)
+  en SQL Server lee los tipos y la identidad de una tabla con un punto
+  dentro del nombre (`[ventas.2024]`): la consulta de columnas buscaba
+  `ventas.2024` como la tabla `2024` del esquema `ventas`, no la
+  encontraba y la tabla perdía sus tipos y su identidad. Ahora la busca
+  con el mismo nombre citado con que se la lee.
+
 - **Cambia una cifra publicada.** En la pertenencia por valor —los
   dominios de `ValoresPosiblesPorExtension` y de `Formato` con
   diccionario, y los `valores_nulos` de `NoNulo`— `TRUE` es `1` y
@@ -943,6 +1007,17 @@
 ### Comparar entregas
 
 - [`comparar_perfiles()`](https://sebollin.github.io/lupa/reference/comparar_perfiles.md)
+  compara las fechas declaradas en `centinelas_fecha` por su valor y no
+  por su texto, con la misma lectura que usa la regla de los centinelas:
+  `2002-1-1` y `2002-01-01` ya no publican una fila
+  `configuracion_centinelas_fecha / modificado`. Otra fecha, una
+  agregada o una quitada se siguen publicando; un texto que la regla no
+  lee no se iguala a otro. Esa lectura toma la fecha y no mira la hora
+  (`2002-01-01 12:00:00` es `2002-01-01`), así que dos centinelas con la
+  misma fecha y otra hora son el mismo para el paquete y para la
+  comparación.
+
+- [`comparar_perfiles()`](https://sebollin.github.io/lupa/reference/comparar_perfiles.md)
   compara por separado dos hallazgos del mismo tipo que cuentan filas en
   una columna (un `valor_fuera_dominio` por filas y otro de columna, o
   dos centinelas de fecha), cada uno con su par de la otra entrega, y
@@ -953,6 +1028,7 @@
   los mismos centinelas, una columna sin nombre repetido y la misma
   configuración de ausencia, con las declaraciones comparadas sin
   importar el orden—; si no, el grupo se compara como antes.
+
 - [`comparar_perfiles()`](https://sebollin.github.io/lupa/reference/comparar_perfiles.md)
   mide la deriva de la distribución entre dos entregas, en filas que se
   filtran por `aspecto`: `deriva_media` (diferencia de medias
@@ -975,6 +1051,7 @@
   prueba contra el resto con la exacta de Fisher. Antes una media
   corrida 25 con desvío 15 salía sólo como cambio de rango, y un reparto
   50/50 que pasaba a 80/20 no salía.
+
 - [`comparar_perfiles()`](https://sebollin.github.io/lupa/reference/comparar_perfiles.md)
   publica `conteo_hallazgo` cuando un hallazgo sigue con la misma
   severidad pero afecta a una proporción de filas materialmente distinta
@@ -982,6 +1059,7 @@
   hallazgos que dependen de la fecha de la corrida, de cómo están
   escritos los valores o del tamaño de la tabla (duplicados,
   concentración).
+
 - [`comparar_perfiles()`](https://sebollin.github.io/lupa/reference/comparar_perfiles.md)
   acepta objetos de
   [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md).
@@ -1002,6 +1080,7 @@
   `tipo_inferido` no se compara entre muestras. Un objeto de
   [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
   sin muestra se rechaza nombrando `bloque_muestra`.
+
 - **Cambio de esquema:** toda deriva trae dos columnas nuevas,
   `universo_anterior` y `universo_actual`, que dicen si la cifra de cada
   lado describe la tabla entera (`"tabla_completa"`), sólo las filas
@@ -1009,6 +1088,7 @@
   en las filas de configuración.
   [`rbind()`](https://rdrr.io/r/base/cbind.html) une una deriva guardada
   antes con ellas en `NA`.
+
 - [`comparar_perfiles()`](https://sebollin.github.io/lupa/reference/comparar_perfiles.md)
   compara el vocabulario de las columnas categóricas: una entrega que
   cambiaba todos sus valores por otros de la misma forma (`A` y `B` por
@@ -1027,6 +1107,7 @@
   informa en los faltantes. Las columnas con valores de más de 64
   caracteres no guardan vocabulario. Contra un perfil anterior, sin ese
   campo, se declara no comparable.
+
 - [`comparar_perfiles()`](https://sebollin.github.io/lupa/reference/comparar_perfiles.md)
   reconoce las marcas que agrega
   [`aplicar()`](https://sebollin.github.io/lupa/reference/planificar_limpieza.md)
@@ -1046,14 +1127,17 @@
   atributo se pierde si la tabla pasa por un CSV o por un
   [`merge()`](https://rdrr.io/r/base/merge.html), y entonces las marcas
   vuelven a contarse como columnas.
+
 - Con `proteger_datos_personales = TRUE`, el vocabulario de una columna
   que no es personal no guarda un valor protegido de seis caracteres o
   más copiado de una columna personal; los más cortos, como un centinela
   compartido, se publican como hasta ahora.
+
 - [`comparar_perfiles()`](https://sebollin.github.io/lupa/reference/comparar_perfiles.md)
   acepta objetos de
   [`analizar()`](https://sebollin.github.io/lupa/reference/analizar.md)
   y compara su perfil.
+
 - Dos perfiles que buscaron sus patrones en toda la tabla ya no se
   declaran `configuracion_patrones / no_comparable` porque declaren otra
   `muestra`: con los valores por omisión (`1e5` en
@@ -1061,6 +1145,7 @@
   `Inf` en
   [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md))
   una base contra un archivo nunca comparaba patrones.
+
 - `configuracion_patrones` compara también `max_celdas_muestra`,
   `max_bytes_muestra` y la regla con que se eligieron las filas. Un
   hallazgo que aparecía o desaparecía porque se cambió un tope salía
@@ -1078,6 +1163,7 @@
   filas). La fila compara lo declarado y no cuántas filas entraron: una
   tabla que pasa de `muestra` filas a una más, o que el mismo tope
   recorta distinto en otra entrega, sigue comparando sus patrones.
+
 - [`comparar_equivalencia()`](https://sebollin.github.io/lupa/reference/comparar_equivalencia.md)
   aplica la misma regla a las cifras de
   [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md):
@@ -1087,6 +1173,7 @@
   contra 400 como `materialmente_distinto`, y dos muestras
   independientes de la misma tabla se comparaban como si fueran las
   mismas filas.
+
 - [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
   guarda la `fecha` declarada en `resumen_tabla$meta`, también con
   `bloque_muestra = "solo_agregados"`, donde antes se validaba y se
@@ -1094,6 +1181,13 @@
   (`resumen_tabla$meta$tipos_motor`).
 
 ### Limpieza
+
+- La reparación de texto no arrastra el texto bien escrito de una celda
+  con dos codificaciones: en una celda con mojibake (`cafÃ©`) junto a
+  una letra con un espacio duro o un signo detrás que, leída como bytes,
+  también forma UTF-8 válido (`SNÖ` + espacio duro, `SNÖ»`), la celda se
+  repara por subcadenas y esa letra se conserva, en vez de salir como un
+  acento hebreo (U+05A0, U+05BB). Lo que se reparaba sigue reparándose.
 
 - `clave_no_unica` tiene acción:
   [`planificar_limpieza()`](https://sebollin.github.io/lupa/reference/planificar_limpieza.md)
@@ -1159,10 +1253,24 @@
   ya no describen los datos. Lo limpiado con una versión anterior se
   diagnostica como antes.
   [`comparar_perfiles()`](https://sebollin.github.io/lupa/reference/comparar_perfiles.md):
-  un hallazgo de una marca sale `ok` sólo si la marca es `coincide` (o
-  sin huella) en cada entrega donde está, y una marca común que cambia
-  de estado tiene su fila (`aspecto = "columna"`,
-  `cambio = "modificado"`).
+  un hallazgo de una marca sale `ok` sólo si la marca es `coincide` en
+  cada entrega donde está, y una marca común que cambia de estado tiene
+  su fila (`aspecto = "columna"`, `cambio = "modificado"`). Un registro
+  sin huella (el de una versión anterior, o la tabla
+  `general$marcas_limpieza` de un perfil pegada a los datos) no permite
+  confirmar la marca: sus hallazgos se comparan con la severidad que les
+  dio
+  [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
+  en cada entrega, como los de cualquier columna, y la descripción de la
+  fila lo dice; que la marca aparezca o desaparezca sigue saliendo `ok`.
+  [`planificar_limpieza()`](https://sebollin.github.io/lupa/reference/planificar_limpieza.md)
+  sigue sin proponer acciones sobre una columna con nombre de marca,
+  pero si no la puede confirmar (registro sin huella, o sin registro —lo
+  que vuelve de un CSV—) el motivo en `hallazgos_sin_accion` dice que no
+  se pudo confirmar, en vez de explicarla como una marca del plan. Para
+  tener un registro con huella hay que quitar las columnas de marca
+  (`.fila_duplicada` y `.grupo_duplicado` van juntas) y volver a
+  planificar y aplicar.
 
 - [`planificar_limpieza()`](https://sebollin.github.io/lupa/reference/planificar_limpieza.md)
   vuelve a ofrecer `winsorizar_outliers` en las columnas con

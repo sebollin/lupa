@@ -341,27 +341,40 @@ en alguna de las dos entregas —la tabla cambió después de limpiar, por
 ejemplo al quedarse con algunas filas o al ordenarla— sigue publicándose
 con `ok` al aparecer o desaparecer, y la evidencia lo dice. Un cambio de
 `hallazgo` o `severidad_hallazgo` sobre una columna sale `ok` solo si la
-columna es marca `coincide` —o sin huella— en cada entrega donde está,
-según el estado que publica `general$marcas_limpieza` por posición, y su
-nombre no se repite en un perfil que publica la posición: en las dos, si
-la columna está en las dos; en la que la tiene, si aparece o desaparece.
-Si es marca en una sola de dos entregas que tienen la columna —la otra
-volvió de un CSV, de [`merge()`](https://rdrr.io/r/base/merge.html),
+columna es marca `coincide` en cada entrega donde está, según el estado
+que publica `general$marcas_limpieza` por posición, y su nombre no se
+repite en un perfil que publica la posición: en las dos, si la columna
+está en las dos; en la que la tiene, si aparece o desaparece. Si es
+marca en una sola de dos entregas que tienen la columna —la otra volvió
+de un CSV, de [`merge()`](https://rdrr.io/r/base/merge.html),
 [`cbind()`](https://rdrr.io/r/base/cbind.html) o
 [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md),
-o usa ese nombre para una columna del usuario—, o es `desactualizada` o
-`no_coincide` en alguna, sus hallazgos se comparan como los de cualquier
-columna, con su severidad. Una marca que está en las dos entregas y
-cambió de estado —de `coincide` a `desactualizada` o a `no_coincide`, o
-al revés— tiene su fila, `aspecto = "columna"` y
+o usa ese nombre para una columna del usuario—, o es `desactualizada`,
+`no_coincide` o `sin_huella` en alguna, sus hallazgos se comparan como
+los de cualquier columna, con su severidad. Una marca que está en las
+dos entregas y cambió de estado —de `coincide` a `desactualizada` o a
+`no_coincide`, o al revés— tiene su fila, `aspecto = "columna"` y
 `cambio = "modificado"`, con los dos estados y severidad `sospechoso` si
 dejó de coincidir. Un registro sin huella —el de una versión anterior, o
 uno armado con la tabla `general$marcas_limpieza` de un perfil— no
-permite confirmar la marca: la comparación lo trata como antes de la
-huella, con sus hallazgos en `ok`, aunque
-[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
-diagnostique la columna como dato. El atributo sobrevive a quedarse con
-algunas filas (`datos[filas, ]`,
+permite confirmar la marca, y la comparación sigue lo que diagnosticó
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md) en
+cada entrega: los hallazgos de la columna se comparan con la severidad
+que tienen en su perfil, como los de cualquier columna, y la descripción
+de la fila dice que el registro no trae huella. Las filas que gradúa la
+comparación y no el perfil —un hallazgo `resuelto`, `no_evaluado` o
+`no_comparable`— lo dicen también, sin atribuirle la severidad a
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md); y
+si el nombre de la columna se repite en la tabla, la fila dice que no se
+sabe de cuál de las columnas es el hallazgo. Que la marca aparezca o
+desaparezca sigue saliendo `ok`, como cuando la marca no coincide, y la
+evidencia dice que no se pudo confirmar; una marca sin huella no tiene
+estado que comparar y no publica la fila `modificado`. Para que la
+comparación vuelva a reconocerla hay que rehacer la marca sobre los
+datos de hoy: quitar las columnas de marca —`.fila_duplicada` y
+`.grupo_duplicado` van juntas— y volver a planificar y aplicar la
+limpieza las marca de nuevo, con huella. El atributo sobrevive a
+quedarse con algunas filas (`datos[filas, ]`,
 [`head()`](https://rdrr.io/r/utils/head.html), ordenar), a
 [`rbind()`](https://rdrr.io/r/base/cbind.html) y a cambiar o quitar una
 columna con `$<-` o `[[<-`; lo pierden la selección de columnas con `[`
@@ -548,7 +561,12 @@ con su motivo, `estado_sql:<anterior>_vs_<actual>` o
 la cifra y, si un lado no la pidió, la métrica de
 [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
 que falta (por ejemplo `basicos` para el rango). La que la protección
-omitió se declara en `campos_protegidos`.
+omitió se declara en `campos_protegidos`. Una columna `INTEGER` de
+DuckDB que un perfil declara con el entero `-2^31` leído como faltante
+(`resumen_tabla$meta$entero_minimo_duckdb`) no publica las cifras de su
+muestra: en cualquiera de los dos lados, su faltantes, su cardinalidad y
+su rango no se comparan, y una fila `no_comparable` por aspecto lo dice
+con el motivo `entero_minimo_duckdb`.
 
 El rango y la cardinalidad del resumen SQL se comparan sólo entre
 columnas de la misma familia de tipo —número, texto, fecha, lógico—: un

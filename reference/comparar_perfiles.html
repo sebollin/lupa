@@ -348,13 +348,14 @@ cualquiera. Una marca cuya huella ya no coincide con la que guardó
 limpiar, por ejemplo al quedarse con algunas filas o al ordenarla— sigue
 publicándose con <code>ok</code> al aparecer o desaparecer, y la evidencia lo dice.
 Un cambio de <code>hallazgo</code> o <code>severidad_hallazgo</code> sobre una columna sale <code>ok</code>
-solo si la columna es marca <code>coincide</code> —o sin huella— en cada entrega donde
+solo si la columna es marca <code>coincide</code> en cada entrega donde
 está, según el estado que publica <code>general$marcas_limpieza</code> por posición, y
 su nombre no se repite en un perfil que publica la posición: en las dos, si
 la columna está en las dos; en la que la tiene, si aparece o desaparece. Si
 es marca en una sola de dos entregas que tienen la columna —la otra volvió
 de un CSV, de <code><a href="https://rdrr.io/r/base/merge.html" class="external-link">merge()</a></code>, <code><a href="https://rdrr.io/r/base/cbind.html" class="external-link">cbind()</a></code> o <code><a href="perfilar_dbi.html">perfilar_dbi()</a></code>, o usa ese nombre para
-una columna del usuario—, o es <code>desactualizada</code> o <code>no_coincide</code> en alguna,
+una columna del usuario—, o es <code>desactualizada</code>, <code>no_coincide</code> o
+<code>sin_huella</code> en alguna,
 sus hallazgos se comparan como los de cualquier columna, con su severidad.
 Una marca que está en las dos
 entregas y cambió de estado —de <code>coincide</code> a <code>desactualizada</code> o a
@@ -362,8 +363,21 @@ entregas y cambió de estado —de <code>coincide</code> a <code>desactualizada<
 <code>cambio = "modificado"</code>, con los dos estados y severidad <code>sospechoso</code> si
 dejó de coincidir. Un registro sin huella —el de una versión anterior, o
 uno armado con la tabla <code>general$marcas_limpieza</code> de un perfil— no permite
-confirmar la marca: la comparación lo trata como antes de la huella, con sus
-hallazgos en <code>ok</code>, aunque <code><a href="perfilar.html">perfilar()</a></code> diagnostique la columna como dato.
+confirmar la marca, y la comparación sigue lo que diagnosticó <code><a href="perfilar.html">perfilar()</a></code>
+en cada entrega: los hallazgos de la columna se comparan con la severidad
+que tienen en su perfil, como los de cualquier columna, y la descripción de
+la fila dice que el registro no trae huella. Las filas que gradúa la
+comparación y no el perfil —un hallazgo <code>resuelto</code>, <code>no_evaluado</code> o
+<code>no_comparable</code>— lo dicen también, sin atribuirle la severidad a
+<code><a href="perfilar.html">perfilar()</a></code>; y si el nombre de la columna se repite en la tabla, la fila
+dice que no se sabe de cuál de las columnas es el hallazgo. Que la marca
+aparezca o desaparezca sigue saliendo <code>ok</code>, como cuando la marca no
+coincide, y la evidencia dice que no se pudo confirmar; una marca sin
+huella no tiene estado que comparar y no publica la fila <code>modificado</code>. Para
+que la comparación vuelva a reconocerla hay que rehacer la marca sobre los
+datos de hoy: quitar las columnas de marca —<code>.fila_duplicada</code> y
+<code>.grupo_duplicado</code> van juntas— y volver a planificar y aplicar la limpieza
+las marca de nuevo, con huella.
 El atributo sobrevive a quedarse con algunas filas
 (<code>datos[filas, ]</code>, <code><a href="https://rdrr.io/r/utils/head.html" class="external-link">head()</a></code>, ordenar), a <code><a href="https://rdrr.io/r/base/cbind.html" class="external-link">rbind()</a></code> y a cambiar o quitar una
 columna con <code>$&lt;-</code> o <code>[[&lt;-</code>; lo pierden la selección de columnas con <code>[</code>
@@ -527,7 +541,12 @@ motivo, <code>estado_sql:&lt;anterior&gt;_vs_&lt;actual&gt;</code> o
 <code>universo_distinto:&lt;anterior&gt;_vs_&lt;actual&gt;</code>, con lo que el motor dijo de la
 cifra y, si un lado no la pidió, la métrica de <code><a href="perfilar_dbi.html">perfilar_dbi()</a></code> que falta
 (por ejemplo <code>basicos</code> para el rango). La que la protección omitió se declara
-en <code>campos_protegidos</code>.</p>
+en <code>campos_protegidos</code>.
+Una columna <code>INTEGER</code> de DuckDB que un perfil declara con el entero <code>-2^31</code>
+leído como faltante (<code>resumen_tabla$meta$entero_minimo_duckdb</code>) no publica
+las cifras de su muestra: en cualquiera de los dos lados, su faltantes, su
+cardinalidad y su rango no se comparan, y una fila <code>no_comparable</code> por
+aspecto lo dice con el motivo <code>entero_minimo_duckdb</code>.</p>
 <p>El rango y la cardinalidad del resumen SQL se comparan sólo entre columnas de
 la misma familia de tipo —número, texto, fecha, lógico—: un booleano contra un
 entero <code>0/1</code>, o un entero que pasa a texto con las mismas cifras, no tienen un
