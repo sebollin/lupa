@@ -17,7 +17,7 @@ test_that("un doble entero se escribe con sus digitos, sin opciones", {
 test_that("los no enteros no dependen de las opciones", {
   x <- c(2.5, 1 / 3, 0.1 + 0.2, 1e-5, NA)
   base <- .texto_para_regla(x)
-  expect_identical(base[c(1, 3)], c("2.5", "0.3"))
+  expect_identical(base[c(1, 3)], c("2.5", "0.30000000000000004"))
   for (opciones in list(list(scipen = -5), list(scipen = 100),
                         list(digits = 3), list(OutDec = ","))) {
     previas <- do.call(options, opciones)

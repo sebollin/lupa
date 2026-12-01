@@ -551,9 +551,16 @@
 - `Formato` y `DesactualizacionPorFormato` con `expresion_regular` ven un doble
   que vale un entero con sus dígitos: `3e9` se evalúa como `3000000000` y no como
   `3e+09`, así que `^[0-9]+$` lo acepta, en memoria y en el motor (`medir_dbi()`
-  con una columna de SQLite que se lee como doble). La escritura no depende de
-  `scipen`, `digits` ni `OutDec`; un doble no entero también se escribe igual
-  bajo cualquier opción (`2.5`, no `2,5` ni `2.5e+00`).
+  con una columna de SQLite que se lee como doble). **Cambio de conducta:** un
+  número se escribe siempre igual antes de aplicarle la expresión, sin mirar
+  `scipen`, `digits` ni `OutDec`: punto decimal, sin notación científica y con
+  las cifras que hacen falta para recuperar su valor exacto (`3e9` es
+  `3000000000`, `1e20` es `100000000000000000000`, `2.5` es `2.5` aunque la
+  sesión use `OutDec = ","`, y `2.9999999999999996` ya no se escribe `3`).
+  Una expresión escrita para la convención de la sesión —coma decimal,
+  notación científica— cambia de veredicto: `^[0-9]+,[0-9]+$` ya no reconoce
+  `2.5` bajo `OutDec = ","`; hay que escribirla para el punto decimal. La ayuda
+  de `modelo_calidad()` lo dice.
 
 - **Cambia una cifra publicada.** En la pertenencia por valor —los dominios de
   `ValoresPosiblesPorExtension` y de `Formato` con diccionario, y los

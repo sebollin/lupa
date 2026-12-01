@@ -2807,28 +2807,52 @@ match <- function(x, table, nomatch = NA_integer_, incomparables = NULL) {
 }
 
 # El texto con que una regla de texto (una expresion regular) ve los valores de
-# una columna que no es de texto. Un doble que vale un entero se escribe con sus
-# digitos, sin notacion cientifica -`as.character(3e9)` es `"3e+09"`, y
-# `^[0-9]+$` fallaba sobre un entero-, con `sprintf("%.0f")`, que no mira
-# ninguna opcion de R: ni `scipen` ni `digits` ni `OutDec`. El cero con signo se
-# escribe `0`. Un doble que no es entero, o de 2^63 o mas, se escribe con
-# `as.character()` con las opciones fijadas en su valor por omision: bajo
-# `scipen = -5` daba `"2.5e+00"` y bajo `OutDec = ","` daba `"2,5"`. Un entero
-# ancho (`integer64`) ya se escribe con todos sus digitos. Memoria y motor leen
-# por esta misma funcion, asi que escriben lo mismo.
+# una columna que no es de texto. Un doble se escribe siempre igual, sin mirar
+# ninguna opcion de R (`scipen`, `digits`, `OutDec`) ni el locale numerico:
+#   * un doble finito que vale un entero, de cualquier magnitud, con todos sus
+#     digitos -`sprintf("%.0f")`; `as.character(3e9)` es `"3e+09"` y
+#     `^[0-9]+$` fallaba sobre un entero-; el cero con signo es `0`;
+#   * un doble finito que no es entero, con punto decimal, sin notacion
+#     cientifica y con las cifras que hacen falta para recuperar EXACTAMENTE su
+#     valor: 15 cifras significativas y, si al releerlas no dan el mismo
+#     doble, 16 o 17 (`as.character(2.9999999999999996)` daba `"3"`, y
+#     `^[0-9]+$` lo daba conforme); sin ceros de sobra al final;
+#   * `Inf`, `-Inf`, `NaN` y `NA` como los escribe R.
+# Un entero ancho (`integer64`) ya se escribe con todos sus digitos. Memoria y
+# motor leen por esta misma funcion, asi que escriben lo mismo.
 .texto_para_regla <- function(x) {
   if (!is.double(x) ||
       inherits(x, c("integer64", "Date", "POSIXt", "difftime"))) {
     return(as.character(x))
   }
-  previas <- options(scipen = 0L, OutDec = ".", digits = 15L)
-  on.exit(options(previas), add = TRUE)
   salida <- as.character(x)
-  entero <- !is.na(x) & is.finite(x) & x == trunc(x) & abs(x) < 2^63
+  finito <- !is.na(x) & is.finite(x)
+  if (!any(finito)) return(salida)
+  .fijar_numerica_c()
+  entero <- finito & x == trunc(x)
   if (any(entero)) {
     v <- x[entero]
     v[v == 0] <- 0
     salida[entero] <- sprintf("%.0f", v)
+  }
+  otros <- which(finito & !entero)
+  if (length(otros)) {
+    v <- x[otros]
+    texto <- rep(NA_character_, length(v))
+    for (cifras in 15:17) {
+      pendientes <- which(is.na(texto))
+      if (!length(pendientes)) break
+      u <- v[pendientes]
+      decimales <- pmax(0, cifras - 1 - floor(log10(abs(u))))
+      candidato <- sprintf("%.*f", as.integer(decimales), u)
+      vuelve <- as.numeric(candidato) == u
+      texto[pendientes[vuelve]] <- candidato[vuelve]
+    }
+    # Sin ceros de sobra al final de los decimales.
+    con_punto <- !is.na(texto) & grepl(".", texto, fixed = TRUE, useBytes = TRUE)
+    texto[con_punto] <- sub("\\.$", "", sub("0+$", "", texto[con_punto]))
+    usar <- !is.na(texto)
+    salida[otros[usar]] <- texto[usar]
   }
   salida
 }

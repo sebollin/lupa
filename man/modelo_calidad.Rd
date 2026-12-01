@@ -145,6 +145,15 @@ normalizar; exige al menos dos valores numéricos válidos y ninguno infinito
 \code{Formato} acepta exactamente una de las propiedades \code{expresion_regular},
 \code{diccionario} o \code{validador}. Esta última permite conectar validadores
 externos sin incorporarlos como dependencias.
+La \code{expresion_regular} de \code{Formato} (y la de \code{DesactualizacionPorFormato})
+se aplica a un número como a un texto escrito siempre igual, sin mirar
+ninguna opción de R (\code{scipen}, \code{digits}, \code{OutDec}): punto decimal, sin
+notación científica y con las cifras que hacen falta para recuperar su valor
+exacto. Un doble que vale un entero se escribe con todos sus dígitos
+(\code{3e9} es \code{3000000000}, \code{1e20} es \code{100000000000000000000}), \code{2.5} es \code{2.5}
+aunque la sesión use coma decimal, y \code{2.9999999999999996} es
+\code{2.9999999999999996}, no \code{3}. Una expresión escrita para otra convención
+—coma decimal, notación científica— no reconoce esos textos.
 Tanto \code{Formato} como \code{ValoresPosiblesPorExtension} omiten los valores \code{NA}:
 un ausente no genera una medida en esas métricas y, por lo tanto, tampoco
 integra el denominador de sus agregaciones. Sus dominios y los

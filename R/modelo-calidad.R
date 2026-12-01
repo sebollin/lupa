@@ -503,6 +503,15 @@
 #' `Formato` acepta exactamente una de las propiedades `expresion_regular`,
 #' `diccionario` o `validador`. Esta última permite conectar validadores
 #' externos sin incorporarlos como dependencias.
+#' La `expresion_regular` de `Formato` (y la de `DesactualizacionPorFormato`)
+#' se aplica a un número como a un texto escrito siempre igual, sin mirar
+#' ninguna opción de R (`scipen`, `digits`, `OutDec`): punto decimal, sin
+#' notación científica y con las cifras que hacen falta para recuperar su valor
+#' exacto. Un doble que vale un entero se escribe con todos sus dígitos
+#' (`3e9` es `3000000000`, `1e20` es `100000000000000000000`), `2.5` es `2.5`
+#' aunque la sesión use coma decimal, y `2.9999999999999996` es
+#' `2.9999999999999996`, no `3`. Una expresión escrita para otra convención
+#' —coma decimal, notación científica— no reconoce esos textos.
 #' Tanto `Formato` como `ValoresPosiblesPorExtension` omiten los valores `NA`:
 #' un ausente no genera una medida en esas métricas y, por lo tanto, tampoco
 #' integra el denominador de sus agregaciones. Sus dominios y los
