@@ -16,6 +16,12 @@
   su mínimo, máximo y moda como no disponibles. El resumen de la tabla la lee
   ahora como doble, la misma lectura que ya usaba la muestra; las columnas que
   no lo guardan, y las que guardan un entero mayor que 2^53, se leen como antes.
+- `perfilar_dbi()` en SQLite: el motivo de `no_aplica` de las magnitudes de una
+  columna sin tipo declarado ya no dice que DBI «expuso la columna como
+  `logical`», que describía una tabla sin filas y no lo que la columna guarda
+  (por ejemplo enteros mayores que 2^53 y reales). Dice que la columna no
+  declara tipo, que cada valor guarda el suyo y que sus tipos se miden aparte.
+  Las columnas de texto, BLOB y las de otros motores conservan su texto.
 
 - `perfilar()` informa cuatro problemas de exactitud y consistencia:
   `texto_truncado` (sospechoso: valores cortados a mitad de palabra en un largo

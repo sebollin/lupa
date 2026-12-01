@@ -17905,6 +17905,36 @@
     ))
 }
 
+# Por que una columna no recibe agregados cuantitativos. Una columna de SQLite
+# sin tipo declarado guarda el tipo de cada valor, y su controlador la expone
+# como `logical`: es el tipo de una tabla sin filas, no el de lo que guarda (una
+# columna asi con enteros mayores que 2^53 y reales daba "DBI expuso la columna
+# como `logical`", que no describe el caso). Para los demas, lo que dijo el
+# controlador.
+.motivo_sin_agregados_cuantitativos_dbi <- function(conexion, prototipo,
+                                                    tipo_declarado) {
+  sin_tipo_sqlite <- .es_sqlite_tipo_mixto_dbi(conexion) &&
+    is.logical(prototipo) &&
+    (length(tipo_declarado) != 1L || is.na(tipo_declarado) ||
+       identical(as.character(tipo_declarado), "logical"))
+  if (sin_tipo_sqlite) {
+    return(paste(
+      "La columna no declara tipo en SQLite: cada valor guarda su propio tipo,",
+      "y el controlador la expone como `logical`, el de una tabla sin filas;",
+      "no se aplicaron agregados cuantitativos. Los tipos que guarda se miden",
+      "aparte (`lectura_tipo_mixto`)."
+    ))
+  }
+  paste0(
+    "DBI expuso la columna como `", paste(class(prototipo), collapse = "/"),
+    "`", if (length(tipo_declarado) == 1L && !is.na(tipo_declarado)) {
+      paste0(" y el controlador inform\u00f3 el tipo del motor como `",
+             tipo_declarado, "`")
+    } else "",
+    "; no se aplicaron agregados cuantitativos."
+  )
+}
+
 .resumen_columna_dbi <- function(conexion, tabla_sql, columna, prototipo,
                                  n_total, dialecto = NULL,
                                  metricas = .METRICAS_DBI, presupuesto = NULL,
@@ -18194,13 +18224,8 @@
   if (!.es_numerico_dbi(prototipo, tipo_declarado)) {
     registros <- c(registros, list(.registro_sql_dbi(
       columna, campos_pedidos, "no_aplica",
-      paste0(
-        "DBI expuso la columna como `", paste(class(prototipo), collapse = "/"),
-        "`", if (length(tipo_declarado) == 1L && !is.na(tipo_declarado)) {
-          paste0(" y el controlador inform\u00f3 el tipo del motor como `",
-                 tipo_declarado, "`")
-        } else "",
-        "; no se aplicaron agregados cuantitativos."
+      .motivo_sin_agregados_cuantitativos_dbi(
+        conexion, prototipo, tipo_declarado
       ),
       NA_character_, metadatos = metadatos
     )))
