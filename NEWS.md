@@ -746,7 +746,8 @@
   valores —`sospechoso` si era del perfil anterior, con su severidad si es del
   nuevo— y la descripción nombra la fila. Los patrones deciden el patrón raro y
   el texto truncado; `normalizar`, el vocabulario y los duplicados aproximados;
-  `dominios`, los hallazgos de dominio de las columnas cuya regla cambió; y
+  `dominios`, los hallazgos de dominio de las columnas cuya regla declarada
+  cambió (la que se infiere de los datos es lectura y se compara); y
   `sentinelas_numericos`, `cadenas_ausencia`, `centinelas_fecha`,
   `columnas_opcionales` y `aplicabilidad`, todos los hallazgos de las columnas
   donde rigen. Fuera de eso, y con la misma configuración, se compara como

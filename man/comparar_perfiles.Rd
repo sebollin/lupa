@@ -519,7 +519,9 @@ el patrón raro de unas mayúsculas. Qué decide cada una: los patrones
 (\code{distinguir_mayusculas}, \code{expandir}, \code{muestra} y sus topes), el patrón raro
 y el texto truncado; \code{normalizar}, el vocabulario y los duplicados
 aproximados; \code{dominios}, los hallazgos de dominio de las columnas cuya regla
-cambió; la configuración de \code{duplicados_aproximados}, sus pares; y las que
+declarada cambió (una regla que se infiere de los datos es parte de la
+lectura, y no frena nada); la configuración de \code{duplicados_aproximados}, sus
+pares; y las que
 redefinen qué es un valor, una ausencia o el universo de una columna, todos
 los hallazgos de las columnas donde rigen: \code{sentinelas_numericos} en las
 numéricas, \code{cadenas_ausencia} en las de texto, \code{centinelas_fecha} en las de

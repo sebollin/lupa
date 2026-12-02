@@ -202,6 +202,21 @@ test_that("con la misma configuracion, o fuera de lo que la politica decide, se 
   expect_identical(
     as.character(.politica_filas(r2, "outliers")$cambio), "resuelto"
   )
+  # Un dominio que se infiere de los datos es lectura, no politica: arreglar
+  # las fechas centinela cambia la regla inferida y el hallazgo se resuelve.
+  f <- data.frame(
+    desde = as.Date("2020-01-01") + 0:59,
+    hasta = as.Date("2020-02-01") + 0:59
+  )
+  f$hasta[1:3] <- as.Date("9999-12-31")
+  arreglada <- f
+  arreglada$hasta[1:3] <- f$desde[1:3] + 30
+  antes <- .politica_perfil(f, "2026-01-01")
+  expect_true("fecha_centinela" %in% antes$hallazgos$tipo_hallazgo)
+  r_f <- .politica_comparar(antes, .politica_perfil(arreglada, "2026-02-01"))
+  expect_identical(
+    as.character(.politica_filas(r_f, "fecha_centinela")$cambio), "resuelto"
+  )
   # Y la de patrones no decide los atipicos.
   r3 <- .politica_comparar(
     .politica_perfil(d, "2026-01-01"),

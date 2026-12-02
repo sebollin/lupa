@@ -3577,7 +3577,9 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' (`distinguir_mayusculas`, `expandir`, `muestra` y sus topes), el patrón raro
 #' y el texto truncado; `normalizar`, el vocabulario y los duplicados
 #' aproximados; `dominios`, los hallazgos de dominio de las columnas cuya regla
-#' cambió; la configuración de `duplicados_aproximados`, sus pares; y las que
+#' declarada cambió (una regla que se infiere de los datos es parte de la
+#' lectura, y no frena nada); la configuración de `duplicados_aproximados`, sus
+#' pares; y las que
 #' redefinen qué es un valor, una ausencia o el universo de una columna, todos
 #' los hallazgos de las columnas donde rigen: `sentinelas_numericos` en las
 #' numéricas, `cadenas_ausencia` en las de texto, `centinelas_fecha` en las de
@@ -5551,6 +5553,12 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     } else {
       .columnas_de_la_politica_deriva(registro[argumentos], anterior, actual)
     }
+    # Una declaracion por columnas que no cambio en ninguna: la fila la
+    # publico otra cosa -los dominios que se infieren de los datos-.
+    por_tipo <- any(startsWith(as.character(unlist(lapply(
+      registro[argumentos], function(r) r$condiciona_columnas
+    ))), "tipo:"))
+    if (!is.null(columnas) && !length(columnas) && !por_tipo) next
     salida[[length(salida) + 1L]] <- list(
       argumentos = argumentos, fila = aspecto, tipos = tipos,
       columnas = columnas
@@ -5618,16 +5626,22 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   unique(columnas[!is.na(columnas)])
 }
 
-# Las columnas cuya regla de dominio -declarada o inferida- no es la misma en
-# los dos perfiles. `NULL` si cambia algo que no es de una columna (la
+# Las columnas cuya regla de dominio DECLARADA no es la misma en los dos
+# perfiles. Una regla inferida que cambia la cambiaron los datos -una columna
+# que deja de tener el 9999-12-31 deja de inferir ese centinela-, no la
+# politica: es lectura, y lo que dicen los hallazgos de esa columna se compara.
+# Medido: con la regla inferida en la politica, arreglar las fechas centinela
+# de una columna dejaba de publicarse `resuelto` aunque las dos corridas
+# declararan lo mismo. `NULL` si cambia algo que no es de una columna (la
 # inferencia apagada en uno de los dos) o si un perfil no registra sus
 # dominios.
 .columnas_dominio_cambiado_deriva <- function(anterior, actual) {
   dominios_a <- .configuracion_dominios_perfil(anterior)
   dominios_b <- .configuracion_dominios_perfil(actual)
   if (!is.list(dominios_a) || !is.list(dominios_b)) return(NULL)
-  por_columna <- c("declarados", "inferidos")
-  otros <- setdiff(union(names(dominios_a), names(dominios_b)), por_columna)
+  por_columna <- "declarados"
+  otros <- setdiff(union(names(dominios_a), names(dominios_b)),
+                   c(por_columna, "inferidos"))
   for (campo in otros) {
     if (!isTRUE(all.equal(dominios_a[[campo]], dominios_b[[campo]],
                           check.attributes = FALSE))) {
