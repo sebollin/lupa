@@ -320,50 +320,60 @@ doce mil quinientos. La acción de codificación prueba las tablas
 congeladas de varias codificaciones y deja en `estado_reparacion` uno de
 `reparado`, `reparado_parcialmente` o `no_se_pudo`: el de lo que la
 acción, tal como sale del plan, va a cambiar. Una reparación parcial
-—una celda que el motor repara sólo en parte— no se aplica
-automáticamente, pero tampoco frena la de las celdas que se reparan
-enteras. En una columna sin parciales, la acción sale activa —si nada
-más lo impide— y repara todas las celdas que el motor repara. En una
-columna con parciales y con celdas que se reparan enteras, la acción
-también sale activa, con `aplicar_parciales = FALSE` en `parametros`:
-repara las enteras, deja las parciales como están, `n_afectadas` cuenta
-sólo las enteras y la justificación dice cuántas parciales quedan; para
-aplicarlas también, se pone `aplicar_parciales = TRUE` en `parametros`.
-En una columna que sólo tiene parciales, la acción queda `lista` con
-`aplicar = FALSE` y `aplicar_parciales = TRUE`, y se selecciona de forma
-explícita marcando `aplicar = TRUE`; entonces se aplican las parciales.
-Una celda sin reparación local —con el carácter de reemplazo U+FFFD, o
-que el motor no pudo reparar— no frena la de las demás: queda como está
-y la justificación de la acción la cuenta. La estrategia se llama
+—una celda que el motor repara sólo en parte, o con un tramo que tiene
+dos lecturas— no se aplica automáticamente, pero tampoco frena la de las
+celdas que se reparan enteras. En una columna sin parciales, la acción
+sale activa —si nada más lo impide— y repara todas las celdas que el
+motor repara. En una columna con parciales y con celdas que se reparan
+enteras, la acción también sale activa, con `aplicar_parciales = FALSE`
+en `parametros`: repara las enteras, deja las parciales como están,
+`n_afectadas` cuenta sólo las enteras y la justificación dice cuántas
+parciales quedan; para aplicarlas también, se pone
+`aplicar_parciales = TRUE` en `parametros`. En una columna que sólo
+tiene parciales, la acción queda `lista` con `aplicar = FALSE` y
+`aplicar_parciales = TRUE`, y se selecciona de forma explícita marcando
+`aplicar = TRUE`; entonces se aplican las parciales. Una celda sin
+reparación local —con el carácter de reemplazo U+FFFD, o que el motor no
+pudo reparar— no frena la de las demás: queda como está y la
+justificación de la acción la cuenta. La estrategia se llama
 `reparar_codificacion` y no limita el motor a latin-1. Un texto legítimo
 que se escribe con los mismos bytes que un mojibake —por ejemplo, uno
 que cita literalmente la `Ã` seguida de `©`— no se distingue de uno
 roto: se acusa, la evidencia del plan lo muestra antes de aplicar, y si
 se aplica la acción se reescribe como la letra que esos bytes codifican.
-Si la columna contiene texto así, no active la acción. Unos mismos bytes
-pueden parecer un control: el segundo byte de una «Á» mal leída es un
-C1, el de una «í» un guion blando, y `c2 80` es la huella de un euro de
-Windows-1252 leído como latin-1. Lo que la reparación reemplaza no
-cuenta como carácter invisible y ninguna otra acción del plan lo toca:
-aunque se desmarque `reparar_codificacion`, la secuencia queda entera y
-el perfil siguiente la sigue encontrando. Lo mismo si el motor no puede
-reparar la celda: sus letras rotas quedan como están. Los controles que
-la reparación deja como están, como un U+0081 suelto o un guion blando
-fuera de una letra rota, se diagnostican y se quitan, también en una
-celda con mojibake, salvo que quitarlos vuelva reparable la celda:
-entonces la acción la deja como está, para que el resultado no dependa
-de si corre antes o después de `reparar_codificacion`. El perfil cuenta
-un invisible entre los que se pueden eliminar
-(`n_invisibles_eliminables`) sólo donde la acción puede quitarlo; el
-control que la acción deja así sigue contando en
-`n_controles_invisibles`, y si es el único el hallazgo dice que ninguna
-acción del plan lo quita, en vez de recomendar quitarlo. La reparación
-devuelve el texto que codificaban los bytes, y si ese texto trae un
-invisible —el mojibake de un U+200B se repara a un U+200B— el plan no lo
-quita en la misma pasada: el perfil describe los datos que recibió. El
-perfil del resultado lo señala, y su plan lo quita. Una celda cuyo texto
-no se puede leer —declarada `bytes` con bytes que no son UTF-8, o sin
-marca en una sesión UTF-8, que es lo que deja
+Si la columna contiene texto así, no active la acción. Una celda con
+mojibake puede tener, al lado, texto bien escrito que leído como bytes
+también es UTF-8 válido: `PÅ` y un espacio duro son los bytes de la `Š`
+de `MILOŠ`, y con los mismos bytes el texto solo no dice cuál de las dos
+lecturas vale. La celda se repara entera, pero sale `reparado` sólo si
+esa reparación no cambió nada que el detector no acuse, no dejó ninguna
+secuencia sin decodificar y el detector ya no acusa nada en la celda. Si
+no, sale `reparado_parcialmente`: no se aplica sola y la reparación
+entera queda como propuesta. Se aplica con `aplicar_parciales = TRUE`,
+después de mirarla en la evidencia: puede acertar (`MILOŠ`) o cambiar
+una letra bien escrita (`PÅ`). Unos mismos bytes pueden parecer un
+control: el segundo byte de una «Á» mal leída es un C1, el de una «í» un
+guion blando, y `c2 80` es la huella de un euro de Windows-1252 leído
+como latin-1. Lo que la reparación reemplaza no cuenta como carácter
+invisible y ninguna otra acción del plan lo toca: aunque se desmarque
+`reparar_codificacion`, la secuencia queda entera y el perfil siguiente
+la sigue encontrando. Lo mismo si el motor no puede reparar la celda:
+sus letras rotas quedan como están. Los controles que la reparación deja
+como están, como un U+0081 suelto o un guion blando fuera de una letra
+rota, se diagnostican y se quitan, también en una celda con mojibake,
+salvo que quitarlos vuelva reparable la celda: entonces la acción la
+deja como está, para que el resultado no dependa de si corre antes o
+después de `reparar_codificacion`. El perfil cuenta un invisible entre
+los que se pueden eliminar (`n_invisibles_eliminables`) sólo donde la
+acción puede quitarlo; el control que la acción deja así sigue contando
+en `n_controles_invisibles`, y si es el único el hallazgo dice que
+ninguna acción del plan lo quita, en vez de recomendar quitarlo. La
+reparación devuelve el texto que codificaban los bytes, y si ese texto
+trae un invisible —el mojibake de un U+200B se repara a un U+200B— el
+plan no lo quita en la misma pasada: el perfil describe los datos que
+recibió. El perfil del resultado lo señala, y su plan lo quita. Una
+celda cuyo texto no se puede leer —declarada `bytes` con bytes que no
+son UTF-8, o sin marca en una sesión UTF-8, que es lo que deja
 [`read.csv()`](https://rdrr.io/r/utils/read.table.html) sin
 `fileEncoding` sobre un archivo latin1— no se transforma: el perfil no
 la midió y la informa como `codificacion_invalida`, cuyo remedio es

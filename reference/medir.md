@@ -513,13 +513,13 @@ especifica <- especializar(nucleo$NoNulo, nombre_especifico = "NoNuloEdad")
 instancia <- instanciar(especifica, "personas", "edad")
 medir(modelo(instancia), data.frame(edad = c(20, NA, 35)))
 #>                                                              id_medida
-#> 1 medicion-20261202T062123.475580-8307-NoNuloEdad@personas.edad-000001
-#> 2 medicion-20261202T062123.475580-8307-NoNuloEdad@personas.edad-000002
-#> 3 medicion-20261202T062123.475580-8307-NoNuloEdad@personas.edad-000003
+#> 1 medicion-20261202T132343.549161-8575-NoNuloEdad@personas.edad-000001
+#> 2 medicion-20261202T132343.549161-8575-NoNuloEdad@personas.edad-000002
+#> 3 medicion-20261202T132343.549161-8575-NoNuloEdad@personas.edad-000003
 #>                            id_medicion               fecha metrica
-#> 1 medicion-20261202T062123.475580-8307 2026-12-02 06:21:23  NoNulo
-#> 2 medicion-20261202T062123.475580-8307 2026-12-02 06:21:23  NoNulo
-#> 3 medicion-20261202T062123.475580-8307 2026-12-02 06:21:23  NoNulo
+#> 1 medicion-20261202T132343.549161-8575 2026-12-02 13:23:43  NoNulo
+#> 2 medicion-20261202T132343.549161-8575 2026-12-02 13:23:43  NoNulo
+#> 3 medicion-20261202T132343.549161-8575 2026-12-02 13:23:43  NoNulo
 #>   metrica_especifica      metrica_instanciada   dimension   factor orientacion
 #> 1         NoNuloEdad NoNuloEdad@personas.edad Completitud Densidad conformidad
 #> 2         NoNuloEdad NoNuloEdad@personas.edad Completitud Densidad conformidad
