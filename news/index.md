@@ -5,6 +5,23 @@
 ### Perfilado
 
 - [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+  y
+  [`medir_dbi()`](https://sebollin.github.io/lupa/reference/medir_dbi.md)
+  comparan los faltantes disfrazados y los blancos de columnas
+  `NOT NULL` con la misma regla binaria que
+  [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md).
+  El tipo declarado del motor decide las conversiones necesarias antes
+  de comparar, por lo que tipos como `ENUM`, `name` y `sql_variant` no
+  confunden cadenas distintas ni dependen de la colación de la base.
+
+- Las cuentas de faltantes disfrazados en columnas numéricas de
+  [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+  usan los mismos estadísticos y umbrales que
+  [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md).
+  Así los centinelas repetidos no se pierden cuando la tabla se consulta
+  en SQLite o DuckDB.
+
+- [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
   en DuckDB: el cliente de R entrega el entero `-2147483648` de una
   columna `INTEGER` como faltante. Cuando el mínimo de una columna
   `INTEGER` llega sin valor habiendo valores no nulos, la cobertura lo
