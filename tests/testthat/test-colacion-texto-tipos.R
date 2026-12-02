@@ -65,10 +65,9 @@ testthat::test_that("PostgreSQL conserva la cuenta textual y los blancos", {
   }, character(1L))
   tablas <- c("lupa_coltipo_pg_enum", "lupa_coltipo_pg_name")
   tipos <- c("lupa_coltipo_pg_enum_type", "name")
-  try(DBI::dbExecute(con, "DROP TABLE IF EXISTS lupa_coltipo_pg_enum"), silent = TRUE)
-  try(DBI::dbExecute(con, "DROP TABLE IF EXISTS lupa_coltipo_pg_name"), silent = TRUE)
-  try(DBI::dbExecute(con, "DROP TYPE IF EXISTS lupa_coltipo_pg_enum_type"), silent = TRUE)
-  on.exit({
+  # Las tablas van antes que el tipo y la colacion de las que dependen; se
+  # limpia tambien al empezar, por si una corrida cortada dejo restos.
+  limpiar <- function() {
     try(DBI::dbRollback(con), silent = TRUE)
     try(DBI::dbExecute(con, "DROP TABLE IF EXISTS lupa_coltipo_pg_enum"), silent = TRUE)
     try(DBI::dbExecute(con, "DROP TABLE IF EXISTS lupa_coltipo_pg_name"), silent = TRUE)
@@ -77,7 +76,10 @@ testthat::test_that("PostgreSQL conserva la cuenta textual y los blancos", {
     try(DBI::dbExecute(con, "DROP TABLE IF EXISTS lupa_coltipo_pg_icu_nn"), silent = TRUE)
     try(DBI::dbExecute(con, "DROP TYPE IF EXISTS lupa_coltipo_pg_enum_type"), silent = TRUE)
     try(DBI::dbExecute(con, "DROP COLLATION IF EXISTS lupa_coltipo_pg_icu"), silent = TRUE)
-  }, add = TRUE)
+  }
+  limpiar()
+  # Antes que la desconexion: con la conexion cerrada no se borra nada.
+  on.exit(limpiar(), add = TRUE, after = FALSE)
   DBI::dbExecute(con, paste0(
     "CREATE TYPE lupa_coltipo_pg_enum_type AS ENUM (",
     paste(vapply(c("n/a", paste0("n/", acento), "otro", "a"), function(x) {
@@ -189,7 +191,7 @@ testthat::test_that("SQL Server convierte tipos textuales no catalogados", {
     try(DBI::dbExecute(con, "IF OBJECT_ID(N'lupa_coltipo_ms_syn', N'SN') IS NOT NULL DROP SYNONYM lupa_coltipo_ms_syn"), silent = TRUE)
     try(DBI::dbExecute(con, "DROP TABLE IF EXISTS lupa_coltipo_ms_base"), silent = TRUE)
     try(DBI::dbExecute(con, "DROP TABLE IF EXISTS lupa_coltipo_ms_variant"), silent = TRUE)
-  }, add = TRUE)
+  }, add = TRUE, after = FALSE)
   DBI::dbExecute(con, paste0(
     "CREATE TABLE lupa_coltipo_ms_base (x nvarchar(50) COLLATE Latin1_General_100_CI_AI)"
   ))
