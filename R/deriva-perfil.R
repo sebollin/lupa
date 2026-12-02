@@ -3614,7 +3614,9 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' una ausencia o el universo de una columna, todos los hallazgos de las
 #' columnas que alcanzan: `columnas_opcionales`, las que entraron o salieron de
 #' la declaración y tienen algún faltante; `aplicabilidad`, las que entraron,
-#' salieron o siguen con otra regla; y `sentinelas_numericos`,
+#' salieron o siguen con otra regla (con las mismas columnas y una regla
+#' escrita distinto, la fila sale `no_comparable`: el texto no dice si es otra
+#' regla o la misma escrita de otro modo); y `sentinelas_numericos`,
 #' `cadenas_ausencia` y `centinelas_fecha`, las columnas numéricas, de texto o
 #' de fechas donde un valor que una lista declara y la otra no puede estar —uno
 #' declarado se cuenta como faltante disfrazado o centinela; uno no declarado
@@ -5449,6 +5451,27 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
       agregar, "configuracion_aplicabilidad", "declaracion_aplicabilidad",
       texto_aplicabilidad(aplicabilidad_a, reglas_a),
       texto_aplicabilidad(aplicabilidad_b, reglas_b)
+    )
+  } else if (!is.null(aplicabilidad_a) && !is.null(aplicabilidad_b) &&
+      identical(aplicabilidad_a, aplicabilidad_b) && length(reglas_distintas)) {
+    # Las mismas columnas con la regla escrita distinto: el texto no dice si es
+    # otra regla o la misma escrita de otro modo (`~ g == "a"` y `~ "a" == g`).
+    # No se afirma que cambio, y lo que decide en esas columnas tampoco.
+    agregar(
+      NA_character_, "configuracion_aplicabilidad", "no_comparable",
+      "sospechoso", texto_aplicabilidad(aplicabilidad_a, reglas_a),
+      texto_aplicabilidad(aplicabilidad_b, reglas_b),
+      descripcion = paste0(
+        "La regla de aplicabilidad de ",
+        paste0("`", reglas_distintas, "`", collapse = ", "),
+        " est\u00e1 escrita distinto en los dos perfiles: puede ser otra regla o",
+        " la misma escrita de otro modo, y no se sabe si redefine igual el",
+        " universo aplicable."
+      ),
+      evidencia = paste(
+        "Lo que la regla decide en esas columnas no se afirma. Para comparar",
+        "los datos, declarar la regla con el mismo texto en las dos corridas."
+      )
     )
   } else if (!is.null(aplicabilidad_a) && !is.null(aplicabilidad_b) &&
       (!identical(aplicabilidad_a, aplicabilidad_b) ||

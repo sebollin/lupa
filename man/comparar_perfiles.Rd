@@ -528,7 +528,9 @@ su largo máximo, también los exactos; y las que redefinen qué es un valor,
 una ausencia o el universo de una columna, todos los hallazgos de las
 columnas que alcanzan: \code{columnas_opcionales}, las que entraron o salieron de
 la declaración y tienen algún faltante; \code{aplicabilidad}, las que entraron,
-salieron o siguen con otra regla; y \code{sentinelas_numericos},
+salieron o siguen con otra regla (con las mismas columnas y una regla
+escrita distinto, la fila sale \code{no_comparable}: el texto no dice si es otra
+regla o la misma escrita de otro modo); y \code{sentinelas_numericos},
 \code{cadenas_ausencia} y \code{centinelas_fecha}, las columnas numéricas, de texto o
 de fechas donde un valor que una lista declara y la otra no puede estar —uno
 declarado se cuenta como faltante disfrazado o centinela; uno no declarado

@@ -761,7 +761,9 @@
   normalización de una columna (`normalizar = list(ciudad = FALSE)`) y otra
   regla de aplicabilidad en una columna que ya la tenía. Los dos publicaban
   hallazgos `resuelto` o `aparecido` sobre los mismos datos sin fila de
-  configuración. Y una política que uno de los dos perfiles no registra —un
+  configuración. Una regla escrita distinto en la misma columna sale
+  `no_comparable`: el texto no dice si es otra regla o la misma escrita de otro
+  modo (`~ g == "a"` y `~ "a" == g`). Y una política que uno de los dos perfiles no registra —un
   perfil de una versión que no guardaba ese campo— sale `no_comparable` en su
   fila, con `no_registrado` del lado que no lo tiene, en vez de compararse como
   si fuera la misma; ya lo hacían los dominios.

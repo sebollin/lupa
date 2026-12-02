@@ -204,6 +204,16 @@ test_that("otra regla de aplicabilidad en la misma columna se declara y no afirm
     expect_match(fila$valor_anterior, "tipo == \"A\"", fixed = TRUE)
     expect_identical(nrow(.alcance_afirmadas(r)), 0L)
   }
+  # La misma regla escrita de otro modo: el texto no dice que sea la misma, y
+  # no se afirma que cambio.
+  r <- .alcance_comparar(
+    .alcance_perfil(d, "2026-01-01", aplicabilidad = list(gasto = ~ tipo == "A")),
+    .alcance_perfil(d, "2026-02-01", aplicabilidad = list(gasto = ~ "A" == tipo))
+  )
+  fila <- r[r$aspecto == "configuracion_aplicabilidad", , drop = FALSE]
+  expect_identical(as.character(fila$cambio), "no_comparable")
+  expect_identical(as.character(fila$severidad), "sospechoso")
+  expect_identical(nrow(.alcance_afirmadas(r)), 0L)
 })
 
 test_that("una politica que un perfil no registra se declara y no se afirma lo que decide", {
