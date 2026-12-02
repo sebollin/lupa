@@ -904,12 +904,23 @@
 
 ## Limpieza
 
-- La reparación de texto no arrastra el texto bien escrito de una celda con dos
-  codificaciones: en una celda con mojibake (`cafÃ©`) junto a una letra con un
-  espacio duro o un signo detrás que, leída como bytes, también forma UTF-8
-  válido (`SNÖ` + espacio duro, `SNÖ»`), la celda se repara por subcadenas y esa
-  letra se conserva, en vez de salir como un acento hebreo (U+05A0, U+05BB).
-  Lo que se reparaba sigue reparándose.
+- La reparación de texto ya no publica como `reparado` una celda en la que
+  cambió texto que el detector no acusa. Una celda con mojibake (`cafÃ©`) puede
+  tener al lado texto bien escrito que, leído como bytes, también es UTF-8
+  válido: `PÅ` y un espacio duro son los bytes de la `Š` de `MILOŠ`, y
+  `GÅ PÅ SKI` salía `GŠPŠSKI`. Con los mismos bytes el texto solo no dice cuál
+  de las dos lecturas vale. La celda se sigue reparando entera, pero sale
+  `reparado` sólo si esa reparación no cambió nada que el detector no acuse, no
+  dejó ninguna secuencia sin decodificar —tampoco cuando se repara por
+  subcadenas— y el detector ya no acusa nada en la celda. Si no, sale
+  `reparado_parcialmente`: el plan no la aplica sola y la reparación entera
+  queda como propuesta, que se aplica con `aplicar_parciales = TRUE`. Vale para
+  cualquier tabla y para secuencias de dos, tres y cuatro bytes. No se pierde
+  ninguna reparación, pero una celda de mojibake con un tramo que el detector
+  no acusa (una `Š` mayúscula, `Şanlıurfa`) deja de aplicarse sola: hay que
+  mirar la propuesta, que puede acertar o cambiar una letra bien escrita. Una
+  letra con un espacio duro o un signo detrás que daría una marca de
+  combinación (`SNÖ` y un espacio duro) se sigue conservando.
 
 - `clave_no_unica` tiene acción: `planificar_limpieza()` propone
   `marcar_claves_duplicadas`, que agrega `.clave_duplicada` y marca todas las

@@ -39,11 +39,16 @@ test_that("un espacio duro delante de una palabra rota no cambia lo que se repar
     .ftfy_reparar_uno(peru)$texto,
     paste0("PER", u(0xDAL), u(0xA0L), "y", u(0xA0L), u(0xC1L), "rea")
   )
-  # Con el plan por omision la celda queda como con un espacio comun delante, y
-  # al volver a perfilar ya no hay mojibake adentro.
+  # La ese con cedilla sale de una corrida que el detector no acusa: la celda
+  # se declara y el plan por omision no la repara. Al elegir la accion se
+  # aplica la propuesta: la celda queda como con un espacio comun delante, y al
+  # volver a perfilar ya no hay mojibake adentro.
   for (prefijo in c(" ", u(0xA0L))) {
     datos <- data.frame(texto = paste0(prefijo, rota), stringsAsFactors = FALSE)
-    salida <- limpiar_por_omision(datos)
+    testthat::expect_identical(sin_espacios(limpiar_por_omision(datos)), rota)
+    plan <- planificar_limpieza(perfilar_texto(datos), datos)
+    plan$aplicar[plan$estrategia == "reparar_codificacion"] <- TRUE
+    salida <- aplicar(plan, datos)$datos$texto
     testthat::expect_identical(salida, bien)
     final <- columna_texto(perfilar_texto(
       data.frame(texto = salida, stringsAsFactors = FALSE)

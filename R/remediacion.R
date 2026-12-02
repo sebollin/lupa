@@ -2159,7 +2159,8 @@
 #' codificaciones y deja en `estado_reparacion` uno de `reparado`,
 #' `reparado_parcialmente` o `no_se_pudo`: el de lo que la acción, tal como sale
 #' del plan, va a cambiar. Una reparación parcial —una celda que el motor repara
-#' sólo en parte— no se aplica automáticamente, pero tampoco frena la de las
+#' sólo en parte, o con un tramo que tiene dos lecturas— no se aplica
+#' automáticamente, pero tampoco frena la de las
 #' celdas que se reparan enteras. En una columna sin parciales, la acción sale
 #' activa —si nada más lo impide— y repara todas las celdas que el motor
 #' repara. En una columna con parciales y con celdas que se reparan enteras, la
@@ -2180,6 +2181,16 @@
 #' muestra antes de aplicar, y si se aplica la acción se reescribe como la letra
 #' que esos bytes codifican. Si la columna contiene texto así, no active la
 #' acción.
+#' Una celda con mojibake puede tener, al lado, texto bien escrito que leído
+#' como bytes también es UTF-8 válido: `PÅ` y un espacio duro son los bytes de
+#' la `Š` de `MILOŠ`, y con los mismos bytes el texto solo no dice cuál de las
+#' dos lecturas vale. La celda se repara entera, pero sale `reparado` sólo si
+#' esa reparación no cambió nada que el detector no acuse, no dejó ninguna
+#' secuencia sin decodificar y el detector ya no acusa nada en la celda. Si no,
+#' sale `reparado_parcialmente`: no se aplica sola y la reparación entera queda
+#' como propuesta. Se aplica con `aplicar_parciales = TRUE`, después de mirarla
+#' en la evidencia: puede acertar (`MILOŠ`) o cambiar una letra bien escrita
+#' (`PÅ`).
 #' Unos mismos bytes pueden parecer un control: el segundo byte de una «Á» mal
 #' leída es un C1, el de una «í» un guion blando, y `c2 80` es la huella de un
 #' euro de Windows-1252 leído como latin-1. Lo que la reparación reemplaza no
