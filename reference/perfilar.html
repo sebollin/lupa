@@ -1643,6 +1643,22 @@ sólo marcas textuales, y <code>NA</code> si la protección de datos personales 
 evidencia del hallazgo, entera o por valor: donde el perfil no muestra la
 evidencia, tampoco dice qué valor contó. Un perfil guardado por una
 versión anterior no trae el campo.
+La traza conserva también <code>marcadores_contados</code> y
+<code>centinelas_fecha_contados</code>: los textos que el perfil contó en
+<code>n_faltantes_disfrazados_textuales</code>, sin repetir. Los del catálogo o
+declarados en <code>cadenas_ausencia</code> van plegados —en minúsculas y sin
+espacios al borde, como los compara el catálogo— y las fechas centinela,
+tal como se escribieron y sin espacios al borde. Son los textos que
+<code><a href="planificar_limpieza.html">planificar_limpieza()</a></code> convierte. Donde la protección de datos personales
+tapó la evidencia del hallazgo, los dos campos quedan <code>NA</code>, como
+<code>sentinelas_contados</code>, porque un texto del catálogo puede ser el valor real
+de la columna —<code>null</code> en una columna de apellidos—; la decisión viaja
+aparte, en el atributo <code>ausencias_decididas</code> de la traza, que <code><a href="https://rdrr.io/r/base/print.html" class="external-link">print()</a></code>,
+<code><a href="https://rdrr.io/r/base/format.html" class="external-link">format()</a></code> y <code><a href="https://rdrr.io/r/base/summary.html" class="external-link">summary()</a></code> no muestran y que se conserva al guardar el perfil
+o al elegir filas de la tabla de hallazgos, y el plan la lee de ahí. Un
+perfil guardado por una versión anterior no los trae, y uno de
+<code><a href="perfilar_dbi.html">perfilar_dbi()</a></code> con <code>incluir_valores = FALSE</code> tampoco: esa opción no
+guarda valores de celda.
 Cuando se emite un hallazgo <code>patron_raro</code>, su evidencia incluye la
 proporcion del patron dominante y cuantas filas pertenecen a patrones no
 dominantes que superan <code>umbral_patron_raro</code> y por eso quedan excluidos.

@@ -639,15 +639,29 @@ después de la conversión, así que el idioma documentado
 razón, <code>eliminar_filas_ausentes</code> también va después: eliminar antes deja sin
 eliminar las filas cuyo ausente todavía estaba disfrazado.</p>
 <p><code>convertir_ausencias_textuales</code> convierte exactamente los textos de
-<code>parametros$valores</code>, comparados sin mayúsculas ni espacios al borde. El
-plan arma la lista con los marcadores que el perfil detectó y los que se
-declararon en <code>cadenas_ausencia</code>; editarla es una decisión del usuario:
-quitar un texto lo conserva y agregar uno lo convierte, como si se hubiera
-declarado. Con protección, la lista y la declaración guardan su valor
-también sobre una columna protegida: un marcador del catálogo —<code>sin dato</code>—
-o uno declarado —<code>SIN REGISTRO</code>— no es el dato de nadie, y la declaración ya
-se publica en <code>meta$cadenas_ausencia</code>. Tapados, saldrían <code>[valor protegido]</code>
-y <code>aplicar()</code> registraría <code>fallida</code> la acción recomendada.</p>
+<code>parametros$valores</code>, comparados sin mayúsculas ni espacios al borde, y las
+fechas centinela de <code>parametros$fechas_centinela</code> —<code>0000-00-00</code>,
+<code>00000000</code>—, comparadas tal como se escribieron, sin espacios al borde:
+<code><a href="perfilar.html">perfilar()</a></code> las reconoce por su forma exacta, y <code>0000-00-00t00:00:00z</code> no
+es la marca <code>0000-00-00T00:00:00Z</code>. El plan arma las dos listas con lo que
+el perfil decidió, que lee de la traza del hallazgo (<code>marcadores_contados</code>
+y <code>centinelas_fecha_contados</code>), y con lo que se declaró en
+<code>cadenas_ausencia</code>; no las vuelve a buscar en <code>datos</code>. Así convierte lo que
+el perfil contó, dentro del universo de <code>aplicabilidad</code> que usó, aunque el
+plan reciba otros datos o ninguno. Sobre una columna protegida el perfil no
+muestra esos textos en la traza visible, y el plan los lee igual de la
+decisión que viaja aparte (ver <code><a href="perfilar.html">perfilar()</a></code>). Un perfil guardado por una
+versión anterior, o uno de <code><a href="perfilar_dbi.html">perfilar_dbi()</a></code> con <code>incluir_valores = FALSE</code>,
+no trae esas listas: la acción se arma con los datos o con la evidencia, la
+justificación lo dice y queda para activar a mano. Editar las
+listas es una decisión del usuario: quitar un texto lo conserva y agregar
+uno lo convierte, como si se hubiera declarado. Con protección, las listas y
+la declaración guardan su valor también sobre una columna protegida: un
+marcador del catálogo —<code>sin dato</code>—, uno declarado —<code>SIN REGISTRO</code>, también
+cuando se declara sólo para esa columna— o una fecha hecha sólo de ceros o
+de nueves no es el dato de nadie, y la declaración ya se publica en <code>meta</code>.
+Tapados, saldrían <code>[valor protegido]</code> y <code>aplicar()</code> registraría <code>fallida</code> la
+acción recomendada.</p>
 <p><code>convertir_sentinelas_numericos</code> convierte los números de
 <code>parametros$valores</code>. El plan arma la lista con los centinelas que el perfil
 contó en esa columna —los que la traza del hallazgo publica en

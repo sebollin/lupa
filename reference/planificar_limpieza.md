@@ -612,14 +612,31 @@ antes deja sin eliminar las filas cuyo ausente todavía estaba
 disfrazado.
 
 `convertir_ausencias_textuales` convierte exactamente los textos de
-`parametros$valores`, comparados sin mayúsculas ni espacios al borde. El
-plan arma la lista con los marcadores que el perfil detectó y los que se
-declararon en `cadenas_ausencia`; editarla es una decisión del usuario:
-quitar un texto lo conserva y agregar uno lo convierte, como si se
-hubiera declarado. Con protección, la lista y la declaración guardan su
-valor también sobre una columna protegida: un marcador del catálogo
-—`sin dato`— o uno declarado —`SIN REGISTRO`— no es el dato de nadie, y
-la declaración ya se publica en `meta$cadenas_ausencia`. Tapados,
+`parametros$valores`, comparados sin mayúsculas ni espacios al borde, y
+las fechas centinela de `parametros$fechas_centinela` —`0000-00-00`,
+`00000000`—, comparadas tal como se escribieron, sin espacios al borde:
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
+las reconoce por su forma exacta, y `0000-00-00t00:00:00z` no es la
+marca `0000-00-00T00:00:00Z`. El plan arma las dos listas con lo que el
+perfil decidió, que lee de la traza del hallazgo (`marcadores_contados`
+y `centinelas_fecha_contados`), y con lo que se declaró en
+`cadenas_ausencia`; no las vuelve a buscar en `datos`. Así convierte lo
+que el perfil contó, dentro del universo de `aplicabilidad` que usó,
+aunque el plan reciba otros datos o ninguno. Sobre una columna protegida
+el perfil no muestra esos textos en la traza visible, y el plan los lee
+igual de la decisión que viaja aparte (ver
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)).
+Un perfil guardado por una versión anterior, o uno de
+[`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+con `incluir_valores = FALSE`, no trae esas listas: la acción se arma
+con los datos o con la evidencia, la justificación lo dice y queda para
+activar a mano. Editar las listas es una decisión del usuario: quitar un
+texto lo conserva y agregar uno lo convierte, como si se hubiera
+declarado. Con protección, las listas y la declaración guardan su valor
+también sobre una columna protegida: un marcador del catálogo
+—`sin dato`—, uno declarado —`SIN REGISTRO`, también cuando se declara
+sólo para esa columna— o una fecha hecha sólo de ceros o de nueves no es
+el dato de nadie, y la declaración ya se publica en `meta`. Tapados,
 saldrían `[valor protegido]` y `aplicar()` registraría `fallida` la
 acción recomendada.
 

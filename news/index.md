@@ -1254,6 +1254,30 @@
 
 ### Limpieza
 
+- [`planificar_limpieza()`](https://sebollin.github.io/lupa/reference/planificar_limpieza.md)
+  convierte en `convertir_ausencias_textuales` exactamente los textos
+  que
+  [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
+  decidió como faltantes disfrazados, también las fechas centinela
+  escritas (`0000-00-00`, `00000000`). El perfil los publica en la traza
+  del hallazgo (`marcadores_contados` y `centinelas_fecha_contados`) y
+  el plan los lee de ahí, en lugar de volver a buscarlos en `datos`.
+  Antes, en una columna de fechas con `0000-00-00` la acción quedaba sin
+  esa fecha —o vacía, y fallaba al aplicar—; con `aplicabilidad`, un
+  marcador de fuera del universo entraba en la lista o la volvía
+  ambigua; y con datos distintos de los del perfil convertía otros
+  textos. Las fechas centinela van en `parametros$fechas_centinela` y se
+  comparan tal como se escribieron. Sobre una columna protegida como
+  dato personal, la traza visible no muestra esos textos —un texto del
+  catálogo puede ser el valor real de la columna— y la decisión viaja
+  aparte, en el atributo `ausencias_decididas` de la traza, que no se
+  imprime; el plan la ejecuta igual, también con `cadenas_ausencia`
+  declaradas por columna. Con un perfil guardado por una versión
+  anterior, o hecho con `incluir_valores = FALSE` en
+  [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md),
+  que no traen esas listas, la acción lo declara y queda para activar a
+  mano.
+
 - La reparación de texto ya no publica como `reparado` una celda en la
   que cambió texto que el detector no acusa. Una celda con mojibake
   (`cafÃ©`) puede tener al lado texto bien escrito que, leído como
