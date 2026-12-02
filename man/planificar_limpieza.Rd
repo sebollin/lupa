@@ -318,9 +318,14 @@ acción.
 Una celda con mojibake puede tener, al lado, texto bien escrito que leído
 como bytes también es UTF-8 válido: \code{PÅ} y un espacio duro son los bytes de
 la \code{Š} de \code{MILOŠ}, y con los mismos bytes el texto solo no dice cuál de las
-dos lecturas vale. La celda se repara entera, pero sale \code{reparado} sólo si
-esa reparación no cambió nada que el detector no acuse, no dejó ninguna
-secuencia sin decodificar y el detector ya no acusa nada en la celda. Si no,
+dos lecturas vale. Que haya mojibake al lado no es evidencia sobre el resto,
+tampoco cuando los pega un espacio duro, un guion blando, un signo o un
+emoji. Una celda también puede mezclar mojibake de dos tablas: \verb{cafÃ©} junto
+a una \code{Ĺ} y un espacio duro, que en Windows-1250 son una \code{Š}. La celda se
+repara entera, pero sale \code{reparado} sólo si esa reparación no cambió nada
+que el detector no acuse, no dejó ninguna secuencia sin decodificar —leída
+con cualquiera de las tablas de la reparación por subcadenas— y el detector
+ya no acusa nada en la celda. Si no,
 sale \code{reparado_parcialmente}: no se aplica sola y la reparación entera queda
 como propuesta. Se aplica con \code{aplicar_parciales = TRUE}, después de mirarla
 en la evidencia: puede acertar (\code{MILOŠ}) o cambiar una letra bien escrita
@@ -331,7 +336,9 @@ euro de Windows-1252 leído como latin-1. Lo que la reparación reemplaza no
 cuenta como carácter invisible y ninguna otra acción del plan lo toca:
 aunque se desmarque \code{reparar_codificacion}, la secuencia queda entera y el
 perfil siguiente la sigue encontrando. Lo mismo si el motor no puede reparar
-la celda: sus letras rotas quedan como están. Los controles que la
+la celda, o si la repara sólo en parte: sus letras rotas quedan como están,
+también las de otra tabla (la \code{Ĺ} y el espacio duro de antes no se separan).
+Los controles que la
 reparación deja como están, como un U+0081 suelto o un guion blando fuera de
 una letra rota, se diagnostican y se quitan, también en una celda con
 mojibake, salvo que quitarlos vuelva reparable la celda: entonces la acción

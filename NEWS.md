@@ -988,6 +988,34 @@
   perfil guardado por una versión anterior, o hecho con `incluir_valores =
   FALSE` en `perfilar_dbi()`, que no traen esas listas, la acción lo declara y
   queda para activar a mano.
+- La reparación de texto ya no publica como `reparado` una celda cuyo texto
+  bien escrito está pegado al mojibake por un espacio duro, un guion blando, un
+  signo o un emoji. `cafÃ©`, un espacio duro y `PÅ` con otro espacio duro
+  salían `café` y `PŠ`: el detector miraba todo lo no ASCII seguido como un
+  solo tramo, y el mojibake de al lado alcanzaba para cambiar la `Å`. Ahora
+  cada parte se mira sola, y la celda sale `reparado_parcialmente` con la
+  reparación entera como propuesta. Lo mismo cuando una tabla como MacRoman
+  decodificaba la celda entera por la letra de al lado (`cafÃ©`, un espacio
+  duro y una `ñ` salían como una marca de combinación y una letra extendida), y
+  cuando el contexto de un tramo entraba en el de al lado a través de un solo
+  carácter. Con los mismos bytes, una `Š` rota de verdad también se declara:
+  no se pierde su reparación, pero deja de aplicarse sola.
+- Una celda que mezcla mojibake de dos tablas ya no sale `reparado` con una de
+  ellas sin reparar: en `cafÃ© Ĺ`, un espacio duro y `KOLA` se reparaba
+  `café` y la `Ĺ` quedaba como estaba, aunque en Windows-1250 la `Ĺ` y el
+  espacio duro son la `Š` de `ŠKOLA`. Las secuencias que quedan sin
+  decodificar se leen con todas las tablas de la reparación por subcadenas
+  (Windows-1250, 1251, 1253, 1254, 1257 e ISO-8859-2, además de latin-1 y
+  Windows-1252), también la primera letra griega o báltica rota después de un
+  espacio duro, que esa reparación dejaba como estaba. Y `normalizar_espacios_invisibles` y
+  `eliminar_controles_invisibles` ya no separan esos bytes: antes volvían
+  espacio común el espacio duro de la `Ĺ`, y la letra quedaba sin reparación
+  posible.
+- Siguen sin poder decidirse dos casos, que se reparan como antes: una letra
+  pegada al mojibake sin nada en el medio (`cafÃ©ÉŽ`), o cuyo separador forma
+  con ella una secuencia (una `ß` y un espacio duro), y una segunda pasada que
+  lee junto lo que la reparación por subcadenas ya reparó y el signo que le
+  sigue (`Sí…` y un euro).
 
 - La reparación de texto ya no publica como `reparado` una celda en la que
   cambió texto que el detector no acusa. Una celda con mojibake (`cafÃ©`) puede
