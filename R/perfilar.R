@@ -3337,9 +3337,16 @@
 #'   declarados en `cadenas_ausencia` van plegados —en minúsculas y sin
 #'   espacios al borde, como los compara el catálogo— y las fechas centinela,
 #'   tal como se escribieron y sin espacios al borde. Son los textos que
-#'   [planificar_limpieza()] convierte. Son vocabulario y no el dato de nadie:
-#'   la protección de datos personales no los tapa aunque tape la evidencia.
-#'   Un perfil guardado por una versión anterior no los trae.
+#'   [planificar_limpieza()] convierte. Donde la protección de datos personales
+#'   tapó la evidencia del hallazgo, los dos campos quedan `NA`, como
+#'   `sentinelas_contados`, porque un texto del catálogo puede ser el valor real
+#'   de la columna —`null` en una columna de apellidos—; la decisión viaja
+#'   aparte, en el atributo `ausencias_decididas` de la traza, que `print()`,
+#'   `format()` y `summary()` no muestran y que se conserva al guardar el perfil
+#'   o al elegir filas de la tabla de hallazgos, y el plan la lee de ahí. Un
+#'   perfil guardado por una versión anterior no los trae, y uno de
+#'   [perfilar_dbi()] con `incluir_valores = FALSE` tampoco: esa opción no
+#'   guarda valores de celda.
 #'   Cuando se emite un hallazgo `patron_raro`, su evidencia incluye la
 #'   proporcion del patron dominante y cuantas filas pertenecen a patrones no
 #'   dominantes que superan `umbral_patron_raro` y por eso quedan excluidos.

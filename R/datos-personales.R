@@ -4936,36 +4936,69 @@
   )
   for (i in filas) {
     traza <- hallazgos$trazabilidad[[i]]
-    if (!is.list(traza) || !"sentinelas_contados" %in% names(traza)) next
-    contados <- traza[["sentinelas_contados"]]
+    if (!is.list(traza)) next
     evidencia <- as.character(hallazgos$evidencia[[i]])
     tapada <- is.na(evidencia) || any(vapply(
       .MARCAS_EVIDENCIA_TAPADA,
       function(marca) grepl(marca, evidencia, fixed = TRUE, useBytes = TRUE),
       logical(1L)
     ))
-    if (tapada || !is.numeric(contados) || anyNA(contados)) {
-      traza[["sentinelas_contados"]] <- NA_real_
-      hallazgos$trazabilidad[[i]] <- traza
+    cambio <- FALSE
+    if ("sentinelas_contados" %in% names(traza)) {
+      contados <- traza[["sentinelas_contados"]]
+      if (tapada || !is.numeric(contados) || anyNA(contados)) {
+        traza[["sentinelas_contados"]] <- NA_real_
+        cambio <- TRUE
+      }
     }
+    if (tapada) {
+      oculta <- .ocultar_marcadores_contados(traza)
+      cambio <- cambio || !identical(oculta, traza)
+      traza <- oculta
+    }
+    if (cambio) hallazgos$trazabilidad[[i]] <- traza
   }
   hallazgos
 }
 
+# Los marcadores textuales contados de un hallazgo cuya evidencia esta tapada:
+# la traza visible no los muestra -los dos campos quedan `NA`, como
+# `sentinelas_contados`- y la decision pasa al atributo `ausencias_decididas` de
+# la traza, que `print()`, `format()` y `summary()` no muestran y que viaja con
+# el hallazgo al guardarlo o al elegir filas de la tabla. Un texto del catalogo
+# puede ser el valor real de una columna protegida -`na` escrito en una columna
+# de nombres- y la traza visible lo publicaba al imprimir la tabla de
+# hallazgos. El plan de limpieza lo sigue leyendo de ahi. Se aplica una vez:
+# con los campos ya en `NA` no se toca el atributo.
+.ATRIBUTO_AUSENCIAS_DECIDIDAS <- "ausencias_decididas"
+
+.ocultar_marcadores_contados <- function(traza) {
+  if (!all(.CAMPOS_MARCADORES_CONTADOS %in% names(traza))) return(traza)
+  visibles <- lapply(.CAMPOS_MARCADORES_CONTADOS, function(campo) traza[[campo]])
+  ya_ocultos <- vapply(visibles, function(v) {
+    is.character(v) && length(v) == 1L && is.na(v)
+  }, logical(1L))
+  if (all(ya_ocultos)) return(traza)
+  names(visibles) <- .CAMPOS_MARCADORES_CONTADOS
+  attr(traza, .ATRIBUTO_AUSENCIAS_DECIDIDAS) <- visibles
+  for (campo in .CAMPOS_MARCADORES_CONTADOS) traza[[campo]] <- NA_character_
+  traza
+}
+
 # Los marcadores textuales contados de la traza (`marcadores_contados` y
-# `centinelas_fecha_contados`) siguen otra regla que los centinelas numericos:
-# son vocabulario y no el dato de nadie. Un texto del catalogo del paquete
-# -`s/d`, `n/a`-, uno que el usuario declaro en `cadenas_ausencia` -que el perfil
-# ya publica en `meta`- o una fecha hecha solo de ceros o de nueves
-# -`0000-00-00`, que no es la fecha de ninguna persona-. Un numero, en cambio,
-# puede ser un documento, y por eso su lista se cierra con la evidencia. El
-# barrido por valor los tapaba por coincidencia cuando una columna protegida
-# tenia el mismo texto -una fecha de nacimiento con `0000-00-00`-, y el plan de
-# limpieza dejaba de saber que textos decidio el perfil. Es la regla de los
-# parametros que se ejecutan (`.marcadores_ausencia_ejecutables()`): se
-# restituye lo que es vocabulario y lo demas queda como lo dejo el barrido, que
-# el plan lee como una lista que no se puede usar. `original` es el objeto antes
-# del barrido; con un perfil, de su `meta` sale lo declarado.
+# `centinelas_fecha_contados`, o el atributo `ausencias_decididas` cuando la
+# evidencia esta tapada) son lo que ejecuta el plan, y son vocabulario: un texto
+# del catalogo del paquete -`s/d`, `n/a`-, uno que el usuario declaro en
+# `cadenas_ausencia` para esa columna -que el perfil ya publica en `meta`- o una
+# fecha hecha solo de ceros o de nueves -`0000-00-00`, que no es la fecha de
+# ninguna persona-. El barrido por valor los tapaba por coincidencia cuando una
+# columna protegida tenia el mismo texto -una fecha de nacimiento con
+# `0000-00-00`-, y el plan de limpieza dejaba de saber que textos decidio el
+# perfil. Es la regla de los parametros que se ejecutan
+# (`.marcadores_ausencia_ejecutables()`): se restituye lo que es vocabulario y lo
+# demas queda como lo dejo el barrido, que el plan lee como una lista que no se
+# puede usar. `original` es el objeto antes del barrido; con un perfil, de su
+# `meta` sale lo declarado.
 .CAMPOS_MARCADORES_CONTADOS <- c("marcadores_contados", "centinelas_fecha_contados")
 
 .restituir_marcadores_contados <- function(salida, original) {
@@ -4985,12 +5018,40 @@
       !is.list(barrida$trazabilidad) || !is.list(previa$trazabilidad)) {
     return(salida)
   }
-  declarados <- if (!inherits(original, "data.frame") && is.list(original) &&
-                    is.list(original[["meta"]])) {
-    as.character(unlist(original[["meta"]][["cadenas_ausencia"]],
-                        use.names = FALSE))
-  } else character()
-  vocabulario <- unique(c(.cadenas_na(), .minusculas_para_comparar(declarados)))
+  meta <- if (!inherits(original, "data.frame") && is.list(original) &&
+              is.list(original[["meta"]])) original[["meta"]] else NULL
+  # Lo declarado PARA LA COLUMNA del hallazgo -global o por columna, como lo
+  # lee el plan-. Leer solo `meta$cadenas_ausencia` perdia la declaracion por
+  # columna, que vive en `meta$ausencias_por_columna`.
+  declarados_de <- function(columna) {
+    if (is.null(meta)) return(character())
+    cadenas <- tryCatch(
+      .ausencias_de_columna(meta, columna)$cadenas,
+      error = function(e) NULL
+    )
+    as.character(unlist(cadenas, use.names = FALSE))
+  }
+  catalogo <- .cadenas_na()
+  es_vocablo <- function(previo, campo, declarados) {
+    !is.na(previo) & if (identical(campo, "marcadores_contados")) {
+      .minusculas_para_comparar(previo) %in%
+        c(catalogo, .minusculas_para_comparar(declarados))
+    } else {
+      .centinelas_fecha_texto(previo, minimo = 1L)
+    }
+  }
+  restituir <- function(valor, previo, campo, declarados) {
+    if (!is.character(valor) || !is.character(previo) ||
+        length(valor) != length(previo) || identical(valor, previo)) {
+      return(valor)
+    }
+    vocablo <- es_vocablo(previo, campo, declarados)
+    valor[vocablo] <- previo[vocablo]
+    valor
+  }
+  columnas <- if ("columna" %in% names(barrida)) {
+    as.character(barrida$columna)
+  } else rep(NA_character_, nrow(barrida))
   filas <- which(
     as.character(barrida$tipo_hallazgo) == "faltantes_disfrazados"
   )
@@ -4999,23 +5060,25 @@
     traza <- barrida$trazabilidad[[i]]
     antes <- previa$trazabilidad[[i]]
     if (!is.list(traza) || !is.list(antes)) next
+    declarados <- declarados_de(columnas[[i]])
+    nueva <- traza
     for (campo in .CAMPOS_MARCADORES_CONTADOS) {
-      valor <- traza[[campo]]
-      previo <- antes[[campo]]
-      if (!is.character(valor) || !is.character(previo) ||
-          length(valor) != length(previo) || identical(valor, previo)) {
-        next
+      nueva[[campo]] <- restituir(traza[[campo]], antes[[campo]], campo,
+                                  declarados)
+    }
+    oculta <- attr(traza, .ATRIBUTO_AUSENCIAS_DECIDIDAS, exact = TRUE)
+    oculta_antes <- attr(antes, .ATRIBUTO_AUSENCIAS_DECIDIDAS, exact = TRUE)
+    if (is.list(oculta) && is.list(oculta_antes)) {
+      for (campo in .CAMPOS_MARCADORES_CONTADOS) {
+        oculta[[campo]] <- restituir(oculta[[campo]], oculta_antes[[campo]],
+                                     campo, declarados)
       }
-      vocablo <- !is.na(previo) & if (identical(campo, "marcadores_contados")) {
-        .minusculas_para_comparar(previo) %in% vocabulario
-      } else {
-        .centinelas_fecha_texto(previo, minimo = 1L)
-      }
-      valor[vocablo] <- previo[vocablo]
-      traza[[campo]] <- valor
+      attr(nueva, .ATRIBUTO_AUSENCIAS_DECIDIDAS) <- oculta
+    }
+    if (!identical(nueva, traza)) {
+      barrida$trazabilidad[[i]] <- nueva
       cambio <- TRUE
     }
-    barrida$trazabilidad[[i]] <- traza
   }
   if (!cambio) return(salida)
   if (inherits(salida, "data.frame")) return(barrida)

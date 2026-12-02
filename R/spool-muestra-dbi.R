@@ -1009,6 +1009,10 @@
     for (campo in intersect(conteos, names(traza))) {
       retenida[[campo]] <- traza[[campo]]
     }
+    # Y la decision que la proteccion aparto de la traza visible: ver
+    # `.ocultar_marcadores_contados()`.
+    oculta <- attr(traza, .ATRIBUTO_AUSENCIAS_DECIDIDAS, exact = TRUE)
+    if (!is.null(oculta)) attr(retenida, .ATRIBUTO_AUSENCIAS_DECIDIDAS) <- oculta
   }
   retenida
 }

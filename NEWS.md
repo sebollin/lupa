@@ -915,9 +915,13 @@
   volvía ambigua; y con datos distintos de los del perfil convertía otros
   textos. Las fechas centinela van en `parametros$fechas_centinela` y se
   comparan tal como se escribieron. Sobre una columna protegida como dato
-  personal el plan las ejecuta sin publicar los valores de la columna. Con un
-  perfil guardado por una versión anterior, que no trae esas listas, la acción
-  lo declara y queda para activar a mano.
+  personal, la traza visible no muestra esos textos —un texto del catálogo
+  puede ser el valor real de la columna— y la decisión viaja aparte, en el
+  atributo `ausencias_decididas` de la traza, que no se imprime; el plan la
+  ejecuta igual, también con `cadenas_ausencia` declaradas por columna. Con un
+  perfil guardado por una versión anterior, o hecho con `incluir_valores =
+  FALSE` en `perfilar_dbi()`, que no traen esas listas, la acción lo declara y
+  queda para activar a mano.
 
 - La reparación de texto ya no publica como `reparado` una celda en la que
   cambió texto que el detector no acusa. Una celda con mojibake (`cafÃ©`) puede

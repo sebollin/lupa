@@ -580,17 +580,20 @@ el perfil decidió, que lee de la traza del hallazgo (\code{marcadores_contados}
 y \code{centinelas_fecha_contados}), y con lo que se declaró en
 \code{cadenas_ausencia}; no las vuelve a buscar en \code{datos}. Así convierte lo que
 el perfil contó, dentro del universo de \code{aplicabilidad} que usó, aunque el
-plan reciba otros datos o ninguno. Un perfil guardado por una versión
-anterior no trae esas listas: la acción se arma con los datos o con la
-evidencia, la justificación lo dice y queda para activar a mano. Editar las
+plan reciba otros datos o ninguno. Sobre una columna protegida el perfil no
+muestra esos textos en la traza visible, y el plan los lee igual de la
+decisión que viaja aparte (ver \code{\link[=perfilar]{perfilar()}}). Un perfil guardado por una
+versión anterior, o uno de \code{\link[=perfilar_dbi]{perfilar_dbi()}} con \code{incluir_valores = FALSE},
+no trae esas listas: la acción se arma con los datos o con la evidencia, la
+justificación lo dice y queda para activar a mano. Editar las
 listas es una decisión del usuario: quitar un texto lo conserva y agregar
 uno lo convierte, como si se hubiera declarado. Con protección, las listas y
 la declaración guardan su valor también sobre una columna protegida: un
-marcador del catálogo —\verb{sin dato}—, uno declarado —\verb{SIN REGISTRO}— o una
-fecha hecha sólo de ceros o de nueves no es el dato de nadie, y la
-declaración ya se publica en \code{meta$cadenas_ausencia}. Tapados, saldrían
-\verb{[valor protegido]} y \code{aplicar()} registraría \code{fallida} la acción
-recomendada.
+marcador del catálogo —\verb{sin dato}—, uno declarado —\verb{SIN REGISTRO}, también
+cuando se declara sólo para esa columna— o una fecha hecha sólo de ceros o
+de nueves no es el dato de nadie, y la declaración ya se publica en \code{meta}.
+Tapados, saldrían \verb{[valor protegido]} y \code{aplicar()} registraría \code{fallida} la
+acción recomendada.
 
 \code{convertir_sentinelas_numericos} convierte los números de
 \code{parametros$valores}. El plan arma la lista con los centinelas que el perfil

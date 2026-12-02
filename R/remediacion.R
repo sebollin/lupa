@@ -1766,27 +1766,35 @@
 # perfil no habia decidido y dejaba sin convertir lo que si. `NULL` si la traza
 # no los trae -un perfil guardado por una version anterior- o no se pueden usar
 # enteros: un valor ausente o tapado adentro, o ninguno donde el perfil conto
-# marcas. Nunca una lista parcial.
+# marcas. Nunca una lista parcial. Donde la proteccion tapo la evidencia, los
+# campos visibles estan en `NA` y la decision viaja en el atributo
+# `ausencias_decididas` de la traza (`.ocultar_marcadores_contados()`).
 .marcadores_decididos_de_traza <- function(hallazgo, n_textuales) {
   traza <- tryCatch(hallazgo$trazabilidad[[1L]], error = function(e) NULL)
-  if (!is.list(traza) ||
-      !all(.CAMPOS_MARCADORES_CONTADOS %in% names(traza))) {
-    return(NULL)
+  if (!is.list(traza)) return(NULL)
+  leer <- function(fuente) {
+    if (!is.list(fuente) ||
+        !all(.CAMPOS_MARCADORES_CONTADOS %in% names(fuente))) {
+      return(NULL)
+    }
+    marcadores <- fuente[["marcadores_contados"]]
+    fechas <- fuente[["centinelas_fecha_contados"]]
+    if (!is.character(marcadores) || !is.character(fechas) ||
+        anyNA(marcadores) || anyNA(fechas)) {
+      return(NULL)
+    }
+    todos <- c(marcadores, fechas)
+    tapado <- vapply(.MARCAS_EVIDENCIA_TAPADA, function(marca) {
+      any(grepl(marca, todos, fixed = TRUE, useBytes = TRUE))
+    }, logical(1L))
+    if (any(tapado) || (!length(todos) && isTRUE(n_textuales > 0L))) {
+      return(NULL)
+    }
+    list(marcadores = marcadores, fechas = fechas)
   }
-  marcadores <- traza[["marcadores_contados"]]
-  fechas <- traza[["centinelas_fecha_contados"]]
-  if (!is.character(marcadores) || !is.character(fechas) ||
-      anyNA(marcadores) || anyNA(fechas)) {
-    return(NULL)
-  }
-  todos <- c(marcadores, fechas)
-  tapado <- vapply(.MARCAS_EVIDENCIA_TAPADA, function(marca) {
-    any(grepl(marca, todos, fixed = TRUE, useBytes = TRUE))
-  }, logical(1L))
-  if (any(tapado) || (!length(todos) && isTRUE(n_textuales > 0L))) {
-    return(NULL)
-  }
-  list(marcadores = marcadores, fechas = fechas)
+  visible <- leer(traza)
+  if (!is.null(visible)) return(visible)
+  leer(attr(traza, .ATRIBUTO_AUSENCIAS_DECIDIDAS, exact = TRUE))
 }
 
 # Los parametros de `convertir_ausencias_textuales`. `fechas_centinela` se
@@ -2487,17 +2495,20 @@
 #' y `centinelas_fecha_contados`), y con lo que se declaró en
 #' `cadenas_ausencia`; no las vuelve a buscar en `datos`. Así convierte lo que
 #' el perfil contó, dentro del universo de `aplicabilidad` que usó, aunque el
-#' plan reciba otros datos o ninguno. Un perfil guardado por una versión
-#' anterior no trae esas listas: la acción se arma con los datos o con la
-#' evidencia, la justificación lo dice y queda para activar a mano. Editar las
+#' plan reciba otros datos o ninguno. Sobre una columna protegida el perfil no
+#' muestra esos textos en la traza visible, y el plan los lee igual de la
+#' decisión que viaja aparte (ver [perfilar()]). Un perfil guardado por una
+#' versión anterior, o uno de [perfilar_dbi()] con `incluir_valores = FALSE`,
+#' no trae esas listas: la acción se arma con los datos o con la evidencia, la
+#' justificación lo dice y queda para activar a mano. Editar las
 #' listas es una decisión del usuario: quitar un texto lo conserva y agregar
 #' uno lo convierte, como si se hubiera declarado. Con protección, las listas y
 #' la declaración guardan su valor también sobre una columna protegida: un
-#' marcador del catálogo —`sin dato`—, uno declarado —`SIN REGISTRO`— o una
-#' fecha hecha sólo de ceros o de nueves no es el dato de nadie, y la
-#' declaración ya se publica en `meta$cadenas_ausencia`. Tapados, saldrían
-#' `[valor protegido]` y `aplicar()` registraría `fallida` la acción
-#' recomendada.
+#' marcador del catálogo —`sin dato`—, uno declarado —`SIN REGISTRO`, también
+#' cuando se declara sólo para esa columna— o una fecha hecha sólo de ceros o
+#' de nueves no es el dato de nadie, y la declaración ya se publica en `meta`.
+#' Tapados, saldrían `[valor protegido]` y `aplicar()` registraría `fallida` la
+#' acción recomendada.
 #'
 #' `convertir_sentinelas_numericos` convierte los números de
 #' `parametros$valores`. El plan arma la lista con los centinelas que el perfil
@@ -2798,10 +2809,19 @@ planificar_limpieza <- function(perfil, datos = NULL,
             )
           }
           if (sin_decision) {
+            # Con `incluir_valores = FALSE` el perfil no guarda valores de
+            # celda, tampoco estos textos: volver a perfilar igual no lo
+            # publicaria, y la justificacion lo dice.
             justificacion <- paste0(
               justificacion, " El perfil no dice qu\u00e9 textos decidi\u00f3 como ",
-              "ausencia en esta columna; uno hecho con esta versi\u00f3n del ",
-              "paquete lo publica en la traza del hallazgo."
+              "ausencia en esta columna; ",
+              if (isFALSE(perfil$meta$incluir_valores)) {
+                paste0("se hizo con `incluir_valores = FALSE`, que no guarda ",
+                       "valores de celda.")
+              } else {
+                paste0("uno hecho con esta versi\u00f3n del paquete lo publica ",
+                       "en la traza del hallazgo.")
+              }
             )
           }
         }

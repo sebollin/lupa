@@ -195,9 +195,11 @@ test_that("sobre una columna protegida el plan convierte lo decidido sin publica
     drop = FALSE
   ]
   expect_identical(h$evidencia[[1L]], "[evidencia protegida]")
+  # Con la evidencia tapada, la traza visible tampoco dice que textos se
+  # contaron; el plan los lee igual.
   traza <- .adp_traza(perfil, "fecha_nacimiento")
-  expect_identical(traza$marcadores_contados, "s/d")
-  expect_identical(traza$centinelas_fecha_contados, "0000-00-00")
+  expect_identical(traza$marcadores_contados, NA_character_)
+  expect_identical(traza$centinelas_fecha_contados, NA_character_)
   for (con_datos in c(TRUE, FALSE)) {
     plan <- if (con_datos) planificar_limpieza(perfil, datos) else planificar_limpieza(perfil)
     k <- .adp_fila(plan, "fecha_nacimiento")
@@ -260,4 +262,115 @@ test_that("la muestra del motor con orden inestable conserva lo que decidio el p
   expect_identical(plan$parametros[[k]]$fechas_centinela, "0000-00-00")
   expect_true(plan$recomendada[[k]])
   expect_identical(.adp_aplicar(plan, tabla)$convertidas, 1:60)
+})
+
+test_that("una declaracion por columna sobre una columna protegida se ejecuta", {
+  nombres <- c("Ana Perez", "Beto Diaz", "Carla Sosa", "Dario Ruiz", "Eva Gomez",
+               "Fabio Rey", "Gala Paz", "Hugo Lima", "Ines Vera")
+  propia <- data.frame(
+    nombre = c(rep("SIN REGISTRO", 3), nombres), stringsAsFactors = FALSE
+  )
+  perfil <- .adp_perfil(
+    propia, proteger_datos_personales = TRUE, columnas_personales = "nombre",
+    cadenas_ausencia = list(nombre = "SIN REGISTRO")
+  )
+  for (con_datos in c(TRUE, FALSE)) {
+    plan <- if (con_datos) planificar_limpieza(perfil, propia) else planificar_limpieza(perfil)
+    k <- .adp_fila(plan, "nombre")
+    expect_true(plan$recomendada[[k]])
+    expect_true(plan$aplicar[[k]])
+    expect_identical(.adp_aplicar(plan, propia, "nombre")$convertidas, 1:3)
+  }
+  # El marcador declarado para otra columna aparece tambien en la protegida.
+  otra <- data.frame(
+    nombre = c("Roberto Gomez", nombres, "Luis Mora", "Rita Sol"),
+    estado = c("Roberto Gomez", rep("Activo", 6), rep("Baja", 5)),
+    stringsAsFactors = FALSE
+  )
+  perfil <- .adp_perfil(
+    otra, proteger_datos_personales = TRUE, columnas_personales = "nombre",
+    cadenas_ausencia = list(estado = "Roberto Gomez")
+  )
+  plan <- planificar_limpieza(perfil, otra)
+  k <- .adp_fila(plan, "estado")
+  expect_true(plan$recomendada[[k]])
+  expect_identical(.adp_aplicar(plan, otra, "estado")$convertidas, 1L)
+  analisis <- suppressWarnings(analizar(
+    otra, fecha = "2026-01-15", analizar_dependencias = FALSE,
+    proteger_datos_personales = TRUE, columnas_personales = "nombre",
+    cadenas_ausencia = list(estado = "Roberto Gomez")
+  ))
+  k <- .adp_fila(analisis$plan_limpieza, "estado")
+  expect_true(analisis$plan_limpieza$recomendada[[k]])
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("RSQLite")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "otra", otra)
+  muestra <- suppressWarnings(suppressMessages(perfilar_dbi(
+    con, "otra", proteger_datos_personales = TRUE,
+    columnas_personales = "nombre",
+    cadenas_ausencia = list(estado = "Roberto Gomez")
+  )))
+  plan <- planificar_limpieza(muestra$perfil_muestra, otra)
+  k <- .adp_fila(plan, "estado")
+  expect_true(plan$recomendada[[k]])
+  expect_identical(.adp_aplicar(plan, otra, "estado")$convertidas, 1L)
+})
+
+test_that("en una columna protegida el perfil impreso no muestra los textos contados", {
+  nombres <- c("Ana Perez", "Beto Diaz", "Carla Sosa", "Dario Ruiz", "Eva Gomez",
+               "Fabio Rey", "Gala Paz", "Hugo Lima", "Ines Vera")
+  # `null` es un texto del catalogo y aca es el valor real de la columna.
+  datos <- data.frame(
+    nombre = c(rep("null", 3), nombres), stringsAsFactors = FALSE
+  )
+  perfil <- .adp_perfil(
+    datos, proteger_datos_personales = TRUE, columnas_personales = "nombre"
+  )
+  impreso <- c(
+    utils::capture.output(print(perfil)),
+    unlist(format(perfil)),
+    utils::capture.output(print(summary(perfil))),
+    utils::capture.output(print(perfil$hallazgos)),
+    unlist(format(perfil$hallazgos))
+  )
+  palabras <- unlist(strsplit(impreso, "[,;|[:space:]]+"))
+  expect_false("null" %in% palabras)
+  # La decision sigue viajando con el hallazgo: al guardar el perfil y al
+  # elegir filas de la tabla de hallazgos.
+  archivo <- tempfile(fileext = ".rds")
+  on.exit(unlink(archivo), add = TRUE)
+  saveRDS(perfil, archivo, version = 2L)
+  guardado <- readRDS(archivo)
+  i <- which(guardado$hallazgos$tipo_hallazgo == "faltantes_disfrazados")
+  guardado$hallazgos <- guardado$hallazgos[c(i, setdiff(seq_len(nrow(guardado$hallazgos)), i)), ]
+  for (p in list(perfil, guardado)) {
+    plan <- planificar_limpieza(p)
+    k <- .adp_fila(plan, "nombre")
+    # Es ambiguo -puede ser un apellido-: no se recomienda, y activado
+    # convierte lo que el perfil conto.
+    expect_false(plan$recomendada[[k]])
+    expect_identical(.adp_aplicar(plan, datos, "nombre")$convertidas, 1:3)
+  }
+})
+
+test_that("un perfil sin valores de celda declara la accion y dice por que", {
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("RSQLite")
+  datos <- data.frame(
+    t = c(rep("0000-00-00", 3), "S/D", "S/D", .adp_fechas),
+    stringsAsFactors = FALSE
+  )
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "t", datos)
+  muestra <- suppressWarnings(suppressMessages(perfilar_dbi(
+    con, "t", incluir_valores = FALSE
+  )))
+  plan <- planificar_limpieza(muestra$perfil_muestra, datos)
+  k <- .adp_fila(plan)
+  expect_false(plan$recomendada[[k]])
+  expect_false(plan$aplicar[[k]])
+  expect_match(plan$justificacion[[k]], "incluir_valores = FALSE", fixed = TRUE)
 })
