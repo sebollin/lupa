@@ -6018,8 +6018,10 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
                 libre = character())
   if (is.null(regla)) return(vacia)
   forma <- tryCatch(.regla_canonica_deriva(regla), error = function(e) regla)
+  # Con el envoltorio: `deparse()` escribe los numeros con `scipen`, y la
+  # misma regla leida en otra sesion seria otro texto.
   escribir <- function(x) tryCatch(
-    paste(deparse(x, width.cutoff = 500L), collapse = " "),
+    paste(.deparse_por_omision(x, width.cutoff = 500L), collapse = " "),
     error = function(e) NA_character_
   )
   texto <- escribir(forma)
@@ -6074,7 +6076,9 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
       partes[[i]] <- .regla_canonica_deriva(partes[[i]])
     }
   }
-  texto <- function(x) paste(deparse(x, width.cutoff = 500L), collapse = " ")
+  texto <- function(x) {
+    paste(.deparse_por_omision(x, width.cutoff = 500L), collapse = " ")
+  }
   if (identical(nombre, "(") && length(partes) == 1L) return(partes[[1L]])
   if (nombre %in% c(">", ">=") && length(partes) == 2L) {
     funcion <- as.symbol(if (identical(nombre, ">")) "<" else "<=")
