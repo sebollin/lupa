@@ -132,6 +132,7 @@ test_that("ninguna politica con fila propia afirma un hallazgo sobre los mismos 
   d$fecha[1:3] <- "1900-01-01"
   movidas <- list(
     list(normalizar = FALSE), list(normalizar = "amplio"),
+    list(normalizar = list(ciudad = FALSE)),
     list(distinguir_mayusculas = FALSE), list(expandir = TRUE),
     list(max_patrones = 1L),
     list(dominios = list(monto = list(minimo = 0, maximo = 200))),

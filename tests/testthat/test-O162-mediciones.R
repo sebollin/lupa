@@ -110,11 +110,17 @@ test_that("M4: comparar_perfiles() declara el cambio de `columnas_opcionales` co
                 info = nombre)
   }
 
-  # Y un perfil viejo, sin el campo, no inventa el cambio.
+  # Y un perfil viejo, sin el campo, no inventa el cambio: no se sabe si
+  # cambio, y la fila sale `no_comparable`, no `modificado`.
   viejo <- sin
   viejo$meta$columnas_opcionales <- NULL
-  expect_equal(sum(as.data.frame(comparar_perfiles(viejo, con))$aspecto ==
-                     "configuracion_columnas_opcionales"), 0L)
+  fila_vieja <- as.data.frame(comparar_perfiles(viejo, con))
+  fila_vieja <- fila_vieja[
+    fila_vieja$aspecto == "configuracion_columnas_opcionales", , drop = FALSE
+  ]
+  expect_equal(nrow(fila_vieja), 1L)
+  expect_identical(as.character(fila_vieja$cambio), "no_comparable")
+  expect_identical(fila_vieja$valor_anterior, "no_registrado")
 })
 
 test_that("M6: un codigo declarado escrito con separador decimal no se convierte a numero", {

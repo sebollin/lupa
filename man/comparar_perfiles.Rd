@@ -64,9 +64,10 @@ un objeto de datos filtrable.
 Los patrones se comparan sobre el resumen acotado que conserva cada perfil,
 no sobre los valores originales ni una distribución completa. Si las dos
 corridas usaron configuraciones de patrones diferentes, se informa un error
-de comparabilidad y esa parte de la comparación se omite; los hallazgos que
-salen de los patrones —el patrón raro y el texto truncado— tampoco se afirman
-(ver abajo lo que decide una política). Dos perfiles que
+de comparabilidad y esa parte de la comparación se omite; si lo que cambió
+es \code{distinguir_mayusculas} o \code{expandir}, los hallazgos que salen de los
+patrones —el patrón raro y el texto truncado— tampoco se afirman (ver abajo
+lo que decide una política). Dos perfiles que
 buscaron sus patrones en todas las filas de la tabla tienen la misma
 configuración aunque declaren otra \code{muestra}: con 400 filas, el \code{1e5} de
 \code{\link[=perfilar]{perfilar()}} y el \code{Inf} que \code{\link[=perfilar_dbi]{perfilar_dbi()}} le pasa a su muestra miden lo
@@ -510,27 +511,39 @@ o no cambia los hallazgos. Una vara que uno de los dos perfiles no registra
 —un perfil de una versión anterior— no se compara.
 Una política con fila propia decide qué hallazgos se emiten, y que su fila
 avise no alcanza: si la fila se publica, un hallazgo que esa política decide
-y que está en un solo perfil, o cuya severidad o cuenta cambió, sale
-\code{no_comparable} con sus dos valores —\code{sospechoso} si era del perfil
-anterior, con su severidad si es del nuevo— y la descripción nombra la fila.
-Con los mismos datos, \code{normalizar = FALSE} ya no resuelve los casi
-duplicados que la normalización encuentra ni \code{distinguir_mayusculas = FALSE}
-el patrón raro de unas mayúsculas. Qué decide cada una: los patrones
-(\code{distinguir_mayusculas}, \code{expandir}, \code{muestra} y sus topes), el patrón raro
-y el texto truncado; \code{normalizar}, el vocabulario y los duplicados
-aproximados; \code{dominios}, los hallazgos de dominio de las columnas cuya regla
-declarada cambió (una regla que se infiere de los datos es parte de la
-lectura, y no frena nada); la configuración de \code{duplicados_aproximados}, sus
-pares; y las que
-redefinen qué es un valor, una ausencia o el universo de una columna, todos
-los hallazgos de las columnas donde rigen: \code{sentinelas_numericos} en las
-numéricas, \code{cadenas_ausencia} en las de texto, \code{centinelas_fecha} en las de
-fechas —por el tipo declarado o el inferido en alguno de los dos perfiles— y
-\code{columnas_opcionales} y \code{aplicabilidad} en las columnas que entraron o
-salieron de la declaración, además de los hallazgos de la tabla. La
-protección de datos personales y \code{max_patrones} no cambian qué hallazgos se
-emiten. Lo que se encendió o se declaró sigue saliendo \code{aparecido} como se
-dice arriba, y lo que se apagó, \code{no_evaluado}.
+en una columna que alcanza y que está en un solo perfil, o cuya severidad o
+cuenta cambió, sale \code{no_comparable} con sus dos valores —\code{sospechoso} si era
+del perfil anterior, con su severidad si es del nuevo— y la descripción
+nombra la fila. Con los mismos datos, \code{normalizar = FALSE} ya no resuelve los
+casi duplicados que la normalización encuentra ni \code{distinguir_mayusculas = FALSE} el patrón raro de unas mayúsculas. Qué decide cada una y dónde:
+\code{distinguir_mayusculas} y \code{expandir}, el patrón raro y el texto truncado;
+\code{normalizar}, el vocabulario y los duplicados aproximados —no los exactos,
+que son los mismos con cualquier normalización— en las columnas donde cambió
+la normalización que se usa, la general o la propia de la columna
+(\code{normalizar = list(ciudad = FALSE)} también se declara); \code{dominios}, los
+hallazgos de dominio de las columnas cuya regla declarada cambió (una regla
+que se infiere de los datos es parte de la lectura, y no frena nada); el
+umbral, el método y \code{p} de \code{duplicados_aproximados}, sus pares aproximados, y
+su largo máximo, también los exactos; y las que redefinen qué es un valor,
+una ausencia o el universo de una columna, todos los hallazgos de las
+columnas que alcanzan: \code{columnas_opcionales}, las que entraron o salieron de
+la declaración y tienen algún faltante; \code{aplicabilidad}, las que entraron,
+salieron o siguen con otra regla; y \code{sentinelas_numericos},
+\code{cadenas_ausencia} y \code{centinelas_fecha}, las columnas numéricas, de texto o
+de fechas donde un valor que una lista declara y la otra no puede estar —uno
+declarado se cuenta como faltante disfrazado o centinela; uno no declarado
+está entre el mínimo y el máximo, entre las fechas extremas o en el
+vocabulario de la columna; si el perfil no lo dice, la columna se alcanza—.
+Ninguna decide un hallazgo de la tabla —filas repetidas o vacías, una clave
+repetida—, ni lo que pasa en columnas que no alcanza. \code{muestra} y sus topes
+sólo deciden qué filas se leen: lo que una lectura que muestreó no puede
+probar lo decide la regla de la lectura. La protección de datos personales y
+\code{max_patrones} no cambian qué hallazgos se emiten. Una política que uno de
+los dos perfiles no registra —un perfil de una versión que no guardaba ese
+campo de \code{meta}— no se sabe si cambió: su fila sale \code{no_comparable}, con
+\code{no_registrado} del lado que no la tiene, y lo que decide no se afirma. Lo
+que se encendió o se declaró sigue saliendo \code{aparecido} como se dice arriba,
+y lo que se apagó, \code{no_evaluado}.
 La comparación no sabe de versiones: un perfil guardado por una versión que
 todavía no emitía un tipo de hallazgo no lo trae, y comparado con uno nuevo
 de los mismos datos ese hallazgo sale \code{aparecido}. Pasa con

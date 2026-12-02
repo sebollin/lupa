@@ -188,7 +188,13 @@ testthat::test_that("un perfil antiguo sin politica de sentinelas no se acusa co
     deriva <- comparar_perfiles(anterior, actual)
   })
   expect_true(any(grepl("TRACE sentinelas", traza, fixed = TRUE, useBytes = TRUE)))
-  expect_false(any(deriva$aspecto == "configuracion_sentinelas_numericos"))
+  # Sin el campo no se sabe si la politica cambio: la fila no lo acusa como
+  # cambio, sale `no_comparable` con el lado viejo `no_registrado`.
+  fila_vieja <- deriva[deriva$aspecto == "configuracion_sentinelas_numericos", ,
+                       drop = FALSE]
+  expect_equal(nrow(fila_vieja), 1L)
+  expect_equal(as.character(fila_vieja$cambio), "no_comparable")
+  expect_equal(as.character(fila_vieja$valor_anterior), "no_registrado")
 
   sin_sentinelas <- perfilar(
     datos, fecha = .fecha_comparacion("2026-03-01"),

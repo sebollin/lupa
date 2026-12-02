@@ -741,18 +741,30 @@
   declarar un centinela, un dominio, una cadena de ausencia, una columna
   opcional o una regla de aplicabilidad hacía aparecer, resolverse o agravarse
   hallazgos sin que cambiara un dato. Ahora, si la fila de configuración de una
-  política se publica, un hallazgo que esa política decide y que está en un solo
-  perfil, o cuya severidad o cuenta cambió, sale `no_comparable` con sus dos
-  valores —`sospechoso` si era del perfil anterior, con su severidad si es del
-  nuevo— y la descripción nombra la fila. Los patrones deciden el patrón raro y
-  el texto truncado; `normalizar`, el vocabulario y los duplicados aproximados;
-  `dominios`, los hallazgos de dominio de las columnas cuya regla declarada
-  cambió (la que se infiere de los datos es lectura y se compara); y
-  `sentinelas_numericos`, `cadenas_ausencia`, `centinelas_fecha`,
-  `columnas_opcionales` y `aplicabilidad`, todos los hallazgos de las columnas
-  donde rigen. Fuera de eso, y con la misma configuración, se compara como
-  antes. Lo que se enciende o se declara sigue saliendo `aparecido` con su
-  causa, y lo que se apaga, `no_evaluado`.
+  política se publica, un hallazgo que esa política decide en una columna que
+  alcanza y que está en un solo perfil, o cuya severidad o cuenta cambió, sale
+  `no_comparable` con sus dos valores —`sospechoso` si era del perfil anterior,
+  con su severidad si es del nuevo— y la descripción nombra la fila. Cada
+  política frena sólo lo que puede tocar: `distinguir_mayusculas` y `expandir`,
+  el patrón raro y el texto truncado; `normalizar`, el vocabulario y los
+  duplicados aproximados donde cambió la normalización; `dominios`, los
+  hallazgos de dominio donde cambió la regla declarada; el umbral de los
+  duplicados aproximados, sus pares; y los centinelas numéricos, las cadenas de
+  ausencia, las fechas centinela, las columnas opcionales y la aplicabilidad,
+  todo lo de las columnas donde pueden actuar (donde el valor que una lista
+  declara y la otra no puede estar, o donde la declaración cambió). Un hallazgo
+  de la tabla, como las filas repetidas, y lo que se arregla en otra columna se
+  siguen afirmando, y la muestra no frena el patrón raro: eso lo decide la regla
+  de lo que una muestra no puede probar. Lo que se enciende o se declara sigue
+  saliendo `aparecido` con su causa, y lo que se apaga, `no_evaluado`.
+- `comparar_perfiles()` declara dos cambios de política que no veía: la
+  normalización de una columna (`normalizar = list(ciudad = FALSE)`) y otra
+  regla de aplicabilidad en una columna que ya la tenía. Los dos publicaban
+  hallazgos `resuelto` o `aparecido` sobre los mismos datos sin fila de
+  configuración. Y una política que uno de los dos perfiles no registra —un
+  perfil de una versión que no guardaba ese campo— sale `no_comparable` en su
+  fila, con `no_registrado` del lado que no lo tiene, en vez de compararse como
+  si fuera la misma; ya lo hacían los dominios.
 - `comparar_perfiles()` entre un objeto de `perfilar_dbi()` y un perfil en
   memoria que muestreó aplica la regla de lo que una muestra no puede probar,
   que hasta ahora sólo corría entre dos perfiles en memoria. Una tabla de DuckDB
