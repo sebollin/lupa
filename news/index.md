@@ -1017,6 +1017,61 @@
   misma fecha y otra hora son el mismo para el paquete y para la
   comparación.
 
+- [`comparar_perfiles()`](https://sebollin.github.io/lupa/reference/comparar_perfiles.md),
+  con dos perfiles en memoria de
+  [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md),
+  ya no afirma lo que una muestra no puede probar. Cuando una lectura no
+  cubre su tabla (`meta$muestra_efectiva` menor que
+  `meta$filas_totales`), un valor que esa muestra no leyó no es un valor
+  que se fue ni uno que llegó. Lo que no se afirma tampoco se quita:
+  sale `no_comparable` con sus dos valores, el motivo en la descripción
+  y de qué filas salió cada lado (`universo_anterior`,
+  `universo_actual`). Dos lecturas que cubren su tabla comparan como
+  antes.
+
+  - **Un hallazgo que está en un solo perfil.** Sale `resuelto` o
+    `aparecido` sólo si la otra lectura cubrió las filas sobre las que
+    se calcula su diagnóstico: leyó su tabla entera, o el diagnóstico se
+    calcula sobre la columna entera aunque el perfil muestree (la
+    mayoría: faltantes, atípicos, duplicados, vocabulario). Los que leen
+    la muestra —el dominio, los patrones, los formatos de fecha, el tipo
+    inferido— y los que no se midieron salen `no_comparable`: el del
+    perfil nuevo conserva su severidad, y el del anterior queda
+    `sospechoso`. Vale con cualquier cantidad de filas leídas: una tabla
+    que crece con la misma `muestra` ya no publica `resuelto` un valor
+    fuera de dominio que sigue ahí.
+  - **Un patrón que está en un solo perfil.** Sale `aparecido` sólo si
+    la lectura anterior cubría su tabla, y `desaparecido` sólo si la
+    cubre la nueva. También con la misma cantidad de filas leídas: dos
+    muestras del mismo tamaño no son las mismas filas cuando la tabla
+    cambió. La fila que no se afirma conserva su severidad: un formato
+    que desaparece de toda la columna sigue siendo un `error`.
+  - **Lo que el perfil decide sobre la muestra.** En una columna cuyo
+    tipo se infiere de sus valores —texto o factor, también con otra
+    clase encima, como `glue`—, el tipo inferido y los formatos de fecha
+    detectados, cada uno con su estado (`candidato` o `confirmado`),
+    salen de la muestra y condicionan qué diagnósticos corren y cómo se
+    leen las fechas. Si no son los mismos en los dos perfiles, lo que
+    condicionan no se afirma aunque se calcule sobre la columna entera,
+    ni aunque la otra lectura cubra su tabla —un hallazgo que nace de lo
+    que decidió una muestra puede no estar en su tabla entera—: los
+    hallazgos de esa columna —los que están en un solo perfil, y el
+    cambio de severidad o de cuenta de los que están en los dos—, su
+    rango, el alcance del resumen, la deriva, la proporción de faltantes
+    y el propio cambio de tipo. Una columna de texto con el 80 % de
+    números ya no publica `resuelto` unos atípicos que siguen ahí, ni
+    una de fechas el centinela `0000-00-00`, las fechas imposibles de un
+    formato que la otra muestra no vio o un rango que sólo cambió porque
+    una muestra confirmó el formato y la otra no. Los hallazgos que se
+    midieron iguales con cualquiera de esas decisiones —espacios,
+    caracteres invisibles, codificación, mayúsculas, columnas
+    duplicadas— se comparan como siempre.
+  - **Otra cantidad de filas leídas.** Si las dos lecturas no leyeron la
+    misma cantidad y alguna es una muestra (otra `muestra`, otro
+    `max_celdas_muestra`, otra cantidad de columnas, una tabla que cruzó
+    el tope), la salida agrega la fila `muestra / no_comparable`, con
+    las filas leídas y el total de cada tabla.
+
 - [`comparar_perfiles()`](https://sebollin.github.io/lupa/reference/comparar_perfiles.md)
   compara por separado dos hallazgos del mismo tipo que cuentan filas en
   una columna (un `valor_fuera_dominio` por filas y otro de columna, o

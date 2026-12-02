@@ -73,8 +73,10 @@ muestra. El tipo declarado y la unidad salen de la clase con que R leyó
 las filas: de un perfil que no cubre la tabla se rotulan `muestra`,
 salvo que el tipo que declara el motor respalde el cambio. Son `NA` en
 las filas de configuración, en la fila `muestra` y en las que declaran
-algo que no se comparó. Un hallazgo se rotula con las filas del perfil;
-el diagnóstico que trabaja sobre una submuestra lo declara en
+algo que no se comparó. La fila de una columna que no se afirma
+—`no_comparable`— los conserva: que el cambio no se afirme no quita de
+qué filas salió cada lado. Un hallazgo se rotula con las filas del
+perfil; el diagnóstico que trabaja sobre una submuestra lo declara en
 `cobertura_diagnosticos`. [`rbind()`](https://rdrr.io/r/base/cbind.html)
 une una deriva guardada antes de que existieran estas columnas con ellas
 en `NA`.
@@ -107,6 +109,75 @@ una muestra distinta no se convierte en un cambio ni en un hallazgo
 resuelto. Con el objeto entero de
 [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md),
 esos aspectos se toman del resumen SQL: ver la sección siguiente.
+
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
+también muestrea: cuando la tabla supera `muestra` o
+`max_celdas_muestra / columnas` filas (`meta$muestra_efectiva` contra
+`meta$filas_totales`), una parte de sus diagnósticos —el dominio, los
+patrones, los formatos de fecha, el tipo inferido— lee sólo las filas
+elegidas, y el resto sigue leyendo la columna entera. Lo que una lectura
+no vio no es algo que se fue ni algo que llegó, y una muestra nunca
+prueba una ausencia. Con dos perfiles en memoria, un hallazgo que está
+en uno solo sale `resuelto` o `aparecido` sólo si la otra lectura cubrió
+las filas sobre las que se calcula su diagnóstico: si cubre su tabla, o
+si el diagnóstico se calcula sobre la columna entera —su tipo está entre
+los que se midieron así, o en el perfil que trae el hallazgo evaluó más
+filas o valores que las filas de su muestra—. Si no, la fila sale
+`no_comparable` con sus dos valores, conserva de qué filas salió cada
+lado (`universo_anterior`, `universo_actual`) y la descripción dice qué
+leyó la otra lectura: con severidad `sospechoso` si el hallazgo era del
+perfil anterior, y con la del hallazgo si es del nuevo —existe en la
+entrega nueva; lo que no se afirma es que sea nuevo—. Un tipo de
+hallazgo cuyo diagnóstico no se midió leyendo la columna entera se trata
+como de muestra. La regla es la misma con cualquier cantidad de filas
+leídas: dos muestras del mismo tamaño no son las mismas filas cuando la
+tabla cambió.
+
+En una columna cuyo tipo se infiere de sus valores —la que R guarda como
+texto o como factor, con la clase que traiga encima (`glue`,
+`noquote`)—, además, hay decisiones que el perfil toma sobre la muestra
+y que condicionan lo que después se calcula sobre la columna entera: el
+tipo inferido —decide si corren los diagnósticos numéricos y de fechas,
+si se busca el centinela de fecha y si se calculan el rango, la media y
+lo demás del resumen— y los formatos de fecha detectados, cada uno con
+su estado —las fechas se leen sólo con los formatos `confirmado`, y una
+muestra que no ve ninguna fecha inequívoca deja en `candidato` el
+formato que otra confirma—. Todo queda publicado
+(`columnas$tipo_inferido` y `formatos_fecha`). Si alguna lectura
+muestreó y esas decisiones no son las mismas en los dos perfiles, lo que
+condicionan no se afirma aunque su diagnóstico lea la columna entera, ni
+aunque la otra lectura cubra su tabla —un hallazgo que nace de lo que
+decidió una muestra puede no estar en su tabla entera—: los hallazgos de
+esa columna que están en un solo perfil —atípicos, centinelas, fechas
+imposibles, faltantes disfrazados y todo tipo de hallazgo que no se
+midió igual con cualquiera de ellas—, el cambio de severidad o de cuenta
+de los que están en los dos, su rango, el alcance del resumen, la deriva
+de la media y la dispersión y la proporción de faltantes salen
+`no_comparable` con sus dos valores y su severidad, y el cambio de tipo
+inferido también. Los hallazgos que se midieron iguales con cualquiera
+de ellas —espacios, caracteres invisibles, codificación, mayúsculas,
+formas Unicode, columnas duplicadas— se comparan como siempre. En las
+demás columnas el tipo es el de su clase, que no depende de los valores,
+y se compara como siempre.
+
+Si además las dos lecturas son de distinta cantidad de filas y alguna es
+una muestra —otra `muestra`, otro `max_celdas_muestra`, otra cantidad de
+columnas, o una tabla que cruzó el tope—, la salida agrega la fila
+`muestra / no_comparable`, con las filas leídas y el total de cada
+tabla. Nada se quita. Rangos, cardinalidades, faltantes, vocabulario,
+derivas y la severidad y la cuenta de un hallazgo que sigue salen de la
+columna entera y se comparan como siempre, con la salvedad de esas
+decisiones.
+
+Los patrones se buscan en las filas leídas, así que uno que está en un
+solo perfil sale `aparecido` sólo si la lectura anterior cubría su tabla
+y `desaparecido` sólo si la cubre la nueva; si no, sale `no_comparable`
+con sus dos valores y la severidad que tenía —un formato que desaparece
+de toda la columna sigue siendo un `error`, aunque no se afirme—. Vale
+también con la misma cantidad de filas leídas, y entonces sin fila
+`muestra`: dos muestras del mismo tamaño no son las mismas filas cuando
+la tabla cambió —una fila vieja sale de la muestra desplazada por una
+nueva, y entra cuando otras cambian o se van—.
 
 Los nombres de columnas y las configuraciones que contienen texto del
 usuario se comparan por sus bytes, no por la marca de codificación ni
@@ -364,21 +435,23 @@ que tienen en su perfil, como los de cualquier columna, y la descripción
 de la fila dice que el registro no trae huella. Las filas que gradúa la
 comparación y no el perfil —un hallazgo `resuelto`, `no_evaluado` o
 `no_comparable`— lo dicen también, sin atribuirle la severidad a
-[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md); y
-si el nombre de la columna se repite en la tabla, la fila dice que no se
-sabe de cuál de las columnas es el hallazgo. Que la marca aparezca o
-desaparezca sigue saliendo `ok`, como cuando la marca no coincide, y la
-evidencia dice que no se pudo confirmar; una marca sin huella no tiene
-estado que comparar y no publica la fila `modificado`. Para que la
-comparación vuelva a reconocerla hay que rehacer la marca sobre los
-datos de hoy: quitar las columnas de marca —`.fila_duplicada` y
-`.grupo_duplicado` van juntas— y volver a planificar y aplicar la
-limpieza las marca de nuevo, con huella. El atributo sobrevive a
-quedarse con algunas filas (`datos[filas, ]`,
-[`head()`](https://rdrr.io/r/utils/head.html), ordenar), a
-[`rbind()`](https://rdrr.io/r/base/cbind.html) y a cambiar o quitar una
-columna con `$<-` o `[[<-`; lo pierden la selección de columnas con `[`
-(`datos[, columnas]`, `datos[columnas]`),
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
+—salvo la del hallazgo que sólo trae el perfil nuevo y no se afirma
+`aparecido` porque la lectura anterior fue una muestra, que conserva la
+severidad de su perfil—; y si el nombre de la columna se repite en la
+tabla, la fila dice que no se sabe de cuál de las columnas es el
+hallazgo. Que la marca aparezca o desaparezca sigue saliendo `ok`, como
+cuando la marca no coincide, y la evidencia dice que no se pudo
+confirmar; una marca sin huella no tiene estado que comparar y no
+publica la fila `modificado`. Para que la comparación vuelva a
+reconocerla hay que rehacer la marca sobre los datos de hoy: quitar las
+columnas de marca —`.fila_duplicada` y `.grupo_duplicado` van juntas— y
+volver a planificar y aplicar la limpieza las marca de nuevo, con
+huella. El atributo sobrevive a quedarse con algunas filas
+(`datos[filas, ]`, [`head()`](https://rdrr.io/r/utils/head.html),
+ordenar), a [`rbind()`](https://rdrr.io/r/base/cbind.html) y a cambiar o
+quitar una columna con `$<-` o `[[<-`; lo pierden la selección de
+columnas con `[` (`datos[, columnas]`, `datos[columnas]`),
 [`cbind()`](https://rdrr.io/r/base/cbind.html),
 [`merge()`](https://rdrr.io/r/base/merge.html),
 [`subset()`](https://rdrr.io/r/base/subset.html),
