@@ -1963,16 +1963,18 @@
       resultados[[i]]$dominio <- NULL
     }
   }
-  declaracion <- dominios$declarados
-  tiene_informacion <- length(declaracion) > 0L || length(inferidos) > 0L ||
-    !isTRUE(dominios$inferir)
-  meta <- if (tiene_informacion) {
-    list(
-      inferir = isTRUE(dominios$inferir),
-      declarados = declaracion,
-      inferidos = inferidos
-    )
-  } else NULL
+  # La politica se registra siempre, tambien sin reglas: un perfil sin el campo
+  # es de una version que no lo registraba, y no se sabe que dominios rigieron.
+  # Se omitia cuando no habia reglas declaradas ni inferidas, y la comparacion
+  # no podia distinguir "no habia nada" de "no se sabe": la misma tabla leida
+  # de dos motores -uno guarda la fecha como `DATE`, el otro como numero-, con
+  # la misma configuracion por omision, no publicaba el `fecha_centinela`
+  # resuelto de la fecha.
+  meta <- list(
+    inferir = isTRUE(dominios$inferir),
+    declarados = dominios$declarados,
+    inferidos = inferidos
+  )
   # Las cuentas de la lectura de la escala de 0 a 1 de las proporciones con
   # valores en (1, 100], haya o no aviso. Solo existe si alguna las tiene.
   lecturas_escala <- Filter(Negate(is.null), lecturas_escala)

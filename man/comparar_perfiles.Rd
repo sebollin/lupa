@@ -520,22 +520,43 @@ casi duplicados que la normalización encuentra ni \code{distinguir_mayusculas =
 \code{normalizar}, el vocabulario y los duplicados aproximados —no los exactos,
 que son los mismos con cualquier normalización— en las columnas donde cambió
 la normalización que se usa, la general o la propia de la columna
-(\code{normalizar = list(ciudad = FALSE)} también se declara); \code{dominios}, los
-hallazgos de dominio de las columnas cuya regla declarada cambió (una regla
-que se infiere de los datos es parte de la lectura, y no frena nada); el
-umbral, el método y \code{p} de \code{duplicados_aproximados}, sus pares aproximados, y
-su largo máximo, también los exactos; y las que redefinen qué es un valor,
-una ausencia o el universo de una columna, todos los hallazgos de las
-columnas que alcanzan: \code{columnas_opcionales}, las que entraron o salieron de
-la declaración y tienen algún faltante; \code{aplicabilidad}, las que entraron,
-salieron o siguen con otra regla (con las mismas columnas y una regla
-escrita distinto, la fila sale \code{no_comparable}: el texto no dice si es otra
-regla o la misma escrita de otro modo); y \code{sentinelas_numericos},
-\code{cadenas_ausencia} y \code{centinelas_fecha}, las columnas numéricas, de texto o
-de fechas donde un valor que una lista declara y la otra no puede estar —uno
-declarado se cuenta como faltante disfrazado o centinela; uno no declarado
-está entre el mínimo y el máximo, entre las fechas extremas o en el
-vocabulario de la columna; si el perfil no lo dice, la columna se alcanza—.
+(\code{normalizar = list(ciudad = FALSE)} también se declara, y la regla de una
+columna vale para la columna que nombra: \code{list(ciudad = FALSE)} y
+\code{list(Ciudad = FALSE)} son dos políticas distintas); \code{dominios}, los
+hallazgos de dominio de las columnas cuya regla declarada cambió, también
+por el nombre de su columna (una regla que se infiere de los datos es parte
+de la lectura, y no frena nada); el umbral, el método y \code{p} de
+\code{duplicados_aproximados}, sus pares aproximados, y su largo máximo, también
+los exactos, salvo que el largo máximo de las dos lecturas no supere
+ninguno de los dos topes; \code{columnas_opcionales}, en las columnas que entraron o
+salieron de la declaración y tienen algún faltante, lo que se cuenta sobre
+las filas —los faltantes y lo que los explica, la constancia, los faltantes
+disfrazados, los espacios sobrantes—, no lo que se mide sobre los valores
+—atípicos, mayúsculas, patrones, cardinalidad, Benford—, y la ausencia
+conjunta de cualquier columna, porque la opcional sale del grupo;
+\code{aplicabilidad}, todos los hallazgos de las columnas que entraron, salieron
+o siguen con otra regla, y la ausencia conjunta; y \code{sentinelas_numericos},
+\code{cadenas_ausencia} y \code{centinelas_fecha}, todos los hallazgos de las
+columnas donde puede estar uno de los valores que las dos listas tratan
+distinto. Ese valor se busca entero y con el pliegue de la detección —sin
+mayúsculas ni blancos en los bordes; \code{nana} no está en \code{banana}—: uno que el
+perfil contó como faltante disfrazado o centinela está; uno que su lista
+declara y no contó, no está; uno que no declara está si cae entre el mínimo
+y el máximo, entre las fechas extremas o en el vocabulario de la columna; y
+si el perfil no lo dice —el vocabulario no se guardó, la evidencia muestra
+sólo los más frecuentes—, la columna se alcanza. Una cadena incorporada
+(\code{N/D}) se cuenta con cualquier lista y no alcanza nada; un centinela que
+está en las dos listas alcanza sólo si una lo declara y la otra es la lista
+por omisión, que lo trata con otra reserva; y lo que está fuera del universo
+aplicable no entra en ninguna cifra. Dos reglas de aplicabilidad son la
+misma si lo son por su forma: sin paréntesis de sobra, con los lados de \code{==}
+y \code{!=} y las partes de \code{&} y \code{|} en cualquier orden, y \code{x > 0} igual a
+\code{0 < x}. Una regla que lee un valor de su entorno (\code{~ g <= k}) es la misma
+sólo si ese valor es el mismo en el entorno que guardó cada perfil; el del
+entorno global no viaja con el perfil, y no se sabe. Con las mismas columnas
+y otra regla, la fila sale \code{no_comparable} con severidad \code{error}: casi
+siempre es otro universo, pero el texto no lo prueba —dos reglas distintas
+pueden elegir las mismas filas—.
 Ninguna decide un hallazgo de la tabla —filas repetidas o vacías, una clave
 repetida—, ni lo que pasa en columnas que no alcanza. \code{muestra} y sus topes
 sólo deciden qué filas se leen: lo que una lectura que muestreó no puede
@@ -543,9 +564,11 @@ probar lo decide la regla de la lectura. La protección de datos personales y
 \code{max_patrones} no cambian qué hallazgos se emiten. Una política que uno de
 los dos perfiles no registra —un perfil de una versión que no guardaba ese
 campo de \code{meta}— no se sabe si cambió: su fila sale \code{no_comparable}, con
-\code{no_registrado} del lado que no la tiene, y lo que decide no se afirma. Lo
-que se encendió o se declaró sigue saliendo \code{aparecido} como se dice arriba,
-y lo que se apagó, \code{no_evaluado}.
+\code{no_registrado} del lado que no la tiene, y lo que decide no se afirma.
+\code{\link[=perfilar]{perfilar()}} y \code{\link[=perfilar_dbi]{perfilar_dbi()}} registran los dominios aunque ninguna
+columna tenga uno: un perfil sin \code{meta$dominios} es de una versión anterior.
+Lo que se encendió o se declaró sigue saliendo \code{aparecido} como se dice
+arriba, y lo que se apagó, \code{no_evaluado}.
 La comparación no sabe de versiones: un perfil guardado por una versión que
 todavía no emitía un tipo de hallazgo no lo trae, y comparado con uno nuevo
 de los mismos datos ese hallazgo sale \code{aparecido}. Pasa con

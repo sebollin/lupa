@@ -749,24 +749,45 @@
   el patrón raro y el texto truncado; `normalizar`, el vocabulario y los
   duplicados aproximados donde cambió la normalización; `dominios`, los
   hallazgos de dominio donde cambió la regla declarada; el umbral de los
-  duplicados aproximados, sus pares; y los centinelas numéricos, las cadenas de
-  ausencia, las fechas centinela, las columnas opcionales y la aplicabilidad,
-  todo lo de las columnas donde pueden actuar (donde el valor que una lista
-  declara y la otra no puede estar, o donde la declaración cambió). Un hallazgo
-  de la tabla, como las filas repetidas, y lo que se arregla en otra columna se
-  siguen afirmando, y la muestra no frena el patrón raro: eso lo decide la regla
-  de lo que una muestra no puede probar. Lo que se enciende o se declara sigue
-  saliendo `aparecido` con su causa, y lo que se apaga, `no_evaluado`.
-- `comparar_perfiles()` declara dos cambios de política que no veía: la
-  normalización de una columna (`normalizar = list(ciudad = FALSE)`) y otra
-  regla de aplicabilidad en una columna que ya la tenía. Los dos publicaban
-  hallazgos `resuelto` o `aparecido` sobre los mismos datos sin fila de
-  configuración. Una regla escrita distinto en la misma columna sale
-  `no_comparable`: el texto no dice si es otra regla o la misma escrita de otro
-  modo (`~ g == "a"` y `~ "a" == g`). Y una política que uno de los dos perfiles no registra —un
-  perfil de una versión que no guardaba ese campo— sale `no_comparable` en su
-  fila, con `no_registrado` del lado que no lo tiene, en vez de compararse como
-  si fuera la misma; ya lo hacían los dominios.
+  duplicados aproximados, sus pares, y su largo máximo sólo si algún valor lo
+  supera; las columnas opcionales, lo que se cuenta sobre las filas de la
+  columna —faltantes, constancia, faltantes disfrazados— y la ausencia conjunta,
+  no los atípicos ni el vocabulario; la aplicabilidad, todo lo de las columnas
+  donde la regla cambió; y los centinelas numéricos, las cadenas de ausencia y
+  las fechas centinela, todo lo de las columnas donde puede estar uno de los
+  valores que las dos listas tratan distinto. Ese valor se busca entero y con
+  el pliegue de la detección: declarar `cadenas_ausencia = "nana"` ya no frena
+  una columna con `banana`, ni `"baja"` una que tiene `N/D` y no `baja`, ni un
+  centinela `-500` una columna entre 10 y 20, ni un `-9` que sólo está donde la
+  columna no aplica, ni una fecha anterior a la más vieja de la columna. Lo que
+  el perfil no dice —un vocabulario que no guardó, un número dentro del rango—
+  cuenta como presente. Un hallazgo de la tabla, como las filas repetidas, y lo
+  que se arregla en otra columna se siguen afirmando, y la muestra no frena el
+  patrón raro: eso lo decide la regla de lo que una muestra no puede probar. Lo
+  que se enciende o se declara sigue saliendo `aparecido` con su causa, y lo que
+  se apaga, `no_evaluado`.
+- `comparar_perfiles()` declara cambios de política que no veía: la
+  normalización de una columna (`normalizar = list(ciudad = FALSE)`), la regla
+  de una columna que cambia de nombre (`list(ciudad = FALSE)` contra
+  `list(Ciudad = FALSE)`, o un dominio declarado en otra columna) y otra regla
+  de aplicabilidad en una columna que ya la tenía. Publicaban hallazgos
+  `resuelto` o `aparecido` sobre los mismos datos sin fila de configuración.
+  La misma regla de aplicabilidad escrita de otro modo trivial (`~ g == "a"` y
+  `~ "a" == g`, paréntesis, el orden de `&`) es la misma y no frena nada; otra
+  regla en las mismas columnas sale `no_comparable` con severidad `error`, y
+  una regla que lee un valor de su entorno (`~ g <= k`) es otra si ese valor
+  cambió, aunque el texto sea el mismo. Una columna cuyo nombre no es UTF-8
+  válido con una regla de aplicabilidad ya no hace fallar la comparación. Y una
+  política que uno de los dos perfiles no registra —un perfil de una versión
+  que no guardaba ese campo— sale `no_comparable` en su fila, con
+  `no_registrado` del lado que no lo tiene, en vez de compararse como si fuera
+  la misma; ya lo hacían los dominios.
+- `perfilar()` y `perfilar_dbi()` registran `meta$dominios` aunque ninguna
+  columna tenga un dominio. Sin nada que inferir lo omitían, y
+  `comparar_perfiles()` no distinguía ese perfil de uno de una versión que no
+  infería dominios: una fecha de DuckDB contra la misma guardada como número
+  en SQLite, con la misma configuración, dejaba de afirmar la fecha centinela
+  que se resolvió.
 - `comparar_perfiles()` entre un objeto de `perfilar_dbi()` y un perfil en
   memoria que muestreó aplica la regla de lo que una muestra no puede probar,
   que hasta ahora sólo corría entre dos perfiles en memoria. Una tabla de DuckDB
