@@ -157,6 +157,10 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
   texto
 }
 
+# Los hallazgos que salen de los patrones de formato: el patron raro, y el
+# texto truncado, que pliega los valores con las mismas opciones de patron.
+.HALLAZGOS_DE_LOS_PATRONES_DERIVA <- c("patron_raro", "texto_truncado")
+
 # Como entra cada argumento de `perfilar()` en `comparar_perfiles()`. La lista
 # es de TODOS los argumentos, y una prueba exige que coincida con
 # `formals(perfilar)`: un argumento nuevo que habilite un hallazgo o mueva una
@@ -172,7 +176,17 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 # * `vara`: cambia si un hallazgo se emite o con que severidad; un cambio se
 #   declara en la fila `configuracion_umbrales` (`.configuracion_umbrales_perfil()`).
 #   Una declaracion puede ser las dos cosas (`columnas_sin_ceros`).
-# * `politica`: tiene su propia fila, `fila`.
+# * `politica`: tiene su propia fila, `fila`, y `condiciona` dice que hallazgos
+#   decide: si esa fila se publica, lo que dice de ellos un perfil y no el otro
+#   no se afirma (ver `.politicas_que_condicionan_deriva()`). `"todos"` cuando
+#   la politica redefine que es un valor, una ausencia o el universo de una
+#   columna, que es de donde leen casi todos los diagnosticos de esa columna;
+#   `condiciona_columnas` dice en cuales: las que entraron o salieron de una
+#   declaracion por columnas (el campo de `meta` que la guarda), o las de una
+#   familia de tipo (`tipo:numero`, `tipo:texto`, `tipo:fecha`), porque un
+#   centinela numerico no toca un texto ni una cadena de ausencia un numero.
+#   Si varios argumentos escriben la misma fila, cuenta cada uno solo si su
+#   valor en `meta` (`meta`, o el campo con su nombre) no es el mismo.
 # * `limite`: acota el trabajo de un diagnostico; si lo corta, el perfil lo
 #   declara en `cobertura_diagnosticos` y el hallazgo sale `no_evaluado` por esa
 #   via (`.diagnosticos_declinados_deriva()`).
@@ -185,14 +199,40 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 # cada argumento movido y exige que la clase explique lo que cambia: un
 # `sin_hallazgo` no cambia ningun hallazgo, y ningun `resuelto` sale sin una
 # fila de configuracion que lo explique (test-O164).
+#
+# Una fila de configuracion que avisa no alcanza para afirmar los hallazgos que
+# la politica decide. Medido sobre los mismos datos: con `normalizar = FALSE`,
+# `casi_duplicados_vocabulario` salia `resuelto, ok` debajo de una fila que
+# decia "un hallazgo que desaparece al apagarla no es una mejora"; con
+# `distinguir_mayusculas = FALSE`, `patron_raro` salia `resuelto` debajo de
+# "sus patrones no se comparan"; y declarar un centinela, un dominio, una
+# cadena de ausencia, una columna opcional o una regla de aplicabilidad hacia
+# aparecer, resolverse o agravarse hallazgos sin que cambiara un dato.
 .ARGUMENTOS_PERFIL_DERIVA <- list(
   datos = list(clase = "identidad"),
   nombre = list(clase = "identidad"),
   fecha = list(clase = "identidad"),
-  muestra = list(clase = "politica", fila = "configuracion_patrones"),
-  max_patrones = list(clase = "politica", fila = "configuracion_patrones"),
-  distinguir_mayusculas = list(clase = "politica", fila = "configuracion_patrones"),
-  expandir = list(clase = "politica", fila = "configuracion_patrones"),
+  # Los patrones se forman con estos argumentos -y con las filas que la
+  # muestra y sus topes dejan leer-, y de ellos salen el patron raro y el texto
+  # truncado (que pliega sus valores con las mismas opciones).
+  muestra = list(
+    clase = "politica", fila = "configuracion_patrones",
+    condiciona = .HALLAZGOS_DE_LOS_PATRONES_DERIVA
+  ),
+  # Recorta los patrones que se muestran, no los que se buscan: medido sobre
+  # cuatro tablas fijas, no cambia ningun hallazgo.
+  max_patrones = list(
+    clase = "politica", fila = "configuracion_patrones",
+    condiciona = character()
+  ),
+  distinguir_mayusculas = list(
+    clase = "politica", fila = "configuracion_patrones",
+    condiciona = .HALLAZGOS_DE_LOS_PATRONES_DERIVA
+  ),
+  expandir = list(
+    clase = "politica", fila = "configuracion_patrones",
+    condiciona = .HALLAZGOS_DE_LOS_PATRONES_DERIVA
+  ),
   umbral_faltantes_sospechoso = list(clase = "vara", meta = "umbral_faltantes_sospechoso"),
   umbral_faltantes_error = list(clase = "vara", meta = "umbral_faltantes_error"),
   umbral_alta_cardinalidad = list(clase = "vara", meta = "umbral_alta_cardinalidad"),
@@ -206,21 +246,29 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
     clase = c("vara", "habilita"), meta = "columnas_no_negativas",
     forma = "columnas", hallazgos = "negativos_no_permitidos"
   ),
+  # La regla de dominio de una columna decide sus hallazgos de dominio (los de
+  # `.TIPOS_HALLAZGO_DOMINIO`, que una prueba exige iguales a estos).
   dominios = list(
-    clase = "politica", fila = "configuracion_dominios"
+    clase = "politica", fila = "configuracion_dominios",
+    condiciona = c("valor_fuera_dominio", "fecha_futura", "fecha_centinela"),
+    condiciona_columnas = "dominios"
   ),
   columnas_codigo = list(clase = "vara", meta = "columnas_codigo"),
   clave = list(
     clase = "habilita", meta = "declaracion_clave", forma = "tabla",
     hallazgos = c("clave_no_unica", "clave_con_ausentes")
   ),
-  columnas_opcionales = list(clase = "politica", fila = "configuracion_columnas_opcionales"),
+  columnas_opcionales = list(
+    clase = "politica", fila = "configuracion_columnas_opcionales",
+    condiciona = "todos", condiciona_columnas = "columnas_opcionales"
+  ),
   # Tambien habilita: un valor presente fuera del universo declarado es el
   # hallazgo `valor_fuera_de_aplicabilidad`, que sin la declaracion no se busca.
   aplicabilidad = list(
     clase = c("politica", "habilita"), fila = "configuracion_aplicabilidad",
     meta = "declaracion_aplicabilidad", forma = "columnas",
-    hallazgos = "valor_fuera_de_aplicabilidad"
+    hallazgos = "valor_fuera_de_aplicabilidad",
+    condiciona = "todos", condiciona_columnas = "declaracion_aplicabilidad"
   ),
   ausencia_estructural = list(
     clase = "habilita", meta = "ausencia_estructural", forma = "interruptor",
@@ -229,11 +277,20 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
       "ausencia_dependiente", "filas_vacias"
     )
   ),
-  sentinelas_numericos = list(clase = "politica", fila = "configuracion_sentinelas_numericos"),
-  cadenas_ausencia = list(clase = "politica", fila = "configuracion_cadenas_ausencia"),
+  sentinelas_numericos = list(
+    clase = "politica", fila = "configuracion_sentinelas_numericos",
+    condiciona = "todos", condiciona_columnas = "tipo:numero"
+  ),
+  cadenas_ausencia = list(
+    clase = "politica", fila = "configuracion_cadenas_ausencia",
+    condiciona = "todos", condiciona_columnas = "tipo:texto"
+  ),
   # Las fechas declaradas como centinela cambian que se acusa: su propia fila.
   # Los periodos y el resumen de fechas viven en sus tablas, no en `hallazgos`.
-  centinelas_fecha = list(clase = "politica", fila = "configuracion_centinelas_fecha"),
+  centinelas_fecha = list(
+    clase = "politica", fila = "configuracion_centinelas_fecha",
+    condiciona = "todos", condiciona_columnas = "tipo:fecha"
+  ),
   periodos = list(clase = "sin_hallazgo"),
   resumen_fechas = list(clase = "sin_hallazgo"),
   # Desde que una dependencia casi exacta es el hallazgo
@@ -251,11 +308,17 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
   ),
   max_columnas_dependencias = list(clase = "limite"),
   datos_personales_permitidos = list(clase = "vara", meta = "datos_personales_permitidos"),
-  proteger_datos_personales = list(clase = "politica", fila = "configuracion_proteccion"),
+  # La proteccion tapa valores en la evidencia, pero no cambia que hallazgos
+  # se emiten (medido moviendola sobre cuatro tablas fijas); lo que habilita
+  # `columnas_personales` lo dice su declaracion.
+  proteger_datos_personales = list(
+    clase = "politica", fila = "configuracion_proteccion",
+    condiciona = character()
+  ),
   columnas_personales = list(
     clase = c("politica", "habilita"), fila = "proteccion",
     meta = "columnas_personales_declaradas", forma = "columnas",
-    hallazgos = "dato_personal_posible"
+    hallazgos = "dato_personal_posible", condiciona = character()
   ),
   validadores_personales = list(clase = "vara", meta = "validadores_personales"),
   umbral_documento_verificado = list(clase = "vara", meta = "umbral_documento_verificado"),
@@ -270,9 +333,24 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
     hallazgos = c(
       "duplicados_exactos_columnas", "duplicados_exactos_normalizados",
       "duplicados_aproximados"
+    ),
+    condiciona = c(
+      "duplicados_exactos_columnas", "duplicados_exactos_normalizados",
+      "duplicados_aproximados"
     )
   ),
-  normalizar = list(clase = "politica", fila = "configuracion_normalizacion"),
+  # Decide que valores son el mismo para el vocabulario y para los duplicados
+  # aproximados, que la heredan (`.hallazgos_casi_duplicados_vocabulario()`,
+  # `.detectar_duplicados_aproximados()`).
+  normalizar = list(
+    clase = "politica", fila = "configuracion_normalizacion",
+    meta = "normalizacion",
+    condiciona = c(
+      "casi_duplicados_vocabulario", "variantes_equifrecuentes_vocabulario",
+      "duplicados_aproximados", "duplicados_exactos_normalizados",
+      "duplicados_exactos_columnas"
+    )
+  ),
   max_filas_hallazgo = list(clase = "sin_hallazgo"),
   umbral_orden_columnas = list(clase = "vara", meta = "umbral_orden_columnas"),
   max_columnas_orden = list(clase = "vara", meta = "max_columnas_orden"),
@@ -303,8 +381,14 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
   max_trabajo_vocabulario = list(clase = "limite"),
   max_trabajo_dependencias = list(clase = "limite"),
   max_largo_valor_vocabulario = list(clase = "limite"),
-  max_celdas_muestra = list(clase = "politica", fila = "configuracion_patrones"),
-  max_bytes_muestra = list(clase = "politica", fila = "configuracion_patrones"),
+  max_celdas_muestra = list(
+    clase = "politica", fila = "configuracion_patrones",
+    condiciona = .HALLAZGOS_DE_LOS_PATRONES_DERIVA
+  ),
+  max_bytes_muestra = list(
+    clase = "politica", fila = "configuracion_patrones",
+    condiciona = .HALLAZGOS_DE_LOS_PATRONES_DERIVA
+  ),
   avisar_costo_tabla_ancha = list(clase = "sin_hallazgo"),
   umbral_celdas_aviso_tabla_ancha = list(clase = "sin_hallazgo")
 )
@@ -2615,6 +2699,26 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
   list(filas = filas, total = total, cubre = filas >= total)
 }
 
+# La misma lectura para el lado de `perfilar_dbi()` cuando el otro es un perfil
+# en memoria. Su perfil de muestra es un perfil en memoria de las filas que
+# trajo de la base: leyo `muestra_efectiva` de las `filas_totales_fuente` de la
+# tabla (el `COUNT(*)`). Sin esto la comparacion mixta no tenia regla: medido,
+# una tabla de DuckDB leida entera contra la misma en memoria con `muestra =
+# 100` publicaba `tipo_inferido texto -> doble / error`, el rango y el alcance
+# del resumen como cambios y dos hallazgos `aparecido` que salian de la
+# muestra en memoria. Entre dos objetos de una base no se usa: su muestra
+# tiene su propio mecanismo. `NULL` si no declara las dos cifras.
+.lectura_dbi_deriva <- function(lado) {
+  numero <- function(x) {
+    if (is.null(x) || length(x) != 1L || is.na(x)) return(NA_real_)
+    suppressWarnings(as.numeric(x))
+  }
+  filas <- numero(lado$perfil$meta$muestra_efectiva)
+  total <- numero(lado$muestra$filas_totales_fuente)
+  if (!is.finite(filas) || !is.finite(total)) return(NULL)
+  list(filas = filas, total = total, cubre = filas >= total)
+}
+
 # Dos perfiles en memoria que no leyeron la misma cantidad de filas, con al
 # menos uno que leyo una muestra de su tabla. Queda declarado con la fila
 # `muestra`, y lo que un perfil en memoria calcula sobre la muestra -los
@@ -3013,7 +3117,9 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' Los patrones se comparan sobre el resumen acotado que conserva cada perfil,
 #' no sobre los valores originales ni una distribución completa. Si las dos
 #' corridas usaron configuraciones de patrones diferentes, se informa un error
-#' de comparabilidad y esa parte de la comparación se omite. Dos perfiles que
+#' de comparabilidad y esa parte de la comparación se omite; los hallazgos que
+#' salen de los patrones —el patrón raro y el texto truncado— tampoco se afirman
+#' (ver abajo lo que decide una política). Dos perfiles que
 #' buscaron sus patrones en todas las filas de la tabla tienen la misma
 #' configuración aunque declaren otra `muestra`: con 400 filas, el `1e5` de
 #' [perfilar()] y el `Inf` que [perfilar_dbi()] le pasa a su muestra miden lo
@@ -3038,7 +3144,10 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' patrones, los formatos de fecha, el tipo inferido— lee sólo las filas
 #' elegidas, y el resto sigue leyendo la columna entera. Lo que una lectura no
 #' vio no es algo que se fue ni algo que llegó, y una muestra nunca prueba una
-#' ausencia. Con dos perfiles en memoria, un hallazgo que está en uno solo sale
+#' ausencia. Lo que sigue vale entre dos perfiles en memoria y entre un objeto
+#' de [perfilar_dbi()] y un perfil en memoria: el de la base entra con su
+#' perfil de muestra, que leyó `meta$muestra_efectiva` de las
+#' `filas_totales_fuente` de su tabla. Con dos perfiles en memoria, un hallazgo que está en uno solo sale
 #' `resuelto` o `aparecido` sólo si la otra lectura cubrió las filas sobre las
 #' que se calcula su diagnóstico: si cubre su tabla, o si el diagnóstico se
 #' calcula sobre la columna entera —su tipo está entre los que se midieron
@@ -3457,6 +3566,27 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' de configuración, acota el trabajo y lo declara en `cobertura_diagnosticos`,
 #' o no cambia los hallazgos. Una vara que uno de los dos perfiles no registra
 #' —un perfil de una versión anterior— no se compara.
+#' Una política con fila propia decide qué hallazgos se emiten, y que su fila
+#' avise no alcanza: si la fila se publica, un hallazgo que esa política decide
+#' y que está en un solo perfil, o cuya severidad o cuenta cambió, sale
+#' `no_comparable` con sus dos valores —`sospechoso` si era del perfil
+#' anterior, con su severidad si es del nuevo— y la descripción nombra la fila.
+#' Con los mismos datos, `normalizar = FALSE` ya no resuelve los casi
+#' duplicados que la normalización encuentra ni `distinguir_mayusculas = FALSE`
+#' el patrón raro de unas mayúsculas. Qué decide cada una: los patrones
+#' (`distinguir_mayusculas`, `expandir`, `muestra` y sus topes), el patrón raro
+#' y el texto truncado; `normalizar`, el vocabulario y los duplicados
+#' aproximados; `dominios`, los hallazgos de dominio de las columnas cuya regla
+#' cambió; la configuración de `duplicados_aproximados`, sus pares; y las que
+#' redefinen qué es un valor, una ausencia o el universo de una columna, todos
+#' los hallazgos de las columnas donde rigen: `sentinelas_numericos` en las
+#' numéricas, `cadenas_ausencia` en las de texto, `centinelas_fecha` en las de
+#' fechas —por el tipo declarado o el inferido en alguno de los dos perfiles— y
+#' `columnas_opcionales` y `aplicabilidad` en las columnas que entraron o
+#' salieron de la declaración, además de los hallazgos de la tabla. La
+#' protección de datos personales y `max_patrones` no cambian qué hallazgos se
+#' emiten. Lo que se encendió o se declaró sigue saliendo `aparecido` como se
+#' dice arriba, y lo que se apagó, `no_evaluado`.
 #' La comparación no sabe de versiones: un perfil guardado por una versión que
 #' todavía no emitía un tipo de hallazgo no lo trae, y comparado con uno nuevo
 #' de los mismos datos ese hallazgo sale `aparecido`. Pasa con
@@ -3475,7 +3605,12 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' resumen SQL (`resumen_tabla`), que calcula el motor, y el perfil de muestra
 #' (`perfil_muestra`), que calcula R sobre las filas leídas. Con `muestra = Inf`
 #' —el valor por omisión— la muestra cubre la tabla y la comparación es la
-#' misma que entre sus dos perfiles de muestra.
+#' misma que entre sus dos perfiles de muestra. Contra un perfil en memoria que
+#' muestreó, el perfil de muestra del objeto de la base es una de las dos
+#' lecturas: lo que la muestra en memoria no puede probar —el tipo inferido de
+#' una columna de texto y lo que condiciona, los patrones, un hallazgo que sólo
+#' vio una de las dos— sale `no_comparable` como entre dos perfiles en memoria,
+#' con la fila `muestra`.
 #'
 #' Si la muestra de algún lado no cubre la tabla, cada aspecto se toma del
 #' universo más amplio que lo mide. El rango de las columnas numéricas y la
@@ -3552,6 +3687,13 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   lecturas <- list(
     a = .lectura_memoria_deriva(lado_a), b = .lectura_memoria_deriva(lado_b)
   )
+  # Un objeto de una base contra un perfil en memoria: el de la base entra con
+  # su perfil de muestra, para que lo que la muestra en memoria no puede probar
+  # siga la misma regla que entre dos perfiles en memoria.
+  if (xor(isTRUE(lado_a$muestra$es_dbi), isTRUE(lado_b$muestra$es_dbi))) {
+    if (isTRUE(lado_a$muestra$es_dbi)) lecturas$a <- .lectura_dbi_deriva(lado_a)
+    if (isTRUE(lado_b$muestra$es_dbi)) lecturas$b <- .lectura_dbi_deriva(lado_b)
+  }
   lectura_distinta <- .lectura_memoria_distinta(lecturas$a, lecturas$b)
   anterior <- lado_a$perfil
   actual <- lado_b$perfil
@@ -3600,9 +3742,11 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
 
   # El total de filas de cada lado para la evidencia de la fila `muestra`. Con
   # dos perfiles en memoria se conoce el de los dos, tambien el del que cubre
-  # su tabla.
+  # su tabla. Con un objeto de una base que muestreo, la fila es la de su
+  # muestra -que tiene su propio mecanismo- y dice lo de siempre.
+  lectura_distinta_fila <- lectura_distinta && !muestra_no_comparable
   total_fuente <- function(muestra, lectura) {
-    if (lectura_distinta && !is.null(lectura)) {
+    if (lectura_distinta_fila && !is.null(lectura)) {
       lectura$total
     } else muestra$filas_totales_fuente
   }
@@ -3625,7 +3769,7 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
           "en filas que la muestra no lee no aparece."
         )
       } else {
-        if (lectura_distinta) {
+        if (lectura_distinta_fila) {
           paste(
             "Los perfiles no leyeron la misma cantidad de filas y al menos",
             "uno ley\u00f3 una muestra de su tabla (otra `muestra`, otro",
@@ -3757,7 +3901,10 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     fecha_anterior, fecha_actual, columnas_tocadas,
     columnas_resolucion_distinta, columnas_faltantes_distintos,
     sin_deriva_global, umbral_cambio, umbral_error, agregar,
-    lecturas = lecturas, compuerta_distinta = compuertas$distinta
+    lecturas = lecturas, compuerta_distinta = compuertas$distinta,
+    politicas = .politicas_que_condicionan_deriva(
+      acumulador$obtener(), anterior, actual
+    )
   )
   cambios <- acumulador$obtener()
   .comparar_final_deriva(
@@ -5360,13 +5507,182 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   )
 }
 
+# Las politicas de `perfilar()` que esta comparacion ya declaro distintas -su
+# fila de configuracion esta publicada- y los hallazgos que deciden
+# (`condiciona` en `.ARGUMENTOS_PERFIL_DERIVA`). Lo que una de esas politicas
+# decide no se afirma entre los dos perfiles: un hallazgo que esta en uno solo
+# pudo salir de la politica y no de los datos, y lo mismo un cambio de
+# severidad o de cuenta. La decision de que la politica cambio es la de su
+# fila: no hay una segunda regla que pueda contradecirla. Una fila que
+# escriben varios argumentos -la de los patrones- cuenta solo los que cambiaron
+# en `meta`. Devuelve una lista con una entrada por fila publicada: los
+# argumentos, la fila, los tipos (`"todos"` o los tipos) y las columnas donde
+# rige, como nombres para operar (`NULL`: toda la tabla).
+.politicas_que_condicionan_deriva <- function(cambios, anterior, actual) {
+  if (!length(cambios)) return(list())
+  registro <- Filter(
+    function(x) "politica" %in% x$clase && !is.null(x$condiciona),
+    .ARGUMENTOS_PERFIL_DERIVA
+  )
+  filas_registro <- vapply(registro, function(x) x$fila, character(1L))
+  cambio <- function(argumento) {
+    campo <- registro[[argumento]]$meta
+    if (is.null(campo)) campo <- argumento
+    if (!campo %in% names(anterior$meta) || !campo %in% names(actual$meta)) {
+      return(TRUE)
+    }
+    !isTRUE(all.equal(anterior$meta[[campo]], actual$meta[[campo]],
+                      check.attributes = FALSE))
+  }
+  salida <- list()
+  for (x in cambios) {
+    aspecto <- as.character(x$aspecto[[1L]])
+    if (!aspecto %in% filas_registro) next
+    argumentos <- names(registro)[filas_registro == aspecto]
+    if (length(argumentos) > 1L) {
+      argumentos <- argumentos[vapply(argumentos, cambio, logical(1L))]
+    }
+    tipos <- unique(unlist(lapply(registro[argumentos], function(r) r$condiciona)))
+    if (!length(tipos)) next
+    if ("todos" %in% tipos) tipos <- "todos"
+    columna <- as.character(x$columna[[1L]])
+    columnas <- if (!is.na(columna)) {
+      .nombres_para_operar(columna)
+    } else {
+      .columnas_de_la_politica_deriva(registro[argumentos], anterior, actual)
+    }
+    salida[[length(salida) + 1L]] <- list(
+      argumentos = argumentos, fila = aspecto, tipos = tipos,
+      columnas = columnas
+    )
+  }
+  salida
+}
+
+# Las columnas donde rige una politica. Declarar `aplicabilidad` o
+# `columnas_opcionales` en una columna no cambia lo que se mide en las demas:
+# rige en las que entraron o salieron de la declaracion. Un centinela numerico
+# solo se lee en una columna numerica, una cadena de ausencia en una de texto y
+# una fecha centinela en una de fechas: rige en las columnas de esa familia
+# -por el tipo declarado o el inferido- en alguno de los dos perfiles. `NULL`
+# -toda la tabla- si la politica no dice donde o si no se puede saber (un
+# perfil que no la registra, o los dominios con la inferencia encendida en uno
+# y apagada en el otro).
+.columnas_de_la_politica_deriva <- function(entradas, anterior, actual) {
+  campos <- unique(unlist(lapply(entradas, function(r) r$condiciona_columnas)))
+  if (!length(campos)) return(NULL)
+  if (any(vapply(entradas, function(r) is.null(r$condiciona_columnas),
+                 logical(1L)))) {
+    return(NULL)
+  }
+  de_la_familia <- function(perfil, familia) {
+    columnas <- perfil$columnas
+    if (!is.data.frame(columnas) || !"columna" %in% names(columnas)) {
+      return(NULL)
+    }
+    tipo <- function(campo) {
+      if (campo %in% names(columnas)) as.character(columnas[[campo]]) else {
+        rep(NA_character_, nrow(columnas))
+      }
+    }
+    familias <- cbind(
+      vapply(tipo("tipo_declarado"), .familia_tipo_deriva, character(1L)),
+      vapply(tipo("tipo_inferido"), .familia_tipo_deriva, character(1L))
+    )
+    es <- rowSums(familias == familia, na.rm = TRUE) > 0L
+    .nombres_para_operar(as.character(columnas$columna[es]))
+  }
+  columnas <- character()
+  for (campo in campos) {
+    if (startsWith(campo, "tipo:")) {
+      familia <- substring(campo, 6L)
+      a <- de_la_familia(anterior, familia)
+      b <- de_la_familia(actual, familia)
+      if (is.null(a) || is.null(b)) return(NULL)
+      columnas <- c(columnas, a, b)
+      next
+    }
+    if (identical(campo, "dominios")) {
+      cambiadas <- .columnas_dominio_cambiado_deriva(anterior, actual)
+      if (is.null(cambiadas)) return(NULL)
+      columnas <- c(columnas, cambiadas)
+      next
+    }
+    if (!campo %in% names(anterior$meta) || !campo %in% names(actual$meta)) {
+      return(NULL)
+    }
+    a <- .nombres_para_operar(as.character(anterior$meta[[campo]]))
+    b <- .nombres_para_operar(as.character(actual$meta[[campo]]))
+    columnas <- c(columnas, setdiff(union(a, b), intersect(a, b)))
+  }
+  unique(columnas[!is.na(columnas)])
+}
+
+# Las columnas cuya regla de dominio -declarada o inferida- no es la misma en
+# los dos perfiles. `NULL` si cambia algo que no es de una columna (la
+# inferencia apagada en uno de los dos) o si un perfil no registra sus
+# dominios.
+.columnas_dominio_cambiado_deriva <- function(anterior, actual) {
+  dominios_a <- .configuracion_dominios_perfil(anterior)
+  dominios_b <- .configuracion_dominios_perfil(actual)
+  if (!is.list(dominios_a) || !is.list(dominios_b)) return(NULL)
+  por_columna <- c("declarados", "inferidos")
+  otros <- setdiff(union(names(dominios_a), names(dominios_b)), por_columna)
+  for (campo in otros) {
+    if (!isTRUE(all.equal(dominios_a[[campo]], dominios_b[[campo]],
+                          check.attributes = FALSE))) {
+      return(NULL)
+    }
+  }
+  cambiadas <- character()
+  for (parte in por_columna) {
+    reglas_a <- dominios_a[[parte]]
+    reglas_b <- dominios_b[[parte]]
+    for (nombre in union(names(reglas_a), names(reglas_b))) {
+      if (!isTRUE(all.equal(reglas_a[[nombre]], reglas_b[[nombre]],
+                            check.attributes = FALSE))) {
+        cambiadas <- c(cambiadas, nombre)
+      }
+    }
+  }
+  .nombres_para_operar(unique(cambiadas))
+}
+
+# La primera politica de `politicas` que decide el hallazgo `tipo` de
+# `columna`, o `NULL`. Un hallazgo de la tabla -sin columna- cae en toda
+# politica que lo decida: lo que redefine una columna tambien cambia lo que se
+# cuenta en las filas.
+.politica_que_condiciona_deriva <- function(tipo, columna, politicas) {
+  tipo <- as.character(tipo)
+  columna <- as.character(columna)
+  for (politica in politicas) {
+    if (!identical(politica$tipos, "todos") && !tipo %in% politica$tipos) next
+    if (is.null(politica$columnas) || !length(columna) || is.na(columna) ||
+        .columna_entre_deriva(columna, politica$columnas)) {
+      return(politica)
+    }
+  }
+  NULL
+}
+
+# El motivo, para la descripcion, de no afirmar lo que decide una politica.
+.motivo_politica_deriva <- function(politica) {
+  paste0(
+    "los dos perfiles no se calcularon con la misma configuraci\u00f3n (la fila `",
+    politica$fila, "`, de ",
+    paste0("`", politica$argumentos, "`", collapse = ", "),
+    "), y esa configuraci\u00f3n decide este hallazgo"
+  )
+}
+
 # Hallazgos que aparecen, se resuelven, cambian de severidad o de conteo.
 .comparar_hallazgos_deriva <- function(
     anterior, actual, mapa_a, mapa_b, aparecidas, desaparecidas,
     fecha_anterior, fecha_actual, columnas_tocadas,
     columnas_resolucion_distinta, columnas_faltantes_distintos,
     sin_deriva_global, umbral_cambio, umbral_error, agregar,
-    lecturas = list(a = NULL, b = NULL), compuerta_distinta = character()) {
+    lecturas = list(a = NULL, b = NULL), compuerta_distinta = character(),
+    politicas = list()) {
   separar <- .hermanos_a_separar_deriva(anterior, actual)
   hallazgos_a <- .resumir_hallazgos_deriva(anterior, separar)
   hallazgos_b <- .resumir_hallazgos_deriva(actual, separar)
@@ -5422,6 +5738,26 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
               " (`", argumento_nuevo, "`)."
             )
           } else ""
+        ),
+        evidencia = x$evidencia
+      )
+      next
+    }
+    # Con la lectura que lo habria visto, falta la configuracion: si una
+    # politica que decide este hallazgo no es la misma en los dos perfiles, el
+    # anterior no lo busco como el nuevo. Lo que se encendio o se declaro
+    # sigue su propia regla (`argumento_nuevo`, abajo).
+    politica <- if (is.na(argumento_nuevo) && !length(unidas_por_tipo)) {
+      .politica_que_condiciona_deriva(x$tipo_hallazgo, x$columna, politicas)
+    } else NULL
+    if (!is.null(politica)) {
+      agregar(
+        x$columna,
+        "hallazgo", "no_comparable", x$severidad, NA_character_,
+        x$tipo_hallazgo,
+        descripcion = paste0(
+          "El perfil nuevo trae un hallazgo que el anterior no tiene, pero no",
+          " se afirma que apareci\u00f3: ", .motivo_politica_deriva(politica), "."
         ),
         evidencia = x$evidencia
       )
@@ -5620,6 +5956,25 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
       )
       next
     }
+    # Lo mismo si lo decide una politica que no es la misma en los dos
+    # perfiles: el nuevo no lo busco como el anterior. `sospechoso`, como lo
+    # que la lectura no ve, porque no se sabe si el hallazgo sigue.
+    politica <- if (!declinado) {
+      .politica_que_condiciona_deriva(x$tipo_hallazgo, x$columna, politicas)
+    } else NULL
+    if (!is.null(politica)) {
+      agregar(
+        x$columna, "hallazgo", "no_comparable", "sospechoso",
+        x$tipo_hallazgo, NA_character_,
+        descripcion = paste0(
+          "Un hallazgo del perfil anterior no est\u00e1 en el nuevo, pero no se",
+          " afirma que se resolvi\u00f3: ", .motivo_politica_deriva(politica),
+          ". Dejar de verlo no es lo mismo que arreglarlo."
+        ),
+        evidencia = x$evidencia
+      )
+      next
+    }
     agregar(
       x$columna,
       "hallazgo",
@@ -5675,9 +6030,28 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     frenado <- !as.character(hallazgos_b$tipo_hallazgo[[indice_b]]) %in%
       .TIPOS_HALLAZGO_SIN_COMPUERTA_DERIVA &&
       .columna_entre_deriva(hallazgos_b$columna[[indice_b]], compuerta_distinta)
+    # Ni si su severidad o su cuenta la decide una politica que cambio.
+    politica <- .politica_que_condiciona_deriva(
+      hallazgos_b$tipo_hallazgo[[indice_b]], hallazgos_b$columna[[indice_b]],
+      politicas
+    )
     publicar <- function(columna, aspecto, cambio, severidad, valor_anterior,
                          valor_actual, descripcion, evidencia,
                          delta = NA_real_) {
+      if (!frenado && !is.null(politica)) {
+        return(agregar(
+          columna, aspecto, "no_comparable", severidad, valor_anterior,
+          valor_actual, delta = delta,
+          descripcion = paste0(
+            "El hallazgo est\u00e1 en los dos perfiles, pero no se afirma que",
+            if (identical(aspecto, "conteo_hallazgo")) {
+              " cambi\u00f3 su cuenta"
+            } else " cambi\u00f3 su severidad",
+            ": ", .motivo_politica_deriva(politica), "."
+          ),
+          evidencia = evidencia
+        ))
+      }
       if (!frenado) {
         return(agregar(
           columna, aspecto, cambio, severidad, valor_anterior, valor_actual,

@@ -692,7 +692,9 @@ test_that("un cambio de normalizacion se declara y no pasa por mejora", {
   # COMO se reporta depende de si corrio el camino que podia encontrarlo. Con
   # la normalizacion apagada, lo unico que agrupa `Jose`/`jose`/`JOSE` es la
   # distancia de edicion, y esa necesita `stringdist`. Con el paquete, corre y no
-  # encuentra: `resuelto`. Sin el, no corre, y la cobertura lo declina: decir
+  # encuentra, pero con otra normalizacion: la fila queda `no_comparable`, con
+  # el hallazgo como valor anterior, porque la politica que lo decide cambio.
+  # Sin el, no corre, y la cobertura lo declina: decir
   # `resuelto` seria afirmar una mejora que nadie midio, asi que es
   # `no_evaluado`. Esta prueba afirmaba `resuelto` sin condicion y fallaba sin
   # `stringdist` en cuanto la deriva empezo a leer esa declinacion; lo que
@@ -704,7 +706,7 @@ test_that("un cambio de normalizacion se declara y no pasa por mejora", {
     drop = FALSE
   ]
   expect_equal(nrow(fila_hallazgo), 1L)
-  esperado <- if (lupa:::.stringdist_disponible()) "resuelto" else "no_evaluado"
+  esperado <- if (lupa:::.stringdist_disponible()) "no_comparable" else "no_evaluado"
   expect_identical(as.character(fila_hallazgo$cambio), esperado)
 })
 

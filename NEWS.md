@@ -733,6 +733,36 @@
 
 ## Comparar entregas
 
+- `comparar_perfiles()` ya no afirma lo que decide una política que cambió entre
+  los dos perfiles. Con los mismos datos, `normalizar = FALSE` publicaba
+  `casi_duplicados_vocabulario` como `resuelto / ok` debajo de una fila
+  `configuracion_normalizacion` que decía que eso no era una mejora;
+  `distinguir_mayusculas = FALSE`, el `patron_raro` de unas mayúsculas; y
+  declarar un centinela, un dominio, una cadena de ausencia, una columna
+  opcional o una regla de aplicabilidad hacía aparecer, resolverse o agravarse
+  hallazgos sin que cambiara un dato. Ahora, si la fila de configuración de una
+  política se publica, un hallazgo que esa política decide y que está en un solo
+  perfil, o cuya severidad o cuenta cambió, sale `no_comparable` con sus dos
+  valores —`sospechoso` si era del perfil anterior, con su severidad si es del
+  nuevo— y la descripción nombra la fila. Los patrones deciden el patrón raro y
+  el texto truncado; `normalizar`, el vocabulario y los duplicados aproximados;
+  `dominios`, los hallazgos de dominio de las columnas cuya regla cambió; y
+  `sentinelas_numericos`, `cadenas_ausencia`, `centinelas_fecha`,
+  `columnas_opcionales` y `aplicabilidad`, todos los hallazgos de las columnas
+  donde rigen. Fuera de eso, y con la misma configuración, se compara como
+  antes. Lo que se enciende o se declara sigue saliendo `aparecido` con su
+  causa, y lo que se apaga, `no_evaluado`.
+- `comparar_perfiles()` entre un objeto de `perfilar_dbi()` y un perfil en
+  memoria que muestreó aplica la regla de lo que una muestra no puede probar,
+  que hasta ahora sólo corría entre dos perfiles en memoria. Una tabla de DuckDB
+  leída entera contra la misma en memoria con `muestra = 100` publicaba
+  `tipo_inferido texto -> doble / error`, el rango y el alcance del resumen como
+  cambios y dos hallazgos `aparecido` que salían de la muestra en memoria, sin
+  la fila `muestra`. El objeto de la base entra con su perfil de muestra, que
+  leyó `meta$muestra_efectiva` de las `filas_totales_fuente` de su tabla: lo
+  que la muestra en memoria no prueba sale `no_comparable`, con la fila
+  `muestra`. Entre dos objetos de una base no cambia nada.
+
 - `comparar_perfiles()` compara las fechas declaradas en `centinelas_fecha` por su
   valor y no por su texto, con la misma lectura que usa la regla de los
   centinelas: `2002-1-1` y `2002-01-01` ya no publican una fila

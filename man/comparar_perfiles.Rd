@@ -64,7 +64,9 @@ un objeto de datos filtrable.
 Los patrones se comparan sobre el resumen acotado que conserva cada perfil,
 no sobre los valores originales ni una distribución completa. Si las dos
 corridas usaron configuraciones de patrones diferentes, se informa un error
-de comparabilidad y esa parte de la comparación se omite. Dos perfiles que
+de comparabilidad y esa parte de la comparación se omite; los hallazgos que
+salen de los patrones —el patrón raro y el texto truncado— tampoco se afirman
+(ver abajo lo que decide una política). Dos perfiles que
 buscaron sus patrones en todas las filas de la tabla tienen la misma
 configuración aunque declaren otra \code{muestra}: con 400 filas, el \code{1e5} de
 \code{\link[=perfilar]{perfilar()}} y el \code{Inf} que \code{\link[=perfilar_dbi]{perfilar_dbi()}} le pasa a su muestra miden lo
@@ -88,7 +90,10 @@ siguiente.
 patrones, los formatos de fecha, el tipo inferido— lee sólo las filas
 elegidas, y el resto sigue leyendo la columna entera. Lo que una lectura no
 vio no es algo que se fue ni algo que llegó, y una muestra nunca prueba una
-ausencia. Con dos perfiles en memoria, un hallazgo que está en uno solo sale
+ausencia. Lo que sigue vale entre dos perfiles en memoria y entre un objeto
+de \code{\link[=perfilar_dbi]{perfilar_dbi()}} y un perfil en memoria: el de la base entra con su
+perfil de muestra, que leyó \code{meta$muestra_efectiva} de las
+\code{filas_totales_fuente} de su tabla. Con dos perfiles en memoria, un hallazgo que está en uno solo sale
 \code{resuelto} o \code{aparecido} sólo si la otra lectura cubrió las filas sobre las
 que se calcula su diagnóstico: si cubre su tabla, o si el diagnóstico se
 calcula sobre la columna entera —su tipo está entre los que se midieron
@@ -503,6 +508,27 @@ funcionales, los del vocabulario y
 de configuración, acota el trabajo y lo declara en \code{cobertura_diagnosticos},
 o no cambia los hallazgos. Una vara que uno de los dos perfiles no registra
 —un perfil de una versión anterior— no se compara.
+Una política con fila propia decide qué hallazgos se emiten, y que su fila
+avise no alcanza: si la fila se publica, un hallazgo que esa política decide
+y que está en un solo perfil, o cuya severidad o cuenta cambió, sale
+\code{no_comparable} con sus dos valores —\code{sospechoso} si era del perfil
+anterior, con su severidad si es del nuevo— y la descripción nombra la fila.
+Con los mismos datos, \code{normalizar = FALSE} ya no resuelve los casi
+duplicados que la normalización encuentra ni \code{distinguir_mayusculas = FALSE}
+el patrón raro de unas mayúsculas. Qué decide cada una: los patrones
+(\code{distinguir_mayusculas}, \code{expandir}, \code{muestra} y sus topes), el patrón raro
+y el texto truncado; \code{normalizar}, el vocabulario y los duplicados
+aproximados; \code{dominios}, los hallazgos de dominio de las columnas cuya regla
+cambió; la configuración de \code{duplicados_aproximados}, sus pares; y las que
+redefinen qué es un valor, una ausencia o el universo de una columna, todos
+los hallazgos de las columnas donde rigen: \code{sentinelas_numericos} en las
+numéricas, \code{cadenas_ausencia} en las de texto, \code{centinelas_fecha} en las de
+fechas —por el tipo declarado o el inferido en alguno de los dos perfiles— y
+\code{columnas_opcionales} y \code{aplicabilidad} en las columnas que entraron o
+salieron de la declaración, además de los hallazgos de la tabla. La
+protección de datos personales y \code{max_patrones} no cambian qué hallazgos se
+emiten. Lo que se encendió o se declaró sigue saliendo \code{aparecido} como se
+dice arriba, y lo que se apagó, \code{no_evaluado}.
 La comparación no sabe de versiones: un perfil guardado por una versión que
 todavía no emitía un tipo de hallazgo no lo trae, y comparado con uno nuevo
 de los mismos datos ese hallazgo sale \code{aparecido}. Pasa con
@@ -523,7 +549,12 @@ Un objeto de \code{\link[=perfilar_dbi]{perfilar_dbi()}} trae dos bloques con un
 resumen SQL (\code{resumen_tabla}), que calcula el motor, y el perfil de muestra
 (\code{perfil_muestra}), que calcula R sobre las filas leídas. Con \code{muestra = Inf}
 —el valor por omisión— la muestra cubre la tabla y la comparación es la
-misma que entre sus dos perfiles de muestra.
+misma que entre sus dos perfiles de muestra. Contra un perfil en memoria que
+muestreó, el perfil de muestra del objeto de la base es una de las dos
+lecturas: lo que la muestra en memoria no puede probar —el tipo inferido de
+una columna de texto y lo que condiciona, los patrones, un hallazgo que sólo
+vio una de las dos— sale \code{no_comparable} como entre dos perfiles en memoria,
+con la fila \code{muestra}.
 
 Si la muestra de algún lado no cubre la tabla, cada aspecto se toma del
 universo más amplio que lo mide. El rango de las columnas numéricas y la
