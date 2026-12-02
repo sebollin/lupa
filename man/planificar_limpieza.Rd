@@ -571,15 +571,26 @@ razón, \code{eliminar_filas_ausentes} también va después: eliminar antes deja
 eliminar las filas cuyo ausente todavía estaba disfrazado.
 
 \code{convertir_ausencias_textuales} convierte exactamente los textos de
-\code{parametros$valores}, comparados sin mayúsculas ni espacios al borde. El
-plan arma la lista con los marcadores que el perfil detectó y los que se
-declararon en \code{cadenas_ausencia}; editarla es una decisión del usuario:
-quitar un texto lo conserva y agregar uno lo convierte, como si se hubiera
-declarado. Con protección, la lista y la declaración guardan su valor
-también sobre una columna protegida: un marcador del catálogo —\verb{sin dato}—
-o uno declarado —\verb{SIN REGISTRO}— no es el dato de nadie, y la declaración ya
-se publica en \code{meta$cadenas_ausencia}. Tapados, saldrían \verb{[valor protegido]}
-y \code{aplicar()} registraría \code{fallida} la acción recomendada.
+\code{parametros$valores}, comparados sin mayúsculas ni espacios al borde, y las
+fechas centinela de \code{parametros$fechas_centinela} —\code{0000-00-00},
+\code{00000000}—, comparadas tal como se escribieron, sin espacios al borde:
+\code{\link[=perfilar]{perfilar()}} las reconoce por su forma exacta, y \verb{0000-00-00t00:00:00z} no
+es la marca \verb{0000-00-00T00:00:00Z}. El plan arma las dos listas con lo que
+el perfil decidió, que lee de la traza del hallazgo (\code{marcadores_contados}
+y \code{centinelas_fecha_contados}), y con lo que se declaró en
+\code{cadenas_ausencia}; no las vuelve a buscar en \code{datos}. Así convierte lo que
+el perfil contó, dentro del universo de \code{aplicabilidad} que usó, aunque el
+plan reciba otros datos o ninguno. Un perfil guardado por una versión
+anterior no trae esas listas: la acción se arma con los datos o con la
+evidencia, la justificación lo dice y queda para activar a mano. Editar las
+listas es una decisión del usuario: quitar un texto lo conserva y agregar
+uno lo convierte, como si se hubiera declarado. Con protección, las listas y
+la declaración guardan su valor también sobre una columna protegida: un
+marcador del catálogo —\verb{sin dato}—, uno declarado —\verb{SIN REGISTRO}— o una
+fecha hecha sólo de ceros o de nueves no es el dato de nadie, y la
+declaración ya se publica en \code{meta$cadenas_ausencia}. Tapados, saldrían
+\verb{[valor protegido]} y \code{aplicar()} registraría \code{fallida} la acción
+recomendada.
 
 \code{convertir_sentinelas_numericos} convierte los números de
 \code{parametros$valores}. El plan arma la lista con los centinelas que el perfil

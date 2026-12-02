@@ -218,17 +218,23 @@ sentinelas_naniar <- c(-9, -99, -999, -9999, 9999, 66, 77, 88)
   # centinelas conto y no solo cuantas celdas: el plan de limpieza convertia la
   # lista entera, y con ella un `999` que el perfil no habia contado.
   identidad <- rep(NA_integer_, n)
+  # Las celdas que solo la regla de las fechas marca. El catalogo compara el
+  # texto plegado y la fecha centinela el texto exacto, y quien publica que
+  # marcadores se contaron tiene que saber con cual de las dos reglas.
+  mascara_fecha <- NULL
   if (is.character(x) || is.factor(x)) {
     textos <- .texto_analizable(x)$valores
     normalizados <- .minusculas_para_comparar(textos)
     cadenas <- .cadenas_ausencia_columna(normalizados, cadenas_ausencia)
     mascara_textual <- !is.na(normalizados) & normalizados %in% cadenas
     if (isTRUE(fechas)) {
-      mascara_textual <- mascara_textual | if (is.null(centinelas_fecha)) {
+      mascara_fecha <- if (is.null(centinelas_fecha)) {
         .centinelas_fecha_texto(textos)
       } else {
         !is.na(textos) & trimws(textos) %in% centinelas_fecha
       }
+      mascara_fecha <- mascara_fecha & !mascara_textual
+      mascara_textual <- mascara_textual | mascara_fecha
     }
     numericos <- .leer_numeros_texto_centinela(normalizados, convencion)
     identidad <- .identidades_sentinelas_texto(
@@ -301,6 +307,7 @@ sentinelas_naniar <- c(-9, -99, -999, -9999, 9999, 66, 77, 88)
     # Las submascaras salen para que un universo aplicable declarado pueda
     # recortar los conteos sin volver a detectar.
     mascara_textual = mascara_textual,
+    mascara_fecha = mascara_fecha,
     mascara_numerica = mascara_numerica & !mascara_textual,
     # La posicion en `sentinelas` del centinela de cada celda. Quien llama la
     # reduce a los centinelas contados y la descarta: es un vector del largo de
@@ -320,6 +327,10 @@ sentinelas_naniar <- c(-9, -99, -999, -9999, 9999, 66, 77, 88)
 # recibe el perfil solo, y ahi se detecta si vino recortada: si los conteos
 # que muestra no suman el total de textuales, hay marcadores que no se ven, y
 # `completa = FALSE` obliga a quien llama a ser prudente.
+#
+# El plan ya no los busca asi: lee los que el perfil decidio, de la traza del
+# hallazgo (`.marcadores_decididos_de_traza()`). Esta lectura queda para un
+# perfil que no los publica, y entonces la accion no se recomienda.
 .marcadores_de_ausencia <- function(columna_datos, evidencia, n_textuales,
                                     declarados = character()) {
   if (!is.null(columna_datos) && (is.character(columna_datos) ||

@@ -997,10 +997,14 @@
     # `sentinelas_contados` tampoco nombra filas: dice que centinelas conto el
     # detector en la columna, y el plan de limpieza lo lee. Sin el, el plan de
     # una muestra de orden inestable volvia a la lista entera del catalogo.
+    # Los marcadores textuales contados, por lo mismo: sin ellos el plan no
+    # sabe que textos decidio el perfil y deja la conversion para activar a
+    # mano.
     conteos <- c(
       "n_patrones_raros", "limite_patrones_raros_trazabilidad",
       "n_filas_formas_variantes", "n_filas_formas_dominantes",
-      "sentinelas_contados"
+      "sentinelas_contados", "marcadores_contados",
+      "centinelas_fecha_contados"
     )
     for (campo in intersect(conteos, names(traza))) {
       retenida[[campo]] <- traza[[campo]]

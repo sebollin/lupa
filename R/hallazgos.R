@@ -4303,6 +4303,21 @@
     } else {
       numeric()
     }
+    # Lo mismo con las marcas textuales: el plan convierte esos textos, los
+    # que el perfil decidio, en lugar de volver a buscarlos en los datos.
+    disfrazados <- resultados[[indice]]$faltantes_disfrazados
+    marcadores <- disfrazados$marcadores_contados
+    fechas <- disfrazados$centinelas_fecha_contados
+    traza$marcadores_contados <- if (is.character(marcadores)) {
+      marcadores
+    } else {
+      character()
+    }
+    traza$centinelas_fecha_contados <- if (is.character(fechas)) {
+      fechas
+    } else {
+      character()
+    }
     return(traza)
   }
   if (is.null(indices)) {

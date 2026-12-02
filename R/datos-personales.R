@@ -4095,7 +4095,10 @@
   # Si el barrido tapo un valor en la evidencia de un hallazgo de faltantes
   # disfrazados, su traza no puede seguir diciendo que centinelas se contaron:
   # ver `.cerrar_sentinelas_contados()`. Va aca, y no en cada llamador, porque
-  # este barrido es la puerta comun de todos los que tapan por valor.
+  # este barrido es la puerta comun de todos los que tapan por valor. Por la
+  # misma puerta vuelven los marcadores textuales que son vocabulario: ver
+  # `.restituir_marcadores_contados()`.
+  salida <- .restituir_marcadores_contados(salida, x)
   .cerrar_sentinelas_contados_en(salida)
 }
 
@@ -4664,6 +4667,17 @@
     if (length(original$cadenas_ausencia)) {
       parametros$cadenas_ausencia <- original$cadenas_ausencia
     }
+    # Las fechas centinela que decidio el perfil, por la misma razon: una fecha
+    # hecha solo de ceros o de nueves no es la fecha de nadie. Se restituye la
+    # que tiene esa forma; otra cosa queda como la dejo el barrido.
+    fechas <- parametros$fechas_centinela
+    previas <- original$fechas_centinela
+    if (is.character(fechas) && is.character(previas) &&
+        length(fechas) == length(previas)) {
+      forma <- !is.na(previas) & .centinelas_fecha_texto(previas, minimo = 1L)
+      fechas[forma] <- previas[forma]
+      parametros$fechas_centinela <- fechas
+    }
     plan$parametros[[i]] <- parametros
   }
   plan
@@ -4936,6 +4950,77 @@
     }
   }
   hallazgos
+}
+
+# Los marcadores textuales contados de la traza (`marcadores_contados` y
+# `centinelas_fecha_contados`) siguen otra regla que los centinelas numericos:
+# son vocabulario y no el dato de nadie. Un texto del catalogo del paquete
+# -`s/d`, `n/a`-, uno que el usuario declaro en `cadenas_ausencia` -que el perfil
+# ya publica en `meta`- o una fecha hecha solo de ceros o de nueves
+# -`0000-00-00`, que no es la fecha de ninguna persona-. Un numero, en cambio,
+# puede ser un documento, y por eso su lista se cierra con la evidencia. El
+# barrido por valor los tapaba por coincidencia cuando una columna protegida
+# tenia el mismo texto -una fecha de nacimiento con `0000-00-00`-, y el plan de
+# limpieza dejaba de saber que textos decidio el perfil. Es la regla de los
+# parametros que se ejecutan (`.marcadores_ausencia_ejecutables()`): se
+# restituye lo que es vocabulario y lo demas queda como lo dejo el barrido, que
+# el plan lee como una lista que no se puede usar. `original` es el objeto antes
+# del barrido; con un perfil, de su `meta` sale lo declarado.
+.CAMPOS_MARCADORES_CONTADOS <- c("marcadores_contados", "centinelas_fecha_contados")
+
+.restituir_marcadores_contados <- function(salida, original) {
+  tabla_de <- function(x) {
+    if (inherits(x, "data.frame")) return(x)
+    if (is.list(x) && inherits(x[["hallazgos"]], "data.frame")) {
+      return(x[["hallazgos"]])
+    }
+    NULL
+  }
+  barrida <- tabla_de(salida)
+  previa <- tabla_de(original)
+  if (is.null(barrida) || is.null(previa) || !nrow(barrida) ||
+      nrow(barrida) != nrow(previa) ||
+      !all(c("tipo_hallazgo", "trazabilidad") %in% names(barrida)) ||
+      !"trazabilidad" %in% names(previa) ||
+      !is.list(barrida$trazabilidad) || !is.list(previa$trazabilidad)) {
+    return(salida)
+  }
+  declarados <- if (!inherits(original, "data.frame") && is.list(original) &&
+                    is.list(original[["meta"]])) {
+    as.character(unlist(original[["meta"]][["cadenas_ausencia"]],
+                        use.names = FALSE))
+  } else character()
+  vocabulario <- unique(c(.cadenas_na(), .minusculas_para_comparar(declarados)))
+  filas <- which(
+    as.character(barrida$tipo_hallazgo) == "faltantes_disfrazados"
+  )
+  cambio <- FALSE
+  for (i in filas) {
+    traza <- barrida$trazabilidad[[i]]
+    antes <- previa$trazabilidad[[i]]
+    if (!is.list(traza) || !is.list(antes)) next
+    for (campo in .CAMPOS_MARCADORES_CONTADOS) {
+      valor <- traza[[campo]]
+      previo <- antes[[campo]]
+      if (!is.character(valor) || !is.character(previo) ||
+          length(valor) != length(previo) || identical(valor, previo)) {
+        next
+      }
+      vocablo <- !is.na(previo) & if (identical(campo, "marcadores_contados")) {
+        .minusculas_para_comparar(previo) %in% vocabulario
+      } else {
+        .centinelas_fecha_texto(previo, minimo = 1L)
+      }
+      valor[vocablo] <- previo[vocablo]
+      traza[[campo]] <- valor
+      cambio <- TRUE
+    }
+    barrida$trazabilidad[[i]] <- traza
+  }
+  if (!cambio) return(salida)
+  if (inherits(salida, "data.frame")) return(barrida)
+  salida[["hallazgos"]] <- barrida
+  salida
 }
 
 # Lo mismo sobre un objeto que lleva la tabla de hallazgos adentro -un perfil-

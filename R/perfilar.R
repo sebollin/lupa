@@ -3331,6 +3331,15 @@
 #'   evidencia del hallazgo, entera o por valor: donde el perfil no muestra la
 #'   evidencia, tampoco dice qué valor contó. Un perfil guardado por una
 #'   versión anterior no trae el campo.
+#'   La traza conserva también `marcadores_contados` y
+#'   `centinelas_fecha_contados`: los textos que el perfil contó en
+#'   `n_faltantes_disfrazados_textuales`, sin repetir. Los del catálogo o
+#'   declarados en `cadenas_ausencia` van plegados —en minúsculas y sin
+#'   espacios al borde, como los compara el catálogo— y las fechas centinela,
+#'   tal como se escribieron y sin espacios al borde. Son los textos que
+#'   [planificar_limpieza()] convierte. Son vocabulario y no el dato de nadie:
+#'   la protección de datos personales no los tapa aunque tape la evidencia.
+#'   Un perfil guardado por una versión anterior no los trae.
 #'   Cuando se emite un hallazgo `patron_raro`, su evidencia incluye la
 #'   proporcion del patron dominante y cuantas filas pertenecen a patrones no
 #'   dominantes que superan `umbral_patron_raro` y por eso quedan excluidos.

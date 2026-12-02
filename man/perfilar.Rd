@@ -1459,6 +1459,15 @@ sólo marcas textuales, y \code{NA} si la protección de datos personales tapó 
 evidencia del hallazgo, entera o por valor: donde el perfil no muestra la
 evidencia, tampoco dice qué valor contó. Un perfil guardado por una
 versión anterior no trae el campo.
+La traza conserva también \code{marcadores_contados} y
+\code{centinelas_fecha_contados}: los textos que el perfil contó en
+\code{n_faltantes_disfrazados_textuales}, sin repetir. Los del catálogo o
+declarados en \code{cadenas_ausencia} van plegados —en minúsculas y sin
+espacios al borde, como los compara el catálogo— y las fechas centinela,
+tal como se escribieron y sin espacios al borde. Son los textos que
+\code{\link[=planificar_limpieza]{planificar_limpieza()}} convierte. Son vocabulario y no el dato de nadie:
+la protección de datos personales no los tapa aunque tape la evidencia.
+Un perfil guardado por una versión anterior no los trae.
 Cuando se emite un hallazgo \code{patron_raro}, su evidencia incluye la
 proporcion del patron dominante y cuantas filas pertenecen a patrones no
 dominantes que superan \code{umbral_patron_raro} y por eso quedan excluidos.

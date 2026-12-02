@@ -3861,6 +3861,9 @@
     disfrazados$mascara_textual <- disfrazados$mascara_textual & aplicable
     disfrazados$n_textuales <- sum(disfrazados$mascara_textual)
   }
+  if (!is.null(disfrazados$mascara_fecha)) {
+    disfrazados$mascara_fecha <- disfrazados$mascara_fecha & aplicable
+  }
   if (!is.null(disfrazados$mascara_numerica)) {
     disfrazados$mascara_numerica <- disfrazados$mascara_numerica & aplicable
     disfrazados$n_numericos <- sum(disfrazados$mascara_numerica)
@@ -3889,6 +3892,40 @@
     }
   }
   disfrazados$sentinelas_contados <- contados
+  disfrazados
+}
+
+# Los marcadores textuales que el detector CONTO, despues de recortar al
+# universo aplicable: los de las celdas de `mascara_textual`, que es la mascara
+# de `n_faltantes_disfrazados_textuales`. Cada uno en la forma con que lo
+# reconocio su regla: los del catalogo -o declarados- plegados, como los
+# compara el catalogo, y las fechas centinela con el texto exacto recortado,
+# porque esa regla distingue `0000-00-00T00:00:00Z` de su escritura en
+# minusculas, que no es una fecha centinela. Es lo que el hallazgo publica en
+# su traza y lo que convierte el plan de limpieza: el plan los volvia a buscar
+# en los datos que recibia, sin el universo aplicable ni la compuerta de tipo,
+# y convertia otra cosa que la que el perfil habia contado. La mascara de las
+# fechas se descarta aca: es del largo de la columna.
+.con_marcadores_contados <- function(disfrazados, x) {
+  textual <- disfrazados$mascara_textual
+  fecha <- disfrazados$mascara_fecha
+  disfrazados$mascara_fecha <- NULL
+  marcadores <- character()
+  fechas <- character()
+  if (length(textual) == length(x) && any(textual) &&
+      (is.character(x) || is.factor(x))) {
+    celdas <- which(textual)
+    textos <- .texto_analizable(x[celdas])$valores
+    de_fecha <- if (length(fecha) == length(textual)) {
+      fecha[celdas]
+    } else {
+      rep(FALSE, length(celdas))
+    }
+    marcadores <- unique(.minusculas_para_comparar(textos[!de_fecha]))
+    fechas <- unique(trimws(textos[de_fecha]))
+  }
+  disfrazados$marcadores_contados <- marcadores
+  disfrazados$centinelas_fecha_contados <- fechas
   disfrazados
 }
 
@@ -3992,6 +4029,10 @@
   # Los centinelas que la traza publica salen de la mascara ya decidida, la
   # misma que cuenta: tambien dentro de `perfilar_por()`.
   faltantes_disfrazados <- .con_sentinelas_contados(faltantes_disfrazados)
+  # Y los marcadores textuales, de la misma mascara.
+  faltantes_disfrazados <- .con_marcadores_contados(
+    faltantes_disfrazados, x_analisis
+  )
   declarados <- .sentinelas_numericos_declarados(sentinelas_numericos)
   # Sin centinelas declarados no hay ninguna celda que coincida con uno: el
   # conteo es cero sin volver a leer la columna. La segunda deteccion repetia

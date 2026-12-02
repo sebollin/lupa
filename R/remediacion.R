@@ -1757,6 +1757,47 @@
   .normalizar_sentinelas_numericos(contados)
 }
 
+# Los marcadores textuales que el perfil decidio en la columna, como los publica
+# la traza del hallazgo: los del catalogo -o declarados- plegados, que es como
+# los compara el detector, y las fechas centinela con el texto exacto, porque
+# el detector las reconoce por su forma (`T` y `Z` solo en mayuscula). El plan
+# los volvia a buscar en los datos que recibia, sin el universo aplicable, sin
+# la compuerta de tipo y sobre otros datos si se los daban: convertia lo que el
+# perfil no habia decidido y dejaba sin convertir lo que si. `NULL` si la traza
+# no los trae -un perfil guardado por una version anterior- o no se pueden usar
+# enteros: un valor ausente o tapado adentro, o ninguno donde el perfil conto
+# marcas. Nunca una lista parcial.
+.marcadores_decididos_de_traza <- function(hallazgo, n_textuales) {
+  traza <- tryCatch(hallazgo$trazabilidad[[1L]], error = function(e) NULL)
+  if (!is.list(traza) ||
+      !all(.CAMPOS_MARCADORES_CONTADOS %in% names(traza))) {
+    return(NULL)
+  }
+  marcadores <- traza[["marcadores_contados"]]
+  fechas <- traza[["centinelas_fecha_contados"]]
+  if (!is.character(marcadores) || !is.character(fechas) ||
+      anyNA(marcadores) || anyNA(fechas)) {
+    return(NULL)
+  }
+  todos <- c(marcadores, fechas)
+  tapado <- vapply(.MARCAS_EVIDENCIA_TAPADA, function(marca) {
+    any(grepl(marca, todos, fixed = TRUE, useBytes = TRUE))
+  }, logical(1L))
+  if (any(tapado) || (!length(todos) && isTRUE(n_textuales > 0L))) {
+    return(NULL)
+  }
+  list(marcadores = marcadores, fechas = fechas)
+}
+
+# Los parametros de `convertir_ausencias_textuales`. `fechas_centinela` se
+# agrega solo cuando el perfil decidio alguna: la accion de una columna sin
+# fechas centinela queda como era.
+.parametros_ausencias_textuales <- function(valores, declarados, fechas) {
+  parametros <- list(valores = valores, cadenas_ausencia = declarados)
+  if (length(fechas)) parametros$fechas_centinela <- fechas
+  parametros
+}
+
 # Lo que `aplicar()` necesita para acotar la lista de centinelas cuando el plan
 # no sabe cuales conto el perfil: el contexto con que el detector decide, tal
 # como el perfil ya lo publica en la fila de la columna -el tipo inferido, la
@@ -2437,15 +2478,26 @@
 #' eliminar las filas cuyo ausente todavía estaba disfrazado.
 #'
 #' `convertir_ausencias_textuales` convierte exactamente los textos de
-#' `parametros$valores`, comparados sin mayúsculas ni espacios al borde. El
-#' plan arma la lista con los marcadores que el perfil detectó y los que se
-#' declararon en `cadenas_ausencia`; editarla es una decisión del usuario:
-#' quitar un texto lo conserva y agregar uno lo convierte, como si se hubiera
-#' declarado. Con protección, la lista y la declaración guardan su valor
-#' también sobre una columna protegida: un marcador del catálogo —`sin dato`—
-#' o uno declarado —`SIN REGISTRO`— no es el dato de nadie, y la declaración ya
-#' se publica en `meta$cadenas_ausencia`. Tapados, saldrían `[valor protegido]`
-#' y `aplicar()` registraría `fallida` la acción recomendada.
+#' `parametros$valores`, comparados sin mayúsculas ni espacios al borde, y las
+#' fechas centinela de `parametros$fechas_centinela` —`0000-00-00`,
+#' `00000000`—, comparadas tal como se escribieron, sin espacios al borde:
+#' [perfilar()] las reconoce por su forma exacta, y `0000-00-00t00:00:00z` no
+#' es la marca `0000-00-00T00:00:00Z`. El plan arma las dos listas con lo que
+#' el perfil decidió, que lee de la traza del hallazgo (`marcadores_contados`
+#' y `centinelas_fecha_contados`), y con lo que se declaró en
+#' `cadenas_ausencia`; no las vuelve a buscar en `datos`. Así convierte lo que
+#' el perfil contó, dentro del universo de `aplicabilidad` que usó, aunque el
+#' plan reciba otros datos o ninguno. Un perfil guardado por una versión
+#' anterior no trae esas listas: la acción se arma con los datos o con la
+#' evidencia, la justificación lo dice y queda para activar a mano. Editar las
+#' listas es una decisión del usuario: quitar un texto lo conserva y agregar
+#' uno lo convierte, como si se hubiera declarado. Con protección, las listas y
+#' la declaración guardan su valor también sobre una columna protegida: un
+#' marcador del catálogo —`sin dato`—, uno declarado —`SIN REGISTRO`— o una
+#' fecha hecha sólo de ceros o de nueves no es el dato de nadie, y la
+#' declaración ya se publica en `meta$cadenas_ausencia`. Tapados, saldrían
+#' `[valor protegido]` y `aplicar()` registraría `fallida` la acción
+#' recomendada.
 #'
 #' `convertir_sentinelas_numericos` convierte los números de
 #' `parametros$valores`. El plan arma la lista con los centinelas que el perfil
@@ -2695,14 +2747,33 @@ planificar_limpieza <- function(perfil, datos = NULL,
         # La declaracion de ESTA columna: con la forma por columna, la de al
         # lado no es de esta accion.
         declarados <- .ausencias_de_columna(perfil$meta, columna)$cadenas
-        leidos <- .marcadores_de_ausencia(
-          if (!is.null(datos) && columna %in% names(datos)) datos[[columna]] else NULL,
-          hallazgo$evidencia[[1L]], n_textuales, declarados
-        )
+        # Lo que el perfil DECIDIO, leido de la traza: el plan convierte esos
+        # textos y no los vuelve a buscar en `datos`. Una regla escrita dos
+        # veces se separa: el plan leia el catalogo sobre la columna entera,
+        # sin el universo aplicable ni las fechas centinela, y sobre los datos
+        # que recibiera, aunque no fueran los del perfil.
+        decididos <- .marcadores_decididos_de_traza(hallazgo, n_textuales)
+        if (is.null(decididos)) {
+          # El perfil no lo publica -lo guardo una version anterior- o la
+          # lista no se puede usar entera. Se arma como antes, con los datos o
+          # la evidencia, y no se recomienda: puede no ser lo que se conto.
+          leidos <- .marcadores_de_ausencia(
+            if (!is.null(datos) && columna %in% names(datos)) datos[[columna]] else NULL,
+            hallazgo$evidencia[[1L]], n_textuales, declarados
+          )
+          leidos$fechas <- character()
+        } else {
+          leidos <- list(marcadores = decididos$marcadores,
+                         fechas = decididos$fechas, completa = TRUE)
+        }
+        sin_decision <- is.null(decididos)
+        # Las fechas centinela no entran: el perfil las reconoce por una forma
+        # hecha solo de ceros o de nueves, que no es el valor de nadie.
         ambiguos <- .marcadores_ambiguos(leidos$marcadores, declarados)
         # Sin los datos y con la evidencia recortada, no se puede saber si hay
         # un marcador ambiguo fuera de la vista: se pide confirmar.
-        confirmar <- length(ambiguos) > 0L || !isTRUE(leidos$completa)
+        confirmar <- length(ambiguos) > 0L || !isTRUE(leidos$completa) ||
+          sin_decision
         if (confirmar) {
           justificacion <- if (length(ambiguos)) {
             paste0(
@@ -2712,12 +2783,25 @@ planificar_limpieza <- function(perfil, datos = NULL,
               "es reversible y el paquete no puede decidirlo, as\u00ed que la ",
               "acci\u00f3n queda para activar a mano."
             )
-          } else {
+          } else if (!isTRUE(leidos$completa)) {
             paste0(
               "La evidencia muestra s\u00f3lo los marcadores m\u00e1s frecuentes y ",
               "no se recibieron los datos para ver el resto: puede haber uno que ",
               "sea un valor leg\u00edtimo de la columna. El cambio no es ",
               "reversible, as\u00ed que la acci\u00f3n queda para activar a mano."
+            )
+          } else {
+            paste0(
+              "La lista `valores` se arm\u00f3 con lo que se ve en los datos o en ",
+              "la evidencia y puede no ser la que cont\u00f3 el perfil. El cambio ",
+              "no es reversible, as\u00ed que la acci\u00f3n queda para activar a mano."
+            )
+          }
+          if (sin_decision) {
+            justificacion <- paste0(
+              justificacion, " El perfil no dice qu\u00e9 textos decidi\u00f3 como ",
+              "ausencia en esta columna; uno hecho con esta versi\u00f3n del ",
+              "paquete lo publica en la traza del hallazgo."
             )
           }
         }
@@ -2737,10 +2821,13 @@ planificar_limpieza <- function(perfil, datos = NULL,
           # convertia marcadores que nunca aparecieron -un `NULL` que puede ser
           # un apellido- sin pasar por la guarda de ambiguedad, que corre al
           # planificar. Lo declarado se suma porque el usuario lo afirmo.
-          parametros = list(
-            valores = unique(c(leidos$marcadores,
-                               .minusculas_para_comparar(declarados))),
-            cadenas_ausencia = declarados
+          #
+          # Las fechas centinela van aparte, con el texto exacto: comparadas
+          # sin mayusculas, `0000-00-00T00:00:00Z` arrastraba su escritura en
+          # minusculas, que el perfil no cuenta.
+          parametros = .parametros_ausencias_textuales(
+            unique(c(leidos$marcadores, .minusculas_para_comparar(declarados))),
+            declarados, leidos$fechas
           ), orden = 100L
         ))
       }
@@ -4091,7 +4178,13 @@ rbind.plan_limpieza <- function(..., deparse.level = 1) {
   # junto a cuatro celdas cambiadas. Medido. El plan siempre
   # arma la lista con lo observado, asi que vacia o ausente es lo mismo: nada
   # autorizado.
-  if (!length(parametros$valores)) {
+  #
+  # Las fechas centinela de `fechas_centinela` se comparan con el texto exacto,
+  # sin los espacios del borde, como las cuenta el perfil: `0000-00-00T00:00:00Z`
+  # es una marca y su escritura en minusculas no lo es.
+  fechas <- as.character(parametros$fechas_centinela)
+  fechas <- fechas[!is.na(fechas)]
+  if (!length(parametros$valores) && !length(fechas)) {
     .detener(
       "La lista `valores` de la acci\u00f3n est\u00e1 vac\u00eda: no hay ",
       "marcadores autorizados para convertir. Para conservarlos todos, ",
@@ -4099,16 +4192,23 @@ rbind.plan_limpieza <- function(..., deparse.level = 1) {
     )
   }
   transformar <- function(v) {
-    deteccion <- .detectar_faltantes_disfrazados(
-      v, detectar_sentinelas_numericos = FALSE,
-      cadenas_ausencia = unique(c(
-        as.character(parametros$cadenas_ausencia),
-        as.character(parametros$valores)
-      ))
-    )
-    normalizados <- .minusculas_para_comparar(.texto_analizable(v)$valores)
-    mascara <- deteccion$mascara_textual & !is.na(normalizados) &
-      normalizados %in% .minusculas_para_comparar(parametros$valores)
+    textos <- .texto_analizable(v)$valores
+    mascara <- rep(FALSE, length(textos))
+    if (length(parametros$valores)) {
+      deteccion <- .detectar_faltantes_disfrazados(
+        v, detectar_sentinelas_numericos = FALSE,
+        cadenas_ausencia = unique(c(
+          as.character(parametros$cadenas_ausencia),
+          as.character(parametros$valores)
+        ))
+      )
+      normalizados <- .minusculas_para_comparar(textos)
+      mascara <- deteccion$mascara_textual & !is.na(normalizados) &
+        normalizados %in% .minusculas_para_comparar(parametros$valores)
+    }
+    if (length(fechas)) {
+      mascara <- mascara | (!is.na(textos) & trimws(textos) %in% fechas)
+    }
     salida <- as.character(v)
     salida[mascara] <- NA_character_
     salida
