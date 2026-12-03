@@ -114,6 +114,15 @@
   `SHOW CREATE TABLE`; los nombres de tabla con comilla invertida o con un punto
   se leen enteros; y cuando `max_consultas` corta esa pregunta, se declara el
   presupuesto agotado en lugar de leer la tabla como permanente.
+- La tabla que se pide se identifica una sola vez —base, esquema y nombre, con
+  `DBI::Id(catalog = ...)` o un nombre con un punto literal— y esa misma
+  identificación sirve para las columnas, las garantías, las estadísticas, la
+  lectura por bloques, los contadores de estabilidad y `medir_dbi()`. Antes un
+  `Id` con otra base o un nombre con un punto podían mezclar las columnas de una
+  tabla con la clave y los distintos de otra. En MariaDB, si la versión lista
+  las temporales en el catálogo, se averigua una vez por conexión y las tablas
+  permanentes y las vistas no pagan una consulta de más. Un `DECIMAL ...
+  UNSIGNED` conserva su precisión y su escala.
 
 - `perfilar_dbi()` y `medir_dbi()` comparan los faltantes disfrazados y los
   blancos de columnas `NOT NULL` con la misma regla binaria que `perfilar()`.

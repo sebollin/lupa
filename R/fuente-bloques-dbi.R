@@ -99,13 +99,24 @@
 
 .collation_fuente_bloques_dbi <- function(conexion, tabla, campos, motor,
                                           prototipo = NULL, tipos = NULL,
-                                          presupuesto = NULL) {
+                                          presupuesto = NULL,
+                                          temporal = NULL) {
   textual <- .tipos_textuales_fuente_dbi(campos, prototipo, tipos)
   nombres <- stats::setNames(rep("no_aplica", length(campos)), campos)
   determinismo <- stats::setNames(rep(TRUE, length(campos)), campos)
   demostrada <- stats::setNames(rep(TRUE, length(campos)), campos)
   fuente <- stats::setNames(rep("tipo_no_textual", length(campos)), campos)
   if (!any(textual)) {
+    return(list(
+      collation = nombres, determinista = determinismo,
+      demostrada = demostrada, fuente = fuente
+    ))
+  }
+
+  if (isTRUE(temporal)) {
+    demostrada[textual] <- FALSE
+    determinismo[textual] <- FALSE
+    fuente[textual] <- "tabla_temporal_sin_catalogo"
     return(list(
       collation = nombres, determinista = determinismo,
       demostrada = demostrada, fuente = fuente
@@ -180,9 +191,12 @@
     piezas <- tryCatch(.piezas_tabla_cardinalidad_dbi(tabla),
                        error = function(e) list(esquema = NA_character_,
                                                 tabla = ""))
-    filtro_esquema <- if (!is.na(piezas$esquema) && nzchar(piezas$esquema)) {
+    base <- if (!is.na(piezas$esquema) && nzchar(piezas$esquema)) {
+      piezas$esquema
+    } else piezas$catalogo
+    filtro_esquema <- if (!is.na(base) && nzchar(base)) {
       paste0("table_schema = ",
-             as.character(DBI::dbQuoteString(conexion, piezas$esquema)))
+             as.character(DBI::dbQuoteString(conexion, base)))
     } else "table_schema = DATABASE()"
     sql <- paste0(
       "SELECT column_name, collation_name FROM information_schema.columns ",
@@ -312,7 +326,7 @@
                                orden_muestra = NULL, orden_sql = NULL,
                                clave = NULL,
                                presupuesto = NULL, bloque_filas = 10000L,
-                               snapshot_id = NULL) {
+                               snapshot_id = NULL, temporal = NULL) {
   bloque_filas <- .validar_bloque_filas_dbi(bloque_filas)
   capacidad <- .capacidad_fuente_bloques_dbi(conexion)
   if (is.null(tabla_sql)) {
@@ -373,12 +387,19 @@
     ), class = "fuente_bloques_dbi"))
   }
 
+  if (is.null(clave) && isTRUE(temporal)) {
+    clave <- list(columnas = character(), garantia = "desconocida")
+  }
   if (is.null(clave) && exists(".clave_primaria_dbi", mode = "function")) {
     piezas <- tryCatch(.piezas_tabla_cardinalidad_dbi(tabla),
                        error = function(e) list(esquema = NA_character_,
+                                                catalogo = NA_character_,
                                                 tabla = .nombre_tabla_catalogo_dbi(tabla)))
+    base <- if (!is.na(piezas$esquema) && nzchar(piezas$esquema)) {
+      piezas$esquema
+    } else piezas$catalogo
     clave <- tryCatch(
-      .clave_primaria_dbi(conexion, piezas$tabla, piezas$esquema,
+      .clave_primaria_dbi(conexion, piezas$tabla, base,
                           presupuesto = presupuesto),
       error = function(e) NULL
     )
@@ -398,7 +419,7 @@
     pk <- if (all(!is.na(posiciones_pk))) campos[posiciones_pk] else character()
   }
   colaciones <- .collation_fuente_bloques_dbi(
-    conexion, tabla, campos, motor, prototipo, tipos, presupuesto
+    conexion, tabla, campos, motor, prototipo, tipos, presupuesto, temporal
   )
   textual_pk <- length(pk) > 0L && any(.tipos_textuales_fuente_dbi(
     pk, if (is.null(prototipo)) NULL else prototipo[posiciones_pk],

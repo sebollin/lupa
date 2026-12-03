@@ -631,6 +631,49 @@
   )
 }
 
+# MariaDB 11.2 y posteriores exponen las temporales de la sesion en
+# `information_schema.tables`. La version se obtiene de las senas ya leidas al
+# abrir la corrida y se guarda en ella: no se consulta una capacidad por tabla.
+.temporales_catalogo_mariadb_dbi <- function(conexion) {
+  corrida <- .corrida_dbi(conexion)
+  if (!is.null(corrida) && !is.null(corrida$temporales_catalogo_mariadb)) {
+    return(isTRUE(corrida$temporales_catalogo_mariadb))
+  }
+  info <- .info_senas_conexion_dbi(conexion)
+  valores <- character()
+  if (is.list(info) && length(info)) {
+    nombres <- .minusculas_ascii(gsub("[^A-Za-z0-9]", "", names(info)))
+    interes <- grepl("version", nombres, fixed = TRUE, useBytes = TRUE)
+    valores <- unlist(info[interes], use.names = FALSE)
+  }
+  valores <- as.character(valores)
+  valores <- valores[!is.na(valores) & nzchar(valores)]
+  if (!length(valores)) {
+    valores <- .senas_conexion_dbi(conexion)
+  }
+  senas <- .senas_conexion_dbi(conexion)
+  if (grepl("mariadb", tolower(senas), fixed = TRUE, useBytes = TRUE)) {
+    propios_mariadb <- valores[
+      grepl("mariadb", tolower(valores), fixed = TRUE, useBytes = TRUE)
+    ]
+    if (length(propios_mariadb)) valores <- propios_mariadb
+  }
+  version <- if (length(valores)) {
+    coincidencias <- regmatches(
+      valores,
+      regexpr("[0-9]+\\.[0-9]+", valores, perl = TRUE)
+    )
+    coincidencias[nzchar(coincidencias)]
+  } else character()
+  numeros <- if (length(version)) {
+    suppressWarnings(as.numeric(strsplit(version[[1L]], ".", fixed = TRUE)[[1L]]))
+  } else numeric()
+  disponible <- length(numeros) == 2L && !anyNA(numeros) &&
+    (numeros[[1L]] > 11 || (numeros[[1L]] == 11 && numeros[[2L]] >= 2))
+  if (!is.null(corrida)) corrida$temporales_catalogo_mariadb <- disponible
+  disponible
+}
+
 # MySQL y MariaDB entregan en `dbColumnInfo()` la clase de R para varias
 # columnas distintas. El catalogo information_schema conserva el tipo que
 # declaro el motor y por eso gobierna la proyeccion de binarios.
@@ -654,6 +697,8 @@
   esquema <- if (is.na(esquema_nombre)) "DATABASE()" else
     citar_texto(esquema_nombre)
   if (is.na(tabla_literal) || is.na(esquema)) return(NULL)
+  es_mariadb <- grepl("mariadb", .senas_conexion_dbi(conexion),
+                      fixed = TRUE, useBytes = TRUE)
   temporal <- paste0(
     "CASE WHEN LOCATE('mariadb', LOWER(VERSION())) > 0 THEN ",
     "CASE WHEN EXISTS (SELECT 1 FROM information_schema.tables lupa_tt ",
@@ -666,9 +711,10 @@
     # tiene tipo: con RMySQL cada uno suelta un aviso del controlador al traer.
     "SELECT ", temporal,
     "CAST(ORDINAL_POSITION AS SIGNED) AS posicion, COLUMN_NAME AS columna, ",
-    "1 AS legible, CASE WHEN LOWER(COLUMN_TYPE) LIKE '% unsigned' THEN ",
-    "CONCAT(LOWER(DATA_TYPE), ' unsigned') WHEN LOWER(DATA_TYPE) IN ",
-    "('decimal', 'numeric') THEN LOWER(COLUMN_TYPE) ELSE LOWER(DATA_TYPE) END ",
+    "1 AS legible, CASE WHEN LOWER(DATA_TYPE) IN ",
+    "('decimal', 'numeric') THEN LOWER(COLUMN_TYPE) WHEN ",
+    "LOWER(COLUMN_TYPE) LIKE '% unsigned' THEN CONCAT(LOWER(DATA_TYPE), ",
+    "' unsigned') ELSE LOWER(DATA_TYPE) END ",
     "AS tipo_motor, ",
     "CAST(NULL AS CHAR) AS tipo_objeto, ",
     "CAST(CASE WHEN UPPER(IS_NULLABLE) = 'NO' THEN 1 ELSE 0 END AS SIGNED) AS not_null ",
@@ -684,11 +730,11 @@
   })
   if (is.data.frame(traer)) names(traer) <- .minusculas_ascii(names(traer))
   if (is.data.frame(traer) && "lupa_temporal" %in% names(traer)) {
-    # Una respuesta `no` solo es concluyente si la version del servidor expone
-    # las temporales en este catalogo. La marca puede estar presente aun en
-    # versiones que siempre devuelven `no`, por eso la funcion de respaldo se
-    # ejecuta cuando esta metadata se obtuvo de information_schema.
-    attr(traer, "lupa_temporal_no_concluyente") <- TRUE
+    # En MariaDB viejo la vista puede contestar `no` aun cuando una temporal
+    # tapa a la permanente. En MariaDB nuevo la marca es concluyente; MySQL no
+    # trae esta columna y siempre resuelve por `SHOW CREATE TABLE`.
+    attr(traer, "lupa_temporal_no_concluyente") <- isTRUE(es_mariadb) &&
+      !isTRUE(.temporales_catalogo_mariadb_dbi(conexion))
   }
   if (is.data.frame(traer) && nrow(traer) &&
       (es_temporal <- .detectar_temporal_mysql_dbi(
@@ -718,9 +764,10 @@
         posicion = seq_len(nrow(mostradas)),
         columna = as.character(mostradas$Field), legible = 1L,
         tipo_motor = ifelse(
-          grepl(" unsigned", tipo, fixed = TRUE, useBytes = TRUE),
-          paste(base, "unsigned"),
-          ifelse(base %in% c("decimal", "numeric"), tipo, base)
+          base %in% c("decimal", "numeric"), tipo,
+          ifelse(grepl("zerofill\\s*$", tipo, perl = TRUE), base,
+                 ifelse(grepl("\\sunsigned\\s*$", tipo, perl = TRUE),
+                        paste(base, "unsigned"), base))
         ),
         tipo_objeto = NA_character_,
         not_null = if ("Null" %in% names(mostradas)) {
@@ -13896,6 +13943,7 @@
   if (isTRUE(.es_id_dbi(tabla))) {
     piezas <- .partes_id_dbi(tabla)
     return(list(
+      catalogo = if ("catalogo" %in% names(piezas)) piezas[["catalogo"]] else NA_character_,
       esquema = if ("esquema" %in% names(piezas)) piezas[["esquema"]] else NA_character_,
       tabla = unname(piezas[["tabla"]])
     ))
@@ -13907,11 +13955,26 @@
       USE.NAMES = FALSE
     )
     if (length(partes) == 2L) {
-      return(list(esquema = partes[[1L]], tabla = partes[[2L]]))
+      return(list(catalogo = NA_character_, esquema = partes[[1L]], tabla = partes[[2L]]))
     }
-    return(list(esquema = NA_character_, tabla = partes[[1L]]))
+    return(list(catalogo = NA_character_, esquema = NA_character_, tabla = partes[[1L]]))
   }
-  list(esquema = NA_character_, tabla = NA_character_)
+  list(catalogo = NA_character_, esquema = NA_character_, tabla = NA_character_)
+}
+
+.normalizar_identificacion_tabla_dbi <- function(tabla, existe) {
+  if (!is.character(tabla) || length(tabla) != 1L || is.na(tabla) ||
+      !grepl(".", tabla, fixed = TRUE, useBytes = TRUE)) return(tabla)
+  if (isTRUE(existe)) return(DBI::Id(table = tabla))
+  cortado <- tryCatch(.partir_identificador(tabla), error = function(e) NULL)
+  partes <- if (!is.null(cortado) && !isTRUE(cortado$abierto)) {
+    vapply(cortado$partes, .quitar_comillas_identificador, character(1L),
+           USE.NAMES = FALSE)
+  } else character()
+  if (length(partes) == 2L && all(nzchar(partes))) {
+    return(DBI::Id(schema = partes[[1L]], table = partes[[2L]]))
+  }
+  tabla
 }
 
 .resolver_fuentes_cardinalidad_dbi <- function(conexion, tabla, columnas,
@@ -13935,7 +13998,8 @@
   leido <- .catalogo_garantias_dbi(
     conexion, piezas$tabla, piezas$esquema, campos = columnas,
     not_null_columnas = not_null_columnas, tipo_objeto = tipo_objeto,
-    presupuesto = presupuesto, temporal = es_temporal
+    presupuesto = presupuesto, temporal = es_temporal,
+    catalogo = piezas$catalogo
   )
   catalogo <- leido$clave
   catalogo_garantias <- leido$catalogo
@@ -24571,7 +24635,8 @@ plan_perfilado_dbi <- function(conexion, tabla,
         orden_sql = preparacion$orden_sql,
         clave = preparacion$catalogo_cardinalidad,
         presupuesto = preparacion$presupuesto,
-        bloque_filas = bloque_filas
+        bloque_filas = bloque_filas,
+        temporal = preparacion$lista_campos$es_temporal
       )
     } else {
       list(disponible = FALSE,
@@ -28887,19 +28952,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
       "No se pudo comprobar `tabla`: ", .mensaje_motor(existe)
     ))
   }
-  if (is.character(tabla) && length(tabla) == 1L && !is.na(tabla) &&
-      grepl(".", tabla, fixed = TRUE, useBytes = TRUE)) {
-    if (!isTRUE(existe)) {
-      cortado <- tryCatch(.partir_identificador(tabla), error = function(e) NULL)
-      partes <- if (!is.null(cortado) && !isTRUE(cortado$abierto)) {
-        vapply(cortado$partes, .quitar_comillas_identificador, character(1L),
-               USE.NAMES = FALSE)
-      } else character()
-      if (length(partes) == 2L && all(nzchar(partes))) {
-        tabla <- DBI::Id(schema = partes[[1L]], table = partes[[2L]])
-      }
-    }
-  }
+  tabla <- .normalizar_identificacion_tabla_dbi(tabla, existe)
   tabla_sql <- .citar_identificador_dbi(
     conexion, tabla, que = "La tabla no se puede leer: su nombre"
   )

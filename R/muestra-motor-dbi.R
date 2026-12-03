@@ -48,7 +48,9 @@
   }
   piezas <- .piezas_tabla_cardinalidad_dbi(tabla)
   if (!is.na(piezas$tabla) && nzchar(piezas$tabla)) {
-    return(.identificadores_tabla(piezas$esquema, piezas$tabla)[[1L]])
+    return(.identificadores_tabla(
+      piezas$esquema, piezas$tabla, catalogo = piezas$catalogo
+    )[[1L]])
   }
   .texto_tabla_dbi(tabla)
 }
@@ -712,19 +714,13 @@
 }
 
 .esquema_y_tabla_mysql_estabilidad_dbi <- function(conexion, tabla, tabla_sql) {
-  esquema_nombre <- NA_character_
-  tabla_nombre <- NA_character_
-  if (isTRUE(.es_id_dbi(tabla))) {
-    piezas <- .partes_id_dbi(tabla)
-    if ("esquema" %in% names(piezas)) esquema_nombre <- unname(piezas[["esquema"]])
-    if ("tabla" %in% names(piezas)) tabla_nombre <- unname(piezas[["tabla"]])
-  }
-  if (is.na(tabla_nombre) || !nzchar(tabla_nombre)) {
-    texto <- gsub("`", "", as.character(tabla_sql), fixed = TRUE, useBytes = TRUE)
-    partes <- strsplit(texto, ".", fixed = TRUE, useBytes = TRUE)[[1L]]
-    tabla_nombre <- partes[[length(partes)]]
-    if (length(partes) > 1L) esquema_nombre <- partes[[length(partes) - 1L]]
-  }
+  piezas <- tryCatch(.piezas_tabla_cardinalidad_dbi(tabla), error = function(e) NULL)
+  if (is.null(piezas)) return(NULL)
+  esquema_nombre <- if (!is.na(piezas$esquema) && nzchar(piezas$esquema)) {
+    piezas$esquema
+  } else piezas$catalogo
+  tabla_nombre <- piezas$tabla
+  if (is.na(tabla_nombre) || !nzchar(tabla_nombre)) return(NULL)
   citar <- function(x) {
     tryCatch(as.character(DBI::dbQuoteString(conexion, as.character(x))),
              error = function(e) NA_character_)

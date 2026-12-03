@@ -221,3 +221,71 @@ test_that("una rutina STDEV no tapa una falla ajena en MySQL", {
     presupuesto, preparacion = list(motor = "sqlserver")
   ))
 })
+
+test_that("la identificacion conserva catalogo y punto literal", {
+  skip_on_cran()
+  skip_if_not_installed("DBI")
+  literal <- lupa:::.normalizar_identificacion_tabla_dbi("a.b", TRUE)
+  expect_true(lupa:::.es_id_dbi(literal))
+  expect_identical(lupa:::.partes_id_dbi(literal)[["tabla"]], "a.b")
+  partes <- lupa:::.piezas_tabla_cardinalidad_dbi(
+    DBI::Id(catalog = "otra_base", table = "t")
+  )
+  expect_identical(partes$catalogo, "otra_base")
+  expect_true(is.na(partes$esquema))
+  expect_identical(partes$tabla, "t")
+})
+
+test_that("MariaDB conoce una vez si el catalogo lista temporales", {
+  skip_on_cran()
+  conexion <- structure(list(), class = "conexion_falsa")
+  expect_true(testthat::with_mocked_bindings(
+    lupa:::.temporales_catalogo_mariadb_dbi(conexion),
+    .info_senas_conexion_dbi = function(conexion) {
+      list(server_version = "11.8.2-MariaDB")
+    },
+    .senas_conexion_dbi = function(conexion) "mariadb 11.8.2",
+    .package = "lupa"
+  ))
+  expect_false(testthat::with_mocked_bindings(
+    lupa:::.temporales_catalogo_mariadb_dbi(conexion),
+    .info_senas_conexion_dbi = function(conexion) {
+      list(server_version = "11.1.2-MariaDB")
+    },
+    .senas_conexion_dbi = function(conexion) "mariadb 11.1.2",
+    .package = "lupa"
+  ))
+  expect_true(testthat::with_mocked_bindings(
+    lupa:::.temporales_catalogo_mariadb_dbi(conexion),
+    .info_senas_conexion_dbi = function(conexion) {
+      list(client_version = "8.0.46",
+           server_version = "11.8.8-MariaDB-ubu2404")
+    },
+    .senas_conexion_dbi = function(conexion) "mariadb 11.8.8",
+    .package = "lupa"
+  ))
+})
+
+test_that("SHOW COLUMNS conserva decimal unsigned y no confunde enum", {
+  skip_on_cran()
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("RSQLite")
+  conexion <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(conexion), add = TRUE)
+  respuesta <- testthat::with_mocked_bindings(
+    lupa:::.permisos_columnas_mysql_dbi(conexion, "tabla", NULL),
+    .traer_consulta_dbi = function(conexion, sql, ...) {
+      if (grepl("SHOW COLUMNS", sql, fixed = TRUE, useBytes = TRUE)) {
+        return(data.frame(
+          Field = c("monto", "estado"),
+          Type = c("decimal(65,30) unsigned", "enum('unsigned','ok')"),
+          Null = c("YES", "YES"), stringsAsFactors = FALSE
+        ))
+      }
+      data.frame()
+    },
+    .package = "lupa"
+  )
+  expect_identical(as.character(respuesta$tipo_motor),
+                   c("decimal(65,30) unsigned", "enum"))
+})

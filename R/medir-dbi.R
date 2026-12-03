@@ -389,6 +389,16 @@
       )
     }
   }
+  # La misma identificacion que usa la lectura: un punto dentro del nombre
+  # literal no se vuelve a partir en las rutas de catalogo y estabilidad.
+  for (e in entidades) {
+    ref <- mapa[[e]]
+    if (is.character(ref) && length(ref) == 1L && !is.na(ref) &&
+        grepl(".", ref, fixed = TRUE, useBytes = TRUE)) {
+      existe <- tryCatch(.existe_tabla_dbi(con, ref), error = function(e) FALSE)
+      mapa[[e]] <- .normalizar_identificacion_tabla_dbi(ref, existe)
+    }
+  }
   list(conexion = con, entidades = entidades, fisicas = mapa)
 }
 
@@ -1047,7 +1057,8 @@
       as.character(DBI::dbQuoteString(conexion, base_my))
     } else "DATABASE()"
     filtro_esq <- paste0("c.table_schema = ", base_sql)
-    con_pad_attr <- !isTRUE(sesion$es_mariadb)
+    es_mariadb <- isTRUE(sesion$es_mariadb)
+    con_pad_attr <- !es_mariadb
     # Una TEMPORARY tapa a la permanente del mismo nombre en la sesion, y
     # `information_schema.columns` describe a la permanente. MariaDB lista las
     # temporales de la sesion en `information_schema.tables`: si el nombre es de
@@ -1114,6 +1125,10 @@
       # catalogo ni identidad.
       tiene_marca_temporal <- "lupa_temporal" %in% names(info) &&
         any(!is.na(as.character(info$lupa_temporal)))
+      if (es_mariadb) {
+        attr(info, "lupa_temporal_no_concluyente") <-
+          !isTRUE(.temporales_catalogo_mariadb_dbi(conexion))
+      }
       es_temporal <- .detectar_temporal_mysql_dbi(
         conexion, q, consultar, catalogo = info
       )
@@ -4087,7 +4102,8 @@
     if (!con_sql) next
     spec <- tryCatch(
       .especificacion_contador_estabilidad_dbi(
-        conexion, esq$sql, esq$sql, tipos_motor = esq$tipos, campos = esq$campos
+        conexion, esq$referencia %||% esq$sql, esq$sql,
+        tipos_motor = esq$tipos, campos = esq$campos
       ),
       error = function(err) NULL
     )
@@ -5407,7 +5423,8 @@ medir_dbi <- function(modelo, conexion, tablas = NULL,
     if (is.null(esq)) return(NULL)
     tryCatch(
       .especificacion_contador_estabilidad_dbi(
-        con, esq$sql, esq$sql, tipos_motor = esq$tipos, campos = esq$campos
+        con, esq$referencia %||% esq$sql, esq$sql,
+        tipos_motor = esq$tipos, campos = esq$campos
       ),
       error = function(err) NULL
     )

@@ -2481,7 +2481,8 @@
                                     not_null_columnas = NULL,
                                     tipo_objeto = NA_character_,
                                     presupuesto = NULL,
-                                    temporal = NULL) {
+                                    temporal = NULL,
+                                    catalogo = NA_character_) {
   vacio_pk <- function(fuente, motivo, garantia = "desconocida", visible = NA) {
     list(
       columnas = character(), fuente = fuente, motivo = motivo,
@@ -2523,10 +2524,11 @@
   }
 
   if (motor %in% c("mysql", "mariadb")) {
+    base <- if (!is.na(esquema) && nzchar(esquema)) esquema else catalogo
     if (is.null(temporal) || length(temporal) != 1L || is.na(temporal)) {
       tabla_sql <- paste0(
-        if (!is.na(esquema)) paste0(
-          as.character(DBI::dbQuoteIdentifier(conexion, esquema)), "."
+        if (!is.na(base) && nzchar(base)) paste0(
+          as.character(DBI::dbQuoteIdentifier(conexion, base)), "."
         ) else "",
         as.character(DBI::dbQuoteIdentifier(conexion, tabla))
       )
@@ -2538,6 +2540,7 @@
         conexion, tabla_sql, consultar_temporal
       )
     }
+    if (!is.na(base) && nzchar(base)) esquema <- base
     if (isTRUE(temporal)) {
       return(fallo_completo(
         "La tabla visible es temporal; no se usan garantias del catalogo permanente."
