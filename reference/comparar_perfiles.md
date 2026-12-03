@@ -87,9 +87,11 @@ Los patrones se comparan sobre el resumen acotado que conserva cada
 perfil, no sobre los valores originales ni una distribución completa. Si
 las dos corridas usaron configuraciones de patrones diferentes, se
 informa un error de comparabilidad y esa parte de la comparación se
-omite. Dos perfiles que buscaron sus patrones en todas las filas de la
-tabla tienen la misma configuración aunque declaren otra `muestra`: con
-400 filas, el `1e5` de
+omite; si lo que cambió es `distinguir_mayusculas` o `expandir`, los
+hallazgos que salen de los patrones —el patrón raro y el texto truncado—
+tampoco se afirman (ver abajo lo que decide una política). Dos perfiles
+que buscaron sus patrones en todas las filas de la tabla tienen la misma
+configuración aunque declaren otra `muestra`: con 400 filas, el `1e5` de
 [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md) y
 el `Inf` que
 [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
@@ -117,11 +119,16 @@ también muestrea: cuando la tabla supera `muestra` o
 patrones, los formatos de fecha, el tipo inferido— lee sólo las filas
 elegidas, y el resto sigue leyendo la columna entera. Lo que una lectura
 no vio no es algo que se fue ni algo que llegó, y una muestra nunca
-prueba una ausencia. Con dos perfiles en memoria, un hallazgo que está
-en uno solo sale `resuelto` o `aparecido` sólo si la otra lectura cubrió
-las filas sobre las que se calcula su diagnóstico: si cubre su tabla, o
-si el diagnóstico se calcula sobre la columna entera —su tipo está entre
-los que se midieron así, o en el perfil que trae el hallazgo evaluó más
+prueba una ausencia. Lo que sigue vale entre dos perfiles en memoria y
+entre un objeto de
+[`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+y un perfil en memoria: el de la base entra con su perfil de muestra,
+que leyó `meta$muestra_efectiva` de las `filas_totales_fuente` de su
+tabla. Con dos perfiles en memoria, un hallazgo que está en uno solo
+sale `resuelto` o `aparecido` sólo si la otra lectura cubrió las filas
+sobre las que se calcula su diagnóstico: si cubre su tabla, o si el
+diagnóstico se calcula sobre la columna entera —su tipo está entre los
+que se midieron así, o en el perfil que trae el hallazgo evaluó más
 filas o valores que las filas de su muestra—. Si no, la fila sale
 `no_comparable` con sus dos valores, conserva de qué filas salió cada
 lado (`universo_anterior`, `universo_actual`) y la descripción dice qué
@@ -578,9 +585,75 @@ de las dependencias funcionales, los del vocabulario y
 fila de configuración, acota el trabajo y lo declara en
 `cobertura_diagnosticos`, o no cambia los hallazgos. Una vara que uno de
 los dos perfiles no registra —un perfil de una versión anterior— no se
-compara. La comparación no sabe de versiones: un perfil guardado por una
-versión que todavía no emitía un tipo de hallazgo no lo trae, y
-comparado con uno nuevo de los mismos datos ese hallazgo sale
+compara. Una política con fila propia decide qué hallazgos se emiten, y
+que su fila avise no alcanza: si la fila se publica, un hallazgo que esa
+política decide en una columna que alcanza y que está en un solo perfil,
+o cuya severidad o cuenta cambió, sale `no_comparable` con sus dos
+valores —`sospechoso` si era del perfil anterior, con su severidad si es
+del nuevo— y la descripción nombra la fila. Con los mismos datos,
+`normalizar = FALSE` ya no resuelve los casi duplicados que la
+normalización encuentra ni `distinguir_mayusculas = FALSE` el patrón
+raro de unas mayúsculas. Qué decide cada una y dónde:
+`distinguir_mayusculas` y `expandir`, el patrón raro y el texto
+truncado; `normalizar`, el vocabulario y los duplicados aproximados —no
+los exactos, que son los mismos con cualquier normalización— en las
+columnas donde cambió la normalización que se usa, la general o la
+propia de la columna (`normalizar = list(ciudad = FALSE)` también se
+declara, y la regla de una columna vale para la columna que nombra:
+`list(ciudad = FALSE)` y `list(Ciudad = FALSE)` son dos políticas
+distintas); `dominios`, los hallazgos de dominio de las columnas cuya
+regla declarada cambió, también por el nombre de su columna (una regla
+que se infiere de los datos es parte de la lectura, y no frena nada); el
+umbral, el método y `p` de `duplicados_aproximados`, sus pares
+aproximados, y su largo máximo, también los exactos, salvo que el largo
+máximo de las dos lecturas no supere ninguno de los dos topes;
+`columnas_opcionales`, en las columnas que entraron o salieron de la
+declaración y tienen algún faltante, lo que se cuenta sobre las filas
+—los faltantes y lo que los explica, la constancia, los faltantes
+disfrazados, los espacios sobrantes—, no lo que se mide sobre los
+valores —atípicos, mayúsculas, patrones, cardinalidad, Benford—, y la
+ausencia conjunta de cualquier columna, porque la opcional sale del
+grupo; `aplicabilidad`, todos los hallazgos de las columnas que
+entraron, salieron o siguen con otra regla, y la ausencia conjunta; y
+`sentinelas_numericos`, `cadenas_ausencia` y `centinelas_fecha`, todos
+los hallazgos de las columnas donde puede estar uno de los valores que
+las dos listas tratan distinto. Ese valor se busca entero y con el
+pliegue de la detección —sin mayúsculas ni blancos en los bordes; `nana`
+no está en `banana`—: uno que el perfil contó como faltante disfrazado o
+centinela está; uno que su lista declara y no contó, no está; uno que no
+declara está si cae entre el mínimo y el máximo, entre las fechas
+extremas o en el vocabulario de la columna; y si el perfil no lo dice
+—el vocabulario no se guardó, la evidencia muestra sólo los más
+frecuentes—, la columna se alcanza. Una cadena incorporada (`N/D`) se
+cuenta con cualquier lista y no alcanza nada; un centinela que está en
+las dos listas alcanza sólo si una lo declara y la otra es la lista por
+omisión, que lo trata con otra reserva; y lo que está fuera del universo
+aplicable no entra en ninguna cifra. Dos reglas de aplicabilidad son la
+misma si lo son por su forma: sin paréntesis de sobra, con los lados de
+`==` y `!=` y las partes de `&` y `|` en cualquier orden, y `x > 0`
+igual a `0 < x`. Una regla que lee un valor de su entorno (`~ g <= k`)
+es la misma sólo si ese valor es el mismo en el entorno que guardó cada
+perfil; el del entorno global no viaja con el perfil, y no se sabe. Con
+las mismas columnas y otra regla, la fila sale `no_comparable` con
+severidad `error`: casi siempre es otro universo, pero el texto no lo
+prueba —dos reglas distintas pueden elegir las mismas filas—. Ninguna
+decide un hallazgo de la tabla —filas repetidas o vacías, una clave
+repetida—, ni lo que pasa en columnas que no alcanza. `muestra` y sus
+topes sólo deciden qué filas se leen: lo que una lectura que muestreó no
+puede probar lo decide la regla de la lectura. La protección de datos
+personales y `max_patrones` no cambian qué hallazgos se emiten. Una
+política que uno de los dos perfiles no registra —un perfil de una
+versión que no guardaba ese campo de `meta`— no se sabe si cambió: su
+fila sale `no_comparable`, con `no_registrado` del lado que no la tiene,
+y lo que decide no se afirma.
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md) y
+[`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+registran los dominios aunque ninguna columna tenga uno: un perfil sin
+`meta$dominios` es de una versión anterior. Lo que se encendió o se
+declaró sigue saliendo `aparecido` como se dice arriba, y lo que se
+apagó, `no_evaluado`. La comparación no sabe de versiones: un perfil
+guardado por una versión que todavía no emitía un tipo de hallazgo no lo
+trae, y comparado con uno nuevo de los mismos datos ese hallazgo sale
 `aparecido`. Pasa con `relacion_funcional_columnas` frente a un perfil
 anterior a ese hallazgo: una fila `aparecido` por cada dependencia casi
 exacta, en cada sentido.
@@ -600,7 +673,13 @@ trae dos bloques con universos distintos: el resumen SQL
 (`resumen_tabla`), que calcula el motor, y el perfil de muestra
 (`perfil_muestra`), que calcula R sobre las filas leídas. Con
 `muestra = Inf` —el valor por omisión— la muestra cubre la tabla y la
-comparación es la misma que entre sus dos perfiles de muestra.
+comparación es la misma que entre sus dos perfiles de muestra. Contra un
+perfil en memoria que muestreó, el perfil de muestra del objeto de la
+base es una de las dos lecturas: lo que la muestra en memoria no puede
+probar —el tipo inferido de una columna de texto y lo que condiciona,
+los patrones, un hallazgo que sólo vio una de las dos— sale
+`no_comparable` como entre dos perfiles en memoria, con la fila
+`muestra`.
 
 Si la muestra de algún lado no cubre la tabla, cada aspecto se toma del
 universo más amplio que lo mide. El rango de las columnas numéricas y la

@@ -1024,6 +1024,89 @@
 ### Comparar entregas
 
 - [`comparar_perfiles()`](https://sebollin.github.io/lupa/reference/comparar_perfiles.md)
+  ya no afirma lo que decide una política que cambió entre los dos
+  perfiles. Con los mismos datos, `normalizar = FALSE` publicaba
+  `casi_duplicados_vocabulario` como `resuelto / ok` debajo de una fila
+  `configuracion_normalizacion` que decía que eso no era una mejora;
+  `distinguir_mayusculas = FALSE`, el `patron_raro` de unas mayúsculas;
+  y declarar un centinela, un dominio, una cadena de ausencia, una
+  columna opcional o una regla de aplicabilidad hacía aparecer,
+  resolverse o agravarse hallazgos sin que cambiara un dato. Ahora, si
+  la fila de configuración de una política se publica, un hallazgo que
+  esa política decide en una columna que alcanza y que está en un solo
+  perfil, o cuya severidad o cuenta cambió, sale `no_comparable` con sus
+  dos valores —`sospechoso` si era del perfil anterior, con su severidad
+  si es del nuevo— y la descripción nombra la fila. Cada política frena
+  sólo lo que puede tocar: `distinguir_mayusculas` y `expandir`, el
+  patrón raro y el texto truncado; `normalizar`, el vocabulario y los
+  duplicados aproximados donde cambió la normalización; `dominios`, los
+  hallazgos de dominio donde cambió la regla declarada; el umbral de los
+  duplicados aproximados, sus pares, y su largo máximo sólo si algún
+  valor lo supera; las columnas opcionales, lo que se cuenta sobre las
+  filas de la columna —faltantes, constancia, faltantes disfrazados— y
+  la ausencia conjunta, no los atípicos ni el vocabulario; la
+  aplicabilidad, todo lo de las columnas donde la regla cambió; y los
+  centinelas numéricos, las cadenas de ausencia y las fechas centinela,
+  todo lo de las columnas donde puede estar uno de los valores que las
+  dos listas tratan distinto. Ese valor se busca entero y con el pliegue
+  de la detección: declarar `cadenas_ausencia = "nana"` ya no frena una
+  columna con `banana`, ni `"baja"` una que tiene `N/D` y no `baja`, ni
+  un centinela `-500` una columna entre 10 y 20, ni un `-9` que sólo
+  está donde la columna no aplica, ni una fecha anterior a la más vieja
+  de la columna. Lo que el perfil no dice —un vocabulario que no guardó,
+  un número dentro del rango— cuenta como presente. Un hallazgo de la
+  tabla, como las filas repetidas, y lo que se arregla en otra columna
+  se siguen afirmando, y la muestra no frena el patrón raro: eso lo
+  decide la regla de lo que una muestra no puede probar. Lo que se
+  enciende o se declara sigue saliendo `aparecido` con su causa, y lo
+  que se apaga, `no_evaluado`.
+
+- [`comparar_perfiles()`](https://sebollin.github.io/lupa/reference/comparar_perfiles.md)
+  declara cambios de política que no veía: la normalización de una
+  columna (`normalizar = list(ciudad = FALSE)`), la regla de una columna
+  que cambia de nombre (`list(ciudad = FALSE)` contra
+  `list(Ciudad = FALSE)`, o un dominio declarado en otra columna) y otra
+  regla de aplicabilidad en una columna que ya la tenía. Publicaban
+  hallazgos `resuelto` o `aparecido` sobre los mismos datos sin fila de
+  configuración. La misma regla de aplicabilidad escrita de otro modo
+  trivial (`~ g == "a"` y `~ "a" == g`, paréntesis, el orden de `&`) es
+  la misma y no frena nada; otra regla en las mismas columnas sale
+  `no_comparable` con severidad `error`, y una regla que lee un valor de
+  su entorno (`~ g <= k`) es otra si ese valor cambió, aunque el texto
+  sea el mismo. Una columna cuyo nombre no es UTF-8 válido con una regla
+  de aplicabilidad ya no hace fallar la comparación. Y una política que
+  uno de los dos perfiles no registra —un perfil de una versión que no
+  guardaba ese campo— sale `no_comparable` en su fila, con
+  `no_registrado` del lado que no lo tiene, en vez de compararse como si
+  fuera la misma; ya lo hacían los dominios.
+
+- [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
+  y
+  [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+  registran `meta$dominios` aunque ninguna columna tenga un dominio. Sin
+  nada que inferir lo omitían, y
+  [`comparar_perfiles()`](https://sebollin.github.io/lupa/reference/comparar_perfiles.md)
+  no distinguía ese perfil de uno de una versión que no infería
+  dominios: una fecha de DuckDB contra la misma guardada como número en
+  SQLite, con la misma configuración, dejaba de afirmar la fecha
+  centinela que se resolvió.
+
+- [`comparar_perfiles()`](https://sebollin.github.io/lupa/reference/comparar_perfiles.md)
+  entre un objeto de
+  [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+  y un perfil en memoria que muestreó aplica la regla de lo que una
+  muestra no puede probar, que hasta ahora sólo corría entre dos
+  perfiles en memoria. Una tabla de DuckDB leída entera contra la misma
+  en memoria con `muestra = 100` publicaba
+  `tipo_inferido texto -> doble / error`, el rango y el alcance del
+  resumen como cambios y dos hallazgos `aparecido` que salían de la
+  muestra en memoria, sin la fila `muestra`. El objeto de la base entra
+  con su perfil de muestra, que leyó `meta$muestra_efectiva` de las
+  `filas_totales_fuente` de su tabla: lo que la muestra en memoria no
+  prueba sale `no_comparable`, con la fila `muestra`. Entre dos objetos
+  de una base no cambia nada.
+
+- [`comparar_perfiles()`](https://sebollin.github.io/lupa/reference/comparar_perfiles.md)
   compara las fechas declaradas en `centinelas_fecha` por su valor y no
   por su texto, con la misma lectura que usa la regla de los centinelas:
   `2002-1-1` y `2002-01-01` ya no publican una fila
