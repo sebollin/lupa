@@ -601,6 +601,31 @@
   salida
 }
 
+# MySQL y MariaDB no describen una tabla temporal en el catalogo permanente.
+# La consulta de creacion es la unica respuesta comun a las dos vias que
+# necesitan saber si el nombre visible pertenece a una temporal.
+.detectar_temporal_mysql_dbi <- function(conexion, tabla_sql, consultar,
+                                        catalogo = NULL) {
+  if (is.data.frame(catalogo) && "lupa_temporal" %in% names(catalogo)) {
+    marca <- as.character(catalogo$lupa_temporal)
+    if (any(!is.na(marca))) return(any(marca %in% "si"))
+  }
+  crear <- tryCatch(
+    consultar(paste0("SHOW CREATE TABLE ", tabla_sql)),
+    error = function(e) {
+      if (inherits(e, c("lupa_error_transaccion_dbi", "lupa_error_conexion_dbi")) ||
+          .es_interrupcion_dbi(e)) .detener(e)
+      NULL
+    }
+  )
+  is.data.frame(crear) && ncol(crear) >= 2L && any(
+    grepl(
+      "^CREATE TEMPORARY TABLE", as.character(crear[[2L]]),
+      useBytes = TRUE
+    )
+  )
+}
+
 # MySQL y MariaDB entregan en `dbColumnInfo()` la clase de R para varias
 # columnas distintas. El catalogo information_schema conserva el tipo que
 # declaro el motor y por eso gobierna la proyeccion de binarios.
@@ -619,10 +644,18 @@
   esquema <- if (is.na(esquema_nombre)) "DATABASE()" else
     citar_texto(esquema_nombre)
   if (is.na(tabla_literal) || is.na(esquema)) return(NULL)
+  temporal <- paste0(
+    "CASE WHEN LOCATE('mariadb', LOWER(VERSION())) > 0 THEN ",
+    "CASE WHEN EXISTS (SELECT 1 FROM information_schema.tables lupa_tt ",
+    "WHERE lupa_tt.table_schema = ", esquema, " AND lupa_tt.table_name = ",
+    tabla_literal, " AND lupa_tt.table_type = 'TEMPORARY') THEN 'si' ",
+    "ELSE 'no' END ELSE NULL END AS lupa_temporal, "
+  )
   sql <- paste0(
     # `ORDINAL_POSITION` es entero sin signo en MySQL 8 y un `NULL` suelto no
     # tiene tipo: con RMySQL cada uno suelta un aviso del controlador al traer.
-    "SELECT CAST(ORDINAL_POSITION AS SIGNED) AS posicion, COLUMN_NAME AS columna, ",
+    "SELECT ", temporal,
+    "CAST(ORDINAL_POSITION AS SIGNED) AS posicion, COLUMN_NAME AS columna, ",
     "1 AS legible, CASE WHEN LOWER(COLUMN_TYPE) LIKE '% unsigned' THEN ",
     "CONCAT(LOWER(DATA_TYPE), ' unsigned') WHEN LOWER(DATA_TYPE) IN ",
     "('decimal', 'numeric') THEN LOWER(COLUMN_TYPE) ELSE LOWER(DATA_TYPE) END ",
@@ -640,6 +673,13 @@
     NULL
   })
   if (is.data.frame(traer)) names(traer) <- .minusculas_ascii(names(traer))
+  if (is.data.frame(traer) && nrow(traer) &&
+      .detectar_temporal_mysql_dbi(conexion, tabla_sql, function(sql) {
+        .contar_dbi(presupuesto)
+        .marcar_utf8_tabla(.traer_consulta_dbi(conexion, sql))
+      }, catalogo = traer)) {
+    traer <- traer[0L, , drop = FALSE]
+  }
   # Una tabla `TEMPORARY` no esta en `information_schema` (MySQL 8 y MariaDB),
   # y sin catalogo un decimal llegaba sin escala; `SHOW COLUMNS` si la ve, con el
   # mismo `COLUMN_TYPE`.
@@ -5713,7 +5753,13 @@
 .fallas_capacidad_ajenas_dbi <- function(presupuesto, preparacion = NULL) {
   if (is.null(presupuesto)) return(NULL)
   fallas <- presupuesto$fallas_sondas
+  if (!length(fallas)) return(NULL)
+  forma_desvio <- presupuesto$forma_desvio
+  desvio_aceptado <- length(forma_desvio) == 1L && !is.na(forma_desvio) &&
+    as.integer(forma_desvio) %in% c(1L, 2L)
   ajenas <- vapply(fallas, function(x) {
+    if (identical(as.character(x$etapa), "sonda_desvio") &&
+        desvio_aceptado) return(FALSE)
     causa <- x$reconocido
     length(causa) == 1L && !is.na(causa) &&
       causa %in% names(.CAUSAS_AJENAS_CAPACIDAD_DBI) &&

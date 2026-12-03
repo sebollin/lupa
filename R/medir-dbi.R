@@ -1112,25 +1112,13 @@
       # El nombre es de una temporal: el catalogo describe a otra tabla, y la
       # lectura queda como la de una temporal sin permanente, sin tipos del
       # catalogo ni identidad.
-      if ("lupa_temporal" %in% names(info) &&
-          any(as.character(info$lupa_temporal) %in% "si")) {
-        info <- info[0L, , drop = FALSE]
-      }
-    }
-    # MySQL no lista las temporales en ninguna vista de catalogo: una que tapa a
-    # la permanente del mismo nombre leia los tipos y la identidad de la
-    # permanente. La unica senal es `SHOW CREATE TABLE`, una sentencia por
-    # tabla: si dice `TEMPORARY`, el catalogo no describe la tabla que se lee.
-    # Una falla de esa sentencia deja la lectura como estaba.
-    if (con_pad_attr && is.data.frame(info) && nrow(info)) {
-      crear_my <- tryCatch(
-        consultar(paste0("SHOW CREATE TABLE ", q)),
-        lupa_catalogo_medicion_dbi = function(e) NULL
+      tiene_marca_temporal <- "lupa_temporal" %in% names(info) &&
+        any(!is.na(as.character(info$lupa_temporal)))
+      es_temporal <- .detectar_temporal_mysql_dbi(
+        conexion, q, consultar, catalogo = info
       )
-      n_consultas <- n_consultas + 1L
-      if (is.data.frame(crear_my) && ncol(crear_my) >= 2L &&
-          any(grepl("^CREATE TEMPORARY TABLE",
-                    as.character(crear_my[[2L]]), useBytes = TRUE))) {
+      if (!tiene_marca_temporal) n_consultas <- n_consultas + 1L
+      if (isTRUE(es_temporal)) {
         info <- info[0L, , drop = FALSE]
       }
     }

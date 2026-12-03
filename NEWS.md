@@ -95,6 +95,16 @@
   columna `INTEGER`, que SQLite escribe `1.0e+20` y R `1e+20`): una guarda
   cuenta esas filas y, con alguna, la regla se declara, o se compara en R si se
   pidió `estrategia_no_sql = "bloques"`.
+- `perfilar_dbi()` en MySQL y MariaDB ya no avisa una falla del desvío cuando el
+  motor aceptó una de sus dos formas. El plan sigue probando `STDDEV_SAMP` y
+  `STDEV`, y la que el motor no conoce es la respuesta de la prueba, no una
+  falla; el aviso queda sólo cuando ninguna forma fue aceptada, con el motivo
+  que dio el motor (con un usuario de sólo lectura, MySQL toma `STDEV` por una
+  rutina guardada y contesta que falta permiso para ejecutarla).
+- En MySQL y MariaDB, `perfilar_dbi()` reconoce una tabla temporal que tapa a una
+  permanente del mismo nombre y publica las columnas de la temporal, no las de
+  la permanente. El plan anuncia la consulta de más que hace falta para saberlo
+  y la corrida la emite; en MariaDB la marca del catálogo la evita.
 
 - `perfilar_dbi()` y `medir_dbi()` comparan los faltantes disfrazados y los
   blancos de columnas `NOT NULL` con la misma regla binaria que `perfilar()`.
