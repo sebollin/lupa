@@ -1797,6 +1797,48 @@
   leer(attr(traza, .ATRIBUTO_AUSENCIAS_DECIDIDAS, exact = TRUE))
 }
 
+# La traza nueva ordena sus listas por bytes. Los parametros de una accion ya
+# publicada conservan el orden de la evidencia cuando esta contiene exactamente
+# la lista: el orden no decide que celdas se convierten y asi no cambia una
+# representacion que el plan ya entregaba.
+.orden_marcadores_parametro <- function(valores, evidencia, fechas = FALSE,
+                                        datos = NULL, columna = NULL) {
+  if (is.character(valores) && length(valores) >= 2L &&
+      !is.null(datos) && !is.null(columna) && length(columna) == 1L &&
+      !is.na(columna) && columna %in% names(datos)) {
+    crudos <- datos[[columna]]
+    if (is.factor(crudos)) crudos <- as.character(crudos)
+    crudos <- .declarar_utf8_valido(as.character(crudos))
+    vistos <- if (isTRUE(fechas)) trimws(crudos) else {
+      .minusculas_para_comparar(crudos)
+    }
+    orden_datos <- unique(vistos[vistos %in% valores])
+    if (length(orden_datos) == length(valores) &&
+        length(unique(orden_datos)) == length(valores) &&
+        setequal(orden_datos, valores)) {
+      return(orden_datos)
+    }
+  }
+  if (!is.character(valores) || length(valores) < 2L ||
+      is.null(evidencia) || !length(evidencia) || is.na(evidencia[[1L]]) ||
+      !nzchar(evidencia[[1L]])) {
+    return(valores)
+  }
+  partes <- strsplit(
+    .declarar_utf8_valido(as.character(evidencia)[[1L]]), "; ", fixed = TRUE
+  )[[1L]]
+  etiquetas <- sub("\\s*\\([0-9]+\\)$", "", partes)
+  etiquetas <- if (isTRUE(fechas)) trimws(etiquetas) else {
+    .minusculas_para_comparar(etiquetas)
+  }
+  if (length(etiquetas) != length(valores) ||
+      length(unique(etiquetas)) != length(valores) ||
+      !setequal(etiquetas, valores)) {
+    return(valores)
+  }
+  etiquetas
+}
+
 # Los parametros de `convertir_ausencias_textuales`. `fechas_centinela` se
 # agrega solo cuando el perfil decidio alguna: la accion de una columna sin
 # fechas centinela queda como era.
@@ -2789,6 +2831,14 @@ planificar_limpieza <- function(perfil, datos = NULL,
         } else {
           leidos <- list(marcadores = decididos$marcadores,
                          fechas = decididos$fechas, completa = TRUE)
+          leidos$marcadores <- .orden_marcadores_parametro(
+            leidos$marcadores, hallazgo$evidencia[[1L]],
+            datos = datos, columna = columna
+          )
+          leidos$fechas <- .orden_marcadores_parametro(
+            leidos$fechas, hallazgo$evidencia[[1L]], fechas = TRUE,
+            datos = datos, columna = columna
+          )
         }
         sin_decision <- is.null(decididos)
         # Las fechas centinela no entran: el perfil las reconoce por una forma

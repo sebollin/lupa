@@ -2,6 +2,12 @@
 
 ## Perfilado
 
+- La traza de `faltantes_disfrazados` publica `marcadores_contados` y
+  `centinelas_fecha_contados` en un orden fijo (por bytes). Antes salían en el
+  orden en que aparecían en la muestra, y con una muestra de orden inestable
+  (la del motor en SQLite) dos corridas sobre los mismos datos publicaban la
+  misma lista en otro orden. Lo que se cuenta no cambia.
+
 - `perfilar_dbi()` y `medir_dbi()` comparan los faltantes disfrazados y los
   blancos de columnas `NOT NULL` con la misma regla binaria que `perfilar()`.
   El tipo declarado del motor decide las conversiones necesarias antes de
