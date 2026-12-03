@@ -608,12 +608,17 @@
                                         catalogo = NULL) {
   if (is.data.frame(catalogo) && "lupa_temporal" %in% names(catalogo)) {
     marca <- as.character(catalogo$lupa_temporal)
-    if (any(!is.na(marca))) return(any(marca %in% "si"))
+    if (any(marca %in% "si", na.rm = TRUE)) return(TRUE)
+    if (any(marca %in% "no", na.rm = TRUE) &&
+        !isTRUE(attr(catalogo, "lupa_temporal_no_concluyente", exact = TRUE))) {
+      return(FALSE)
+    }
   }
   crear <- tryCatch(
     consultar(paste0("SHOW CREATE TABLE ", tabla_sql)),
     error = function(e) {
-      if (inherits(e, c("lupa_error_transaccion_dbi", "lupa_error_conexion_dbi")) ||
+      if (inherits(e, c("lupa_error_transaccion_dbi", "lupa_error_conexion_dbi",
+                       "lupa_presupuesto_medicion_dbi")) ||
           .es_interrupcion_dbi(e)) .detener(e)
       NULL
     }
@@ -630,12 +635,17 @@
 # columnas distintas. El catalogo information_schema conserva el tipo que
 # declaro el motor y por eso gobierna la proyeccion de binarios.
 .permisos_columnas_mysql_dbi <- function(conexion, tabla_sql, presupuesto) {
-  texto <- gsub("`", "", as.character(tabla_sql), fixed = TRUE)
-  partes <- strsplit(texto, ".", fixed = TRUE)[[1L]]
+  partes <- tryCatch(.partir_identificador(as.character(tabla_sql))$partes,
+                     error = function(e) character())
+  if (!length(partes) || length(partes) > 2L) return(NULL)
+  partes <- vapply(partes, .quitar_comillas_identificador, character(1L),
+                   USE.NAMES = FALSE)
+  if (any(!nzchar(partes))) return(NULL)
   tabla_nombre <- partes[[length(partes)]]
   esquema_nombre <- if (length(partes) > 1L) {
     partes[[length(partes) - 1L]]
   } else NA_character_
+  es_temporal <- NA
   citar_texto <- function(x) {
     tryCatch(as.character(DBI::dbQuoteString(conexion, x)),
              error = function(e) NA_character_)
@@ -673,11 +683,19 @@
     NULL
   })
   if (is.data.frame(traer)) names(traer) <- .minusculas_ascii(names(traer))
+  if (is.data.frame(traer) && "lupa_temporal" %in% names(traer)) {
+    # Una respuesta `no` solo es concluyente si la version del servidor expone
+    # las temporales en este catalogo. La marca puede estar presente aun en
+    # versiones que siempre devuelven `no`, por eso la funcion de respaldo se
+    # ejecuta cuando esta metadata se obtuvo de information_schema.
+    attr(traer, "lupa_temporal_no_concluyente") <- TRUE
+  }
   if (is.data.frame(traer) && nrow(traer) &&
-      .detectar_temporal_mysql_dbi(conexion, tabla_sql, function(sql) {
+      (es_temporal <- .detectar_temporal_mysql_dbi(
+        conexion, tabla_sql, function(sql) {
         .contar_dbi(presupuesto)
         .marcar_utf8_tabla(.traer_consulta_dbi(conexion, sql))
-      }, catalogo = traer)) {
+      }, catalogo = traer))) {
     traer <- traer[0L, , drop = FALSE]
   }
   # Una tabla `TEMPORARY` no esta en `information_schema` (MySQL 8 y MariaDB),
@@ -712,7 +730,11 @@
       )
     }
   }
-  .interpretar_permisos_columnas_dbi(traer, NULL, proyectar = FALSE, sql = sql)
+  salida <- .interpretar_permisos_columnas_dbi(
+    traer, NULL, proyectar = FALSE, sql = sql
+  )
+  if (!is.null(salida)) attr(salida, "es_temporal") <- es_temporal
+  salida
 }
 
 # La respuesta del catalogo, en la forma que usan todas las puertas. Aparte de
@@ -847,7 +869,8 @@
     campos = listados, ilegibles = character(), enmascaradas = character(),
     mascaras = stats::setNames(character(), character()), proyectar = FALSE,
     catalogo = FALSE, sql_catalogo = NA_character_, tipos_motor = NULL,
-    tipo_objeto = NA_character_, error = error,
+    tipo_objeto = NA_character_, es_temporal = NA,
+    motor = .motor_permisos_columnas_dbi(conexion), error = error,
     permisos_sin_consultar = if (isTRUE(catalogo) &&
                                  .motor_permisos_columnas_dbi(conexion) %in%
                                  c("sqlserver", "postgresql")) {
@@ -895,6 +918,8 @@
     tipos_motor = tipos_motor,
     not_null = not_null_cols,
     tipo_objeto = attr(permisos, "tipo_objeto"),
+    es_temporal = attr(permisos, "es_temporal", exact = TRUE) %||% NA,
+    motor = .motor_permisos_columnas_dbi(conexion),
     error = if (length(campos)) NULL else error,
     permisos_sin_consultar = if (isTRUE(attr(permisos, "mascaras_sin_respuesta"))) {
       "mascaras"
@@ -5757,6 +5782,13 @@
   forma_desvio <- presupuesto$forma_desvio
   desvio_aceptado <- length(forma_desvio) == 1L && !is.na(forma_desvio) &&
     as.integer(forma_desvio) %in% c(1L, 2L)
+  # MySQL y MariaDB no tienen `STDEV` agregado incorporado: si esa candidata
+  # resulta aceptada, puede ser una rutina definida por el usuario. No se deja
+  # que esa rutina tape una falla ajena de `STDDEV_SAMP`.
+  stdev_usuario <- isTRUE(as.integer(forma_desvio) == 2L) &&
+    is.list(preparacion) &&
+    as.character(preparacion$motor %||% NA_character_) %in% c("mysql", "mariadb")
+  if (stdev_usuario) desvio_aceptado <- FALSE
   ajenas <- vapply(fallas, function(x) {
     if (identical(as.character(x$etapa), "sonda_desvio") &&
         desvio_aceptado) return(FALSE)
@@ -13885,7 +13917,8 @@
 .resolver_fuentes_cardinalidad_dbi <- function(conexion, tabla, columnas,
                                                estrategia, presupuesto,
                                                not_null_columnas = NULL,
-                                               tipo_objeto = NA_character_) {
+                                               tipo_objeto = NA_character_,
+                                               es_temporal = NULL) {
   fuentes <- .fuentes_cardinalidad_vacias_dbi(columnas)
   if (identical(estrategia$estrategia_solicitada, "catalogo") &&
       is.list(estrategia$fuentes)) {
@@ -13902,7 +13935,7 @@
   leido <- .catalogo_garantias_dbi(
     conexion, piezas$tabla, piezas$esquema, campos = columnas,
     not_null_columnas = not_null_columnas, tipo_objeto = tipo_objeto,
-    presupuesto = presupuesto
+    presupuesto = presupuesto, temporal = es_temporal
   )
   catalogo <- leido$clave
   catalogo_garantias <- leido$catalogo
@@ -21374,6 +21407,7 @@
       origen = if (isTRUE(columnas$catalogo)) "catalogo" else "dbListFields",
       columnas = columnas, tipos_motor = columnas$tipos_motor,
       tipo_objeto = columnas$tipo_objeto,
+      es_temporal = columnas$es_temporal, motor = columnas$motor,
       permisos_sin_consultar = columnas$permisos_sin_consultar
     ))
   }
@@ -21406,7 +21440,8 @@
             conexion, tabla_sql, names(respaldo$datos), presupuesto,
             .otra_base_sqlserver_dbi(conexion, tabla)
           )
-      ) NA_character_ else columnas$permisos_sin_consultar
+      ) NA_character_ else columnas$permisos_sin_consultar,
+      es_temporal = columnas$es_temporal, motor = columnas$motor
     ))
   }
   .detener_dbi("lupa_error_campos_dbi", paste0(
@@ -29225,7 +29260,8 @@ print.plan_perfilado_dbi <- function(x, ...) {
   fuentes <- .resolver_fuentes_cardinalidad_dbi(
     conexion, tabla, campos, estrategia_distintos, presupuesto,
     not_null_columnas = not_null_previo,
-    tipo_objeto = lista_campos$tipo_objeto %||% NA_character_
+    tipo_objeto = lista_campos$tipo_objeto %||% NA_character_,
+    es_temporal = lista_campos$es_temporal
   )
   fuentes_cardinalidad_costo <- fuentes$fuentes
   catalogo_cardinalidad <- fuentes$catalogo
@@ -29615,7 +29651,8 @@ print.plan_perfilado_dbi <- function(x, ...) {
     max_bytes_procesamiento = max_bytes_procesamiento,
     max_bytes_materializacion = max_bytes_materializacion,
     resolucion = resolucion, campos_declarados = campos_declarados,
-    lista_campos = lista_campos, tipo_objeto = lista_campos$tipo_objeto
+    lista_campos = lista_campos, tipo_objeto = lista_campos$tipo_objeto,
+    motor = lista_campos$motor
   )
 }
 

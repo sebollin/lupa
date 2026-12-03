@@ -2480,7 +2480,8 @@
                                     campos = character(),
                                     not_null_columnas = NULL,
                                     tipo_objeto = NA_character_,
-                                    presupuesto = NULL) {
+                                    presupuesto = NULL,
+                                    temporal = NULL) {
   vacio_pk <- function(fuente, motivo, garantia = "desconocida", visible = NA) {
     list(
       columnas = character(), fuente = fuente, motivo = motivo,
@@ -2519,6 +2520,29 @@
   }
   if (!length(tabla) || is.na(tabla) || !nzchar(tabla)) {
     return(fallo_completo("No se indic\u00f3 la tabla."))
+  }
+
+  if (motor %in% c("mysql", "mariadb")) {
+    if (is.null(temporal) || length(temporal) != 1L || is.na(temporal)) {
+      tabla_sql <- paste0(
+        if (!is.na(esquema)) paste0(
+          as.character(DBI::dbQuoteIdentifier(conexion, esquema)), "."
+        ) else "",
+        as.character(DBI::dbQuoteIdentifier(conexion, tabla))
+      )
+      consultar_temporal <- function(sql) {
+        .contar_dbi(presupuesto)
+        .traer_consulta_dbi(conexion, sql)
+      }
+      temporal <- .detectar_temporal_mysql_dbi(
+        conexion, tabla_sql, consultar_temporal
+      )
+    }
+    if (isTRUE(temporal)) {
+      return(fallo_completo(
+        "La tabla visible es temporal; no se usan garantias del catalogo permanente."
+      ))
+    }
   }
 
   if (via %in% c("all_constraints", "information_schema")) {

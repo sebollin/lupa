@@ -117,3 +117,107 @@ test_that("la marca temporal del catalogo evita una consulta adicional", {
   ))
   expect_length(consultas, 0L)
 })
+
+test_that("el catalogo no hereda garantias de una temporal", {
+  skip_on_cran()
+  conexion <- structure(list(), class = "conexion_falsa")
+  resultado <- testthat::with_mocked_bindings(
+    lupa:::.catalogo_garantias_dbi(
+      conexion, "tabla", temporal = TRUE
+    ),
+    .motor_clave_primaria = function(conexion) "mysql",
+    .via_catalogo_garantias = function(conexion) "information_schema_mysql",
+    .package = "lupa"
+  )
+  expect_length(resultado$clave$columnas, 0L)
+  expect_false(identical(resultado$clave$garantia, "garantizada"))
+  expect_length(resultado$catalogo$claves_unicas$nombre, 0L)
+})
+
+test_that("un no concluyente del catalogo usa SHOW CREATE TABLE", {
+  skip_on_cran()
+  conexion <- structure(list(), class = "conexion_falsa")
+  catalogo <- data.frame(
+    lupa_temporal = "no", stringsAsFactors = FALSE
+  )
+  attr(catalogo, "lupa_temporal_no_concluyente") <- TRUE
+  enviadas <- character()
+  temporal <- lupa:::.detectar_temporal_mysql_dbi(
+    conexion, "`tabla`", function(sql) {
+      enviadas <<- c(enviadas, sql)
+      data.frame(
+        Table = "tabla",
+        `Create Table` = "CREATE TEMPORARY TABLE `tabla` (x INT)",
+        stringsAsFactors = FALSE
+      )
+    }, catalogo = catalogo
+  )
+  expect_true(temporal)
+  expect_identical(length(enviadas), 1L)
+})
+
+test_that("los nombres citados conservan puntos y comillas", {
+  skip_on_cran()
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("RSQLite")
+  conexion <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(conexion), add = TRUE)
+  pedir <- function(nombre) {
+    enviadas <- character()
+    resultado <- testthat::with_mocked_bindings(
+      lupa:::.permisos_columnas_mysql_dbi(conexion, nombre, NULL),
+      .traer_consulta_dbi = function(conexion, sql, ...) {
+        enviadas <<- c(enviadas, sql)
+        data.frame()
+      },
+      .package = "lupa"
+    )
+    list(resultado = resultado, enviadas = enviadas)
+  }
+  punto <- pedir("`mi.tabla`")
+  invertida <- pedir("`mi``tabla`")
+  expect_null(punto$resultado)
+  expect_null(invertida$resultado)
+  expect_true(any(grepl(
+    "table_name = 'mi.tabla'", punto$enviadas,
+    fixed = TRUE, useBytes = TRUE
+  )))
+  expect_true(any(grepl(
+    "table_name = 'mi`tabla'", invertida$enviadas,
+    fixed = TRUE, useBytes = TRUE
+  )))
+})
+
+test_that("el presupuesto de medicion se propaga desde SHOW CREATE TABLE", {
+  skip_on_cran()
+  conexion <- structure(list(), class = "conexion_falsa")
+  error <- structure(
+    list(message = "se agoto el presupuesto"),
+    class = c("lupa_presupuesto_medicion_dbi", "error", "condition")
+  )
+  resultado <- tryCatch(
+    lupa:::.detectar_temporal_mysql_dbi(
+      conexion, "`tabla`", function(sql) stop(error)
+    ),
+    error = identity
+  )
+  expect_s3_class(resultado, "lupa_presupuesto_medicion_dbi")
+})
+
+test_that("una rutina STDEV no tapa una falla ajena en MySQL", {
+  skip_on_cran()
+  presupuesto <- lupa:::.presupuesto_dbi()
+  presupuesto$forma_desvio <- 2L
+  presupuesto$fallas_sondas <- list(list(
+    etapa = paste0("son", "da_desvio"), consulta_id = 1L,
+    motivo = "Query execution was interrupted", sqlstate = NA_character_,
+    tipo = "cancelada", reconocido = "cancelada"
+  ))
+  resultado <- lupa:::.fallas_capacidad_ajenas_dbi(
+    presupuesto, preparacion = list(motor = "mysql")
+  )
+  expect_identical(nrow(resultado), 1L)
+  expect_null(lupa:::.fallas_capacidad_ajenas_dbi(
+    presupuesto, preparacion = list(motor = "sqlserver")
+  ))
+})

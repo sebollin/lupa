@@ -105,6 +105,15 @@
   permanente del mismo nombre y publica las columnas de la temporal, no las de
   la permanente. El plan anuncia la consulta de más que hace falta para saberlo
   y la corrida la emite; en MariaDB la marca del catálogo la evita.
+- La misma decisión vale para todo lo que `perfilar_dbi()` lee del catálogo de esa
+  tabla. Una temporal que tapa a una permanente con `PRIMARY KEY` o `UNIQUE` ya
+  no hereda su clave: antes se publicaba la clave como garantizada, los
+  distintos de la permanente y cero duplicados exactos sin contarlos. Ahora la
+  garantía queda desconocida y los duplicados se cuentan. En MariaDB, si la
+  versión no marca las temporales en el catálogo, se pregunta con
+  `SHOW CREATE TABLE`; los nombres de tabla con comilla invertida o con un punto
+  se leen enteros; y cuando `max_consultas` corta esa pregunta, se declara el
+  presupuesto agotado en lugar de leer la tabla como permanente.
 
 - `perfilar_dbi()` y `medir_dbi()` comparan los faltantes disfrazados y los
   blancos de columnas `NOT NULL` con la misma regla binaria que `perfilar()`.
