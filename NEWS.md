@@ -14,6 +14,11 @@
   mínimo, la media, la mediana, el desvío y los negativos; ahora sale de ellos,
   como un centinela numérico, y se cuenta en `n_valores_excluidos_resumen`.
 
+- Los dominios leen los valores de ausencia de la misma regla que el resto del
+  perfil. Con un centinela declarado en una columna de dominio (por ejemplo
+  `8888` en una edad), el hallazgo de valor fuera del dominio ya no lo toma como
+  un valor real ni sugiere que la columna está expresada en días.
+
 - `perfilar_dbi()` y `medir_dbi()` comparan los faltantes disfrazados y los
   blancos de columnas `NOT NULL` con la misma regla binaria que `perfilar()`.
   El tipo declarado del motor decide las conversiones necesarias antes de

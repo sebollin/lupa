@@ -833,7 +833,8 @@
 # Con menos de cinco valores evaluables no hay con que medir el sosten y se lee
 # por fila. Lo que se decide aca no depende de cuantas columnas ni grupos haya.
 .dominio_decidir_inferida <- function(valores, regla, fecha_hora,
-                                      fecha_es_date) {
+                                      fecha_es_date,
+                                      sentinelas_ausencia = numeric()) {
   salida <- list(rango = "fila", futuras = "fila", centinelas = "fila",
                  aplica = TRUE, hay = FALSE)
   indices <- which(valores$usable)
@@ -915,7 +916,10 @@
     }
   }
   if (identical(salida$rango, "columna")) {
-    salida$reescala <- .dominio_factor_reescalado(valores$valores[indices], regla)
+    salida$reescala <- .dominio_factor_reescalado(
+      valores$valores[indices], regla,
+      sentinelas_ausencia = sentinelas_ausencia
+    )
   }
   salida
 }
@@ -1184,7 +1188,8 @@
 #   si alguno es un centinela conocido (999, -1...) o si alguno no cae en el
 #   dominio al dividir; una escala redondeada a pocos niveles (400, 450, 500...)
 #   sigue siendo una escala.
-.dominio_factor_reescalado <- function(v, regla, estricto = TRUE) {
+.dominio_factor_reescalado <- function(v, regla, estricto = TRUE,
+                                       sentinelas_ausencia = numeric()) {
   if (is.null(regla$minimo) || is.null(regla$maximo)) return(NULL)
   v <- v[is.finite(v)]
   if (!length(v)) return(NULL)
@@ -1201,7 +1206,7 @@
     }
   }
   codigos <- .dominio_codigos_repetidos(afuera)
-  if (any(codigos %in% .SENTINELAS_DOMINIO)) return(NULL)
+  if (any(codigos %in% sentinelas_ausencia)) return(NULL)
   explica <- function(factor, tiempo) {
     dividido <- v / factor
     dentro <- !.dominio_fuera_de(dividido, regla$minimo, regla$maximo)
@@ -1362,7 +1367,8 @@
 .hallazgos_dominio_columna <- function(x, nombre, indice, resultado, regla,
                                       aplicable, fecha_hora,
                                       fecha_es_date = FALSE, valores = NULL,
-                                      sostenimiento = NULL) {
+                                      sostenimiento = NULL,
+                                      regla_ausencia = NULL) {
   if (isFALSE(regla)) return(list())
   if (is.null(aplicable)) aplicable <- rep(TRUE, length(x))
   indices_muestra <- resultado$indices_muestra
@@ -1611,7 +1617,10 @@
         # columna al dominio se nombran como posibilidad.
         if (!length(codigos)) {
           posibles <- .dominio_factor_reescalado(
-            valores$valores[indices_evaluados], regla, estricto = FALSE
+            valores$valores[indices_evaluados], regla, estricto = FALSE,
+            sentinelas_ausencia = .sentinelas_dominio_ausencia(
+              regla_ausencia
+            )
           )
         }
       }
@@ -1875,6 +1884,7 @@
   evaluadas_escala <- list()
   for (i in seq_along(nombres)) {
     nombre <- nombres[[i]]
+    regla_ausencia <- resultados[[i]][["regla_ausencia"]]
     elegida <- .dominio_regla_columna(
       nombre, i, nombres, resultados, dominios, centinelas_fecha, contenido
     )
@@ -1897,7 +1907,10 @@
                aplica = FALSE)
         } else {
           decidido <- .dominio_decidir_inferida(
-            valores, regla, fecha_hora, fecha_es_date
+            valores, regla, fecha_hora, fecha_es_date,
+            sentinelas_ausencia = .sentinelas_dominio_ausencia(
+              regla_ausencia
+            )
           )
           # Que el contenido parezca una coordenada lo decide la tabla: un
           # grupo chico no la toma por coordenada ni deja de tomarla por su
@@ -1937,7 +1950,8 @@
       }
       hallazgos_columna <- .hallazgos_dominio_columna(
         datos[[i]], nombre, i, resultados[[i]], regla,
-        aplicable, fecha_hora, fecha_es_date, valores, sostenimiento
+        aplicable, fecha_hora, fecha_es_date, valores, sostenimiento,
+        regla_ausencia = regla_ausencia
       )
       aplicadas[[i]]$centinelas <- attr(
         hallazgos_columna, "resumen_centinelas", exact = TRUE

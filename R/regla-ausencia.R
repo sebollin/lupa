@@ -175,6 +175,18 @@
   }, logical(1L)))
 }
 
+.sentinelas_dominio_ausencia <- function(regla) {
+  if (!is.list(regla)) return(numeric())
+  dominios <- regla[["dominios"]]
+  incorporadas <- if (is.list(dominios)) {
+    dominios[["sentinelas_incorporados"]]
+  } else numeric()
+  declarados <- if (is.list(regla[["numeros"]])) {
+    regla[["numeros"]][["declarados"]]
+  } else numeric()
+  unique(c(incorporadas, declarados))
+}
+
 #' Regla interna que describe una declaracion de ausencia por columna.
 #'
 #' La estructura es deliberadamente interna: las vias de memoria y DBI siguen
@@ -238,6 +250,9 @@
     ),
     guardas = guardas,
     universo = universo,
+    dominios = list(
+      sentinelas_incorporados = .SENTINELAS_DOMINIO
+    ),
     efectos = .efectos_ausencia_memoria(clase),
     firma = firma,
     numero_texto = numero_texto,
