@@ -1669,6 +1669,22 @@
   )
 }
 
+.mascara_cadenas_numericas_declaradas <- function(x, inferencia, regla) {
+  if (!is.list(regla) || !identical(regla[["clase"]], "numero_texto") ||
+      !(is.character(x) || is.factor(x))) {
+    return(rep(FALSE, length(x)))
+  }
+  declaradas <- regla[["cadenas"]][["declaradas"]]
+  if (!length(declaradas)) return(rep(FALSE, length(x)))
+  convencion <- regla[["convencion"]]
+  leidas <- .leer_numeros_texto(declaradas, convencion)
+  numericas <- declaradas[is.finite(leidas)]
+  if (!length(numericas)) return(rep(FALSE, length(x)))
+  textos <- .texto_analizable(x)[["valores"]]
+  normalizados <- .minusculas_para_comparar(textos)
+  !is.na(normalizados) & normalizados %in% numericas
+}
+
 .resumen_cuantitativo <- function(x, inferencia, formatos,
                                   meses_texto = NULL,
                                   sentinelas_numericos = NULL,
@@ -1754,6 +1770,11 @@
     )
   } else {
     rep(FALSE, length(valores_originales))
+  }
+  cadenas_numericas_declaradas <-
+    .mascara_cadenas_numericas_declaradas(x, inferencia, regla)
+  if (length(cadenas_numericas_declaradas) == length(mascara_sentinelas)) {
+    mascara_sentinelas <- mascara_sentinelas | cadenas_numericas_declaradas
   }
   if (!.efecto_ausencia(
     regla, "centinela_declarado", "n_valores_excluidos_resumen"

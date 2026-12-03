@@ -117,8 +117,9 @@
       falt = no, val = si, dist = si, moda = si, disfr = si, excl = si
     )
     efectos$cadena_declarada <- .fila_efectos_ausencia(
-      falt = no, val = si, dist = si, moda = si, min = si, max = NA,
-      media = si, med = si, desv = si, neg = si, disfr = si, excl = NA
+      falt = no, val = si, dist = si, moda = si, min = no, max = no,
+      media = no, med = no, desv = no, ceros = no, neg = no,
+      disfr = si, excl = si
     )
   } else if (base == "fecha_texto") {
     efectos$nulo <- .fila_efectos_ausencia(

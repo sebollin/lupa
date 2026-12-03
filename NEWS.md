@@ -8,6 +8,12 @@
   (la del motor en SQLite) dos corridas sobre los mismos datos publicaban la
   misma lista en otro orden. Lo que se cuenta no cambia.
 
+- Una cadena declarada en `cadenas_ausencia` que se lee como número (`"-1"`,
+  `"0"`) cuenta como faltante disfrazado y ya no entra en las magnitudes de la
+  columna. Antes se contaba como faltante y, a la vez, como un valor más para el
+  mínimo, la media, la mediana, el desvío y los negativos; ahora sale de ellos,
+  como un centinela numérico, y se cuenta en `n_valores_excluidos_resumen`.
+
 - `perfilar_dbi()` y `medir_dbi()` comparan los faltantes disfrazados y los
   blancos de columnas `NOT NULL` con la misma regla binaria que `perfilar()`.
   El tipo declarado del motor decide las conversiones necesarias antes de
