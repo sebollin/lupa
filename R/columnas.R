@@ -3992,6 +3992,10 @@
     } else {
       rep(FALSE, length(celdas))
     }
+    disfrazados$orden_marcadores_plan <- list(
+      marcadores = unique(.minusculas_para_comparar(textos[!de_fecha])),
+      fechas = unique(trimws(textos[de_fecha]))
+    )
     marcadores <- .sort_por_bytes(unique(.minusculas_para_comparar(
       textos[!de_fecha]
     )))

@@ -4325,6 +4325,11 @@
     } else {
       character()
     }
+    orden <- disfrazados$orden_marcadores_plan
+    if (is.list(orden) && is.character(orden$marcadores) &&
+        is.character(orden$fechas)) {
+      attr(traza, "orden_marcadores_plan") <- orden
+    }
     return(traza)
   }
   if (is.null(indices)) {

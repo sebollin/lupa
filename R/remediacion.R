@@ -1790,22 +1790,31 @@
     if (any(tapado) || (!length(todos) && isTRUE(n_textuales > 0L))) {
       return(NULL)
     }
-    list(marcadores = marcadores, fechas = fechas)
+    orden <- attr(fuente, "orden_marcadores_plan", exact = TRUE)
+    salida <- list(marcadores = marcadores, fechas = fechas)
+    if (is.list(orden) && is.character(orden$marcadores) &&
+        is.character(orden$fechas)) {
+      salida$orden <- orden
+    }
+    salida
   }
   visible <- leer(traza)
   if (!is.null(visible)) return(visible)
   leer(attr(traza, .ATRIBUTO_AUSENCIAS_DECIDIDAS, exact = TRUE))
 }
 
-# La traza nueva ordena sus listas por bytes. Los parametros de una accion ya
-# publicada conservan el orden de la evidencia cuando esta contiene exactamente
-# la lista: el orden no decide que celdas se convierten y asi no cambia una
-# representacion que el plan ya entregaba.
+# Los parametros conservan el orden en que los marcadores aparecen en los
+# datos. Si no se recibieron datos, usan el orden de la evidencia.
 .orden_marcadores_parametro <- function(valores, evidencia, fechas = FALSE,
                                         datos = NULL, columna = NULL,
-                                        preferir_datos = FALSE) {
-  if (isTRUE(preferir_datos) && is.character(valores) && length(valores) >= 2L &&
-      !is.null(datos) && !is.null(columna) && length(columna) == 1L &&
+                                        orden = NULL) {
+  if (!is.character(valores) || length(valores) < 2L) return(valores)
+  orden <- if (isTRUE(fechas)) orden$fechas else orden$marcadores
+  if (is.character(orden) && length(orden) == length(valores) &&
+      length(unique(orden)) == length(valores) && setequal(orden, valores)) {
+    return(orden)
+  }
+  if (!is.null(datos) && !is.null(columna) && length(columna) == 1L &&
       !is.na(columna) && columna %in% names(datos)) {
     crudos <- datos[[columna]]
     if (is.factor(crudos)) crudos <- as.character(crudos)
@@ -1820,11 +1829,8 @@
       return(orden_datos)
     }
   }
-  if (!is.character(valores) || length(valores) < 2L ||
-      is.null(evidencia) || !length(evidencia) || is.na(evidencia[[1L]]) ||
-      !nzchar(evidencia[[1L]])) {
-    return(valores)
-  }
+  if (is.null(evidencia) || !length(evidencia) || is.na(evidencia[[1L]]) ||
+      !nzchar(evidencia[[1L]])) return(valores)
   partes <- strsplit(
     .declarar_utf8_valido(as.character(evidencia)[[1L]]), "; ", fixed = TRUE
   )[[1L]]
@@ -2833,14 +2839,12 @@ planificar_limpieza <- function(perfil, datos = NULL,
           leidos$marcadores <- .orden_marcadores_parametro(
             leidos$marcadores, hallazgo$evidencia[[1L]],
             datos = datos, columna = columna,
-            preferir_datos = any(perfil$columnas$dato_personal_posible %in%
-                                 TRUE)
+            orden = if (is.null(datos)) decididos$orden else NULL
           )
           leidos$fechas <- .orden_marcadores_parametro(
             leidos$fechas, hallazgo$evidencia[[1L]], fechas = TRUE,
             datos = datos, columna = columna,
-            preferir_datos = any(perfil$columnas$dato_personal_posible %in%
-                                 TRUE)
+            orden = if (is.null(datos)) decididos$orden else NULL
           )
         }
         sin_decision <- is.null(decididos)
