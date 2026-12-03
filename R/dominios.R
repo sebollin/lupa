@@ -575,13 +575,21 @@
 .dominio_valores <- function(x, resultado, aplicable) {
   texto <- tryCatch(.texto_analizable(x)$valores, error = function(e) NULL)
   if (is.null(texto) || length(texto) != length(aplicable)) return(NULL)
+  regla_ausencia <- resultado$regla_ausencia
+  sentinelas_declarados <- if (is.list(regla_ausencia) &&
+                               is.list(regla_ausencia[["numeros"]])) {
+    .sentinelas_numericos_declarados(
+      regla_ausencia[["numeros"]][["lista"]]
+    )
+  } else numeric()
   cuantitativo <- tryCatch(
     .valores_cuantitativos(
       texto, resultado$inferencia, resultado$formatos,
       # Los meses en texto ya los detecto el perfil de la columna: se reusan
       # en vez de volver a recorrer los valores.
       meses_texto = resultado$meses_texto,
-      sentinelas_numericos = numeric()
+      sentinelas_numericos = sentinelas_declarados,
+      regla = regla_ausencia
     ),
     error = function(e) NULL
   )
@@ -592,6 +600,16 @@
   valores <- tryCatch(suppressWarnings(as.numeric(cuantitativo$valores)),
                       error = function(e) NULL)
   if (is.null(valores) || length(valores) != length(aplicable)) return(NULL)
+  mascara_ausencia <- if (!is.null(cuantitativo$mascara_sentinelas_texto)) {
+    cuantitativo$mascara_sentinelas_texto
+  } else if (cuantitativo$clase %in% c("numero", "integer64")) {
+    .mascara_sentinelas_resumen(
+      cuantitativo$valores, sentinelas_declarados
+    )
+  } else rep(FALSE, length(valores))
+  if (length(mascara_ausencia) == length(valores)) {
+    valores[mascara_ausencia] <- NA_real_
+  }
   usable <- as.logical(aplicable) & !is.na(valores) & is.finite(valores)
   list(
     valores = valores, usable = usable,

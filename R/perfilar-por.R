@@ -661,7 +661,10 @@ perfilar_por <- function(datos, por, clave = NULL, min_filas = 30L, ...) {
       muestra = muestra_columna,
       clave_declarada = "clave" %in% names(extras) &&
         .nombres_para_operar(nombre_columna) %in%
-          .nombres_para_operar(extras$clave)
+          .nombres_para_operar(extras$clave),
+      cadenas_ausencia = .cadenas_de_columna(
+        extras$cadenas_ausencia, nombre_columna
+      )
     )
     if (is.null(contexto$fila)) return(invisible(NULL))
     columnas_contexto <<- c(columnas_contexto, nombre_columna)

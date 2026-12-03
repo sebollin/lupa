@@ -13,11 +13,16 @@
   columna. Antes se contaba como faltante y, a la vez, como un valor más para el
   mínimo, la media, la mediana, el desvío y los negativos; ahora sale de ellos,
   como un centinela numérico, y se cuenta en `n_valores_excluidos_resumen`.
+  Los hallazgos de negativos, ceros y valores atípicos la dejan afuera de la
+  cuenta y de la traza por igual, y lo mismo vale para enteros de más de 2^53
+  escritos como texto.
 
 - Los dominios leen los valores de ausencia de la misma regla que el resto del
   perfil. Con un centinela declarado en una columna de dominio (por ejemplo
-  `8888` en una edad), el hallazgo de valor fuera del dominio ya no lo toma como
-  un valor real ni sugiere que la columna está expresada en días.
+  `8888` en una edad, o `"8888"` en `cadenas_ausencia`), el hallazgo de valor
+  fuera del dominio ya no lo cuenta, no lo muestra en la traza, no lo propone
+  como código de ausencia ni lo usa para sugerir que la columna está expresada
+  en días o multiplicada por 100.
 
 - `perfilar_dbi()` y `medir_dbi()` comparan los faltantes disfrazados y los
   blancos de columnas `NOT NULL` con la misma regla binaria que `perfilar()`.

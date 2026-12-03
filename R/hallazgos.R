@@ -974,7 +974,7 @@
   as.character(valor[[1L]])
 }
 
-.valores_orden_columna <- function(x, fila, formatos) {
+.valores_orden_columna <- function(x, fila, formatos, regla = NULL) {
   # El texto que midio el perfil, como en `.valores_cuantitativos_hallazgo()`:
   # sobre la columna cruda, una celda sin marca que no es UTF-8 valido hacia
   # abortar `trimws()` en una sesion UTF-8, el `tryCatch()` de abajo devolvia
@@ -989,7 +989,7 @@
   )
   cuantitativos <- tryCatch(
     .valores_cuantitativos(
-      x, inferencia, formatos
+      x, inferencia, formatos, regla = regla
     ),
     error = function(e) NULL
   )
@@ -1097,7 +1097,8 @@
                                      formatos_fecha, umbral = 0.95,
                                      max_columnas = 20L,
                                      umbral_solapamiento = 0.1,
-                                     nombres_texto = names(datos)) {
+                                     nombres_texto = names(datos),
+                                     resultados = NULL) {
   n_columnas <- ncol(datos)
   nombres <- names(datos)
   if (!n_columnas || !nrow(datos)) {
@@ -1133,7 +1134,10 @@
   valores <- lapply(seleccion, function(indice) {
     .valores_orden_columna(
       datos[[indice]], columnas[indice, , drop = FALSE],
-      formatos_fecha[[indice]]
+      formatos_fecha[[indice]],
+      regla = if (is.list(resultados) && length(resultados) >= indice) {
+        resultados[[indice]]$regla_ausencia
+      } else NULL
     )
   })
   names(valores) <- as.character(seleccion)
@@ -3552,7 +3556,8 @@
            convencion_numero_texto = .convencion_numero_texto_fila(fila)),
       resultado$formatos,
       sentinelas_numericos =
-        resultado$sentinelas_numericos_declarados %||% numeric()
+        resultado$sentinelas_numericos_declarados %||% numeric(),
+      regla = resultado$regla_ausencia
     ),
     error = function(e) NULL
   )
@@ -3568,13 +3573,15 @@
   # coincidia. Es el mismo criterio que la aplicabilidad: marcar como ausente en
   # vez de recortar, para que los indices sigan alineados con la tabla.
   sentinelas <- resultado$sentinelas_numericos_declarados %||% numeric()
-  if (length(sentinelas) && identical(cuantitativos$clase, "numero")) {
+  if (identical(cuantitativos$clase, "numero")) {
     mascara <- if (!is.null(cuantitativos$mascara_sentinelas_texto)) {
       cuantitativos$mascara_sentinelas_texto
     } else {
       .mascara_sentinelas_resumen(cuantitativos$valores, sentinelas)
     }
-    cuantitativos$valores[mascara] <- NA_real_
+    if (length(mascara) == length(cuantitativos$valores)) {
+      cuantitativos$valores[mascara] <- NA_real_
+    }
   } else if (length(sentinelas) &&
              identical(cuantitativos$clase, "integer64")) {
     # Sobre `integer64` no se asigna `NA` con `[<-`: sin el metodo de `bit64`

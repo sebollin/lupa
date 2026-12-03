@@ -254,11 +254,11 @@
 # "-999"` y `n_negativos = 1`, mientras `integer64` con los mismos valores
 # publicaba el menor de los otros. Si sin ellos ningun valor pasa de 2^53, la
 # columna es la de un resumen comun y se devuelve `NULL`.
-.extremos_enteros_texto_fuera_de_precision <- function(texto, tipo,
-                                                       sentinelas_numericos =
-                                                         numeric()) {
+.extremos_enteros_texto_fuera_de_precision <- function(
+    texto, tipo, sentinelas_numericos = numeric(), mascara_ausencia = NULL) {
   if (!identical(as.character(tipo)[1L], "entero")) return(NULL)
-  presentes <- texto[!is.na(texto) & nzchar(texto)]
+  indices_presentes <- which(!is.na(texto) & nzchar(texto))
+  presentes <- texto[indices_presentes]
   if (!length(presentes)) return(NULL)
   # Solo enteros escritos sin nada mas: si la columna trae decimales, notacion
   # cientifica o separadores, no es este caso y no se toca.
@@ -267,7 +267,14 @@
   negativos <- partes$negativos
   digitos <- partes$digitos
   n_sentinelas <- 0L
-  if (length(sentinelas_numericos)) {
+  if (is.logical(mascara_ausencia) &&
+      length(mascara_ausencia) == length(texto)) {
+    centinela <- mascara_ausencia[indices_presentes]
+    n_sentinelas <- as.integer(sum(centinela))
+    negativos <- negativos[!centinela]
+    digitos <- digitos[!centinela]
+    if (!length(digitos)) return(NULL)
+  } else if (length(sentinelas_numericos)) {
     centinela <- !is.na(.identidades_sentinelas_texto(
       presentes, sentinelas_numericos
     ))
@@ -332,7 +339,13 @@
 .valores_cuantitativos <- function(x, inferencia, formatos,
                                    meses_texto = NULL, vocabulario = NULL,
                                    valores_preparados = NULL,
-                                   sentinelas_numericos = numeric()) {
+                                   sentinelas_numericos = numeric(),
+                                   regla = NULL) {
+  if (is.list(regla) && is.list(regla[["numeros"]])) {
+    sentinelas_numericos <- .sentinelas_numericos_declarados(
+      regla[["numeros"]][["lista"]]
+    )
+  }
   if (inherits(x, "POSIXt")) {
     return(list(valores = as.numeric(x), clase = "fecha-hora",
                 n_fechas_resumidas = sum(is.finite(x)),
@@ -400,9 +413,19 @@
         inferencia[["convencion_numero_texto"]], identidades_sentinelas
       )
       mascara_sentinelas_texto <- !is.na(identidades_sentinelas)
-      if (any(mascara_sentinelas_texto)) {
-        valores[mascara_sentinelas_texto] <- as.double(
-          sentinelas_numericos[identidades_sentinelas[mascara_sentinelas_texto]]
+      cadenas_numericas_declaradas <-
+        .mascara_cadenas_numericas_declaradas(x, inferencia, regla)
+      if (length(cadenas_numericas_declaradas) ==
+          length(mascara_sentinelas_texto)) {
+        mascara_sentinelas_texto <- mascara_sentinelas_texto |
+          cadenas_numericas_declaradas
+      }
+      indices_sentinelas_numericos <- !is.na(identidades_sentinelas)
+      if (any(indices_sentinelas_numericos)) {
+        valores[indices_sentinelas_numericos] <- as.double(
+          sentinelas_numericos[identidades_sentinelas[
+            indices_sentinelas_numericos
+          ]]
         )
       }
       # Los textos presentes que no llegan a numero no son NA de origen y no
@@ -438,7 +461,8 @@
                   mascara_sentinelas_texto = mascara_sentinelas_texto,
                   fuera_de_precision =
                     .extremos_enteros_texto_fuera_de_precision(
-                      texto, inferencia$tipo, sentinelas_numericos
+                      texto, inferencia$tipo, sentinelas_numericos,
+                      mascara_ausencia = mascara_sentinelas_texto
                     ),
                   estado = if (n_excluidas > 0L) {
                     "calculados_sobre_valores"
@@ -1012,7 +1036,7 @@
 # decide cada grupo con su rebanada.
 .contexto_decisiones_columna <- function(
     x, sentinelas_numericos, aplicable = NULL, muestra = 1e5,
-    clave_declarada = FALSE) {
+    clave_declarada = FALSE, cadenas_ausencia = NULL) {
   vacio <- list(
     fila = NULL, secuencia = NULL, cuantitativo = NULL, guarda = NULL,
     es_identificador = FALSE, regla_ausencia = NULL
@@ -1077,7 +1101,8 @@
   regla <- .regla_ausencia(
     columna = "", clase = .clase_comparacion_ausencia(
       prototipo = x, inferencia = inferencia
-    ), sentinelas_numericos = sentinelas_numericos,
+    ), cadenas_ausencia = cadenas_ausencia,
+    sentinelas_numericos = sentinelas_numericos,
     fecha_texto = as.character(inferencia$tipo) %in%
       c("fecha", "fecha-hora"),
     numero_texto = as.character(inferencia$tipo) %in% c("entero", "doble"),
@@ -1087,7 +1112,9 @@
     sentinelas_numericos
   )
   cuantitativos_secuencia <- tryCatch(
-    .valores_cuantitativos(x_analisis, inferencia, formatos),
+    .valores_cuantitativos(
+      x_analisis, inferencia, formatos, regla = regla
+    ),
     error = function(e) NULL
   )
   secuencia <- tryCatch(
@@ -1701,7 +1728,7 @@
     cuantitativos <- .valores_cuantitativos(
       x, inferencia, formatos, meses_texto = meses_texto,
       vocabulario = vocabulario, valores_preparados = valores_preparados,
-      sentinelas_numericos = sentinelas_declarados
+      sentinelas_numericos = sentinelas_declarados, regla = regla
     )
   }
   if (identical(cuantitativos$clase, "fecha_granularidad_incompleta")) {
@@ -4404,7 +4431,9 @@
   )
   cuantitativos_columna <- if (as.character(inferencia$tipo) %in%
                                  c("entero", "doble", "integer64")) {
-    .valores_cuantitativos(x_analisis_diagnostico, inferencia, formatos)
+    .valores_cuantitativos(
+      x_analisis_diagnostico, inferencia, formatos, regla = regla
+    )
   } else NULL
   secuencia_entera <- .resumen_secuencia_entera(
     x_analisis_diagnostico, inferencia, formatos,

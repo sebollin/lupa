@@ -184,7 +184,14 @@
   declarados <- if (is.list(regla[["numeros"]])) {
     regla[["numeros"]][["declarados"]]
   } else numeric()
-  unique(c(incorporadas, declarados))
+  cadenas <- if (is.list(regla[["cadenas"]])) {
+    regla[["cadenas"]][["declaradas"]]
+  } else character()
+  cadenas_numericas <- if (length(cadenas)) {
+    leidas <- .leer_numeros_texto(cadenas, regla[["convencion"]])
+    leidas[is.finite(leidas)]
+  } else numeric()
+  unique(c(incorporadas, declarados, cadenas_numericas))
 }
 
 #' Regla interna que describe una declaracion de ausencia por columna.

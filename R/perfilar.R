@@ -3987,7 +3987,7 @@ perfilar <- function(datos,
     datos, columnas, formatos_fecha,
     umbral = umbral_orden_columnas, max_columnas = max_columnas_orden,
     umbral_solapamiento = umbral_solapamiento_orden,
-    nombres_texto = nombres_texto
+    nombres_texto = nombres_texto, resultados = resultados
   )
   # Lo declarado fuera del universo -centinelas y aplicabilidad- sale de Benford
   # y de la aritmetica como sale del resumen: ver `.universo_del_resumen()`.
