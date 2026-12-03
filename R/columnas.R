@@ -1015,7 +1015,7 @@
     clave_declarada = FALSE) {
   vacio <- list(
     fila = NULL, secuencia = NULL, cuantitativo = NULL, guarda = NULL,
-    es_identificador = FALSE
+    es_identificador = FALSE, regla_ausencia = NULL
   )
   if (.es_columna_compuesta(x)) return(vacio)
   aplicable <- if (is.null(aplicable)) {
@@ -1074,6 +1074,15 @@
       (is.character(x_analisis) || is.factor(x_analisis))
   )
   inferencia$convencion_numero_texto <- numeros_texto$convencion
+  regla <- .regla_ausencia(
+    columna = "", clase = .clase_comparacion_ausencia(
+      prototipo = x, inferencia = inferencia
+    ), sentinelas_numericos = sentinelas_numericos,
+    fecha_texto = as.character(inferencia$tipo) %in%
+      c("fecha", "fecha-hora"),
+    numero_texto = as.character(inferencia$tipo) %in% c("entero", "doble"),
+    convencion = inferencia$convencion_numero_texto
+  )
   sentinelas_declarados <- .sentinelas_numericos_declarados(
     sentinelas_numericos
   )
@@ -1109,7 +1118,7 @@
       x_analisis, inferencia, formatos,
       sentinelas_numericos = sentinelas_numericos,
       valores_preparados = x_analisis,
-      cuantitativos = cuantitativo
+      cuantitativos = cuantitativo, regla = regla
     ),
     error = function(e) NULL
   )
@@ -1167,7 +1176,8 @@
   )
   list(
     fila = fila, secuencia = secuencia, cuantitativo = cuantitativo,
-    guarda = guarda, es_identificador = length(motivos) > 0L
+    guarda = guarda, es_identificador = length(motivos) > 0L,
+    regla_ausencia = regla
   )
 }
 
@@ -1567,12 +1577,17 @@
   ordenados[unique(c((n + 1L) %/% 2L, (n + 2L) %/% 2L))]
 }
 
-.resumen_integer64 <- function(x, sentinelas_numericos = NULL) {
+.resumen_integer64 <- function(x, sentinelas_numericos = NULL, regla = NULL) {
   vacio <- .resumen_vacio_cuantitativo("sin_valores")
-  sentinelas_completos <- sentinelas_numericos
-  sentinelas_numericos <- .sentinelas_numericos_declarados(
-    sentinelas_numericos
-  )
+  if (is.list(regla) && is.list(regla[["numeros"]])) {
+    sentinelas_completos <- regla[["numeros"]][["lista"]]
+    sentinelas_numericos <- regla[["numeros"]][["declarados"]]
+  } else {
+    sentinelas_completos <- sentinelas_numericos
+    sentinelas_numericos <- .sentinelas_numericos_declarados(
+      sentinelas_numericos
+    )
+  }
   mascara_sentinelas <- if (length(sentinelas_numericos)) {
     !is.na(x) & .texto_identidad(x) %in% .texto_identidad(sentinelas_numericos)
   } else {
@@ -1627,7 +1642,7 @@
     as.numeric(valores),
     list(tipo = "doble"),
     data.frame(stringsAsFactors = FALSE),
-    sentinelas_numericos = sentinelas_completos
+    sentinelas_numericos = sentinelas_completos, regla = regla
   )
   resultado$minimo_exacto <- minimo_exacto
   resultado$maximo_exacto <- maximo_exacto
@@ -1659,7 +1674,10 @@
                                   sentinelas_numericos = NULL,
                                   vocabulario = NULL,
                                   valores_preparados = NULL,
-                                  cuantitativos = NULL) {
+                                  cuantitativos = NULL, regla = NULL) {
+  if (is.list(regla) && is.list(regla[["numeros"]])) {
+    sentinelas_numericos <- regla[["numeros"]][["lista"]]
+  }
   sentinelas_declarados <- .sentinelas_numericos_declarados(
     sentinelas_numericos
   )
@@ -1682,7 +1700,7 @@
   if (identical(cuantitativos$clase, "integer64")) {
     return(.resumen_integer64(
       cuantitativos$valores,
-      sentinelas_numericos = sentinelas_numericos
+      sentinelas_numericos = sentinelas_numericos, regla = regla
     ))
   }
   # La misma respuesta que `integer64` para el mismo dato escrito como texto:
@@ -1736,6 +1754,11 @@
     )
   } else {
     rep(FALSE, length(valores_originales))
+  }
+  if (!.efecto_ausencia(
+    regla, "centinela_declarado", "n_valores_excluidos_resumen"
+  )) {
+    mascara_sentinelas[] <- FALSE
   }
   n_sentinelas_excluidos <- as.integer(sum(mascara_sentinelas))
   n_previos_excluidos <- suppressWarnings(as.numeric(
@@ -3945,7 +3968,12 @@
                                            sentinelas_declarados,
                                            cadenas_ausencia, aplicable,
                                            nombre = NULL,
-                                           cuantitativos = NULL) {
+                                           cuantitativos = NULL,
+                                           regla = NULL) {
+  if (is.list(regla) && is.list(regla[["numeros"]])) {
+    sentinelas_numericos <- regla[["numeros"]][["lista"]]
+    sentinelas_declarados <- regla[["numeros"]][["declarados"]]
+  }
   # `cuantitativos` es la lectura de la columna como numero, si quien llama ya
   # la hizo: ver `.perfilar_columna()`.
   valores_numericos <- .valores_numericos_secuencia(
@@ -4343,6 +4371,16 @@
   # los meses y el vocabulario de fechas que recibe el resumen no entran en la
   # lectura. Se lee una vez y viaja, como en `.contexto_decisiones_columna()`.
   # Con centinelas declarados el resumen los saca al leer, y lee aparte.
+  regla <- .regla_ausencia(
+    columna = nombre, clase = .clase_comparacion_ausencia(
+      prototipo = x, inferencia = inferencia
+    ), cadenas_ausencia = cadenas_ausencia,
+    sentinelas_numericos = sentinelas_numericos,
+    fecha_texto = as.character(inferencia$tipo) %in%
+      c("fecha", "fecha-hora"),
+    numero_texto = as.character(inferencia$tipo) %in% c("entero", "doble"),
+    convencion = inferencia$convencion_numero_texto
+  )
   cuantitativos_columna <- if (as.character(inferencia$tipo) %in%
                                  c("entero", "doble", "integer64")) {
     .valores_cuantitativos(x_analisis_diagnostico, inferencia, formatos)
@@ -4359,7 +4397,7 @@
     x_analisis_diagnostico, inferencia, formatos, secuencia_entera,
     sentinelas_numericos,
     sentinelas_declarados, cadenas_ausencia, aplicable, nombre = nombre,
-    cuantitativos = cuantitativos_columna
+    cuantitativos = cuantitativos_columna, regla = regla
   )
   secuencia_entera$estadisticos_guarda <- NULL
   rol_propuesto <- .propuesta_escala(x, inferencia$tipo)$rol
@@ -4395,7 +4433,8 @@
     sentinelas_numericos = sentinelas_numericos,
     vocabulario = vocabulario_fecha,
     valores_preparados = x_analisis_diagnostico,
-    cuantitativos = if (!length(sentinelas_declarados)) cuantitativos_columna
+    cuantitativos = if (!length(sentinelas_declarados)) cuantitativos_columna,
+    regla = regla
   )
   # Declarada en `columnas_codigo`: ver `.resumen_codigo_declarado()`.
   if (isTRUE(codigo)) cuantitativo <- .resumen_codigo_declarado(cuantitativo)
@@ -4662,6 +4701,7 @@
     secuencia_entera = secuencia_entera,
     casi_clave = casi_clave,
     faltantes_disfrazados = faltantes_disfrazados,
+    regla_ausencia = regla,
     diagnostico_texto = diagnostico_texto,
     numeros_texto = numeros_texto,
     multivaluados = multivaluados,

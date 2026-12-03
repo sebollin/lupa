@@ -1802,8 +1802,9 @@
 # la lista: el orden no decide que celdas se convierten y asi no cambia una
 # representacion que el plan ya entregaba.
 .orden_marcadores_parametro <- function(valores, evidencia, fechas = FALSE,
-                                        datos = NULL, columna = NULL) {
-  if (is.character(valores) && length(valores) >= 2L &&
+                                        datos = NULL, columna = NULL,
+                                        preferir_datos = FALSE) {
+  if (isTRUE(preferir_datos) && is.character(valores) && length(valores) >= 2L &&
       !is.null(datos) && !is.null(columna) && length(columna) == 1L &&
       !is.na(columna) && columna %in% names(datos)) {
     crudos <- datos[[columna]]
@@ -1833,9 +1834,7 @@
   }
   if (length(etiquetas) != length(valores) ||
       length(unique(etiquetas)) != length(valores) ||
-      !setequal(etiquetas, valores)) {
-    return(valores)
-  }
+      !setequal(etiquetas, valores)) return(valores)
   etiquetas
 }
 
@@ -2833,11 +2832,15 @@ planificar_limpieza <- function(perfil, datos = NULL,
                          fechas = decididos$fechas, completa = TRUE)
           leidos$marcadores <- .orden_marcadores_parametro(
             leidos$marcadores, hallazgo$evidencia[[1L]],
-            datos = datos, columna = columna
+            datos = datos, columna = columna,
+            preferir_datos = any(perfil$columnas$dato_personal_posible %in%
+                                 TRUE)
           )
           leidos$fechas <- .orden_marcadores_parametro(
             leidos$fechas, hallazgo$evidencia[[1L]], fechas = TRUE,
-            datos = datos, columna = columna
+            datos = datos, columna = columna,
+            preferir_datos = any(perfil$columnas$dato_personal_posible %in%
+                                 TRUE)
           )
         }
         sin_decision <- is.null(decididos)

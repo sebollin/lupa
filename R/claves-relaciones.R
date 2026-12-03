@@ -137,11 +137,25 @@
     }
     cadenas <- politica$cadenas
   }
+  regla <- .regla_ausencia(
+    columna = columna %||% "", clase = .clase_comparacion_ausencia(
+      prototipo = x, inferencia = inferencia
+    ), cadenas_ausencia = cadenas,
+    sentinelas_numericos = sentinelas,
+    fecha_texto = as.character(inferencia$tipo) %in%
+      c("fecha", "fecha-hora"),
+    numero_texto = as.character(inferencia$tipo) %in% c("entero", "doble"),
+    convencion = inferencia$convencion_numero_texto
+  )
   disfrazados <- .faltantes_disfrazados_columna(
     x_analisis, inferencia, formatos, secuencia, sentinelas,
-    .sentinelas_numericos_declarados(sentinelas), cadenas, rep(TRUE, n)
+    .sentinelas_numericos_declarados(sentinelas), cadenas, rep(TRUE, n),
+    regla = regla
   )
-  list(tipo = inferencia$tipo, disfrazados = disfrazados$mascara)
+  list(
+    tipo = inferencia$tipo, disfrazados = disfrazados$mascara,
+    regla_ausencia = regla
+  )
 }
 
 .umbral_unicidad_casi_clave <- 0.9

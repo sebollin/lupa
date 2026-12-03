@@ -1,3 +1,179 @@
+# Los nombres de los campos son los que publica la memoria. Una celda `NA`
+# significa que la medida no publica ese campo para esa combinacion de clase y
+# parte; no equivale a `FALSE`.
+.campos_efectos_ausencia <- c(
+  "n_faltantes", "n_validos", "n_distintos", "frecuencia_moda",
+  "minimo", "maximo", "media", "mediana", "desvio", "n_ceros",
+  "n_negativos", "n_faltantes_disfrazados",
+  "n_valores_excluidos_resumen"
+)
+
+.partes_efectos_ausencia <- c(
+  "nulo", "nan", "infinito", "centinela_declarado",
+  "centinela_incorporado", "cadena_incorporada", "blanco",
+  "cadena_declarada", "fecha_centinela", "fecha_centinela_date",
+  "fuera_universo", "opcional", "indeterminada"
+)
+
+.fila_efectos_ausencia <- function(
+    falt = NA, val = NA, dist = NA, moda = NA, min = NA, max = NA,
+    media = NA, med = NA, desv = NA, ceros = NA, neg = NA, disfr = NA,
+    excl = NA) {
+  setNames(
+    as.list(c(
+      falt, val, dist, moda, min, max, media, med, desv, ceros, neg,
+      disfr, excl
+    )),
+    .campos_efectos_ausencia
+  )
+}
+
+.clase_efectos_ausencia <- function(clase) {
+  clase <- as.character(clase)[[1L]] %||% ""
+  switch(
+    clase,
+    numero = "numero", entero = "numero", entero64 = "numero", doble = "numero",
+    real = "numero", decimal = "numero", money = "numero",
+    unidades = "numero", duracion = "duracion",
+    numero_texto = "numero_texto", fecha_texto = "fecha_texto",
+    fecha = "fecha", fecha_hora = "fecha", texto = "texto",
+    "sin_fila"
+  )
+}
+
+# La tabla se deriva de la medida de memoria de §7.1 del diseno. Las clases que
+# todavia no tienen fila medida conservan `nulo` y dejan las demas partes sin
+# decidir, en vez de inventar un efecto.
+.efectos_ausencia_memoria <- function(clase) {
+  efectos <- setNames(
+    rep(list(.fila_efectos_ausencia()), length(.partes_efectos_ausencia)),
+    .partes_efectos_ausencia
+  )
+  base <- .clase_efectos_ausencia(clase)
+  si <- TRUE
+  no <- FALSE
+  if (base == "numero") {
+    efectos$nulo <- .fila_efectos_ausencia(
+      falt = si, val = no, dist = no, moda = no, min = no, max = no,
+      media = no, med = no, desv = no, disfr = no, excl = no
+    )
+    efectos$nan <- .fila_efectos_ausencia(
+      falt = si, val = no, dist = no, moda = no, min = no, max = no,
+      media = no, med = no, desv = no, disfr = no, excl = si
+    )
+    efectos$infinito <- .fila_efectos_ausencia(
+      falt = no, val = si, dist = si, moda = si, min = no, max = no,
+      media = no, med = no, desv = no, neg = no, disfr = no, excl = si
+    )
+    efectos$centinela_declarado <- .fila_efectos_ausencia(
+      falt = no, val = si, dist = si, moda = si, min = no, max = no,
+      media = no, med = no, desv = no, ceros = no, neg = no,
+      disfr = si, excl = si
+    )
+    efectos$centinela_incorporado <- .fila_efectos_ausencia(
+      falt = no, val = si, dist = si, moda = si, min = si, max = si,
+      media = si, med = si, desv = si, neg = si, disfr = si, excl = no
+    )
+    efectos$fuera_universo <- .fila_efectos_ausencia(
+      falt = no, val = no, dist = no, moda = no, max = no,
+      media = no, med = no, desv = no, disfr = no, excl = no
+    )
+  } else if (base == "duracion") {
+    efectos$nulo <- .fila_efectos_ausencia(
+      falt = si, val = no, dist = no, moda = no, min = no, max = no,
+      media = no, med = no, desv = no, disfr = no, excl = no
+    )
+    efectos$nan <- .fila_efectos_ausencia(
+      falt = si, val = no, dist = no, moda = no, min = no, max = no,
+      media = no, med = no, desv = no, disfr = no, excl = si
+    )
+    efectos$infinito <- .fila_efectos_ausencia(
+      falt = no, val = si, dist = si, moda = si, min = NA, max = no,
+      media = no, med = no, desv = no, disfr = no, excl = si
+    )
+    efectos$centinela_declarado <- .fila_efectos_ausencia(
+      falt = no, val = si, dist = si, moda = si, min = no,
+      media = no, med = no, desv = no, disfr = si, excl = si
+    )
+    efectos$centinela_incorporado <- .fila_efectos_ausencia(
+      falt = no, val = si, dist = si, moda = si, min = si,
+      media = si, med = si, desv = si, disfr = si, excl = no
+    )
+  } else if (base == "numero_texto") {
+    efectos$nulo <- .fila_efectos_ausencia(
+      falt = si, val = no, dist = no, moda = no, min = no, max = no,
+      media = no, med = no, desv = no, disfr = no, excl = no
+    )
+    efectos$centinela_declarado <- .fila_efectos_ausencia(
+      falt = no, val = si, dist = si, moda = si, disfr = si, excl = si
+    )
+    efectos$centinela_incorporado <- .fila_efectos_ausencia(
+      falt = no, val = si, dist = si, moda = si, disfr = si, excl = no
+    )
+    efectos$cadena_incorporada <- .fila_efectos_ausencia(
+      falt = no, val = si, dist = si, moda = si, disfr = si, excl = si
+    )
+    efectos$blanco <- .fila_efectos_ausencia(
+      falt = no, val = si, dist = si, moda = si, disfr = si, excl = si
+    )
+    efectos$cadena_declarada <- .fila_efectos_ausencia(
+      falt = no, val = si, dist = si, moda = si, min = si, max = NA,
+      media = si, med = si, desv = si, neg = si, disfr = si, excl = NA
+    )
+  } else if (base == "fecha_texto") {
+    efectos$nulo <- .fila_efectos_ausencia(
+      falt = si, val = no, dist = no, moda = no, desv = no,
+      disfr = no, excl = no
+    )
+    efectos$cadena_incorporada <- .fila_efectos_ausencia(
+      falt = no, val = si, dist = si, moda = si, disfr = si, excl = si
+    )
+    efectos$blanco <- .fila_efectos_ausencia(
+      falt = no, val = si, dist = si, moda = si, disfr = si, excl = si
+    )
+    efectos$cadena_declarada <- .fila_efectos_ausencia(
+      falt = no, val = si, dist = si, moda = si, disfr = si, excl = si
+    )
+    efectos$fecha_centinela <- .fila_efectos_ausencia(
+      falt = no, val = si, dist = si, moda = si, disfr = si, excl = si
+    )
+  } else if (base == "texto") {
+    efectos$nulo <- .fila_efectos_ausencia(
+      falt = si, val = no, dist = no, moda = no, disfr = no, excl = no
+    )
+    for (parte in c("cadena_incorporada", "blanco", "cadena_declarada")) {
+      efectos[[parte]] <- .fila_efectos_ausencia(
+        falt = no, val = si, dist = si, moda = si, disfr = si, excl = no
+      )
+    }
+  } else if (base == "fecha") {
+    efectos$fecha_centinela_date <- .fila_efectos_ausencia(
+      falt = no, val = si, dist = si, moda = si, med = si,
+      disfr = no, excl = no
+    )
+  }
+  attr(efectos, "clase") <- base
+  efectos
+}
+
+.efecto_ausencia <- function(
+    regla, parte, campo, predeterminado = TRUE) {
+  if (!is.list(regla) || !is.list(regla[["efectos"]])) {
+    return(predeterminado)
+  }
+  fila <- regla[["efectos"]][[parte]]
+  valor <- if (is.list(fila)) fila[[campo]] else NULL
+  if (length(valor) != 1L || is.na(valor)) predeterminado else isTRUE(valor)
+}
+
+.regla_cuenta_disfrazados_ausencia <- function(regla) {
+  if (!is.list(regla) || !is.list(regla[["efectos"]])) return(TRUE)
+  efectos <- regla[["efectos"]]
+  any(vapply(efectos, function(fila) {
+    is.list(fila) && isTRUE(fila[["n_faltantes_disfrazados"]])
+  }, logical(1L)))
+}
+
 #' Regla interna que describe una declaracion de ausencia por columna.
 #'
 #' La estructura es deliberadamente interna: las vias de memoria y DBI siguen
@@ -61,7 +237,7 @@
     ),
     guardas = guardas,
     universo = universo,
-    efectos = list(),
+    efectos = .efectos_ausencia_memoria(clase),
     firma = firma,
     numero_texto = numero_texto,
     convencion = convencion,
