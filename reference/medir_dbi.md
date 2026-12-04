@@ -167,14 +167,19 @@ medir_dbi(
 Un `data.frame` de clase `medicion_resumen` (sin heredar de `medicion`)
 con las columnas del resumen —también las de sus cuentas, ver
 [`medir()`](https://sebollin.github.io/lupa/reference/medir.md)— y los
-atributos de `medir(detalle = "resumen")` más `ejecucion_dbi`. Cada fila
-sale de una sola lectura, y cada lectura de una tabla queda en
-`attr(x, "lecturas")`: si dos lecturas de la misma tabla en la corrida
-ven distinto número de filas, sus cifras quedan `no_cierran` y
-`medir_dbi()` avisa. Ese control ve filas agregadas o quitadas, no un
-`UPDATE` que no cambia el conteo; donde el motor ofrece un contador de
-modificaciones que lupa lee, se compara también ese contador y el
-control se publica como `contador_del_motor`; si no, como
+atributos de `medir(detalle = "resumen")` más `ejecucion_dbi`. En
+SQLite, donde la corrida preguntó si una columna de afinidad numérica
+guarda texto, `ejecucion_dbi$texto_guardado` dice la respuesta por tabla
+y columna (`texto`, `sin_texto`, `blob` o `desconocido`): la columna que
+guarda texto se mide sobre su lectura como texto con la conversión de
+SQLite (`CAST(x AS TEXT)`), y lo que necesita números sobre ella se
+declara `no_medible`. Cada fila sale de una sola lectura, y cada lectura
+de una tabla queda en `attr(x, "lecturas")`: si dos lecturas de la misma
+tabla en la corrida ven distinto número de filas, sus cifras quedan
+`no_cierran` y `medir_dbi()` avisa. Ese control ve filas agregadas o
+quitadas, no un `UPDATE` que no cambia el conteo; donde el motor ofrece
+un contador de modificaciones que lupa lee, se compara también ese
+contador y el control se publica como `contador_del_motor`; si no, como
 `solo_filas_agregadas_o_quitadas`. El contador que el motor puede
 negarle a una credencial sin permisos extra —`performance_schema` en
 MySQL, `INNODB_SYS_TABLESTATS` en MariaDB,

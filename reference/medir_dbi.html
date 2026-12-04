@@ -227,7 +227,12 @@ rechaza. <code>NULL</code> conserva la medición habitual.</p></dd>
     <p>Un <code>data.frame</code> de clase <code>medicion_resumen</code> (sin heredar de
 <code>medicion</code>) con las columnas del resumen —también las de sus cuentas,
 ver <code><a href="medir.html">medir()</a></code>— y los atributos de <code>medir(detalle = "resumen")</code> más
-<code>ejecucion_dbi</code>. Cada fila sale de una sola lectura, y cada lectura de una
+<code>ejecucion_dbi</code>. En SQLite, donde la corrida preguntó si una columna de
+afinidad numérica guarda texto, <code>ejecucion_dbi$texto_guardado</code> dice la
+respuesta por tabla y columna (<code>texto</code>, <code>sin_texto</code>, <code>blob</code> o
+<code>desconocido</code>): la columna que guarda texto se mide sobre su lectura como
+texto con la conversión de SQLite (<code>CAST(x AS TEXT)</code>), y lo que necesita
+números sobre ella se declara <code>no_medible</code>. Cada fila sale de una sola lectura, y cada lectura de una
 tabla queda en <code>attr(x, "lecturas")</code>: si dos lecturas de la misma tabla en la
 corrida ven distinto número de filas, sus cifras quedan <code>no_cierran</code> y
 <code>medir_dbi()</code> avisa. Ese control ve filas agregadas o quitadas, no un

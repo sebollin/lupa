@@ -193,7 +193,25 @@ métrica instanciada (<code>metrica_instanciada</code>, <code>metrica</code>, <c
 una por columna de texto cuyos valores crudos se agrupan para decidir la
 ausencia en R, anunciada sin mandarla, y, donde el contador de
 modificaciones del motor se lee aparte, <code>contador</code>: dos por tabla), y,
-cuando se pide, <code>compilacion</code>.</p>
+cuando se pide, <code>compilacion</code>. En SQLite, si una regla mira el valor de una
+columna de afinidad numérica (<code>INTEGER</code>, <code>NUMERIC</code>, <code>REAL</code>, <code>DATE</code>…), que
+puede guardar texto, <code>consultas</code> cuenta también <code>tipos_mezclados</code>: una
+sentencia por tabla que la corrida manda antes de medir para saber si la
+columna guarda texto (y la que mide la mezcla de las columnas que lee una
+lectura por bloques, si no reusa esa). Una columna que el controlador
+entrega como fecha, hora o instante (<code>extended_types = TRUE</code>) queda fuera.
+La columna <code>via</code> es la de la columna que no guarda
+texto; <code>condicional</code> dice, para cada regla que depende de esa sentencia,
+las columnas que lee (<code>columnas</code>), lo que hará si guardan texto
+(<code>via_si_texto</code>, <code>motivo_si_texto</code>), lo que hará si solo algunas guardan
+texto (<code>via_si_parte</code>) y sus consultas de crudos en cada rama (<code>crudos</code>,
+<code>crudos_si_texto</code>); <code>consultas_si_texto</code> y <code>compilacion_si_texto</code> son las de
+la rama en la que todas guardan texto, y <code>ramas_parciales</code> tiene una fila
+por cada combinación de las columnas de una regla en la que guardan texto
+unas y no otras, con la vía de la regla y las consultas de la corrida. Con
+<code>max_consultas</code>, la vía de una regla que leería una columna como texto es
+<code>no_medible</code> si el saldo no alcanza para hacerlo. El plan no lee la tabla
+para decidirlo.</p>
     </div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
