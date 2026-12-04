@@ -184,7 +184,10 @@
   declarados <- if (is.list(regla[["numeros"]])) {
     regla[["numeros"]][["declarados"]]
   } else numeric()
-  cadenas <- if (is.list(regla[["cadenas"]])) {
+  clase <- as.character(regla[["clase"]] %||% "")
+  aplica_cadenas <- length(clase) == 1L &&
+    clase %in% c("numero_texto", "texto")
+  cadenas <- if (aplica_cadenas && is.list(regla[["cadenas"]])) {
     regla[["cadenas"]][["declaradas"]]
   } else character()
   cadenas_numericas <- if (length(cadenas)) {

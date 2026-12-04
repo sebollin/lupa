@@ -4980,6 +4980,8 @@
   }, logical(1L))
   if (all(ya_ocultos)) return(traza)
   names(visibles) <- .CAMPOS_MARCADORES_CONTADOS
+  orden <- attr(traza, "orden_marcadores_plan", exact = TRUE)
+  if (!is.null(orden)) attr(visibles, "orden_marcadores_plan") <- orden
   attr(traza, .ATRIBUTO_AUSENCIAS_DECIDIDAS) <- visibles
   for (campo in .CAMPOS_MARCADORES_CONTADOS) traza[[campo]] <- NA_character_
   traza
@@ -5066,6 +5068,27 @@
       nueva[[campo]] <- restituir(traza[[campo]], antes[[campo]], campo,
                                   declarados)
     }
+    orden <- attr(traza, "orden_marcadores_plan", exact = TRUE)
+    orden_antes <- attr(antes, "orden_marcadores_plan", exact = TRUE)
+    restituir_orden <- function(actual, previo) {
+      if (!is.list(actual) || !is.list(previo)) return(actual)
+      partes <- list(
+        list(nombre = "marcadores", campo = "marcadores_contados"),
+        list(nombre = "fechas", campo = "centinelas_fecha_contados")
+      )
+      for (parte in partes) {
+        if (is.character(actual[[parte$nombre]]) &&
+            is.character(previo[[parte$nombre]])) {
+          actual[[parte$nombre]] <- restituir(
+            actual[[parte$nombre]], previo[[parte$nombre]], parte$campo,
+            declarados
+          )
+        }
+      }
+      actual
+    }
+    orden <- restituir_orden(orden, orden_antes)
+    if (!is.null(orden)) attr(nueva, "orden_marcadores_plan") <- orden
     oculta <- attr(traza, .ATRIBUTO_AUSENCIAS_DECIDIDAS, exact = TRUE)
     oculta_antes <- attr(antes, .ATRIBUTO_AUSENCIAS_DECIDIDAS, exact = TRUE)
     if (is.list(oculta) && is.list(oculta_antes)) {
@@ -5073,6 +5096,7 @@
         oculta[[campo]] <- restituir(oculta[[campo]], oculta_antes[[campo]],
                                      campo, declarados)
       }
+      if (!is.null(orden)) attr(oculta, "orden_marcadores_plan") <- orden
       attr(nueva, .ATRIBUTO_AUSENCIAS_DECIDIDAS) <- oculta
     }
     if (!identical(nueva, traza)) {
