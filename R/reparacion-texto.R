@@ -1395,12 +1395,28 @@ names(.ftfy_tablas_bytes) <- c(
   !is.na(punto) & !(punto >= 0xFDD0L & punto <= 0xFDEFL) &
     bitwAnd(punto, 0xFFFFL) < 0xFFFEL
 }
+# Las secuencias de todas las tablas que pueden ser texto. Las lecturas se
+# miran juntas, en una sola llamada.
+.ftfy_solo_texto <- function(secuencias) {
+  if (!length(secuencias$inicio)) return(secuencias)
+  texto <- .ftfy_puede_ser_texto(secuencias$punto)
+  list(inicio = secuencias$inicio[texto], fin = secuencias$fin[texto],
+       punto = secuencias$punto[texto])
+}
+# La ultima celda leida: la misma celda se lee varias veces seguidas (las
+# piezas, la evidencia de la pasada, lo que quedo sin decodificar, la mascara
+# de invisibles), y el resultado depende solo de sus caracteres.
+.ftfy_ultima_lectura <- new.env(parent = emptyenv())
 .ftfy_secuencias_utf8 <- function(cps, verosimiles = TRUE) {
+  if (identical(cps, .ftfy_ultima_lectura$cps)) {
+    todas <- .ftfy_ultima_lectura$todas
+    return(if (isTRUE(verosimiles)) .ftfy_solo_texto(todas) else todas)
+  }
   inicio <- integer()
   fin <- integer()
   punto <- integer()
   if (length(cps) < 2L || anyNA(cps) || !any(cps >= 128L)) {
-    return(list(inicio = inicio, fin = fin))
+    return(list(inicio = inicio, fin = fin, punto = punto))
   }
   altos <- unique(cps[cps >= 128L])
   # latin-1 y Windows-1252 se leen igual (`.ftfy_bytes_desde_codigos()`).
@@ -1412,13 +1428,10 @@ names(.ftfy_tablas_bytes) <- c(
     fin <- c(fin, unidades$fin[propias])
     punto <- c(punto, unidades$punto[propias])
   }
-  # Las lecturas de todas las tablas se miran juntas, en una sola llamada.
-  if (isTRUE(verosimiles) && length(inicio)) {
-    texto <- .ftfy_puede_ser_texto(punto)
-    inicio <- inicio[texto]
-    fin <- fin[texto]
-  }
-  list(inicio = inicio, fin = fin)
+  todas <- list(inicio = inicio, fin = fin, punto = punto)
+  .ftfy_ultima_lectura$cps <- cps
+  .ftfy_ultima_lectura$todas <- todas
+  if (isTRUE(verosimiles)) .ftfy_solo_texto(todas) else todas
 }
 # Cada posicion, el numero de la unidad que la cubre (0 si ninguna).
 .ftfy_cobertura_unidades <- function(n, inicio, fin) {
@@ -1463,13 +1476,14 @@ names(.ftfy_tablas_bytes) <- c(
 # subcadenas, y tambien es pieza lo que ninguna de ellas cubre: es lo que solo
 # la tabla del paso leeria como UTF-8.
 .ftfy_piezas_no_acusadas <- function(cps, inicios, fines, tabla,
-                                     usar_extensiones = TRUE) {
+                                     usar_extensiones = TRUE,
+                                     secuencias = NULL) {
   n <- length(cps)
   sin_evidencia <- !is.null(tabla) && !tabla %in% .ftfy_tablas_subcadenas
   # Para partir, toda secuencia cuenta: una que no se lee como letra (un
   # signo de apertura roto, un euro) tambien es mojibake que separa piezas.
   unidades <- if (is.null(tabla) || sin_evidencia) {
-    .ftfy_secuencias_utf8(cps, verosimiles = FALSE)
+    if (is.null(secuencias)) .ftfy_secuencias_utf8(cps, verosimiles = FALSE) else secuencias
   } else {
     .ftfy_unidades_utf8(cps, tabla)
   }
@@ -1550,19 +1564,27 @@ names(.ftfy_tablas_bytes) <- c(
   largas <- if (isTRUE(partir)) {
     cuales[acusada[cuales] & corridas$lengths[cuales] >= 4L]
   }
+  # Las secuencias de todas las tablas se leen una vez: las piezas las usan
+  # todas y la evidencia, solo las que pueden ser texto.
+  todas <- NULL
   if (length(largas)) {
+    if (is.null(tabla) || !tabla %in% .ftfy_tablas_subcadenas) {
+      todas <- .ftfy_secuencias_utf8(cps, verosimiles = FALSE)
+    }
     libre[.ftfy_piezas_no_acusadas(cps, inicio_corrida[largas],
                                    fin_corrida[largas], tabla,
-                                   usar_extensiones)] <- TRUE
+                                   usar_extensiones, todas)] <- TRUE
   }
   if (!any(libre)) return(nada)
   # Las unidades de la tabla del paso cuentan todas, como siempre: una letra
   # con un espacio duro que daria una marca tambien se declara. La prueba de
   # si puede ser texto es para las de las otras tablas.
   unidades <- .ftfy_unidades_utf8(cps, tabla)
-  otras <- .ftfy_secuencias_utf8(cps)
-  con_unidades <- any(libre[unidades$inicio]) ||
-    any(libre & .ftfy_cobertura_unidades(n, otras$inicio, otras$fin) > 0L)
+  if (any(libre[unidades$inicio])) {
+    return(list(apartar = which(libre), con_unidades = TRUE))
+  }
+  otras <- if (is.null(todas)) .ftfy_secuencias_utf8(cps) else .ftfy_solo_texto(todas)
+  con_unidades <- any(libre & .ftfy_cobertura_unidades(n, otras$inicio, otras$fin) > 0L)
   list(apartar = which(libre), con_unidades = con_unidades)
 }
 # La reparacion por subcadenas puede dejar sin decodificar una secuencia de lo
