@@ -502,17 +502,24 @@ names(.ftfy_tablas_bytes) <- c(
   .ftfy_mascara_mojibake_consumida(entrada, usar_extensiones) |
     .ftfy_mascara_continuaciones_utf8(entrada)
 }
-.ftfy_mascara_no_alineada_tramo <- function(entrada, salida) {
+# `respaldo = FALSE` es para quien necesita saber que se alineo: un tramo que
+# supera la tabla acotada y cambio sale `NA`, sin decidir, en lugar de la
+# mascara de respaldo, que protege todo lo que la reparacion podria consumir
+# y no dice que consumio.
+.ftfy_mascara_no_alineada_tramo <- function(entrada, salida, respaldo = TRUE) {
   n <- length(entrada)
   if (!n) return(logical())
   if (max(n, length(salida)) > .ftfy_umbral_mascara_lcs) {
+    if (!isTRUE(respaldo)) {
+      return(if (identical(entrada, salida)) rep(FALSE, n) else rep(NA, n))
+    }
     # Sin una tabla acotada, las coincidencias del detector separan lo que el
     # motor puede consumir de los controles genuinos que deja como estan.
     return(.ftfy_mascara_respaldo(entrada))
   }
   .ftfy_mascara_lcs(entrada, salida)
 }
-.ftfy_mascara_no_alineada <- function(entrada, salida) {
+.ftfy_mascara_no_alineada <- function(entrada, salida, respaldo = TRUE) {
   n <- length(entrada)
   m <- length(salida)
   if (!n) return(logical())
@@ -529,7 +536,7 @@ names(.ftfy_tablas_bytes) <- c(
   if (!length(ascii_entrada) || !length(ascii_salida) ||
       length(ascii_entrada) != length(ascii_salida) ||
       !identical(entrada[ascii_entrada], salida[ascii_salida])) {
-    return(.ftfy_mascara_no_alineada_tramo(entrada, salida))
+    return(.ftfy_mascara_no_alineada_tramo(entrada, salida, respaldo))
   }
   protegidas <- rep(FALSE, n)
   inicio_entrada <- 1L
@@ -545,7 +552,7 @@ names(.ftfy_tablas_bytes) <- c(
       }
       protegidas[inicio_entrada:fin_entrada] <-
         .ftfy_mascara_no_alineada_tramo(
-          entrada[inicio_entrada:fin_entrada], tramo_salida
+          entrada[inicio_entrada:fin_entrada], tramo_salida, respaldo
         )
     }
     inicio_entrada <- ascii_entrada[[i]] + 1L
@@ -554,7 +561,7 @@ names(.ftfy_tablas_bytes) <- c(
   if (inicio_entrada <= n) {
     tramo_salida <- if (inicio_salida <= m) salida[inicio_salida:m] else integer()
     protegidas[inicio_entrada:n] <- .ftfy_mascara_no_alineada_tramo(
-      entrada[inicio_entrada:n], tramo_salida
+      entrada[inicio_entrada:n], tramo_salida, respaldo
     )
   }
   protegidas
@@ -1564,13 +1571,40 @@ names(.ftfy_tablas_bytes) <- c(
 # mientras el resto de la corrida se reparaba. Es una unidad de la entrada
 # -leida con cualquiera de las tablas de esa reparacion, si lo que lee puede
 # ser texto- que llega intacta a la salida dentro de una corrida que si cambio.
+#
+# Una corrida demasiado larga para alinearla (mas de
+# `.ftfy_umbral_mascara_lcs` caracteres sin uno ASCII en el medio) que cambio
+# se mira en la salida: si en el tramo de salida queda una unidad, quedo algo
+# sin decodificar -o la reparacion armo una nueva, que tambien es una lectura
+# que la celda no puede dar por buena-. Antes la mascara de respaldo daba por
+# consumida toda la corrida, y la misma cola salia `reparado_parcialmente`
+# detras de dos letras rotas y `reparado` detras de ciento treinta.
 .ftfy_quedaron_en_lo_acusado <- function(entrada, salida) {
   ce <- utf8ToInt(entrada)
   cs <- utf8ToInt(salida)
   if (anyNA(ce) || anyNA(cs)) return(FALSE)
   unidades <- .ftfy_secuencias_utf8(ce)
   if (!length(unidades$inicio)) return(FALSE)
-  cambiada <- .ftfy_mascara_no_alineada(ce, cs)
+  cambiada <- .ftfy_mascara_no_alineada(ce, cs, respaldo = FALSE)
+  if (anyNA(cambiada)) {
+    en_salida <- .ftfy_secuencias_utf8(cs)
+    if (length(en_salida$inicio)) {
+      ascii_e <- which(ce <= 0x7fL)
+      ascii_s <- which(cs <= 0x7fL)
+      # Con las mismas anclas ASCII, el tramo k de la entrada es el tramo k de
+      # la salida; sin ellas, la celda entera es un tramo.
+      if (length(ascii_e) && length(ascii_e) == length(ascii_s) &&
+          identical(ce[ascii_e], cs[ascii_s])) {
+        sin_decidir <- unique(cumsum(ce <= 0x7fL)[is.na(cambiada)])
+        if (any(cumsum(cs <= 0x7fL)[en_salida$inicio] %in% sin_decidir)) {
+          return(TRUE)
+        }
+      } else {
+        return(TRUE)
+      }
+    }
+    cambiada[is.na(cambiada)] <- TRUE
+  }
   alto <- ce >= 128L
   corrida <- cumsum(c(TRUE, alto[-1L] != alto[-length(alto)]))
   cambio <- tapply(cambiada, corrida, any)

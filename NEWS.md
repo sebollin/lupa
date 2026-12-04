@@ -1018,7 +1018,11 @@
   vietnamita escrito descompuesto, roto en Windows-1251, es una `М` y una `Ѓ`,
   y una palabra cirílica seguida de un espacio duro y una raya (`Москва`) lee
   una marca samaritana. Las dos celdas se declaran, y el espacio duro de la
-  segunda queda sin limpiar.
+  segunda queda sin limpiar. Y la decisión ya no depende del largo de la
+  celda: detrás de más de 256 caracteres no ASCII seguidos, la misma letra
+  griega sin decodificar salía `reparado`, porque la corrida era demasiado
+  larga para alinearla con la salida; ahora una corrida así se mira en la
+  salida.
 - Siguen sin poder decidirse dos casos, que se reparan como antes: una letra
   pegada al mojibake sin nada en el medio (`cafÃ©ÉŽ`), o cuyo separador forma
   con ella una secuencia (una `ß` y un espacio duro), y una segunda pasada que

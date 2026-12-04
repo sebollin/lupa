@@ -222,7 +222,8 @@ identical(nombres$nombre[[1]], jose_roto)
   mismos bytes: una `Š` checa con su espacio duro lee en Windows-1257 una `Р`,
   y una palabra cirílica seguida de un espacio duro y una raya, una marca
   samaritana, como el mojibake de verdad de esa marca. Las dos celdas se
-  declaran.
+  declaran. Y no depende del largo de la celda: una corrida demasiado larga
+  para alinearla con la salida se mira en la salida.
   Antes de aplicar la propuesta con `aplicar_parciales = TRUE` conviene
   mirarla en la evidencia: puede acertar (`MILOŠ`) o cambiar una letra bien
   escrita (`PÅ`).

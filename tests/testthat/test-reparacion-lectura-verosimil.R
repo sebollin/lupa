@@ -120,3 +120,25 @@ test_that("la lectura cuenta salvo que no pueda ser texto, sin mirar a los vecin
   expect_true(which(cps == 0x139L) %in% texto$inicio)
   expect_true(max(which(cps == 0x41DL)) %in% texto$inicio)
 })
+
+test_that("una corrida larga sin anclas no decide por su largo", {
+  # La primera letra griega rota detras de un espacio duro queda sin
+  # decodificar. Detras de dos letras rotas se veia; detras de ciento treinta,
+  # la corrida era demasiado larga para alinearla y la celda salia `reparado`.
+  e_roto <- roto(u(0xE9))
+  griego <- u(0x395, 0x3BB, 0x3BB, 0x3AC, 0x3B4, 0x3B1)
+  cola <- paste0(duro, u(0x39E, 0x2022),
+                 roto(u(0x3BB, 0x3BB, 0x3AC, 0x3B4, 0x3B1), "sloppy-windows-1253"))
+  for (k in c(2L, 127L, 130L, 200L)) {
+    r <- .ftfy_reparar_uno(paste0(strrep(e_roto, k), cola))
+    expect_identical(r$estado, "reparado_parcialmente", label = k)
+  }
+  # Lo que se repara entero sigue saliendo `reparado`, tambien detras de una
+  # corrida larga.
+  r <- .ftfy_reparar_uno(paste0(strrep(e_roto, 200L), " ",
+                                roto(griego, "sloppy-windows-1253")))
+  expect_identical(r$estado, "reparado")
+  expect_identical(r$texto, paste0(strrep(u(0xE9), 200L), " ", griego))
+  r <- .ftfy_reparar_uno(paste0(strrep(e_roto, 200L), duro, "x"))
+  expect_identical(r$estado, "reparado")
+})
