@@ -822,6 +822,17 @@ names(.ftfy_tablas_bytes) <- c(
   if (is.null(bytes) || !length(bytes)) return(NULL)
   valores <- as.integer(bytes)
   n <- length(valores)
+  # Toda restauracion vuelve espacio duro un espacio comun que tiene, a uno,
+  # dos o tres bytes antes, un byte inicial (C3, los de `.ftfy_iniciales_a0`,
+  # E0 a E3 o F0). Sin ninguno, los bucles no cambian nada y no se recorren:
+  # son la mayor parte del costo de leer una celda con una tabla.
+  espacios <- which(valores == 0x20L)
+  inicial <- valores >= 0xc2L
+  if (!any((espacios > 1L & inicial[pmax(espacios - 1L, 1L)]) |
+           (espacios > 2L & inicial[pmax(espacios - 2L, 1L)]) |
+           (espacios > 3L & inicial[pmax(espacios - 3L, 1L)]))) {
+    return(NULL)
+  }
   origen <- seq_len(n)
   consumidas <- logical(n)
   # Este bucle era cuadratico por dos lados a la vez, y sobre un texto roto de
@@ -1015,6 +1026,9 @@ names(.ftfy_tablas_bytes) <- c(
   # Es la transliteracion en enteros de LOSSY_UTF8_RE de ftfy. El byte 0x1A
   # representa un U+FFFD que un codec estricto ya habia producido.
   valores <- as.integer(bytes)
+  # Cada secuencia con perdida lleva un 0x1A o un signo de pregunta (0x3F): sin
+  # ninguno, el recorrido devolveria los mismos bytes.
+  if (!any(valores == 0x1aL | valores == 0x3fL)) return(bytes)
   n <- length(valores)
   salida <- integer()
   reemplazo <- c(0xefL, 0xbfL, 0xbdL)
