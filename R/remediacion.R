@@ -2288,8 +2288,11 @@
 #' repara entera, pero sale `reparado` sólo si esa reparación no cambió nada
 #' que el detector no acuse, no dejó ninguna secuencia sin decodificar —leída
 #' con cualquiera de las tablas de la reparación por subcadenas, salvo que lo
-#' que lee sea un no carácter— y el detector ya no acusa nada en la celda. Si
-#' no,
+#' que lee sea un no carácter—, el detector ya no acusa nada en la celda y los
+#' mismos bytes no tienen otra lectura que valga tanto: otra tabla que lee la
+#' misma corrida y da otra letra del mismo alfabeto, una pasada más que la
+#' salida todavía admite (la OE francesa rota dos veces) o un control C1 suelto
+#' que puede ser el dato. Si no,
 #' sale `reparado_parcialmente`: no se aplica sola y la reparación entera queda
 #' como propuesta. Se aplica con `aplicar_parciales = TRUE`, después de mirarla
 #' en la evidencia: puede acertar (`MILOŠ`) o cambiar una letra bien escrita
