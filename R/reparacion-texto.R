@@ -1131,12 +1131,15 @@ names(.ftfy_tablas_bytes) <- c(
 # texto, los mismos bytes tienen dos lecturas, y el orden de las tablas no es
 # evidencia de cual vale: la pasada lo dice (`otra_tabla`) y la reparacion no
 # sale `reparado` (`.ftfy_reparar_juzgado()`).
-.ftfy_un_paso_tablas <- function(texto, tablas = names(.ftfy_tablas_bytes)) {
+.ftfy_un_paso_tablas <- function(texto, tablas = names(.ftfy_tablas_bytes),
+                                 otras = TRUE) {
   for (k in seq_along(tablas)) {
     paso <- .ftfy_leer_con_tabla(texto, tablas[[k]])
     if (is.null(paso)) next
-    paso$otra_tabla <- .ftfy_otra_tabla_lee(texto, tablas[[k]], paso$texto,
-                                            tablas[-seq_len(k)])
+    if (isTRUE(otras)) {
+      paso$otra_tabla <- .ftfy_otra_tabla_lee(texto, tablas[[k]], paso$texto,
+                                              tablas[-seq_len(k)])
+    }
     return(paso)
   }
   NULL
@@ -1400,15 +1403,56 @@ names(.ftfy_tablas_bytes) <- c(
 # La dieresis suelta (U+00A8) es A8 en Windows-1252 y 8D en Windows-1257, y
 # por eso la `c` con caron rota en Windows-1257 se lee, en Windows-1252, como
 # una `I` con tilde.
-.ftfy_caracteres_ambiguos <- local({
+# Por par de tablas: `.ftfy_ambiguos_por_par[[a]][[b]]` son los caracteres que
+# `a` y `b` escriben con bytes distintos.
+.ftfy_ambiguos_por_par <- local({
   tablas <- .ftfy_tablas_bytes[.ftfy_tablas_subcadenas]
   lapply(tablas, function(t) {
-    unique(unlist(lapply(tablas, function(o) {
+    lapply(tablas, function(o) {
       comunes <- intersect(t, o)
       comunes[match(comunes, t) != match(comunes, o)]
-    }), use.names = FALSE))
+    })
   })
 })
+.ftfy_caracteres_ambiguos <- lapply(.ftfy_ambiguos_por_par, function(pares) {
+  unique(unlist(pares, use.names = FALSE))
+})
+# Para cada caracter que escribe alguna tabla de la reparacion por subcadenas,
+# que tablas lo escriben (`escriben`), en cuales es un byte inicial
+# (`inician`) y, por tabla, en cuales otras tiene otro byte (`ambiguos`): una
+# fila por caracter y una columna por tabla, en el orden de
+# `.ftfy_tablas_subcadenas`, y una ultima fila vacia para los caracteres que
+# ninguna escribe. Descartar una tabla cuesta mirar la matriz en lugar de
+# decodificar.
+.ftfy_tablas_por_caracter <- local({
+  tablas <- .ftfy_tablas_bytes[.ftfy_tablas_subcadenas]
+  universo <- unique(unlist(tablas, use.names = FALSE))
+  vacia <- matrix(FALSE, length(universo) + 1L, length(tablas))
+  escriben <- vacia
+  inician <- vacia
+  for (k in seq_along(tablas)) {
+    escriben[match(tablas[[k]], universo), k] <- TRUE
+    inician[match(tablas[[k]][(0xc2L:0xf4L) - 127L], universo), k] <- TRUE
+  }
+  ambiguos <- lapply(.ftfy_ambiguos_por_par, function(pares) {
+    m <- vacia
+    for (k in seq_along(pares)) m[match(pares[[k]], universo), k] <- TRUE
+    m
+  })
+  list(universo = universo, escriben = escriben, inician = inician,
+       ambiguos = ambiguos)
+})
+.ftfy_filas_tablas <- function(puntos) {
+  i <- match(puntos, .ftfy_tablas_por_caracter$universo)
+  i[is.na(i)] <- length(.ftfy_tablas_por_caracter$universo) + 1L
+  i
+}
+# Las tablas de subcadenas que cumplen, para todos los `puntos`, la condicion
+# `que` ("escriben" o "inician").
+.ftfy_tablas_para <- function(puntos, que = "escriben") {
+  m <- .ftfy_tablas_por_caracter[[que]][.ftfy_filas_tablas(puntos), , drop = FALSE]
+  .ftfy_tablas_subcadenas[colSums(!m) == 0L]
+}
 # Los sistemas de escritura con que se mira si una letra cabe entre otras. Una
 # letra de un sistema que no esta en la lista es de su propio grupo.
 .ftfy_sistemas_escritura <- c(
@@ -1473,8 +1517,30 @@ names(.ftfy_tablas_bytes) <- c(
   if (!tabla %in% .ftfy_tablas_subcadenas) return(FALSE)
   cps <- utf8ToInt(texto)
   if (anyNA(cps)) return(FALSE)
-  ambiguos <- cps %in% .ftfy_caracteres_ambiguos[[tabla]]
-  if (!any(ambiguos)) return(FALSE)
+  alto <- cps >= 128L
+  ambiguo <- cps[alto] %in% .ftfy_caracteres_ambiguos[[tabla]]
+  if (!any(ambiguo)) return(FALSE)
+  # Solo puede leer otra cosa una tabla que escribe todos los caracteres de una
+  # corrida con alguno que escribe con otro byte que la del paso: lo demas se
+  # descarta sin decodificar. Suele quedar una sola tabla que mirar (el euro,
+  # que solo Windows-1251 escribe con otro byte, junto a una letra que esa
+  # tabla no escribe).
+  corridas <- rle(alto)
+  fin <- cumsum(corridas$lengths)
+  inicio <- fin - corridas$lengths + 1L
+  grupo <- rep(seq_along(corridas$lengths), corridas$lengths)[alto]
+  filas <- .ftfy_filas_tablas(cps[alto])
+  porc <- .ftfy_tablas_por_caracter
+  en_ambiguos <- porc$ambiguos[[tabla]][filas[ambiguo], , drop = FALSE]
+  candidata <- matrix(FALSE, length(corridas$lengths),
+                      length(.ftfy_tablas_subcadenas))
+  for (j in which(colSums(en_ambiguos) > 0L)) {
+    con_ambiguo <- unique(grupo[ambiguo][en_ambiguos[, j]])
+    no_escribe <- grupo[!porc$escriben[filas, j]]
+    candidata[con_ambiguo[!con_ambiguo %in% no_escribe], j] <- TRUE
+  }
+  candidata[, .ftfy_tablas_subcadenas == tabla] <- FALSE
+  if (!any(candidata)) return(FALSE)
   lee_otro <- function(trozo, propio, otras, vecinas) {
     for (otra in otras) {
       leido <- .ftfy_leer_con_tabla(trozo, otra)
@@ -1485,21 +1551,20 @@ names(.ftfy_tablas_bytes) <- c(
     }
     FALSE
   }
-  if (lee_otro(texto, salida, siguientes[siguientes %in% .ftfy_tablas_subcadenas],
-               integer())) {
+  # La celda entera: una tabla de las que siguen que escribe todo.
+  celda <- .ftfy_tablas_subcadenas %in% siguientes &
+    .ftfy_tablas_subcadenas %in% .ftfy_tablas_para(unique(cps[alto])) &
+    colSums(candidata) > 0L
+  if (any(celda) &&
+      lee_otro(texto, salida, .ftfy_tablas_subcadenas[celda], integer())) {
     return(TRUE)
   }
-  alto <- cps >= 128L
-  corridas <- rle(alto)
-  fin <- cumsum(corridas$lengths)
-  inicio <- fin - corridas$lengths + 1L
-  otras <- setdiff(.ftfy_tablas_subcadenas, tabla)
-  for (k in which(corridas$values & corridas$lengths >= 2L)) {
-    if (!any(ambiguos[inicio[[k]]:fin[[k]]])) next
+  for (k in which(rowSums(candidata) > 0L)) {
+    if (corridas$lengths[[k]] < 2L) next
     trozo <- intToUtf8(cps[inicio[[k]]:fin[[k]]])
     propio <- .ftfy_leer_con_tabla(trozo, tabla)
     if (is.null(propio)) next
-    if (lee_otro(trozo, propio$texto, otras,
+    if (lee_otro(trozo, propio$texto, .ftfy_tablas_subcadenas[candidata[k, ]],
                  .ftfy_letras_vecinas(cps, inicio[[k]], fin[[k]]))) {
       return(TRUE)
     }
@@ -2104,7 +2169,12 @@ names(.ftfy_tablas_bytes) <- c(
       any(solas == length(cps) | cps[pmin(solas + 1L, length(cps))] != 0x20L)) {
     return(FALSE)
   }
-  paso <- .ftfy_un_paso_tablas(texto, tablas = .ftfy_tablas_subcadenas)
+  # Y cada corrida tiene que empezar por un byte inicial de la tabla.
+  tablas <- intersect(.ftfy_tablas_para(unique(cps[alto])),
+                      .ftfy_tablas_para(unique(cps[inicio[corridas$values]]),
+                                        "inician"))
+  if (!length(tablas)) return(FALSE)
+  paso <- .ftfy_un_paso_tablas(texto, tablas = tablas, otras = FALSE)
   if (is.null(paso)) return(FALSE)
   tabla <- sub("^encode:([^;]+);.*$", "\\1", paso$paso)
   for (k in which(corridas$values)) {
@@ -2127,9 +2197,10 @@ names(.ftfy_tablas_bytes) <- c(
   if (!any(c1)) return(integer())
   n <- length(cps)
   propias <- .ftfy_unidades_utf8(cps)
+  c1 <- c1 & .ftfy_cobertura_unidades(n, propias$inicio, propias$fin) == 0L
+  if (!any(c1)) return(integer())
   otras <- .ftfy_secuencias_utf8(cps, verosimiles = FALSE, restauradas = TRUE)
-  which(c1 & .ftfy_cobertura_unidades(n, propias$inicio, propias$fin) == 0L &
-          .ftfy_cobertura_unidades(n, otras$inicio, otras$fin) == 0L)
+  which(c1 & .ftfy_cobertura_unidades(n, otras$inicio, otras$fin) == 0L)
 }
 # Las lecturas que se miran sobre la salida y sobre la celda entera: una
 # pasada mas, y el C1 suelto como dato. Un C1 suelto junto al mojibake puede
@@ -2139,10 +2210,14 @@ names(.ftfy_tablas_bytes) <- c(
 # repara el resto y se los devuelve. Si eso da otro texto y repara algo, las
 # dos lecturas valen. Una celda cuyo unico arreglo son sus C1 ("Hola" + U+0093
 # + "mundo" + U+0094) no tiene otra reparacion: apartados, no queda nada que
-# reparar, y sale `reparado` como siempre.
-.ftfy_lectura_unica <- function(x, salida, max_iteraciones = 20L,
+# reparar, y sale `reparado` como siempre. Si todos los pasos decodificaron la
+# celda entera con una tabla no hay C1 suelto que mirar: con uno, los bytes de
+# la primera pasada no habrian sido UTF-8.
+.ftfy_lectura_unica <- function(x, salida, pasos = character(),
+                                max_iteraciones = 20L,
                                 usar_extensiones_inicial = TRUE) {
   if (.ftfy_otra_pasada(salida)) return(FALSE)
+  if (all(grepl(";decode:utf-8(-variants)?$", pasos))) return(TRUE)
   entrada <- enc2utf8(.declarar_utf8_valido(as.character(x)))
   cps <- utf8ToInt(entrada)
   if (anyNA(cps)) return(TRUE)
@@ -2197,7 +2272,8 @@ names(.ftfy_tablas_bytes) <- c(
   resultado$otra_lectura <- NULL
   resultado$unica <- TRUE
   if (identical(resultado$estado, "reparado") &&
-      (otra_lectura || !.ftfy_lectura_unica(x, resultado$texto, max_iteraciones,
+      (otra_lectura || !.ftfy_lectura_unica(x, resultado$texto, resultado$pasos,
+                                            max_iteraciones,
                                             usar_extensiones_inicial))) {
     resultado$estado <- "reparado_parcialmente"
     resultado$unica <- FALSE
