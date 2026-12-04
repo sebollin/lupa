@@ -96,7 +96,7 @@ testthat::test_that("el plan conserva el orden de una muestra inestable", {
   )
 })
 
-testthat::test_that("una columna sin valores tras excluir conserva los signos en cero", {
+testthat::test_that("una columna sin valores tras excluir deja los signos sin medir", {
   testthat::skip_on_cran()
   datos <- data.frame(
     id = rep("9007199254740993", 5L),
@@ -107,6 +107,6 @@ testthat::test_that("una columna sin valores tras excluir conserva los signos en
     analizar_dependencias = FALSE
   )
   fila <- perfil$columnas[1L, , drop = FALSE]
-  testthat::expect_identical(as.integer(fila$n_ceros), 0L)
-  testthat::expect_identical(as.integer(fila$n_negativos), 0L)
+  testthat::expect_identical(as.integer(fila$n_ceros), NA_integer_)
+  testthat::expect_identical(as.integer(fila$n_negativos), NA_integer_)
 })

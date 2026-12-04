@@ -1642,10 +1642,6 @@
     } else {
       "sin_valores"
     }
-    if (n_excluidos > 0L) {
-      vacio$n_ceros <- 0L
-      vacio$n_negativos <- 0L
-    }
     return(vacio)
   }
   if (!.bit64_disponible()) {
@@ -1906,12 +1902,6 @@
         "No se evaluaron los l\u00edmites de Tukey porque no hay valores finitos;",
         "se requieren al menos 20 valores finitos y un IQR positivo."
       )
-    }
-    if (identical(cuantitativos$clase, "numero") &&
-        n_sentinelas_excluidos > 0L &&
-        !is.null(cuantitativos$mascara_sentinelas_texto)) {
-      vacio$n_ceros <- 0L
-      vacio$n_negativos <- 0L
     }
     return(vacio)
   }

@@ -1803,8 +1803,9 @@
   leer(attr(traza, .ATRIBUTO_AUSENCIAS_DECIDIDAS, exact = TRUE))
 }
 
-# Los parametros conservan el orden en que los marcadores aparecen en los
-# datos. Si no se recibieron datos, usan el orden de la evidencia.
+# Los parametros conservan el orden en que los marcadores aparecen en el
+# universo medido. La traza guarda ese orden; los datos solo son un respaldo
+# para perfiles antiguos que no lo guardaban.
 .orden_marcadores_parametro <- function(valores, evidencia, fechas = FALSE,
                                         datos = NULL, columna = NULL,
                                         orden = NULL) {
@@ -2839,12 +2840,12 @@ planificar_limpieza <- function(perfil, datos = NULL,
           leidos$marcadores <- .orden_marcadores_parametro(
             leidos$marcadores, hallazgo$evidencia[[1L]],
             datos = datos, columna = columna,
-            orden = if (is.null(datos)) decididos$orden else NULL
+            orden = decididos$orden
           )
           leidos$fechas <- .orden_marcadores_parametro(
             leidos$fechas, hallazgo$evidencia[[1L]], fechas = TRUE,
             datos = datos, columna = columna,
-            orden = if (is.null(datos)) decididos$orden else NULL
+            orden = decididos$orden
           )
         }
         sin_decision <- is.null(decididos)
