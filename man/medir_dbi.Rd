@@ -111,7 +111,12 @@ rechaza. \code{NULL} conserva la medición habitual.}
 Un \code{data.frame} de clase \code{medicion_resumen} (sin heredar de
 \code{medicion}) con las columnas del resumen —también las de sus cuentas,
 ver \code{\link[=medir]{medir()}}— y los atributos de \code{medir(detalle = "resumen")} más
-\code{ejecucion_dbi}. Cada fila sale de una sola lectura, y cada lectura de una
+\code{ejecucion_dbi}. En SQLite, donde la corrida preguntó si una columna de
+afinidad numérica guarda texto, \code{ejecucion_dbi$texto_guardado} dice la
+respuesta por tabla y columna (\code{texto}, \code{sin_texto}, \code{blob} o
+\code{desconocido}): la columna que guarda texto se mide sobre su lectura como
+texto con la conversión de SQLite (\verb{CAST(x AS TEXT)}), y lo que necesita
+números sobre ella se declara \code{no_medible}. Cada fila sale de una sola lectura, y cada lectura de una
 tabla queda en \code{attr(x, "lecturas")}: si dos lecturas de la misma tabla en la
 corrida ven distinto número de filas, sus cifras quedan \code{no_cierran} y
 \code{medir_dbi()} avisa. Ese control ve filas agregadas o quitadas, no un

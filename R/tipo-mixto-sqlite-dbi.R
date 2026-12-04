@@ -22,6 +22,14 @@
 #   (ver `.texto_real_sqlite_dbi()`) y cada texto tal cual;
 # * con algun BLOB: `CAST(x AS BLOB)` en todas las filas, que no corta bytes.
 #
+# Una columna de afinidad numerica que guarda texto -solo texto, o texto y
+# numeros- tiene otra verdad: la conversion a texto del propio SQLite,
+# `CAST(x AS TEXT)`, que es la que entrega el controlador cuando lee la columna
+# como texto (`1.0e+20`, `-9.0`, `1.0`) y no depende del orden de las filas. Se
+# lee con `.expresion_texto_guardado_dbi()`, una sola columna sin auxiliares, en
+# toda via: la muestra, la muestra del motor, los bloques, `medir_dbi()`, la
+# cuenta de faltantes disfrazados del resumen y las colecciones.
+#
 # Las columnas con tipo declarado entran en la misma medicion: la afinidad de su
 # tipo (`.afinidad_sqlite_dbi()`) solo dice que valores convierte SQLite al
 # guardarlos, no que guarde un solo tipo -un texto que no se convierte a numero
@@ -50,6 +58,60 @@
 # se lee como cualquier otra.
 .PREFIJO_REAL_TIPO_MIXTO_DBI <- "__lupa_tipo_mixto_real_"
 .PREFIJO_BLOB_TIPO_MIXTO_DBI <- "__lupa_tipo_mixto_blob_"
+
+# Las afinidades con que SQLite convierte a numero lo que puede al guardarlo y
+# conserva como texto lo que no puede.
+.AFINIDADES_NUMERICAS_SQLITE_DBI <- c("entera", "numerica", "real")
+
+# La unica condicion de la lectura de texto: una columna de afinidad numerica
+# (`afinidad`, ver `.afinidad_sqlite_dbi()`) que el controlador no entrega como
+# fecha, hora o instante (`temporal`: su prototipo es `Date`, `POSIXct`,
+# `difftime` o `hms`, lo que da RSQLite con `extended_types = TRUE`). Esa
+# columna, si guarda texto, se lee con `.expresion_texto_guardado_dbi()`; la
+# temporal sigue con la lectura del controlador. La usan la deteccion
+# (`.detectar_tipo_mixto_sqlite_dbi()`), y por ella el perfil, la muestra, los
+# bloques y la coleccion, y la medicion (`.candidatas_texto_guardado_dbi()`).
+.lee_texto_sqlite_dbi <- function(afinidad, temporal = FALSE) {
+  as.character(afinidad) %in% .AFINIDADES_NUMERICAS_SQLITE_DBI &
+    !(temporal %in% TRUE)
+}
+
+# Las de `campos` de `tabla_sql` que el controlador entrega como tiempo, para
+# quien no tiene su prototipo (la coleccion). Solo con `extended_types = TRUE`
+# RSQLite entrega una columna como tiempo: ahi se pregunta con una sentencia sin
+# filas; sin esa opcion no se manda nada.
+.temporales_sin_prototipo_sqlite_dbi <- function(conexion, tabla_sql, campos,
+                                                 consultar) {
+  extendidos <- tryCatch(
+    isTRUE(methods::slot(conexion, "extended_types")),
+    error = function(e) FALSE
+  )
+  if (!extendidos || !length(campos)) return(character())
+  citados <- vapply(campos, function(x) .citar_identificador_dbi(conexion, x),
+                    character(1L), USE.NAMES = FALSE)
+  prototipo <- consultar(paste0(
+    "SELECT ", paste(citados, collapse = ", "), " FROM ", tabla_sql,
+    " WHERE 1 = 0"
+  ))
+  if (!is.data.frame(prototipo)) return(character())
+  .columnas_temporales_dbi(prototipo, campos)
+}
+
+# Las de `campos` que el controlador entrega como tiempo, por su prototipo (un
+# `data.frame` sin filas, o una lista de columnas).
+.columnas_temporales_dbi <- function(prototipo, campos = names(prototipo)) {
+  if (is.null(prototipo) || !length(campos)) return(character())
+  campos <- as.character(campos)
+  posicion <- match(
+    .nombres_para_operar(campos), .nombres_para_operar(names(prototipo))
+  )
+  temporal <- vapply(seq_along(campos), function(i) {
+    !is.na(posicion[[i]]) && inherits(
+      prototipo[[posicion[[i]]]], c("Date", "POSIXt", "difftime", "hms")
+    )
+  }, logical(1L))
+  campos[temporal]
+}
 
 .es_sqlite_tipo_mixto_dbi <- function(conexion) {
   grepl("sqlite", .senas_conexion_dbi(conexion), fixed = TRUE, useBytes = TRUE)
@@ -112,15 +174,21 @@
       which(fuera_del_catalogo), function(i) {
         j <- en_prototipo[[i]]
         if (is.na(j)) return(NA_character_)
-        valor <- prototipo[[j]]
-        if (is.logical(valor) || .es_columna_blob(valor)) return("ninguna")
-        if (is.character(valor)) return("texto")
-        if (is.integer(valor) || inherits(valor, "integer64")) return("entera")
-        "numerica"
+        .afinidad_prototipo_sqlite_dbi(prototipo[[j]])
       }, character(1L)
     )
   }
   salida
+}
+
+# La afinidad que sigue de lo que el controlador dice de una columna sin filas,
+# que sigue su tipo declarado: sin tipo llega `logical`, con `BLOB`, `blob`, y
+# con un tipo con afinidad, su clase.
+.afinidad_prototipo_sqlite_dbi <- function(valor) {
+  if (is.logical(valor) || .es_columna_blob(valor)) return("ninguna")
+  if (is.character(valor)) return("texto")
+  if (is.integer(valor) || inherits(valor, "integer64")) return("entera")
+  "numerica"
 }
 
 # La sentencia que mide la mezcla. Por columna, una suma de los codigos distintos de los tipos que guarda: cada tipo
@@ -190,6 +258,7 @@
 .lectura_tipo_mixto_vacia_dbi <- function() {
   data.frame(
     columna = character(), clase = character(), ancho = logical(),
+    solo_texto = logical(), lee_texto = logical(),
     lectura = character(), fuente = character(), afinidad = character(),
     auxiliar_real = character(), auxiliar_blob = character(),
     stringsAsFactors = FALSE
@@ -240,9 +309,19 @@
 # la mezcla es de numeros con texto, de numeros con BLOB o de texto con BLOB.
 # `clase` es `numeros`, `texto` o `blob`, y `ancho` dice si guarda un entero
 # que un doble no representa.
-.clase_mezcla_tipo_mixto_dbi <- function(mascara, afinidad) {
+#
+# Una columna de afinidad numerica que guarda texto sin BLOB es de clase
+# `texto` aunque guarde solo texto (`solo_texto`): el controlador la leia por su
+# tipo declarado, y ese texto llegaba como `0` o como faltante.
+.clase_mezcla_tipo_mixto_dbi <- function(mascara, afinidad,
+                                         lee_texto = .lee_texto_sqlite_dbi(afinidad)) {
   tiene <- function(bit) bitwAnd(mascara, bit) > 0L
   entero <- tiene(1L) || tiene(16L) || tiene(32L) || tiene(64L)
+  if (isTRUE(lee_texto) && tiene(4L) && !tiene(8L)) {
+    return(list(
+      clase = "texto", ancho = FALSE, solo_texto = !entero && !tiene(2L)
+    ))
+  }
   tipos <- if (afinidad %in% c("ninguna", "desconocida")) {
     entero + tiene(2L) + tiene(4L) + tiene(8L)
   } else {
@@ -255,7 +334,10 @@
   # `NA`, aunque sea el unico tipo que guarda la columna.
   if (tipos < 2L && !tiene(64L)) return(NULL)
   clase <- if (tiene(8L)) "blob" else if (tiene(4L)) "texto" else "numeros"
-  list(clase = clase, ancho = identical(clase, "numeros") && tiene(16L))
+  list(
+    clase = clase, ancho = identical(clase, "numeros") && tiene(16L),
+    solo_texto = FALSE
+  )
 }
 
 # Mide la mezcla de `campos` (con sus expresiones `campos_sql`) en `tabla_sql`
@@ -278,7 +360,8 @@
 .detectar_tipo_mixto_sqlite_dbi <- function(conexion, tabla_sql, campos,
                                             campos_sql, afinidad, consultar,
                                             nombres_tabla = campos,
-                                            tipo_declarado_sql = NULL) {
+                                            tipo_declarado_sql = NULL,
+                                            temporales = character()) {
   salida <- .lectura_tipo_mixto_vacia_dbi()
   attr(salida, "ok") <- TRUE
   medir <- if (is.null(afinidad)) rep(TRUE, length(campos)) else {
@@ -318,8 +401,15 @@
       } else .afinidad_sqlite_dbi(as.character(declarado[[1L]]))
     }
     if (is.na(afinidad_i)) next
-    mezcla <- .clase_mezcla_tipo_mixto_dbi(mascara, afinidad_i)
+    # La condicion de la lectura de texto, una vez por columna
+    # (`.lee_texto_sqlite_dbi()`), queda en la fila: la leen todos.
+    lee_texto_i <- .lee_texto_sqlite_dbi(
+      afinidad_i, .nombres_para_operar(as.character(campos[[i]])) %in%
+        .nombres_para_operar(as.character(temporales))
+    )
+    mezcla <- .clase_mezcla_tipo_mixto_dbi(mascara, afinidad_i, lee_texto_i)
     if (is.null(mezcla)) next
+    lee_texto_i <- lee_texto_i && identical(mezcla$clase, "texto")
     # El entero -2^31 que no comparte la columna con uno ancho: sus agregados
     # lo leen como doble (ver `.lectura_entero_minimo_sqlite_dbi()`).
     if (identical(mezcla$clase, "numeros") && !mezcla$ancho &&
@@ -328,8 +418,11 @@
     }
     salida <- rbind(salida, data.frame(
       columna = as.character(campos[[i]]), clase = mezcla$clase,
-      ancho = mezcla$ancho,
-      lectura = .expresion_tipo_mixto_dbi(campos_sql[[i]], mezcla$clase),
+      ancho = mezcla$ancho, solo_texto = mezcla$solo_texto,
+      lee_texto = lee_texto_i,
+      lectura = .expresion_tipo_mixto_dbi(
+        campos_sql[[i]], mezcla$clase, lee_texto = lee_texto_i
+      ),
       fuente = as.character(campos_sql[[i]]), afinidad = afinidad_i,
       auxiliar_real = NA_character_, auxiliar_blob = NA_character_,
       stringsAsFactors = FALSE
@@ -371,7 +464,14 @@
 # BLOB-, y el armado escribe cada valor con su clase de almacenamiento
 # (`.clave_almacenamiento_dbi()`): R no compara BLOB por sus bytes, y el motor
 # no iguala un BLOB con un texto.
-.expresion_tipo_mixto_dbi <- function(x, clase, comparar = FALSE) {
+#
+# La de texto de una columna de afinidad numerica es otra: la de
+# `.expresion_texto_guardado_dbi()` (`lee_texto`, ver `.lee_texto_sqlite_dbi()`).
+.expresion_tipo_mixto_dbi <- function(x, clase, comparar = FALSE,
+                                      lee_texto = FALSE) {
+  if (identical(clase, "texto") && isTRUE(lee_texto)) {
+    return(.expresion_texto_guardado_dbi(x))
+  }
   if (identical(clase, "blob") && isTRUE(comparar)) clase <- "texto"
   switch(
     clase,
@@ -382,6 +482,27 @@
       "WHEN 'text' THEN ", x, " END"
     )
   )
+}
+
+# La lectura de una columna de afinidad numerica que guarda texto: el texto de
+# SQLite para cada valor -`CAST(x AS TEXT)`: los enteros con sus digitos, los
+# reales como los escribe SQLite (`1.0`, `-9.0`, `1.0e+20`) y el texto tal
+# cual-, la verdad de la columna, que no depende del orden de las filas. Se
+# escribe con `CASE` y no con el `CAST` suelto porque el `CAST` de una columna
+# conserva su intercalacion (una columna `NOCASE` junta `na` y `NA`), y la de un
+# `CASE` es la binaria, la que compara R.
+.expresion_texto_guardado_dbi <- function(x) {
+  paste0(
+    "CASE typeof(", x, ") WHEN 'text' THEN ", x, " ELSE CAST(", x,
+    " AS TEXT) END"
+  )
+}
+
+# Si la fila `k` de la deteccion se lee con `.expresion_texto_guardado_dbi()`:
+# lo decidio `.lee_texto_sqlite_dbi()` al detectar.
+.fila_lee_texto_dbi <- function(tipo_mixto, k) {
+  "lee_texto" %in% names(tipo_mixto) && isTRUE(tipo_mixto$lee_texto[[k]]) &&
+    identical(as.character(tipo_mixto$clase[[k]]), "texto")
 }
 
 # La proyeccion de lectura con las columnas mezcladas leidas por su forma.
@@ -406,10 +527,13 @@
     x <- as.character(tipo_mixto$fuente[[k]])
     if (!identical(as.character(expresiones[[i]]), x)) next
     clase <- as.character(tipo_mixto$clase[[k]])
+    lee_texto <- .fila_lee_texto_dbi(tipo_mixto, k)
     con_blob <- identical(clase, "blob") && isTRUE(comparar)
-    con_real <- identical(clase, "texto") || con_blob
+    con_real <- (identical(clase, "texto") && !lee_texto) || con_blob
     expresiones[[i]] <- paste0(
-      .expresion_tipo_mixto_dbi(x, clase, comparar = comparar), " AS ", x,
+      .expresion_tipo_mixto_dbi(
+        x, clase, comparar = comparar, lee_texto = lee_texto
+      ), " AS ", x,
       if (con_real) paste0(
         ", CASE WHEN typeof(", x, ") = 'real' THEN ", x, " END AS ",
         .citar_identificador_dbi(conexion, tipo_mixto$auxiliar_real[[k]])
@@ -586,6 +710,7 @@
   .detectar_tipo_mixto_sqlite_dbi(
     conexion, tabla_sql, campos, campos_sql,
     afinidad = afinidad,
+    temporales = .columnas_temporales_dbi(prototipo, campos),
     consultar = function(sql) {
       respuesta <- .consultar_dbi(
         conexion, sql, presupuesto, etapa = "tipos_mezclados"
@@ -601,6 +726,9 @@
 .cobertura_tipo_mixto_dbi <- function(tipo_mixto, bloque = "perfil_muestra",
                                       sql = NA_character_,
                                       resumen_leido = FALSE) {
+  # La columna de afinidad numerica que guarda solo texto no es una mezcla: se
+  # lee como texto, que es lo que guarda, y no hay nada que declarar.
+  tipo_mixto <- .sin_solo_texto_tipo_mixto_dbi(tipo_mixto)
   if (!NROW(tipo_mixto)) return(.cobertura_dbi_vacia())
   filas <- lapply(seq_len(nrow(tipo_mixto)), function(k) {
     columna <- as.character(tipo_mixto$columna[[k]])
@@ -650,7 +778,16 @@
           "que pueden unir dos enteros distintos."
         ) else " Cada entero cabe exacto en un doble: no se pierde ning\u00fan valor."
       ),
-      texto = paste0(
+      texto = if (.fila_lee_texto_dbi(tipo_mixto, k)) paste0(
+        guarda("n\u00fameros y texto a la vez"), medida,
+        "Se lee como texto con la conversi\u00f3n propia de SQLite (`CAST(",
+        nombre, " AS TEXT)`), igual en cualquier orden: cada entero con sus ",
+        "d\u00edgitos, cada real como lo escribe SQLite (`1.0`, `-9.0`, ",
+        "`1.0e+20`) y cada texto tal cual. La columna se perfila como texto, ",
+        "igual que en `perfilar()` sobre esa lectura: un texto como `'NA'` ",
+        "cuenta como faltante disfrazado, y una regla de `medir_dbi()` que ",
+        "compara n\u00fameros no se mide sobre ella."
+      ) else paste0(
         guarda("n\u00fameros y texto a la vez") %||%
           paste0("SQLite guarda n\u00fameros y texto mezclados en ", nombre),
         medida, "Se lee como texto, igual en cualquier orden: cada entero con sus ",
@@ -712,10 +849,20 @@
 }
 
 .MOTIVO_RANGO_TIPO_MIXTO_DBI <- paste(
-  "MIN/MAX: SQLite guarda en la columna valores de tipos distintos (medido en",
-  "el motor con `typeof()`) y su extremo no es el de un rango num\u00e9rico:",
-  "todo texto ordena despu\u00e9s de todo n\u00famero."
+  "MIN/MAX: SQLite guarda en la columna texto o BLOB, solos o junto a",
+  "n\u00fameros, o enteros que un doble no representa (medido en el motor con",
+  "`typeof()`), y su extremo no es el de un rango num\u00e9rico: todo texto",
+  "ordena despu\u00e9s de todo n\u00famero."
 )
+
+# Las filas de la deteccion que son una mezcla: sin las columnas de afinidad
+# numerica que guardan solo texto, que se leen como texto y no se declaran.
+.sin_solo_texto_tipo_mixto_dbi <- function(tipo_mixto) {
+  if (!NROW(tipo_mixto) || !"solo_texto" %in% names(tipo_mixto)) {
+    return(tipo_mixto)
+  }
+  tipo_mixto[!(tipo_mixto$solo_texto %in% TRUE), , drop = FALSE]
+}
 
 # Las columnas mezcladas que una comparacion de `relaciones_coleccion()` no
 # puede usar: las de solo numeros con un entero ancho, que leidas como doble
@@ -818,3 +965,547 @@
   }
   resultado
 }
+
+# ---- La columna de afinidad numerica que guarda texto, en la medicion ------
+#
+# Una sola decision, que usan `medir_dbi()`, `plan_medicion_dbi()` y los
+# referenciales del motor. La columna de SQLite con tipo de afinidad numerica
+# que guarda texto se mide como una columna de texto leida con
+# `.expresion_texto_guardado_dbi()`, que es la verdad de la columna; la que no
+# guarda texto se mide como siempre. Lo que lo decide es una sentencia por tabla
+# (`.sql_deteccion_tipo_mixto_dbi()`), que solo se paga si alguna regla que mira
+# el valor toca una columna candidata (`.columnas_texto_guardado_medicion_dbi()`).
+
+# La afinidad con que se mide la mezcla de cada una de `columnas` de `esq` (el
+# de `.esquema_medicion_dbi()`): la del tipo de `PRAGMA table_info`, y para una
+# columna que el catalogo no lista -una generada- la que sigue del prototipo
+# del controlador, solo si es numerica (el controlador la entrega por su tipo
+# declarado: `NUMERIC` como doble, `INTEGER` como entero). Las demas columnas
+# fuera del catalogo quedan sin medir, como antes.
+.afinidades_medicion_sqlite_dbi <- function(esq, columnas) {
+  if (!length(columnas)) return(character())
+  salida <- .afinidades_sqlite_dbi(esq$tipos, columnas, esq$prototipo)
+  tipos <- esq$tipos
+  catalogadas <- if (length(tipos)) tipos[!is.na(tipos)] else tipos
+  fuera <- is.na(salida) & !(.nombres_para_operar(as.character(columnas)) %in%
+                               .nombres_para_operar(names(catalogadas)))
+  # Una generada que ya se sabe que guarda texto conserva su afinidad, aunque
+  # su prototipo pase a ser texto (`.esquema_texto_guardado_dbi()`).
+  guardadas <- fuera & as.character(columnas) %in% esq$texto_guardado
+  salida[guardadas] <- "numerica"
+  fuera <- fuera & !guardadas
+  if (any(fuera) && is.data.frame(esq$prototipo)) {
+    posicion <- match(
+      .nombres_para_operar(as.character(columnas)),
+      .nombres_para_operar(names(esq$prototipo))
+    )
+    for (i in which(fuera & !is.na(posicion))) {
+      afinidad <- .afinidad_prototipo_sqlite_dbi(esq$prototipo[[posicion[[i]]]])
+      if (afinidad %in% .AFINIDADES_NUMERICAS_SQLITE_DBI) salida[[i]] <- afinidad
+    }
+  }
+  salida
+}
+
+# Las columnas de `esq` que pueden guardar texto con afinidad numerica: las de
+# afinidad `entera`, `numerica` o `real` que el controlador entrega como numero.
+# Una que entrega como fecha (`extended_types = TRUE`) sigue con su lectura.
+.candidatas_texto_guardado_dbi <- function(esq, motor) {
+  if (!identical(motor, "sqlite") || !is.list(esq) || !length(esq$campos)) {
+    return(character())
+  }
+  campos <- as.character(esq$campos)
+  afinidad <- .afinidades_medicion_sqlite_dbi(esq, campos)
+  campos[.lee_texto_sqlite_dbi(
+    afinidad, campos %in% .columnas_temporales_dbi(esq$prototipo, campos)
+  )]
+}
+
+# El esquema con `columnas` leidas como texto: la clase de lectura es `texto`,
+# la expresion es la de `.expresion_texto_guardado_dbi()`
+# (`.columna_sql_medicion()`), su intercalacion es la binaria del `CASE`, y el
+# prototipo es texto, que es lo que lee la memoria sobre esa columna.
+.esquema_texto_guardado_dbi <- function(esq, columnas) {
+  if (!is.list(esq)) return(esq)
+  columnas <- intersect(as.character(columnas), as.character(esq$campos))
+  if (!length(columnas)) return(esq)
+  esq$clases[columnas] <- "texto"
+  if (!is.null(esq$cotejamientos)) esq$cotejamientos[columnas] <- "binary"
+  if (is.data.frame(esq$prototipo)) {
+    for (columna in columnas) {
+      if (columna %in% names(esq$prototipo)) {
+        esq$prototipo[[columna]] <- character()
+      }
+    }
+  }
+  esq$texto_guardado <- unique(c(esq$texto_guardado, columnas))
+  esq
+}
+
+# El esquema con lo que se sabe de `columnas`: `deteccion` es la de
+# `.texto_guardado_medicion_dbi()`. Las que guardan texto se leen como texto;
+# las que guardan un BLOB con numeros quedan en `texto_blob`; si la sentencia no
+# se pudo leer, todas quedan en `texto_desconocido`, con su motivo.
+.esquema_con_deteccion_dbi <- function(esq, deteccion) {
+  if (!is.list(esq) || !is.list(deteccion) || !length(deteccion$candidatas)) {
+    return(esq)
+  }
+  if (!isTRUE(deteccion$ok)) {
+    esq$texto_desconocido <- deteccion$candidatas
+    esq$motivo_texto_desconocido <- deteccion$motivo
+    return(esq)
+  }
+  esq$texto_blob <- intersect(deteccion$blob, deteccion$candidatas)
+  .esquema_texto_guardado_dbi(
+    esq, intersect(deteccion$texto, deteccion$candidatas)
+  )
+}
+
+# La sentencia que dice que columnas de `esq` guardan texto (la de
+# `.sql_deteccion_tipo_mixto_dbi()`), sobre `columnas`: las `candidatas` que
+# alguna regla necesita y, si se pidio, las que leera la via por bloques, que
+# reusa la misma lectura. Con `ejecutar` la manda con la cuenta de `contador`
+# -dentro de `max_consultas`- y devuelve que columnas guardan texto; sin
+# `ejecutar` (el plan) solo la escribe.
+.texto_guardado_medicion_dbi <- function(conexion, esq, candidatas,
+                                         columnas = candidatas,
+                                         contador = NULL, ejecutar = TRUE) {
+  columnas <- intersect(unique(c(candidatas, columnas)), esq$campos)
+  afinidad <- .afinidades_medicion_sqlite_dbi(esq, columnas)
+  columnas <- columnas[!is.na(afinidad)]
+  afinidad <- afinidad[!is.na(afinidad)]
+  candidatas <- intersect(candidatas, columnas)
+  columnas_sql <- vapply(
+    columnas, function(x) .citar_col_dbi(conexion, x), character(1L)
+  )
+  salida <- list(
+    candidatas = candidatas, columnas = columnas,
+    sql = if (length(columnas)) {
+      .sql_deteccion_tipo_mixto_dbi(esq$sql, columnas_sql)
+    } else NA_character_,
+    ok = NA, motivo = NULL, texto = character(), blob = character(),
+    tipo_mixto = NULL
+  )
+  if (!length(candidatas) || !isTRUE(ejecutar)) return(salida)
+  motivo <- NULL
+  tipo_mixto <- .detectar_tipo_mixto_sqlite_dbi(
+    conexion, esq$sql, columnas, columnas_sql, afinidad = afinidad,
+    temporales = .columnas_temporales_dbi(esq$prototipo, columnas),
+    consultar = function(sql) tryCatch(
+      if (is.null(contador)) {
+        .traer_consulta_dbi(conexion, sql)
+      } else {
+        .consultar_medicion_dbi(conexion, sql, contador)
+      },
+      lupa_presupuesto_medicion_dbi = function(e) {
+        motivo <<- conditionMessage(e)
+        NULL
+      },
+      error = function(e) {
+        if (.es_interrupcion_dbi(e)) .detener(e)
+        motivo <<- .mensaje_motor(e)
+        NULL
+      }
+    ),
+    nombres_tabla = esq$campos
+  )
+  salida$ok <- isTRUE(attr(tipo_mixto, "ok", exact = TRUE))
+  if (!salida$ok) {
+    salida$motivo <- paste0(
+      "no se pudo leer en el motor si ",
+      if (length(candidatas) == 1L) "la columna " else "las columnas ",
+      paste0("`", candidatas, "`", collapse = ", "),
+      ", de afinidad num\u00e9rica en SQLite, guarda", if (length(candidatas) > 1L) "n",
+      " texto: ", motivo %||% "la sentencia no devolvi\u00f3 su fila"
+    )
+    return(salida)
+  }
+  numerica <- .lee_texto_sqlite_dbi(
+    tipo_mixto$afinidad,
+    as.character(tipo_mixto$columna) %in%
+      .columnas_temporales_dbi(esq$prototipo, tipo_mixto$columna)
+  )
+  salida$texto <- as.character(tipo_mixto$columna[
+    tipo_mixto$lee_texto %in% TRUE
+  ])
+  salida$blob <- as.character(tipo_mixto$columna[
+    numerica & as.character(tipo_mixto$clase) == "blob"
+  ])
+  # Una generada entra en la sentencia solo para saber si guarda texto: si no
+  # guarda, se lee como siempre (la via por bloques no la media).
+  generadas <- is.na(.afinidades_sqlite_dbi(
+    esq$tipos, tipo_mixto$columna, esq$prototipo
+  ))
+  tipo_mixto <- tipo_mixto[
+    !generadas | as.character(tipo_mixto$columna) %in% salida$texto, ,
+    drop = FALSE
+  ]
+  attr(tipo_mixto, "ok") <- TRUE
+  salida$tipo_mixto <- tipo_mixto
+  salida
+}
+
+# Las columnas candidatas que cada regla del modelo lee por su valor, por
+# entidad y por metrica. Una regla que no mira el valor (`NoNulo` sin
+# `valores_nulos` ni `aplicable`, una fecha, una abstencion) no las necesita, y
+# una sin especificacion se mide por bloques, que leen la columna con su propia
+# lectura. `referenciales` son las columnas de la tabla de cada referencial del
+# motor, por la clave de su tabla.
+.columnas_texto_guardado_medicion_dbi <- function(modelo, esquemas, motor,
+                                                  aplicabilidad, conexion,
+                                                  orden_texto = "idioma") {
+  vacio <- stats::setNames(
+    rep(list(character()), length(esquemas)), names(esquemas)
+  )
+  salida <- list(
+    entidades = vacio, referenciales = list(),
+    metricas = vector("list", length(modelo$metricas))
+  )
+  if (!identical(motor, "sqlite")) return(salida)
+  candidatas <- lapply(esquemas, .candidatas_texto_guardado_dbi, motor = motor)
+  de_aplicabilidad <- function(atributos) {
+    if (is.null(aplicabilidad) || !length(atributos)) return(character())
+    # Las columnas que la regla de aplicabilidad compara; la que nombra es la
+    # de la metrica, que no se lee por eso.
+    reglas <- aplicabilidad[names(aplicabilidad) %in% atributos]
+    if (!length(reglas)) return(character())
+    unique(unlist(lapply(reglas, function(f) {
+      tryCatch(all.vars(f), error = function(e) character())
+    }), use.names = FALSE))
+  }
+  variables <- function(f) {
+    if (is.null(f)) return(character())
+    tryCatch(all.vars(f), error = function(e) character())
+  }
+  for (j in seq_along(modelo$metricas)) {
+    instancia <- .con_orden_texto(modelo$metricas[[j]], orden_texto)
+    spec <- .especificacion_metrica(instancia)
+    necesita <- list()
+    agregar <- function(entidad, columnas) {
+      if (!.es_texto_escalar(entidad) || is.null(esquemas[[entidad]])) {
+        return(invisible(NULL))
+      }
+      columnas <- intersect(as.character(columnas), candidatas[[entidad]])
+      if (!length(columnas)) return(invisible(NULL))
+      necesita[[entidad]] <<- unique(c(necesita[[entidad]], columnas))
+      invisible(NULL)
+    }
+    referencial <- NULL
+    if (.es_metrica_referencial_dbi(instancia)) {
+      entidad <- instancia$entidad[[1L]]
+      agregar(entidad, c(instancia$atributos,
+                         de_aplicabilidad(instancia$atributos)))
+      nombre <- as.character(instancia$declaracion$nombre)[[1L]]
+      referencia <- tryCatch(.exigir_referencial(
+        instancia, valores = identical(nombre, "CorrectitudSemDebil"),
+        completo = identical(nombre, "RatioCobertura")
+      ), error = function(e) NULL)
+      if (!is.null(referencia) && .referencial_en_motor(referencia)) {
+        columnas_ref <- if (identical(nombre, "CorrectitudSemDebil")) {
+          c(referencia$clave, referencia$valor)
+        } else referencia$clave
+        clave <- .texto_tabla_dbi(.fisica_referencial_dbi(referencia, conexion))
+        referencial <- list(clave = clave, columnas = as.character(columnas_ref))
+      }
+    } else if (!is.null(spec) && !spec$nodo %in% c("abstencion",
+                                                     "fecha_en_rango")) {
+      entidad <- spec$entidad
+      if (identical(spec$nodo, "cobertura_referencial")) {
+        agregar(spec$entidad_ref, spec$pk)
+        agregar(spec$entidad_dep, c(spec$fk, de_aplicabilidad(spec$fk)))
+      } else {
+        propias <- switch(
+          spec$nodo,
+          no_ausente = if (length(spec$valores_nulos)) spec$columna,
+          duplicado = spec$columnas,
+          predicado_fila = instancia$atributos,
+          spec$columna
+        )
+        agregar(entidad, c(
+          propias, variables(spec$aplicable),
+          de_aplicabilidad(instancia$atributos)
+        ))
+      }
+    }
+    salida$metricas[[j]] <- list(entidades = necesita, referencial = referencial)
+    for (entidad in names(necesita)) {
+      salida$entidades[[entidad]] <- unique(c(
+        salida$entidades[[entidad]], necesita[[entidad]]
+      ))
+    }
+    if (!is.null(referencial)) {
+      salida$referenciales[[referencial$clave]] <- unique(c(
+        salida$referenciales[[referencial$clave]], referencial$columnas
+      ))
+    }
+  }
+  salida
+}
+
+# Que hacer con una regla que se declara sobre esa columna: la via por bloques
+# lee el mismo texto y tampoco la mide.
+.COMO_RESOLVER_TEXTO_GUARDADO_DBI <- paste(
+  "Guardar en la columna solo n\u00fameros, o medir la regla sobre una vista",
+  "que convierta el texto como se decida; con `estrategia_no_sql = \"bloques\"`",
+  "la lectura es el mismo texto. Una m\u00e9trica que no se midi\u00f3 no se",
+  "interpreta como cero."
+)
+
+# El motivo con que se declara una regla que necesita numeros sobre una
+# columna de afinidad numerica que guarda texto.
+.motivo_texto_guardado_dbi <- function(columnas, que) {
+  columnas <- unique(as.character(columnas))
+  paste0(
+    if (length(columnas) == 1L) "la columna " else "las columnas ",
+    paste0("`", .comillas_sin_locale(columnas), "`", collapse = ", "),
+    if (length(columnas) == 1L) " es" else " son",
+    " de afinidad num\u00e9rica en SQLite pero guarda",
+    if (length(columnas) > 1L) "n", " texto (medido en el motor con ",
+    "`typeof()`): se lee como texto, con la conversi\u00f3n propia de SQLite ",
+    "(`CAST(... AS TEXT)`), y ", que, "; no se mide sobre ese texto"
+  )
+}
+
+# Hasta cuantas columnas candidatas de una regla compila el plan cada rama
+# parcial (2^k - 2 ramas). Con mas, la anuncia como `no_medible`.
+.MAXIMO_COLUMNAS_RAMAS_DBI <- 6L
+
+# Una regla que lee varias columnas candidatas (`todas`) de las que solo
+# algunas guardan texto (`guardan`) compararia el texto de unas con el numero
+# de otras: se declara, y el plan lo anuncia como su tercera rama. `NULL` si
+# guardan texto todas o ninguna.
+.mezcla_texto_guardado_dbi <- function(todas, guardan) {
+  todas <- unique(as.character(todas))
+  guardan <- intersect(unique(as.character(guardan)), todas)
+  if (!length(guardan) || length(guardan) == length(todas)) return(NULL)
+  .motivo_texto_guardado_dbi(guardan, paste0(
+    "la regla las compara con ",
+    if (length(todas) - length(guardan) == 1L) "la columna " else "las columnas ",
+    paste0("`", .comillas_sin_locale(setdiff(todas, guardan)), "`",
+           collapse = ", "),
+    ", tambi\u00e9n de afinidad num\u00e9rica, que solo guarda",
+    if (length(todas) - length(guardan) > 1L) "n", " n\u00fameros"
+  ))
+}
+
+# Si una formula usa alguna de `columnas` (las que guardan texto) como numero:
+# la compara con un numero o con una columna que no es de texto (`clases`, la
+# clase con que se lee cada una), la mete en una cuenta o la busca en un
+# conjunto de numeros.
+.formula_numerica_texto_guardado_dbi <- function(formula, columnas, clases) {
+  if (is.null(formula)) return(FALSE)
+  expr <- if (inherits(formula, "formula")) formula[[length(formula)]] else formula
+  usa <- function(e) any(all.names(e, functions = FALSE) %in% columnas)
+  columnas_de <- function(e) intersect(all.names(e, functions = FALSE), names(clases))
+  # Sin evaluar nada de la formula: un texto escrito (o `c()` de textos) es
+  # texto; una columna, lo que dice su clase; cualquier otra cosa -un numero,
+  # un simbolo de afuera- cuenta como no texto, y la regla se declara.
+  no_es_texto <- function(e) {
+    if (is.character(e)) return(FALSE)
+    if (is.call(e) && identical(as.character(e[[1L]])[[1L]], "c") &&
+        length(e) > 1L && all(vapply(as.list(e)[-1L], is.character, logical(1L)))) {
+      return(FALSE)
+    }
+    cols <- columnas_de(e)
+    if (length(cols)) return(any(clases[cols] != "texto"))
+    TRUE
+  }
+  aritmetica <- c("+", "-", "*", "/", "^", "%%", "%/%", "abs", "round",
+                  "floor", "ceiling", "trunc", "sqrt", "log", "exp", "sign",
+                  "sum", "mean", "min", "max", "as.numeric", "as.integer")
+  recorrer <- function(e) {
+    if (!is.call(e)) return(FALSE)
+    f <- as.character(e[[1L]])[[1L]]
+    args <- as.list(e)[-1L]
+    if (f %in% aritmetica && any(vapply(args, usa, logical(1L)))) return(TRUE)
+    if (f %in% c("==", "!=", "<", "<=", ">", ">=") && length(args) == 2L) {
+      for (k in 1:2) {
+        lado <- args[[k]]
+        if (is.symbol(lado) && as.character(lado) %in% columnas &&
+            no_es_texto(args[[3L - k]])) return(TRUE)
+      }
+    }
+    if (identical(f, "%in%") && length(args) == 2L && is.symbol(args[[1L]]) &&
+        as.character(args[[1L]]) %in% columnas && no_es_texto(args[[2L]])) {
+      return(TRUE)
+    }
+    any(vapply(args, recorrer, logical(1L)))
+  }
+  isTRUE(tryCatch(recorrer(expr), error = function(e) TRUE))
+}
+
+# Si una regla se mide sobre la lectura de texto de `columnas` (las que guardan
+# texto entre las que la regla lee): `NULL` si su resultado sobre esa lectura
+# puede ser el de `medir()` sobre la misma lectura -la regla compara texto, y se
+# traduce como sobre cualquier columna de texto-, o el motivo si necesita
+# numeros: centinelas numericos en `NoNulo`, un dominio de numeros, un rango,
+# una fecha, o una formula -la regla, su `aplicable` o la `aplicabilidad`- que
+# usa la columna como numero. En la duda, se declara. `clases` es la clase con
+# que se lee cada columna de la tabla y `formulas` las de `aplicabilidad` que
+# rigen la regla.
+.regla_texto_guardado_dbi <- function(spec, columnas, clases = character(),
+                                      formulas = list()) {
+  if (!length(columnas) || is.null(spec)) return(NULL)
+  numerica <- function(f) {
+    .formula_numerica_texto_guardado_dbi(f, columnas, clases)
+  }
+  usadas <- c(
+    if (identical(spec$nodo, "predicado_fila")) list(spec$formula),
+    if (!is.null(spec$aplicable)) list(spec$aplicable), formulas
+  )
+  numericas <- vapply(usadas, numerica, logical(1L))
+  if (any(numericas)) {
+    return(.motivo_texto_guardado_dbi(
+      columnas, "la regla la usa como n\u00famero (la compara con un n\u00famero o la mete en una cuenta)"
+    ))
+  }
+  propia <- !is.null(spec$columna) && length(spec$columna) == 1L &&
+    .nombres_para_operar(spec$columna) %in% .nombres_para_operar(columnas)
+  texto <- function(v) is.character(v) || is.factor(v)
+  switch(
+    spec$nodo,
+    no_ausente = if (propia && length(spec$valores_nulos) &&
+                       !texto(spec$valores_nulos)) {
+      .motivo_texto_guardado_dbi(
+        spec$columna, "la regla compara centinelas num\u00e9ricos de `valores_nulos`"
+      )
+    },
+    en_conjunto = if (propia && !texto(spec$conjunto)) {
+      .motivo_texto_guardado_dbi(
+        spec$columna, "la regla compara un dominio de n\u00fameros"
+      )
+    },
+    en_rango = if (propia) {
+      .motivo_texto_guardado_dbi(spec$columna, "la regla mide un rango")
+    },
+    fecha_en_rango = if (propia) {
+      .motivo_texto_guardado_dbi(spec$columna, "la regla compara fechas")
+    },
+    NULL
+  )
+}
+
+# ---- La columna de afinidad numerica que guarda texto, en el perfil --------
+
+# Las columnas de la lectura de `perfilar_dbi()` (`tipo_mixto`, de
+# `.lectura_tipo_mixto_perfil_dbi()`) que son de afinidad numerica y guardan
+# texto: su cuenta de faltantes disfrazados es la de una columna de texto sobre
+# `.expresion_texto_guardado_dbi()`. Vacio si la deteccion no se ejecuto (el
+# plan).
+.columnas_texto_guardado_perfil_dbi <- function(tipo_mixto) {
+  if (!NROW(tipo_mixto) || !all(c("clase", "afinidad") %in% names(tipo_mixto))) {
+    return(character())
+  }
+  lee <- vapply(seq_len(nrow(tipo_mixto)), function(k) {
+    .fila_lee_texto_dbi(tipo_mixto, k)
+  }, logical(1L))
+  as.character(tipo_mixto$columna[lee])
+}
+
+# Las consultas de crudos que el plan de `perfilar_dbi()` deja en el techo de
+# los conteos de faltantes disfrazados: una por columna de afinidad numerica
+# que, si guarda texto, se cuenta como texto -con cadenas de ausencia que
+# contar- y que su politica numerica no deja ya en el techo. El plan no lee la
+# tabla; la corrida emite esa consulta solo si la columna guarda texto.
+.faltantes_texto_guardado_max_dbi <- function(conexion, politicas, preparacion,
+                                              cadenas_ausencia) {
+  if (!length(politicas) || !.es_sqlite_tipo_mixto_dbi(conexion) ||
+      !.faltantes_dbi_motor_texto(.senas_conexion_dbi(conexion))) {
+    return(0L)
+  }
+  campos <- as.character(preparacion$campos)
+  afinidad <- .afinidades_sqlite_dbi(
+    preparacion$tipos_pragma, campos, preparacion$prototipo
+  )
+  candidatas <- campos[.lee_texto_sqlite_dbi(
+    afinidad,
+    campos %in% .columnas_temporales_dbi(preparacion$prototipo, campos)
+  )]
+  sum(vapply(candidatas, function(campo) {
+    policy <- politicas[[campo]]
+    is.list(policy) && identical(policy$clase, "numerica") &&
+      !(isTRUE(policy$exacta) && !isTRUE(policy$declarados)) &&
+      length(.cadenas_de_columna(cadenas_ausencia, campo)) > 0L
+  }, logical(1L)))
+}
+
+# Las fechas ISO 8601 guardadas como texto en una columna de afinidad numerica
+# (una `DATE` o `DATETIME` de SQLite, que guarda `'2026-01-01'` como texto): R
+# compara ese texto con el locale de la sesion y el motor por bytes, y los dos
+# ordenes coinciden sobre las formas canonicas -`AAAA-MM-DD`, con hora
+# `HH:MM`, `HH:MM:SS` o `HH:MM:SS.fff` separada por espacio o `T`-: las
+# posiciones de los separadores coinciden, y entre una fecha y la misma con
+# hora manda el prefijo. Un orden entre dos columnas que guardan texto, o entre
+# una y un literal de esa forma, se traduce por bytes con una guarda: si alguna
+# fila tiene otro texto en esas columnas, la metrica no se publica.
+.FORMAS_FECHA_ISO_SQLITE_DBI <- local({
+  d <- "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]"
+  h <- "[0-9][0-9]:[0-9][0-9]"
+  c(d, unlist(lapply(c(" ", "T"), function(sep) {
+    paste0(d, sep, h, c("", ":[0-9][0-9]", ":[0-9][0-9].[0-9][0-9][0-9]"))
+  })))
+})
+
+.es_fecha_iso_texto_dbi <- function(x) {
+  is.character(x) && length(x) == 1L && !is.na(x) && grepl(
+    "^[0-9]{4}-[0-9]{2}-[0-9]{2}([ T][0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]{3})?)?)?$",
+    x, perl = TRUE, useBytes = TRUE
+  )
+}
+
+# `a` y `b` son los lados traducidos de una comparacion de orden. `NULL` si no
+# es un orden entre fechas ISO guardadas como texto; si lo es, las guardas y su
+# motivo.
+.orden_fechas_texto_guardado_dbi <- function(esq, a, b, motor) {
+  if (!identical(motor, "sqlite") || !length(esq$texto_guardado)) return(NULL)
+  guardada <- function(lado) {
+    !is.null(lado$columna) && lado$columna %in% esq$texto_guardado &&
+      !isTRUE(lado$es_predicado)
+  }
+  if (!guardada(a)) return(NULL)
+  lados <- list(a)
+  if (!is.null(b$sql)) {
+    if (!guardada(b)) return(NULL)
+    lados <- c(lados, list(b))
+  } else if (!.es_fecha_iso_texto_dbi(b$valor)) {
+    return(NULL)
+  }
+  guardas <- vapply(lados, function(lado) {
+    paste0(
+      "(", lado$sql, " IS NOT NULL AND NOT (",
+      paste0(lado$sql, " GLOB '", .FORMAS_FECHA_ISO_SQLITE_DBI, "'",
+             collapse = " OR "), "))"
+    )
+  }, character(1L))
+  columnas <- vapply(lados, `[[`, character(1L), "columna")
+  list(
+    guardas = unique(guardas),
+    motivo = .motivo_texto_guardado_dbi(
+      columnas, paste0(
+        "la regla las ordena: R ordena ese texto con el locale de la sesi\u00f3n ",
+        "y el motor por bytes, que solo coinciden sobre fechas ISO 8601 ",
+        "(`AAAA-MM-DD`, con hora opcional), y alguna fila guarda otro texto"
+      )
+    )
+  )
+}
+
+# La clave entera que se compara como texto contra una clave de texto (ver
+# `.igualdad_referencial_dbi()`): el motor la escribe con `CAST(... AS TEXT)`
+# y R con lo que lee el controlador. Coinciden en todo entero salvo el
+# -2^31, que R lee como faltante, y salvo un real guardado en una columna de
+# afinidad entera (`1e20` queda real: SQLite escribe `1.0e+20` y R `1e+20`). La
+# guarda cuenta esas filas; con alguna, la regla no se publica por SQL.
+.sql_entero_leido_distinto_r_dbi <- function(expr) {
+  paste0(
+    "(", expr, " IS NOT NULL AND (typeof(", expr, ") <> 'integer' OR ", expr,
+    " = -", .SQL_ENTERO_32_SQLITE_DBI, "))"
+  )
+}
+
+.MOTIVO_ENTERO_LEIDO_DISTINTO_DBI <- paste(
+  "la clave entera guarda un real o el entero -2^31, que R no lee como lo",
+  "escribe el motor (el -2^31 es un faltante para R), y se compara como texto",
+  "contra una clave de texto: no se garantiza la cifra de R"
+)
+

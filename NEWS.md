@@ -23,6 +23,58 @@
   fuera del dominio ya no lo cuenta, no lo muestra en la traza, no lo propone
   como código de ausencia ni lo usa para sugerir que la columna está expresada
   en días o multiplicada por 100.
+- En SQLite, una columna declarada con un tipo de afinidad numérica
+  (`INTEGER`, `NUMERIC`, `REAL`, `BOOLEAN`, `DATE`, `JSON`, `STRING`…) guarda
+  como texto lo que no puede convertir. Antes `perfilar_dbi()` contaba 0
+  faltantes disfrazados donde `perfilar()` contaba los marcadores, `medir_dbi()`
+  dejaba `NoNulo` como `no_medible`, y las demás reglas leían la columna como
+  número: cada texto pasaba a `0` y se publicaban cifras falsas (cinco
+  duplicados donde había dos, una clave foránea sin ninguna coincidencia donde
+  había tres). Ahora esa columna se lee como texto con la conversión del propio
+  SQLite (`CAST(x AS TEXT)`: `1.0e+20`, `-9.0`, `1.0`), que no depende del orden
+  de las filas, y cada cifra es la que dan `perfilar()` y `medir()` sobre esa
+  lectura: los faltantes disfrazados, `NoNulo` con marcadores de texto, los
+  duplicados, los dominios de texto y la clave foránea entre dos columnas que
+  se comparan como texto. Lo que necesita números sobre esa columna —un rango,
+  un dominio de números, `NoNulo` con centinelas numéricos, una regla que la
+  compara con un número— se declara `no_medible` con ese motivo, también con
+  `estrategia_no_sql = "bloques"`; y también una regla que compara una columna
+  que guarda texto con otra que sólo guarda números, salvo la clave contra
+  otra tabla, que se mide si los dos lados se escriben igual (texto contra
+  entero) y se declara contra un doble. Un orden entre fechas ISO
+  guardadas como texto en una columna `DATE` se mide por bytes, y se declara si
+  alguna fila guarda otro texto.
+- Donde la columna no guarda texto nada cambia: ni el estado, ni las cifras, ni
+  las sentencias que miden, ni la vía del plan. Para saberlo, `medir_dbi()`
+  manda una sentencia por tabla (con `typeof()`), sólo si alguna regla mira el
+  valor de una columna de afinidad numérica; entra en `max_consultas`, y si el
+  presupuesto la corta la regla queda `no_medible` con ese motivo. Lo que dijo
+  queda en `attr(x, "ejecucion_dbi")$texto_guardado`. `plan_medicion_dbi()` no
+  lee la tabla: anuncia esa sentencia (`tipos_mezclados`) y, en
+  `attr(plan, "condicional")`, lo que hará cada regla si la columna guarda
+  texto, con las consultas de esa rama en `attr(plan, "consultas_si_texto")`.
+  En `plan_perfilado_dbi()` la consulta que cuenta los faltantes de esa columna
+  como texto queda en el techo de los conteos de faltantes disfrazados. Una
+  columna que guarda sólo texto no se declara como mezcla en la cobertura ni en
+  los pares de `relaciones_coleccion()`, y se compara como texto aunque su
+  primera fila sea nula. Las columnas sin tipo, `BLOB` y `ANY` siguen como
+  antes, y también una columna que el controlador entrega como fecha, hora o
+  instante (`DATE`, `DATETIME`, `TIME` con `extended_types = TRUE`). La
+  sentencia con que la lectura por bloques mide la mezcla de las columnas que
+  lee también se anuncia en el plan y se cuenta en sus consultas. Una regla
+  que lee varias de esas columnas tiene, en `attr(plan, "ramas_parciales")`,
+  una fila por cada combinación de columnas que guardan texto, con su vía y
+  las consultas de la corrida en ese caso; una clave contra otra tabla se
+  decide par por par. Si el saldo de `max_consultas` no alcanza para leer una
+  columna como texto (sus valores crudos y la consulta que mide), la corrida no
+  empieza esa lectura y deja la regla `no_medible` con ese motivo, como lo
+  anuncia el plan.
+- En SQLite, la clave foránea y los referenciales del motor que comparan una
+  clave de texto con una entera ya no publican una cifra cuando la entera
+  guarda el entero -2^31 (que R lee como faltante) o un real (`1e20` en una
+  columna `INTEGER`, que SQLite escribe `1.0e+20` y R `1e+20`): una guarda
+  cuenta esas filas y, con alguna, la regla se declara, o se compara en R si se
+  pidió `estrategia_no_sql = "bloques"`.
 
 - `perfilar_dbi()` y `medir_dbi()` comparan los faltantes disfrazados y los
   blancos de columnas `NOT NULL` con la misma regla binaria que `perfilar()`.

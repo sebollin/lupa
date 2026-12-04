@@ -559,8 +559,13 @@
     conexion, campos, prototipo, tipos_declarados, tipos_motor,
     es_numerico, sentinelas_numericos, cadenas_ausencia,
     columnas_opcionales = character(), aplicabilidad = NULL,
-    para_exclusion = FALSE) {
+    para_exclusion = FALSE, texto_guardado = character()) {
   senas <- .senas_conexion_dbi(conexion)
+  # `texto_guardado`: las columnas de SQLite de afinidad numerica que guardan
+  # texto (`.columnas_texto_guardado_perfil_dbi()`). Su cuenta es la de una
+  # columna de texto sobre el texto de SQLite, como `perfilar()` sobre esa
+  # lectura: la politica es la textual y la consulta agrupa
+  # `.expresion_texto_guardado_dbi()`.
   # `para_exclusion`: la politica que saca los centinelas declarados de las
   # magnitudes del resumen (ver `.condicion_centinelas_declarados_dbi()`). Es la
   # misma regla que la cuenta, con dos diferencias: el universo declarado
@@ -619,7 +624,9 @@
     # Un controlador puede traer una columna binaria como texto (RMySQL declara
     # `VAR_STRING` para un `VARBINARY`): el tipo del motor manda, porque las
     # funciones de texto del motor no aceptan esa columna.
-    es_texto <- .faltantes_dbi_tipo_texto(prototipo_campo, tipo) &&
+    guarda_texto <- !isTRUE(para_exclusion) && campo %in% texto_guardado
+    es_texto <- (.faltantes_dbi_tipo_texto(prototipo_campo, tipo) ||
+                   guarda_texto) &&
       !.faltantes_dbi_tipo_binario(tipo_motor)
     es_fecha <- inherits(prototipo_campo, c("Date", "POSIXt")) ||
       (length(tipo) == 1L && !is.na(tipo) && grepl(
@@ -655,6 +662,7 @@
         normalizador = NULL,
         convencion = NA_character_,
         tipo_motor = tipo_motor,
+        texto_guardado = guarda_texto,
         motivo = if (!soportado) {
           "El motor no tiene una comparacion binaria textual disponible."
         } else {

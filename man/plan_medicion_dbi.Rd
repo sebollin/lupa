@@ -83,7 +83,25 @@ métrica instanciada (\code{metrica_instanciada}, \code{metrica}, \code{entidad}
 una por columna de texto cuyos valores crudos se agrupan para decidir la
 ausencia en R, anunciada sin mandarla, y, donde el contador de
 modificaciones del motor se lee aparte, \code{contador}: dos por tabla), y,
-cuando se pide, \code{compilacion}.
+cuando se pide, \code{compilacion}. En SQLite, si una regla mira el valor de una
+columna de afinidad numérica (\code{INTEGER}, \code{NUMERIC}, \code{REAL}, \code{DATE}…), que
+puede guardar texto, \code{consultas} cuenta también \code{tipos_mezclados}: una
+sentencia por tabla que la corrida manda antes de medir para saber si la
+columna guarda texto (y la que mide la mezcla de las columnas que lee una
+lectura por bloques, si no reusa esa). Una columna que el controlador
+entrega como fecha, hora o instante (\code{extended_types = TRUE}) queda fuera.
+La columna \code{via} es la de la columna que no guarda
+texto; \code{condicional} dice, para cada regla que depende de esa sentencia,
+las columnas que lee (\code{columnas}), lo que hará si guardan texto
+(\code{via_si_texto}, \code{motivo_si_texto}), lo que hará si solo algunas guardan
+texto (\code{via_si_parte}) y sus consultas de crudos en cada rama (\code{crudos},
+\code{crudos_si_texto}); \code{consultas_si_texto} y \code{compilacion_si_texto} son las de
+la rama en la que todas guardan texto, y \code{ramas_parciales} tiene una fila
+por cada combinación de las columnas de una regla en la que guardan texto
+unas y no otras, con la vía de la regla y las consultas de la corrida. Con
+\code{max_consultas}, la vía de una regla que leería una columna como texto es
+\code{no_medible} si el saldo no alcanza para hacerlo. El plan no lee la tabla
+para decidirlo.
 }
 \description{
 Clasifica cada métrica del modelo según la vía con que se medirá en el motor

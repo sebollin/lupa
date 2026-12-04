@@ -57,9 +57,12 @@
 }
 
 # Lee una vez el esquema de cada tabla de referencial de la corrida: lo
-# comparten las metricas que la usan, y el plan lo cuenta.
+# comparten las metricas que la usan, y el plan lo cuenta. `detectar(clave,
+# esq)`, si se da, dice al leerlo -una vez- que columnas suyas de afinidad
+# numerica guardan texto (ver `.texto_guardado_medicion_dbi()`); queda en
+# `deteccion`.
 .resolutor_referenciales_dbi <- function(conexion, con, motor, contador, sesion,
-                                         error_sesion = NULL) {
+                                         error_sesion = NULL, detectar = NULL) {
   cache <- new.env(parent = emptyenv())
   orden <- character()
   resolver <- function(referencia) {
@@ -89,6 +92,9 @@
         )
       }
       valor$clave <- clave
+      if (is.function(detectar) && !is.null(valor$esq)) {
+        valor$deteccion <- detectar(clave, valor$esq)
+      }
       assign(clave, valor, envir = cache)
     }
     get(clave, envir = cache, inherits = FALSE)
@@ -99,6 +105,12 @@
       salida <- lapply(orden, function(k) get(k, envir = cache)$esq)
       names(salida) <- orden
       Filter(Negate(is.null), salida)
+    },
+    # Lo resuelto de cada tabla con esquema, en el orden en que se leyo.
+    entradas = function() {
+      salida <- lapply(orden, function(k) get(k, envir = cache))
+      names(salida) <- orden
+      Filter(function(r) !is.null(r$esq), salida)
     }
   )
 }
@@ -203,6 +215,18 @@
     ), via = "no_medible_metodo"))
   }
   columnas_ref_reales <- esq_ref$campos[indices]
+  # Lo que la deteccion dijo de las columnas del referencial (ver
+  # `.planificar_medicion_dbi()`): sin saberlo no se mide.
+  desconocidas <- intersect(columnas_ref_reales, esq_ref$texto_desconocido)
+  if (length(desconocidas)) {
+    return(.plan_no_medible_referencial(base, esq_ref$motivo_texto_desconocido))
+  }
+  con_blob <- intersect(columnas_ref_reales, esq_ref$texto_blob)
+  if (length(con_blob)) {
+    return(.plan_no_medible_referencial(base, .motivo_texto_guardado_dbi(
+      con_blob, "guarda tambi\u00e9n BLOB, que no se compara como texto"
+    ), via = "no_medible_metodo"))
+  }
   referida <- .entidad_referida_motor_dbi(esq_ref, resuelto$clave, esquemas)
   faltan <- setdiff(instancia$atributos, esq$campos)
   if (length(faltan)) {
@@ -325,6 +349,21 @@
   no_nulos_r <- .sql_y(vapply(pares, function(p) paste0("(", p$pk, " IS NOT NULL)"), ""))
   guardas_d <- Filter(Negate(is.null), lapply(pares, `[[`, "guarda_d"))
   guardas_r <- Filter(Negate(is.null), lapply(pares, `[[`, "guarda_r"))
+  # La clave entera contra una de texto: el real y el -2^31 no se escriben
+  # igual en R (`.sql_entero_leido_distinto_r_dbi()`).
+  entero_distinto <- FALSE
+  if (identical(motor, "sqlite")) {
+    for (p in pares) {
+      if (identical(p$cp, "texto") && identical(p$cf, "entero")) {
+        guardas_d <- c(guardas_d, list(.sql_entero_leido_distinto_r_dbi(p$fk)))
+        entero_distinto <- TRUE
+      }
+      if (identical(p$cp, "entero") && identical(p$cf, "texto")) {
+        guardas_r <- c(guardas_r, list(.sql_entero_leido_distinto_r_dbi(p$pk)))
+        entero_distinto <- TRUE
+      }
+    }
+  }
   guarda_d <- if (length(guardas_d)) {
     .sql_suma(.sql_y(U$sql, .sql_o(paste0("(", unlist(guardas_d), ")"))), motor)
   }
@@ -443,7 +482,11 @@
     motivo_guarda = paste0(
       "el texto de la entidad o del referencial tiene caracteres que la ",
       "normalizaci\u00f3n de R podr\u00eda cambiar y el motor no escribe igual (no ASCII, ",
-      "blancos, comillas o puntuaci\u00f3n seg\u00fan el perfil)."
+      "blancos, comillas o puntuaci\u00f3n seg\u00fan el perfil)",
+      if (entero_distinto) {
+        paste0(", o ", .MOTIVO_ENTERO_LEIDO_DISTINTO_DBI)
+      } else "",
+      "."
     )
   )
 }

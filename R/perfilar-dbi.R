@@ -17638,10 +17638,23 @@
     for (campo in intersect(campos_texto, columnas)) {
       policy <- politicas_faltantes_texto[[campo]]
       if (!is.list(policy) || !isTRUE(policy$exacta)) next
+      # La columna de afinidad numerica que guarda texto agrupa su lectura de
+      # texto (`.expresion_texto_guardado_dbi()`), sobre la columna guardada.
+      columna_crudos <- if (isTRUE(policy$texto_guardado)) {
+        .expresion_texto_guardado_dbi(nombres_sql_originales[[campo]])
+      } else nombres_sql[[campo]]
+      usadas_antes <- if (is.null(presupuesto)) 0 else presupuesto$usadas
       crudos <- .faltantes_dbi_texto_crudos(
-        conexion, tabla_sql, nombres_sql[[campo]], policy, presupuesto,
+        conexion, tabla_sql, columna_crudos, policy, presupuesto,
         etapa = "conteos", universo = universo, alias = alias
       )
+      # Es una consulta condicional, como las guardas numericas: el plan la
+      # deja en el techo y la cuenta la corrida que la manda.
+      if (isTRUE(policy$texto_guardado) && !is.null(presupuesto) &&
+          presupuesto$usadas > usadas_antes) {
+        presupuesto$guardas_faltantes_emitidas <-
+          (presupuesto$guardas_faltantes_emitidas %||% 0L) + 1L
+      }
       agregados$faltantes[[campo]] <- list(
         ok = isTRUE(crudos$ok),
         desde_r_distintos = TRUE,
@@ -20428,7 +20441,8 @@
                                 plan_duplicados = NULL,
                                 contador_estabilidad = NULL,
                                 bloque_muestra = NULL,
-                                aplicabilidad_sql = NULL) {
+                                aplicabilidad_sql = NULL,
+                                texto_guardado = character()) {
   if (is.null(dialecto)) dialecto <- .dialectos_dbi()$limit
   if (is.null(campos_consolidados)) campos_consolidados <- campos
   if (is.null(campos_sql_consolidados)) {
@@ -20531,7 +20545,7 @@
       conexion, campos, prototipo, tipos_declarados, tipos_motor,
       es_numerico_faltantes, sentinelas_numericos, cadenas_ausencia,
       columnas_opcionales = columnas_opcionales,
-      aplicabilidad = aplicabilidad
+      aplicabilidad = aplicabilidad, texto_guardado = texto_guardado
     )
   } else list()
   # La politica de ausencia declarada, resuelta para este resumen (ver
@@ -23092,6 +23106,9 @@
         bloque_muestra = preparacion$bloque_muestra,
         aplicabilidad_sql = .aplicabilidad_sql_resumen_dbi(
           conexion, preparacion, aplicabilidad
+        ),
+        texto_guardado = .columnas_texto_guardado_perfil_dbi(
+          preparacion$tipo_mixto
         )
       ),
       error = function(e) {
@@ -24153,6 +24170,13 @@ plan_perfilado_dbi <- function(conexion, tabla,
         !isTRUE(policy$declarados)
     }, logical(1L)))
   } else 0L
+  # La columna de afinidad numerica que resulte guardar texto se cuenta como
+  # texto, con su consulta de crudos: el plan, que no lee la tabla, la deja en
+  # el techo (`.faltantes_texto_guardado_max_dbi()`).
+  consultas_guardas_faltantes_max <- consultas_guardas_faltantes_max +
+    .faltantes_texto_guardado_max_dbi(
+      conexion, politicas_faltantes, preparacion, cadenas_ausencia
+    )
   tope_muestra <- .tope_muestra_plan_dbi(
     preparacion$muestra, length(preparacion$campos),
     max_celdas_muestra, max_bytes_muestra
@@ -32450,6 +32474,14 @@ perfilar_dbi <- function(conexion, tabla,
         !isTRUE(policy$declarados)
     }, logical(1L)))
   } else 0L
+  # La columna de afinidad numerica que resulte guardar texto se cuenta como
+  # texto, con su consulta de crudos: el plan anunciado, que no lee la tabla,
+  # la deja en el techo (`.faltantes_texto_guardado_max_dbi()`).
+  consultas_guardas_faltantes_anunciadas <- consultas_guardas_faltantes_plan +
+    .faltantes_texto_guardado_max_dbi(
+      conexion, politicas_faltantes_plan, preparacion,
+      argumentos_muestra[["cadenas_ausencia"]]
+    )
   campos_faltantes_planos <- if (length(politicas_faltantes_plan)) {
     names(politicas_faltantes_plan)[vapply(politicas_faltantes_plan, function(policy) {
       isTRUE(policy$exacta) && !identical(policy$clase, "textual")
@@ -32475,7 +32507,7 @@ perfilar_dbi <- function(conexion, tabla,
       excluir_etapas = .capacidad_etapa_dbi("muestreo")
     ),
     consultas_faltantes = consultas_faltantes_plan,
-    consultas_guardas_faltantes_max = consultas_guardas_faltantes_plan,
+    consultas_guardas_faltantes_max = consultas_guardas_faltantes_anunciadas,
     campos_faltantes_planos = campos_faltantes_planos
   )
   reserva_verif_clave <- if (.verificar_clave_muestra_necesaria_dbi(
@@ -32830,7 +32862,8 @@ perfilar_dbi <- function(conexion, tabla,
     bloque_muestra = preparacion$bloque_muestra,
     aplicabilidad_sql = .aplicabilidad_sql_resumen_dbi(
       conexion, preparacion, aplicabilidad
-    )
+    ),
+    texto_guardado = .columnas_texto_guardado_perfil_dbi(preparacion$tipo_mixto)
   )
 }
 

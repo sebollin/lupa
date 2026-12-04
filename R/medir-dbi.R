@@ -1683,6 +1683,11 @@
                                   normalizar_nan = TRUE) {
   ref <- .citar_col_dbi(conexion, columna)
   if (!is.null(alias)) ref <- paste0(alias, ".", ref)
+  # La columna de SQLite de afinidad numerica que guarda texto se lee con el
+  # texto de SQLite (ver `.esquema_texto_guardado_dbi()`), no por su tipo.
+  if (length(esq$texto_guardado) && columna %in% esq$texto_guardado) {
+    return(.expresion_texto_guardado_dbi(ref))
+  }
   tipo <- esq$tipos[[columna]]
   tipo_base <- if (!is.null(esq$tipos_base)) esq$tipos_base[[columna]] else NA_character_
   lectura_controlador <- FALSE
@@ -2017,10 +2022,17 @@
       # `orden_texto = "bytes"`, que el motor reproduce por bytes.
       por_bytes <- FALSE
       if (!f %in% c("==", "!=") && a$clase %in% c("texto", "logico")) {
+        iso <- if (identical(a$clase, "texto")) {
+          .orden_fechas_texto_guardado_dbi(esq, a, b, motor)
+        }
         if (identical(a$clase, "texto") && identical(orden_texto, "bytes")) {
           motivo_bytes <- .motivo_orden_bytes_dbi(motor, esq)
           if (!is.null(motivo_bytes)) .no_traducible_dbi(motivo_bytes)
           por_bytes <- TRUE
+        } else if (!is.null(iso)) {
+          por_bytes <- TRUE
+          for (g in iso$guardas) if (!g %in% guardas) guardas <<- c(guardas, g)
+          if (is.null(motivo_guarda)) motivo_guarda <<- iso$motivo
         } else {
           .no_traducible_dbi(
             "`", f, "` sobre ", a$clase,
@@ -2407,9 +2419,11 @@
       "` no es un tipo escalar que R pueda leer para esta metrica"
     ))
   }
+  # La columna de afinidad numerica que guarda texto se lee como texto a
+  # proposito, con el texto de SQLite: es la lectura que reproduce.
   lecturas_no_doble <- cols_t[vapply(cols_t, function(c) {
     clase <- esq_t$clases[[c]]
-    !clase %in% c("doble", "entero") &&
+    !clase %in% c("doble", "entero") && !c %in% esq_t$texto_guardado &&
       .tipo_declarado_entero_ancho_dbi(esq_t$tipos[[c]])
   }, logical(1L))]
   if (length(lecturas_no_doble)) {
@@ -2440,7 +2454,8 @@
 # sobre texto- se devuelve como consulta anunciada en `consultas_crudos`.
 .compilar_especificacion_dbi <- function(spec, instancia, esquemas, motor,
                                          conexion, universos, max_valores_in,
-                                         contador = NULL, leer_datos = TRUE) {
+                                         contador = NULL, leer_datos = TRUE,
+                                         saldo_texto = NULL) {
   no <- function(...) list(via = "no_medible", motivo = paste0(...))
   ent <- spec$entidad
   ent_esq <- if (identical(spec$nodo, "cobertura_referencial")) {
@@ -2538,6 +2553,27 @@
           objetivos <- objetivos[!is.na(objetivos)]
           if (length(objetivos) > max_valores_in) {
             .no_traducible_dbi("demasiados centinelas")
+          }
+          # La lectura de texto de la columna que guarda texto necesita dos
+          # consultas: los valores crudos y la que mide. Si el saldo de
+          # `max_consultas` no alcanza para las dos no se empieza
+          # (`saldo_texto`: el contador de la corrida, o el que simula el plan
+          # con una consulta por cada lectura de crudos, como la corrida).
+          if (length(objetivos) && spec$columna %in% esq$texto_guardado &&
+              is.environment(saldo_texto) && is.finite(saldo_texto$tope) &&
+              saldo_texto$n + 2 > saldo_texto$tope) {
+            return(list(
+              via = "no_medible", final = TRUE,
+              motivo = paste0(
+                "se agot\u00f3 `max_consultas`: la lectura de texto de `",
+                spec$columna, "` necesita sus valores crudos y la consulta ",
+                "que mide, y el saldo no alcanza para las dos"
+              )
+            ))
+          }
+          if (length(objetivos) && !isTRUE(leer_datos) &&
+              is.environment(saldo_texto)) {
+            saldo_texto$n <- saldo_texto$n + 1
           }
           if (length(objetivos) && !isTRUE(leer_datos)) {
             crudos_anunciados <- .sql_crudos_no_nulos_medicion_dbi(
@@ -2987,6 +3023,22 @@
           .motivo_guarda_dbi(motor, esq_ref$cotejamientos[[spec$pk]])
         )
       }
+      # La clave entera contra una de texto: el real y el -2^31 no se escriben
+      # igual en R (`.sql_entero_leido_distinto_r_dbi()`).
+      entero_distinto <- identical(motor, "sqlite") &&
+        setequal(c(cp, cf), c("texto", "entero"))
+      if (entero_distinto && identical(cf, "entero")) {
+        agregar_guarda_dep(
+          .sql_y(evaluable, .sql_entero_leido_distinto_r_dbi(fk)),
+          .MOTIVO_ENTERO_LEIDO_DISTINTO_DBI
+        )
+      }
+      if (entero_distinto && identical(cp, "entero")) {
+        agregar_guarda_ref(
+          .sql_y(U_ref$sql, .sql_entero_leido_distinto_r_dbi(pk)),
+          .MOTIVO_ENTERO_LEIDO_DISTINTO_DBI
+        )
+      }
       if (length(U_dep$guardas)) {
         agregar_guarda_dep(.sql_o(U_dep$guardas), U_dep$motivo_guarda)
       }
@@ -3065,7 +3117,12 @@
       list(
         via = "sql_dedicado_referencial",
         consulta = consulta,
-        motivo_guarda = motivo_guarda_ref
+        # Una guarda, un motivo: con la de la clave entera, los dos.
+        motivo_guarda = if (entero_distinto && !identical(
+          motivo_guarda_ref, .MOTIVO_ENTERO_LEIDO_DISTINTO_DBI
+        )) {
+          paste0(motivo_guarda_ref, "; o ", .MOTIVO_ENTERO_LEIDO_DISTINTO_DBI)
+        } else motivo_guarda_ref
       )
     }
   ), lupa_no_traducible_dbi = function(e) e)
@@ -3079,14 +3136,17 @@
 
 .no_medible_dbi <- function(instancia, id_medicion, fecha, mensaje,
                             en_base = FALSE,
-                            causa = if (en_base) " en la base" else " sobre estos datos") {
+                            causa = if (en_base) " en la base" else " sobre estos datos",
+                            como_resolverlo = NULL) {
   .cobertura_metrica_abstenida(instancia, id_medicion, fecha, list(
     estado = "no_medible",
     motivo = paste0(
       "La m\u00e9trica `", instancia$nombre, "` no se midi\u00f3",
       causa, ": ", mensaje
     ),
-    como_resolverlo = if (en_base) {
+    como_resolverlo = if (!is.null(como_resolverlo)) {
+      como_resolverlo
+    } else if (en_base) {
       paste(
         "Medirla con `estrategia_no_sql = \"bloques\"` si es separable por fila,",
         "o en memoria con `medir()`. Una m\u00e9trica que no se midi\u00f3 no se",
@@ -3249,7 +3309,7 @@
                                      motor, max_valores_in, estrategia_no_sql,
                                      tamano_lote = NULL, contador = NULL,
                                      orden_texto = "idioma",
-                                     leer_datos = TRUE) {
+                                     leer_datos = TRUE, tope_plan = Inf) {
   resuelto <- .resolver_tablas_medir_dbi(modelo, conexion, tablas)
   con <- resuelto$conexion
   entidades <- resuelto$entidades
@@ -3294,133 +3354,481 @@
       }
     )
   }), entidades)
-  prototipos <- lapply(esquemas, function(esq) {
-    if (is.null(esq)) NULL else esq$prototipo
-  })
-  universos <- .universos_medicion_dbi(
-    aplicabilidad, Filter(Negate(is.null), esquemas),
-    motor, con, max_valores_in
+  # SQLite: que columnas de afinidad numerica lee cada regla por su valor, y
+  # una sentencia por tabla que dice cuales guardan texto (ver
+  # `.columnas_texto_guardado_medicion_dbi()`). Donde ninguna regla la
+  # necesita no se manda nada y la medicion es la de siempre. La corrida la
+  # manda aca, antes de compilar; el plan solo la escribe.
+  necesidad <- .columnas_texto_guardado_medicion_dbi(
+    modelo, esquemas, motor, aplicabilidad, conexion, orden_texto
   )
-  # Las tablas de los referenciales del motor: su esquema se lee una vez por
-  # corrida y lo cuentan las consultas del plan.
-  referenciales <- .resolutor_referenciales_dbi(
-    conexion, con, motor, contador, sesion, error_sesion
-  )
-  planes <- lapply(seq_along(modelo$metricas), function(j) {
-    # La copia de la instancia lleva el orden de texto pedido: la compilacion la
-    # lee, y la via por bloques la mide en R con ella.
-    instancia <- .con_orden_texto(modelo$metricas[[j]], orden_texto)
-    spec <- .especificacion_metrica(instancia)
-    ent_dest <- instancia$entidad[[
-      if (!is.null(spec) && identical(spec$nodo, "cobertura_referencial")) 2L else 1L
-    ]]
-    base <- list(j = j, instancia = instancia, spec = spec, entidad = ent_dest)
-    if (any(vapply(esquemas[instancia$entidad], is.null, logical(1L)))) {
-      motivos <- unlist(errores_esquema[instancia$entidad], use.names = FALSE)
-      motivos <- motivos[!is.na(motivos) & nzchar(motivos)]
-      return(c(base, list(
-        via = "no_medible",
-        motivo = if (length(motivos)) motivos[[1L]] else "la tabla no est\u00e1 en la base"
-      )))
+  bloques <- identical(estrategia_no_sql, "bloques")
+  clave_de <- function(e) {
+    tryCatch(.texto_tabla_dbi(fisicas[[e]]), error = function(err) NA_character_)
+  }
+  # Una tabla que es a la vez entidad y referencial se detecta una vez, con las
+  # columnas de las dos.
+  referenciales_en_entidad <- list()
+  for (clave in names(necesidad$referenciales)) {
+    for (e in names(esquemas)) {
+      if (is.null(esquemas[[e]]) || !identical(clave_de(e), clave)) next
+      necesidad$entidades[[e]] <- unique(c(
+        necesidad$entidades[[e]],
+        intersect(necesidad$referenciales[[clave]],
+                  .candidatas_texto_guardado_dbi(esquemas[[e]], motor))
+      ))
+      referenciales_en_entidad[[clave]] <- e
+      break
     }
-    cols_bloq <- .columnas_proyeccion_bloques(
-      instancia, aplicabilidad, esquemas[[instancia$entidad[[1L]]]]
+  }
+  detecciones <- list()
+  vistas <- list()
+  for (e in names(esquemas)) {
+    esq <- esquemas[[e]]
+    candidatas <- necesidad$entidades[[e]]
+    if (is.null(esq) || !length(candidatas)) next
+    previa <- vistas[[esq$sql]]
+    if (!is.null(previa) && all(candidatas %in% previa$columnas)) {
+      detecciones[[e]] <- previa
+      detecciones[[e]]$reusada <- TRUE
+      next
+    }
+    # La via por bloques lee las columnas de las metricas de la entidad con la
+    # misma lectura: entran en la misma sentencia, que despues reusa.
+    extra <- if (bloques) {
+      unique(unlist(lapply(modelo$metricas, function(m) {
+        if (!identical(m$entidad[[1L]], e)) return(character())
+        .columnas_proyeccion_bloques(m, aplicabilidad, esq)
+      }), use.names = FALSE))
+    } else character()
+    detecciones[[e]] <- .texto_guardado_medicion_dbi(
+      con, esq, candidatas, c(candidatas, extra), contador = contador,
+      ejecutar = isTRUE(leer_datos)
     )
-    a_bloques <- function(motivo) {
-      if (.admite_bloques_medicion_dbi(estrategia_no_sql, instancia, spec,
-                                       cols_bloq,
-                                       esq = esquemas[[instancia$entidad[[1L]]]],
-                                       motor = motor)) {
-        c(base, list(via = "bloques_r", motivo = motivo, columnas_bloque = cols_bloq))
+    vistas[[esq$sql]] <- detecciones[[e]]
+  }
+  # Los esquemas de cada lectura: los de siempre (`sin_texto`), los que la
+  # deteccion dice (`real`, la corrida) y, para el plan, los que tendria si
+  # toda columna candidata guardara texto (`con_texto`).
+  con_hipotesis <- function(esq, deteccion, hipotesis) {
+    if (is.null(esq) || !is.list(deteccion)) return(esq)
+    esq$deteccion <- deteccion
+    switch(
+      hipotesis,
+      sin_texto = esq,
+      con_texto = .esquema_texto_guardado_dbi(esq, deteccion$candidatas),
+      real = .esquema_con_deteccion_dbi(esq, deteccion)
+    )
+  }
+  esquemas_de <- function(hipotesis, seleccion = NULL) {
+    for (e in names(detecciones)) {
+      esquemas[[e]] <- if (is.null(seleccion)) {
+        con_hipotesis(esquemas[[e]], detecciones[[e]], hipotesis)
       } else {
-        c(base, list(via = "no_medible", motivo = .motivo_con_mascara_dbi(
-          motivo, estrategia_no_sql, instancia, spec, cols_bloq,
-          esquemas[[instancia$entidad[[1L]]]]
+        # Solo las columnas de `seleccion` guardan texto: una rama parcial.
+        esq <- esquemas[[e]]
+        esq$deteccion <- detecciones[[e]]
+        .esquema_texto_guardado_dbi(
+          esq, intersect(seleccion$entidades[[e]], detecciones[[e]]$candidatas)
+        )
+      }
+    }
+    esquemas
+  }
+  # Las tablas de los referenciales del motor: su esquema se lee una vez por
+  # corrida y lo cuentan las consultas del plan; la deteccion de sus columnas,
+  # una vez, al leerlo.
+  detectar_referencial <- function(clave, esq_ref) {
+    e <- referenciales_en_entidad[[clave]]
+    if (!is.null(e) && !is.null(detecciones[[e]])) {
+      d <- detecciones[[e]]
+      d$reusada <- TRUE
+      return(d)
+    }
+    candidatas <- intersect(
+      necesidad$referenciales[[clave]],
+      .candidatas_texto_guardado_dbi(esq_ref, motor)
+    )
+    if (!length(candidatas)) return(NULL)
+    .texto_guardado_medicion_dbi(
+      con, esq_ref, candidatas, contador = contador,
+      ejecutar = isTRUE(leer_datos)
+    )
+  }
+  base_referenciales <- .resolutor_referenciales_dbi(
+    conexion, con, motor, contador, sesion, error_sesion,
+    detectar = detectar_referencial
+  )
+  referenciales_de <- function(hipotesis, seleccion = NULL) {
+    transformar <- function(r) {
+      if (!is.null(r$esq)) {
+        r$esq <- if (is.null(seleccion)) {
+          con_hipotesis(r$esq, r$deteccion, hipotesis)
+        } else if (is.list(r$deteccion)) {
+          esq <- r$esq
+          esq$deteccion <- r$deteccion
+          .esquema_texto_guardado_dbi(esq, intersect(
+            seleccion$referenciales[[r$clave]], r$deteccion$candidatas
+          ))
+        } else r$esq
+      }
+      r
+    }
+    list(
+      resolver = function(referencia) {
+        transformar(base_referenciales$resolver(referencia))
+      },
+      esquemas = function() {
+        lapply(base_referenciales$entradas(), function(r) transformar(r)$esq)
+      }
+    )
+  }
+  # `solo`: las metricas que se compilan; las demas se toman de `base`, el plan
+  # de la hipotesis sin texto, con sus lecturas de crudos en el saldo.
+  planear <- function(esquemas, referenciales, saldo_texto = NULL,
+                      solo = NULL, base = NULL) {
+    prototipos <- lapply(esquemas, function(esq) {
+      if (is.null(esq)) NULL else esq$prototipo
+    })
+    universos <- .universos_medicion_dbi(
+      aplicabilidad, Filter(Negate(is.null), esquemas),
+      motor, con, max_valores_in
+    )
+    lapply(seq_along(modelo$metricas), function(j) {
+      if (!is.null(solo) && !j %in% solo) {
+        if (is.environment(saldo_texto)) {
+          saldo_texto$n <- saldo_texto$n + length(base[[j]]$consultas_crudos)
+        }
+        return(base[[j]])
+      }
+      # La copia de la instancia lleva el orden de texto pedido: la compilacion
+      # la lee, y la via por bloques la mide en R con ella.
+      instancia <- .con_orden_texto(modelo$metricas[[j]], orden_texto)
+      spec <- .especificacion_metrica(instancia)
+      ent_dest <- instancia$entidad[[
+        if (!is.null(spec) && identical(spec$nodo, "cobertura_referencial")) 2L else 1L
+      ]]
+      base <- list(j = j, instancia = instancia, spec = spec, entidad = ent_dest)
+      if (any(vapply(esquemas[instancia$entidad], is.null, logical(1L)))) {
+        motivos <- unlist(errores_esquema[instancia$entidad], use.names = FALSE)
+        motivos <- motivos[!is.na(motivos) & nzchar(motivos)]
+        return(c(base, list(
+          via = "no_medible",
+          motivo = if (length(motivos)) motivos[[1L]] else "la tabla no est\u00e1 en la base"
         )))
       }
-    }
-    if (.es_metrica_referencial_dbi(instancia)) {
-      return(.planificar_referencial_dbi(
-        base, instancia, esquemas, motor, conexion, con, universos,
-        estrategia_no_sql, referenciales
-      ))
-    }
-    if (is.null(spec)) {
-      nombre <- as.character(instancia$declaracion$nombre)[[1L]]
-      ruta <- .RUTAS_CATALOGO_METRICAS$ruta_sin_especificacion[
-        .RUTAS_CATALOGO_METRICAS$metrica == nombre
-      ]
-      motivo <- if (!.metodo_del_paquete(instancia$metodo)) {
-        "m\u00e9todo propio de R: no tiene especificaci\u00f3n traducible"
-      } else if (length(ruta) == 1L && !is.na(ruta)) {
-        paste0("sin especificaci\u00f3n traducible; ruta: ", ruta)
-      } else {
-        "sin especificaci\u00f3n traducible"
+      cols_bloq <- .columnas_proyeccion_bloques(
+        instancia, aplicabilidad, esquemas[[instancia$entidad[[1L]]]]
+      )
+      a_bloques <- function(motivo) {
+        if (.admite_bloques_medicion_dbi(estrategia_no_sql, instancia, spec,
+                                         cols_bloq,
+                                         esq = esquemas[[instancia$entidad[[1L]]]],
+                                         motor = motor)) {
+          c(base, list(via = "bloques_r", motivo = motivo, columnas_bloque = cols_bloq))
+        } else {
+          c(base, list(via = "no_medible", motivo = .motivo_con_mascara_dbi(
+            motivo, estrategia_no_sql, instancia, spec, cols_bloq,
+            esquemas[[instancia$entidad[[1L]]]]
+          )))
+        }
       }
-      return(a_bloques(motivo))
+      # Lo que la deteccion dijo de las columnas que la regla lee por su valor
+      # (`.regla_texto_guardado_dbi()`, la unica decision).
+      lee <- necesidad$metricas[[j]]$entidades
+      guardan <- character()
+      # Cada columna con su tabla: dos tablas pueden tener una columna con el
+      # mismo nombre (`.mezcla_texto_guardado_dbi()`).
+      leidas <- character()
+      guardadas <- character()
+      for (e in names(lee)) {
+        esq_e <- esquemas[[e]]
+        desconocidas <- intersect(lee[[e]], esq_e$texto_desconocido)
+        if (length(desconocidas)) {
+          return(c(base, list(
+            via = "no_medible", motivo = esq_e$motivo_texto_desconocido
+          )))
+        }
+        con_blob <- intersect(lee[[e]], esq_e$texto_blob)
+        if (length(con_blob)) {
+          return(c(base, list(
+            via = "no_medible",
+            motivo = .motivo_texto_guardado_dbi(
+              con_blob, "guarda tambi\u00e9n BLOB, que no se compara como texto"
+            ),
+            como_resolverlo = .COMO_RESOLVER_TEXTO_GUARDADO_DBI
+          )))
+        }
+        guardan_e <- intersect(lee[[e]], esq_e$texto_guardado)
+        guardan <- c(guardan, guardan_e)
+        leidas <- c(leidas, paste0(e, ".", lee[[e]]))
+        if (length(guardan_e)) guardadas <- c(guardadas, paste0(e, ".", guardan_e))
+      }
+      esq_metrica <- esquemas[[instancia$entidad[[1L]]]]
+      # Una clave contra la de otra tabla la decide la clase de cada lado
+      # (`.igualdad_referencial_dbi()`): el texto contra un entero se escribe
+      # igual, contra un doble no. Las demas reglas que leen columnas de las que
+      # solo algunas guardan texto se declaran.
+      referencial <- .es_metrica_referencial_dbi(instancia) ||
+        identical(spec$nodo, "cobertura_referencial")
+      motivo_texto <- (if (!referencial) .mezcla_texto_guardado_dbi(
+        leidas, guardadas
+      )) %||% .regla_texto_guardado_dbi(
+        spec, guardan, clases = esq_metrica$clases,
+        formulas = if (!is.null(aplicabilidad)) {
+          unname(aplicabilidad[names(aplicabilidad) %in% instancia$atributos])
+        } else list()
+      )
+      if (!is.null(motivo_texto)) {
+        return(c(base, list(
+          via = "no_medible", motivo = motivo_texto,
+          como_resolverlo = .COMO_RESOLVER_TEXTO_GUARDADO_DBI
+        )))
+      }
+      if (.es_metrica_referencial_dbi(instancia)) {
+        return(.planificar_referencial_dbi(
+          base, instancia, esquemas, motor, conexion, con, universos,
+          estrategia_no_sql, referenciales
+        ))
+      }
+      if (is.null(spec)) {
+        nombre <- as.character(instancia$declaracion$nombre)[[1L]]
+        ruta <- .RUTAS_CATALOGO_METRICAS$ruta_sin_especificacion[
+          .RUTAS_CATALOGO_METRICAS$metrica == nombre
+        ]
+        motivo <- if (!.metodo_del_paquete(instancia$metodo)) {
+          "m\u00e9todo propio de R: no tiene especificaci\u00f3n traducible"
+        } else if (length(ruta) == 1L && !is.na(ruta)) {
+          paste0("sin especificaci\u00f3n traducible; ruta: ", ruta)
+        } else {
+          "sin especificaci\u00f3n traducible"
+        }
+        return(a_bloques(motivo))
+      }
+      verif <- .verificar_esquema_dbi(spec, instancia, prototipos)
+      if (!is.null(verif$error) && identical(spec$nodo, "predicado_fila") &&
+          startsWith(verif$error, "El validador de ReglaIntegridadIntraEntidad")) {
+        verif$error <- NULL
+      }
+      if (!is.null(verif$error)) {
+        return(c(base, list(via = "no_medible_metodo", motivo = verif$error)))
+      }
+      if (!is.null(verif$abstencion)) {
+        return(c(base, list(via = "abstencion", abstencion = verif$abstencion)))
+      }
+      comp <- .compilar_especificacion_dbi(
+        spec, instancia, esquemas, motor, con, universos, max_valores_in,
+        contador = contador, leer_datos = leer_datos,
+        saldo_texto = saldo_texto
+      )
+      if (identical(comp$via, "no_medible") && !isTRUE(comp$final)) {
+        return(a_bloques(comp$motivo))
+      }
+      c(base, comp, list(columnas_bloque = cols_bloq))
+    })
+  }
+  senas <- .senas_conexion_dbi(con)
+  # Lo que cuenta el plan de un juego de planes.
+  resumir <- function(planes, esquemas, esquemas_referencial) {
+    # Una validacion de la clave por tabla y clave de referencial, compartida
+    # por las metricas que la usan.
+    n_validaciones_referencial <- length(unique(unlist(lapply(planes, function(x) {
+      if (isTRUE(x$referencial_motor) &&
+          identical(x$via, "sql_dedicado_referencial")) x$clave_validacion
+    }))))
+    n_consolidadas <- 0L
+    for (e in names(esquemas)) {
+      if (is.null(esquemas[[e]])) next
+      items_e <- Filter(
+        function(x) x$via %in% c("sql_consolidado", "sql_dedicado") &&
+          identical(x$entidad, e),
+        planes
+      )
+      if (length(items_e)) {
+        n_consolidadas <- n_consolidadas +
+          length(.lotes_consolidada_medicion(items_e, senas, tamano_lote))
+      }
     }
-    verif <- .verificar_esquema_dbi(spec, instancia, prototipos)
-    if (!is.null(verif$error) && identical(spec$nodo, "predicado_fila") &&
-        startsWith(verif$error, "El validador de ReglaIntegridadIntraEntidad")) {
-      verif$error <- NULL
+    # La lectura por bloques de una tabla de SQLite mide antes la mezcla de las
+    # columnas que lee, salvo que reuse la deteccion de la medicion
+    # (`.ejecutar_bloques_entidad_medicion()`): esa sentencia tambien se cuenta.
+    n_deteccion_bloques <- 0L
+    for (e in names(esquemas)) {
+      esq <- esquemas[[e]]
+      if (is.null(esq)) next
+      columnas <- .columnas_bloques_entidad_dbi(planes, e, esq)
+      if (length(columnas) &&
+          !is.na(.sql_tipo_mixto_medicion_dbi(
+            con, esq, columnas,
+            vapply(columnas, function(x) .citar_col_dbi(con, x), character(1L))
+          )) && !.reusa_deteccion_bloques_dbi(esq, columnas)) {
+        n_deteccion_bloques <- n_deteccion_bloques + 1L
+      }
     }
-    if (!is.null(verif$error)) {
-      return(c(base, list(via = "no_medible_metodo", motivo = verif$error)))
-    }
-    if (!is.null(verif$abstencion)) {
-      return(c(base, list(via = "abstencion", abstencion = verif$abstencion)))
-    }
-    comp <- .compilar_especificacion_dbi(
-      spec, instancia, esquemas, motor, con, universos, max_valores_in,
-      contador = contador, leer_datos = leer_datos
+    list(
+      n_consolidadas = n_consolidadas,
+      n_deteccion_bloques = n_deteccion_bloques,
+      n_contador = 2L * length(.contadores_aparte_medicion_dbi(con, esquemas, planes)),
+      # Las consultas de crudos que la corrida mandaria al compilar y el plan
+      # solo anuncia (`leer_datos = FALSE`).
+      n_crudos = sum(vapply(planes, function(x) {
+        length(x$consultas_crudos)
+      }, integer(1L))),
+      n_validaciones_referencial = n_validaciones_referencial
     )
-    if (identical(comp$via, "no_medible")) return(a_bloques(comp$motivo))
-    c(base, comp, list(columnas_bloque = cols_bloq))
-  })
+  }
+  hipotesis <- if (isTRUE(leer_datos)) "real" else "sin_texto"
+  esquemas_p <- esquemas_de(hipotesis)
+  referenciales <- referenciales_de(hipotesis)
+  # La corrida no empieza la lectura de texto de una columna si el saldo de
+  # `max_consultas` no alcanza para terminarla (`.compilar_especificacion_dbi()`).
+  planes <- planear(esquemas_p, referenciales,
+                    saldo_texto = if (isTRUE(leer_datos)) contador)
   esquemas_referencial <- referenciales$esquemas()
   n_esquema_estimadas <- as.integer(sesion$n_consultas %||% 0L) + sum(vapply(
     c(Filter(Negate(is.null), esquemas), esquemas_referencial),
     function(e) as.integer(e$n_consultas_esquema),
     integer(1L)
   ))
-  # Una validacion de la clave por tabla y clave de referencial, compartida por
-  # las metricas que la usan.
-  n_validaciones_referencial <- length(unique(unlist(lapply(planes, function(x) {
-    if (isTRUE(x$referencial_motor) &&
-        identical(x$via, "sql_dedicado_referencial")) x$clave_validacion
-  }))))
-  senas <- .senas_conexion_dbi(con)
-  n_consolidadas <- 0L
-  for (e in names(esquemas)) {
-    if (is.null(esquemas[[e]])) next
-    items_e <- Filter(
-      function(x) x$via %in% c("sql_consolidado", "sql_dedicado") &&
-        identical(x$entidad, e),
-      planes
-    )
-    if (length(items_e)) {
-      n_consolidadas <- n_consolidadas +
-        length(.lotes_consolidada_medicion(items_e, senas, tamano_lote))
-    }
+  cuentas <- resumir(planes, esquemas_p, esquemas_referencial)
+  # Las sentencias de deteccion: una por tabla que la necesita.
+  sql_deteccion <- function(esqs) {
+    unlist(lapply(esqs, function(esq) {
+      d <- if (is.list(esq)) esq$deteccion
+      if (is.list(d) && length(d$candidatas) && !isTRUE(d$reusada) &&
+          length(d$sql) == 1L && !is.na(d$sql)) d$sql
+    }), use.names = FALSE)
   }
-  n_contador <- 2L * length(.contadores_aparte_medicion_dbi(con, esquemas, planes))
-  # Las consultas de crudos que la corrida mandaria al compilar y el plan solo
-  # anuncia (`leer_datos = FALSE`).
-  n_crudos <- sum(vapply(planes, function(x) {
-    length(x$consultas_crudos)
-  }, integer(1L)))
+  n_tipos_mixtos <- length(sql_deteccion(c(
+    Filter(Negate(is.null), esquemas_p), esquemas_referencial
+  )))
+  # El plan compila tambien las otras ramas, sin leer la tabla: lo que cada
+  # regla que depende de la deteccion haria si sus columnas candidatas
+  # guardaran texto, y si guardaran texto solo algunas. La corrida emite una.
+  # Con `max_consultas`, el plan simula el saldo con que la corrida decide si
+  # empieza la lectura de texto: el de despues del esquema y la deteccion.
+  si_texto <- NULL
+  if (!isTRUE(leer_datos) && (length(detecciones) ||
+                              length(necesidad$referenciales))) {
+    saldo_plan <- function() {
+      saldo <- new.env(parent = emptyenv())
+      saldo$n <- n_esquema_estimadas + n_tipos_mixtos
+      saldo$tope <- tope_plan
+      saldo
+    }
+    esquemas_t <- esquemas_de("con_texto")
+    referenciales_t <- referenciales_de("con_texto")
+    planes_t <- planear(esquemas_t, referenciales_t, saldo_texto = saldo_plan())
+    esquemas_referencial_t <- referenciales_t$esquemas()
+    si_texto <- c(
+      list(
+        planes = planes_t, esquemas = esquemas_t,
+        esquemas_referencial = esquemas_referencial_t
+      ),
+      resumir(planes_t, esquemas_t, esquemas_referencial_t)
+    )
+    # Las ramas parciales de cada regla que lee varias columnas candidatas:
+    # cada subconjunto propio de esas columnas guardando texto, con la via de
+    # la regla y las consultas de toda la corrida en ese caso. La corrida
+    # decide por las columnas que la deteccion encuentra con texto, como aca.
+    entradas_ref <- base_referenciales$entradas()
+    ramas <- list()
+    # Una misma seleccion de columnas sirve a todas las reglas que la tienen
+    # como rama: se compila una vez.
+    compiladas <- list()
+    for (j in seq_along(modelo$metricas)) {
+      lee <- necesidad$metricas[[j]]
+      columnas <- list()
+      for (e in names(lee$entidades)) {
+        for (columna in lee$entidades[[e]]) {
+          columnas[[length(columnas) + 1L]] <- list(
+            tipo = "entidades", tabla = e, columna = columna
+          )
+        }
+      }
+      if (!is.null(lee$referencial)) {
+        r <- entradas_ref[[lee$referencial$clave]]
+        for (columna in intersect(lee$referencial$columnas,
+                                  r$deteccion$candidatas)) {
+          columnas[[length(columnas) + 1L]] <- list(
+            tipo = "referenciales", tabla = lee$referencial$clave,
+            columna = columna
+          )
+        }
+      }
+      k <- length(columnas)
+      if (k < 2L || k > .MAXIMO_COLUMNAS_RAMAS_DBI) next
+      for (codigo in seq_len(2L^k - 2L)) {
+        elegidas <- columnas[bitwAnd(codigo, 2L^(seq_len(k) - 1L)) > 0L]
+        seleccion <- list(entidades = list(), referenciales = list())
+        for (cc in elegidas) {
+          seleccion[[cc$tipo]][[cc$tabla]] <- c(
+            seleccion[[cc$tipo]][[cc$tabla]], cc$columna
+          )
+        }
+        clave <- paste(.sort_por_bytes(vapply(elegidas, function(cc) {
+          paste(cc$tipo, cc$tabla, cc$columna, sep = "\r")
+        }, character(1L))), collapse = "\n")
+        if (!is.null(compiladas[[clave]])) {
+          ramas[[length(ramas) + 1L]] <- c(
+            list(j = j, columnas = vapply(elegidas, function(cc) {
+              paste0(cc$tabla, ".", cc$columna)
+            }, character(1L)), plan = compiladas[[clave]]$planes[[j]]),
+            compiladas[[clave]]
+          )
+          next
+        }
+        esquemas_s <- esquemas_de("parcial", seleccion)
+        referenciales_s <- referenciales_de("parcial", seleccion)
+        # Solo cambian las reglas que leen alguna de esas columnas.
+        lee_alguna <- vapply(seq_along(modelo$metricas), function(i) {
+          lee_i <- necesidad$metricas[[i]]
+          inst_i <- modelo$metricas[[i]]
+          any(vapply(elegidas, function(cc) {
+            if (identical(cc$tipo, "referenciales")) {
+              !is.null(lee_i$referencial) &&
+                identical(lee_i$referencial$clave, cc$tabla) &&
+                cc$columna %in% lee_i$referencial$columnas
+            } else {
+              cc$columna %in% lee_i$entidades[[cc$tabla]] ||
+                (cc$tabla %in% inst_i$entidad &&
+                   cc$columna %in% inst_i$atributos)
+            }
+          }, logical(1L)))
+        }, logical(1L))
+        planes_s <- planear(esquemas_s, referenciales_s,
+                            saldo_texto = saldo_plan(),
+                            solo = which(lee_alguna), base = planes)
+        compiladas[[clave]] <- list(
+          planes = planes_s,
+          cuentas = resumir(planes_s, esquemas_s, referenciales_s$esquemas())
+        )
+        ramas[[length(ramas) + 1L]] <- c(
+          list(j = j, columnas = vapply(elegidas, function(cc) {
+            paste0(cc$tabla, ".", cc$columna)
+          }, character(1L)), plan = planes_s[[j]]),
+          compiladas[[clave]]
+        )
+      }
+    }
+    si_texto$ramas <- ramas
+  }
   list(
     conexion = con,
     planes = planes,
-    n_crudos = n_crudos,
-    esquemas = esquemas,
+    n_crudos = cuentas$n_crudos,
+    n_tipos_mixtos = n_tipos_mixtos,
+    n_deteccion_bloques = cuentas$n_deteccion_bloques,
+    esquemas = esquemas_p,
     fisicas = fisicas,
     motor = motor,
     n_esquema = if (is.null(contador)) n_esquema_estimadas else contador$n,
-    n_consolidadas = n_consolidadas,
-    n_contador = n_contador,
+    n_consolidadas = cuentas$n_consolidadas,
+    n_contador = cuentas$n_contador,
     esquemas_referencial = esquemas_referencial,
-    n_validaciones_referencial = n_validaciones_referencial
+    n_validaciones_referencial = cuentas$n_validaciones_referencial,
+    necesidad = necesidad,
+    si_texto = si_texto
   )
 }
 
@@ -3464,6 +3872,14 @@
       if (is.null(esq)) next
       for (sql in esq$consultas_esquema %||% character()) {
         agregar(sql, "esquema")
+      }
+    }
+    # La deteccion de las columnas de afinidad numerica que guardan texto, una
+    # por tabla (`.planificar_medicion_dbi()`).
+    for (esq in c(p$esquemas, p$esquemas_referencial)) {
+      d <- if (is.list(esq)) esq$deteccion
+      if (is.list(d) && length(d$candidatas) && !isTRUE(d$reusada)) {
+        agregar(d$sql, "tipos_mezclados")
       }
     }
     validadas <- character()
@@ -3513,27 +3929,24 @@
         }
         agregar(item$consulta, "referencial")
       }
-      bloques <- Filter(function(x) {
-        identical(x$via, "bloques_r") && identical(x$entidad, entidad)
-      }, p$planes)
-      if (length(bloques)) {
-        columnas <- unique(unlist(lapply(bloques, `[[`, "columnas_bloque"),
-                                use.names = FALSE))
-        columnas <- intersect(columnas, esq$campos)
-        if (length(columnas)) {
-          columnas_sql <- vapply(
-            columnas, function(x) .citar_col_dbi(conexion, x), character(1L)
-          )
+      columnas <- .columnas_bloques_entidad_dbi(p$planes, entidad, esq)
+      if (length(columnas)) {
+        columnas_sql <- vapply(
+          columnas, function(x) .citar_col_dbi(conexion, x), character(1L)
+        )
+        # Se compila con la lectura por bloques, de la que es parte; las
+        # consultas del plan la cuentan en `tipos_mezclados`.
+        if (!.reusa_deteccion_bloques_dbi(esq, columnas)) {
           agregar(
             .sql_tipo_mixto_medicion_dbi(conexion, esq, columnas, columnas_sql),
             "bloques"
           )
-          agregar(
-            paste0("SELECT ", paste(columnas_sql, collapse = ", "),
-                   " FROM ", esq$sql),
-            "bloques"
-          )
         }
+        agregar(
+          paste0("SELECT ", paste(columnas_sql, collapse = ", "),
+                 " FROM ", esq$sql),
+          "bloques"
+        )
       }
     }
     invisible(estado)
@@ -3552,6 +3965,30 @@
     return(NA_character_)
   }
   .sql_deteccion_tipo_mixto_dbi(esq$sql, columnas_sql[medir])
+}
+
+# Las columnas que leera la via por bloques de `entidad`, segun sus planes.
+.columnas_bloques_entidad_dbi <- function(planes, entidad, esq) {
+  bloques <- Filter(function(x) {
+    identical(x$via, "bloques_r") && identical(x$entidad, entidad)
+  }, planes)
+  if (!length(bloques)) return(character())
+  columnas <- unique(unlist(lapply(bloques, `[[`, "columnas_bloque"),
+                            use.names = FALSE))
+  intersect(columnas, esq$campos)
+}
+
+# Si la lectura por bloques de `columnas` reusa la deteccion que la medicion ya
+# hizo de la tabla (`esq$deteccion`): la que midio todas las que se miden. El
+# plan, que no la ejecuta, la da por buena; la corrida, solo si se leyo.
+.reusa_deteccion_bloques_dbi <- function(esq, columnas, ejecutada = FALSE) {
+  d <- esq$deteccion
+  if (!is.list(d) || !length(d$candidatas)) return(FALSE)
+  if (isTRUE(ejecutada) && !isTRUE(d$ok)) return(FALSE)
+  medidas <- columnas[!is.na(.afinidades_sqlite_dbi(
+    esq$tipos, columnas, esq$prototipo
+  ))]
+  all(medidas %in% d$columnas)
 }
 
 .consultar_medicion_dbi <- function(conexion, sql, contador,
@@ -4062,7 +4499,7 @@
                                                proteger_datos_personales,
                                                columnas_personales,
                                                validadores_personales,
-                                               contador) {
+                                               contador, registro = NULL) {
   cols <- unique(unlist(lapply(items, `[[`, "columnas_bloque"), use.names = FALSE))
   cols <- intersect(cols, esq$campos)
   if (!length(cols)) {
@@ -4073,16 +4510,44 @@
   cols_sql <- vapply(cols, function(c) .citar_col_dbi(conexion, c), character(1L))
   # Una columna de SQLite que guarda tipos distintos se lee
   # de una sola forma, la de `perfilar_dbi()`: la mide una sentencia, que el
-  # plan cuenta (ver `.sql_tipo_mixto_medicion_dbi()`).
-  tipo_mixto <- .detectar_tipo_mixto_sqlite_dbi(
-    conexion, esq$sql, cols, cols_sql,
-    afinidad = .afinidades_sqlite_dbi(esq$tipos, cols, esq$prototipo),
-    consultar = function(sql) tryCatch(
-      .consultar_medicion_dbi(conexion, sql, contador),
-      error = function(e) NULL
-    ),
-    nombres_tabla = esq$campos
-  )
+  # plan cuenta (ver `.sql_tipo_mixto_medicion_dbi()`). Si la medicion ya midio
+  # la tabla con esas columnas (`.reusa_deteccion_bloques_dbi()`), se reusa.
+  tipo_mixto <- if (.reusa_deteccion_bloques_dbi(esq, cols, ejecutada = TRUE)) {
+    previa <- esq$deteccion$tipo_mixto
+    previa[.nombres_presentes(previa$columna, cols), , drop = FALSE]
+  } else {
+    afinidad_bloques <- .afinidades_sqlite_dbi(esq$tipos, cols, esq$prototipo)
+    temporales_bloques <- .columnas_temporales_dbi(esq$prototipo, cols)
+    nueva <- .detectar_tipo_mixto_sqlite_dbi(
+      conexion, esq$sql, cols, cols_sql,
+      afinidad = afinidad_bloques,
+      temporales = temporales_bloques,
+      consultar = function(sql) tryCatch(
+        .consultar_medicion_dbi(conexion, sql, contador),
+        error = function(e) NULL
+      ),
+      nombres_tabla = esq$campos
+    )
+    # Lo que dijo de las columnas de afinidad numerica, para
+    # `ejecucion_dbi$texto_guardado` (ver `.texto_guardado_ejecucion_dbi()`).
+    if (is.environment(registro) && length(attr(nueva, "sql", exact = TRUE))) {
+      candidatas <- cols[.lee_texto_sqlite_dbi(
+        afinidad_bloques, cols %in% temporales_bloques
+      )]
+      if (length(candidatas)) {
+        registro$deteccion <- list(
+          candidatas = candidatas, columnas = cols,
+          ok = isTRUE(attr(nueva, "ok", exact = TRUE)),
+          texto = as.character(nueva$columna[nueva$lee_texto %in% TRUE]),
+          blob = intersect(
+            as.character(nueva$columna[as.character(nueva$clase) == "blob"]),
+            candidatas
+          )
+        )
+      }
+    }
+    nueva
+  }
   cols_sql <- .proyeccion_tipo_mixto_dbi(conexion, cols, cols_sql, tipo_mixto)
   lectura_mixta_previa <- .fijar_lectura_tipo_mixto_dbi(tipo_mixto)
   on.exit(.restaurar_lectura_tipo_mixto_dbi(lectura_mixta_previa), add = TRUE)
@@ -4403,7 +4868,25 @@
 #'   una por columna de texto cuyos valores crudos se agrupan para decidir la
 #'   ausencia en R, anunciada sin mandarla, y, donde el contador de
 #'   modificaciones del motor se lee aparte, `contador`: dos por tabla), y,
-#'   cuando se pide, `compilacion`.
+#'   cuando se pide, `compilacion`. En SQLite, si una regla mira el valor de una
+#'   columna de afinidad numérica (`INTEGER`, `NUMERIC`, `REAL`, `DATE`…), que
+#'   puede guardar texto, `consultas` cuenta también `tipos_mezclados`: una
+#'   sentencia por tabla que la corrida manda antes de medir para saber si la
+#'   columna guarda texto (y la que mide la mezcla de las columnas que lee una
+#'   lectura por bloques, si no reusa esa). Una columna que el controlador
+#'   entrega como fecha, hora o instante (`extended_types = TRUE`) queda fuera.
+#'   La columna `via` es la de la columna que no guarda
+#'   texto; `condicional` dice, para cada regla que depende de esa sentencia,
+#'   las columnas que lee (`columnas`), lo que hará si guardan texto
+#'   (`via_si_texto`, `motivo_si_texto`), lo que hará si solo algunas guardan
+#'   texto (`via_si_parte`) y sus consultas de crudos en cada rama (`crudos`,
+#'   `crudos_si_texto`); `consultas_si_texto` y `compilacion_si_texto` son las de
+#'   la rama en la que todas guardan texto, y `ramas_parciales` tiene una fila
+#'   por cada combinación de las columnas de una regla en la que guardan texto
+#'   unas y no otras, con la vía de la regla y las consultas de la corrida. Con
+#'   `max_consultas`, la vía de una regla que leería una columna como texto es
+#'   `no_medible` si el saldo no alcanza para hacerlo. El plan no lee la tabla
+#'   para decidirlo.
 #' @inheritSection plan_perfilado_dbi Compilación
 #' @export
 #' @seealso [medir_dbi()], [medir()], [plan_perfilado_dbi()]
@@ -4447,7 +4930,8 @@ plan_medicion_dbi <- function(modelo, conexion, tablas = NULL,
     estrategia_no_sql = estrategia_no_sql,
     tamano_lote = args$tamano_lote,
     orden_texto = orden_texto,
-    leer_datos = FALSE
+    leer_datos = FALSE,
+    tope_plan = args$max_consultas
   )
   filas <- lapply(p$planes, function(x) {
     data.frame(
@@ -4481,34 +4965,27 @@ plan_medicion_dbi <- function(modelo, conexion, tablas = NULL,
   }
   rownames(plan) <- NULL
   attr(plan, "motor") <- motor
-  attr(plan, "consultas") <- c(
-    esquema = as.integer(p$n_esquema),
-    consolidadas = as.integer(p$n_consolidadas),
-    dedicadas = as.integer(
-      sum(plan$via %in% c("sql_dedicado", "sql_dedicado_referencial")) +
-        (p$n_validaciones_referencial %||% 0L)
-    ),
-    bloques = as.integer(sum(plan$via %in% c("bloques_r", "distintos_r")))
-  )
-  # NoNulo con `valores_nulos` de texto pide al motor los valores crudos antes
-  # de medir: una consulta por metrica, que el plan anuncia sin mandarla.
-  if (isTRUE(p$n_crudos > 0L)) {
-    attr(plan, "consultas") <- c(
-      attr(plan, "consultas"), crudos = as.integer(p$n_crudos)
-    )
-  }
-  # El contador de modificaciones que el motor puede negar: dos sentencias por
-  # tabla, antes y despues de sus consultas de agregados.
-  if (isTRUE(p$n_contador > 0L)) {
-    attr(plan, "consultas") <- c(
-      attr(plan, "consultas"), contador = as.integer(p$n_contador)
-    )
-  }
   guarda_duckdb <- .guarda_duckdb_contada_dbi(con, .ACCIONES_MEDICION_DBI)
-  if (guarda_duckdb > 0L) {
-    attr(plan, "consultas") <- c(
-      attr(plan, "consultas"), transaccion = guarda_duckdb
-    )
+  attr(plan, "consultas") <- .consultas_plan_medicion_dbi(
+    p$n_esquema, p$n_tipos_mixtos, p$planes, p, guarda_duckdb
+  )
+  # SQLite: las reglas que leen por su valor una columna de afinidad numerica
+  # dependen de la deteccion, que la corrida manda antes de compilar. La
+  # columna `via` es la de la columna que no guarda texto -la de siempre-, y
+  # esto es lo que la corrida hara si la deteccion encuentra texto: la via de
+  # cada una de esas reglas y las consultas de esa rama. El plan compila las
+  # dos ramas sin leer la tabla.
+  if (!is.null(p$si_texto)) {
+    condicional <- .condicional_plan_medicion_dbi(p)
+    if (NROW(condicional)) {
+      attr(plan, "condicional") <- condicional
+      attr(plan, "consultas_si_texto") <- .consultas_plan_medicion_dbi(
+        p$n_esquema, p$n_tipos_mixtos, p$si_texto$planes, p$si_texto,
+        guarda_duckdb
+      )
+      ramas <- .ramas_parciales_plan_medicion_dbi(p, guarda_duckdb)
+      if (NROW(ramas)) attr(plan, "ramas_parciales") <- ramas
+    }
   }
   if (isTRUE(compilar)) {
     compilacion <- .compilar_plan_medicion_dbi(
@@ -4521,10 +4998,159 @@ plan_medicion_dbi <- function(modelo, conexion, tablas = NULL,
     # medidas por bloques, que se calculan en R sobre una sola lectura por
     # entidad -la fila `bloques`-. Una fila sin sentencia no es una sentencia.
     attr(plan, "compilacion") <- compilacion
+    if (!is.null(attr(plan, "condicional", exact = TRUE))) {
+      p_texto <- p
+      p_texto$planes <- p$si_texto$planes
+      p_texto$esquemas <- p$si_texto$esquemas
+      p_texto$esquemas_referencial <- p$si_texto$esquemas_referencial
+      attr(plan, "compilacion_si_texto") <- .compilar_plan_medicion_dbi(
+        con, p_texto, tablas, aplicabilidad, args$max_valores_in,
+        args$tamano_lote, bloque_filas
+      )
+    }
   }
   class(plan) <- c("plan_medicion_dbi", "data.frame")
   plan
   })
+}
+
+# Una fila por columna candidata que se detecto: su tabla (la sentencia
+# `FROM`), su nombre y si guarda texto (`texto`, `sin_texto`, `blob` o
+# `desconocido`, si la sentencia no se pudo leer).
+.texto_guardado_ejecucion_dbi <- function(esquemas) {
+  vistas <- character()
+  filas <- lapply(esquemas, function(esq) {
+    d <- if (is.list(esq)) esq$deteccion
+    if (!is.list(d) || !length(d$candidatas)) return(NULL)
+    clave <- paste(c(esq$sql, d$candidatas), collapse = "\r")
+    if (clave %in% vistas) return(NULL)
+    vistas <<- c(vistas, clave)
+    estado <- if (!isTRUE(d$ok)) {
+      rep("desconocido", length(d$candidatas))
+    } else {
+      ifelse(d$candidatas %in% d$texto, "texto",
+             ifelse(d$candidatas %in% d$blob, "blob", "sin_texto"))
+    }
+    data.frame(
+      tabla = as.character(esq$sql), columna = d$candidatas, estado = estado,
+      stringsAsFactors = FALSE
+    )
+  })
+  filas <- Filter(Negate(is.null), filas)
+  if (!length(filas)) return(NULL)
+  salida <- do.call(rbind, filas)
+  rownames(salida) <- NULL
+  salida
+}
+
+# Las consultas que anuncia el plan para un juego de planes (`planes`, con las
+# cuentas de `cuentas`): las de `main`, y la deteccion de texto en SQLite solo
+# donde alguna regla la necesita.
+.consultas_plan_medicion_dbi <- function(n_esquema, n_tipos_mixtos, planes,
+                                         cuentas, guarda_duckdb) {
+  vias <- vapply(planes, function(x) as.character(x$via), character(1L))
+  n_tipos_mixtos <- n_tipos_mixtos + (cuentas$n_deteccion_bloques %||% 0L)
+  consultas <- c(esquema = as.integer(n_esquema))
+  if (isTRUE(n_tipos_mixtos > 0L)) {
+    consultas <- c(consultas, tipos_mezclados = as.integer(n_tipos_mixtos))
+  }
+  consultas <- c(
+    consultas,
+    consolidadas = as.integer(cuentas$n_consolidadas),
+    dedicadas = as.integer(
+      sum(vias %in% c("sql_dedicado", "sql_dedicado_referencial")) +
+        (cuentas$n_validaciones_referencial %||% 0L)
+    ),
+    bloques = as.integer(sum(vias %in% c("bloques_r", "distintos_r")))
+  )
+  # NoNulo con `valores_nulos` de texto pide al motor los valores crudos antes
+  # de medir: una consulta por metrica, que el plan anuncia sin mandarla.
+  if (isTRUE(cuentas$n_crudos > 0L)) {
+    consultas <- c(consultas, crudos = as.integer(cuentas$n_crudos))
+  }
+  # El contador de modificaciones que el motor puede negar: dos sentencias por
+  # tabla, antes y despues de sus consultas de agregados.
+  if (isTRUE(cuentas$n_contador > 0L)) {
+    consultas <- c(consultas, contador = as.integer(cuentas$n_contador))
+  }
+  if (guarda_duckdb > 0L) {
+    consultas <- c(consultas, transaccion = guarda_duckdb)
+  }
+  consultas
+}
+
+# Una fila por regla que depende de la deteccion de texto: las columnas que
+# lee y su via y su motivo si alguna guarda texto.
+.condicional_plan_medicion_dbi <- function(p) {
+  filas <- lapply(seq_along(p$planes), function(k) {
+    x <- p$planes[[k]]
+    lee <- p$necesidad$metricas[[x$j]]
+    columnas <- c(
+      unlist(lapply(names(lee$entidades), function(e) {
+        paste0(e, ".", lee$entidades[[e]])
+      }), use.names = FALSE),
+      if (!is.null(lee$referencial)) {
+        esq_r <- p$esquemas_referencial[[lee$referencial$clave]]
+        candidatas <- intersect(
+          lee$referencial$columnas, esq_r$deteccion$candidatas
+        )
+        if (length(candidatas)) paste0(lee$referencial$clave, ".", candidatas)
+      }
+    )
+    if (!length(columnas)) return(NULL)
+    t <- p$si_texto$planes[[k]]
+    data.frame(
+      metrica_instanciada = x$instancia$nombre,
+      columnas = paste(columnas, collapse = ", "),
+      via_si_texto = as.character(t$via),
+      motivo_si_texto = if (is.null(t$motivo)) NA_character_ else {
+        as.character(t$motivo)
+      },
+      # Con varias columnas, las vias de las ramas en que guardan texto unas
+      # y otras no (`attr(plan, "ramas_parciales")`).
+      via_si_parte = {
+        vias <- unique(unlist(lapply(p$si_texto$ramas, function(r) {
+          if (identical(r$j, x$j)) as.character(r$plan$via)
+        }), use.names = FALSE))
+        if (length(vias)) {
+          paste(vias, collapse = " | ")
+        } else if (length(columnas) > 1L) "no_medible" else NA_character_
+      },
+      crudos = length(x$consultas_crudos),
+      crudos_si_texto = length(t$consultas_crudos),
+      stringsAsFactors = FALSE
+    )
+  })
+  filas <- Filter(Negate(is.null), filas)
+  if (!length(filas)) return(NULL)
+  salida <- do.call(rbind, filas)
+  rownames(salida) <- NULL
+  salida
+}
+
+# Una fila por rama parcial: la regla, las columnas que guardan texto en esa
+# rama (las demas candidatas de la regla no), su via y su motivo, y las
+# consultas de toda la corrida en ese caso.
+.ramas_parciales_plan_medicion_dbi <- function(p, guarda_duckdb) {
+  ramas <- p$si_texto$ramas
+  if (!length(ramas)) return(NULL)
+  filas <- lapply(ramas, function(r) {
+    data.frame(
+      metrica_instanciada = p$planes[[r$j]]$instancia$nombre,
+      columnas_con_texto = paste(r$columnas, collapse = ", "),
+      via = as.character(r$plan$via),
+      motivo = if (is.null(r$plan$motivo)) NA_character_ else {
+        as.character(r$plan$motivo)
+      },
+      consultas = sum(.consultas_plan_medicion_dbi(
+        p$n_esquema, p$n_tipos_mixtos, r$planes, r$cuentas, guarda_duckdb
+      )),
+      stringsAsFactors = FALSE
+    )
+  })
+  salida <- do.call(rbind, filas)
+  rownames(salida) <- NULL
+  salida
 }
 
 #' @export
@@ -4538,6 +5164,9 @@ print.plan_medicion_dbi <- function(x, ...) {
       "Motor: ", motor, " | ", nrow(visible),
       if (nrow(visible) == 1L) " m\u00e9trica" else " m\u00e9tricas",
       " (esquema: ", consultas[["esquema"]],
+      if ("tipos_mezclados" %in% names(consultas)) {
+        paste0(", detecci\u00f3n de texto: ", consultas[["tipos_mezclados"]])
+      } else "",
       ", consolidadas: ", consultas[["consolidadas"]],
       ", dedicadas: ", consultas[["dedicadas"]],
       ", bloques: ", consultas[["bloques"]], ")"
@@ -4545,6 +5174,20 @@ print.plan_medicion_dbi <- function(x, ...) {
   }
   tabla <- as.data.frame(unclass(visible), stringsAsFactors = FALSE)
   .print_data_frame_bytes(tabla, row.names = FALSE, ...)
+  # La otra rama que anuncia el plan: lo que hara cada regla si la deteccion
+  # de la corrida encuentra texto en sus columnas.
+  condicional <- attr(x, "condicional", exact = TRUE)
+  if (is.data.frame(condicional) && nrow(condicional)) {
+    cli::cli_alert_info(.cli_literal(paste0(
+      "Si la columna de afinidad num\u00e9rica guarda texto (lo dice la ",
+      "detecci\u00f3n de la corrida), estas reglas toman esta v\u00eda:"
+    )))
+    .print_data_frame_bytes(
+      condicional[, c("metrica_instanciada", "columnas", "via_si_texto",
+                      "via_si_parte"), drop = FALSE],
+      row.names = FALSE, ...
+    )
+  }
   invisible(x)
 }
 
@@ -4610,7 +5253,12 @@ print.plan_medicion_dbi <- function(x, ...) {
 #' @return Un `data.frame` de clase `medicion_resumen` (sin heredar de
 #'   `medicion`) con las columnas del resumen —también las de sus cuentas,
 #'   ver [medir()]— y los atributos de `medir(detalle = "resumen")` más
-#'   `ejecucion_dbi`. Cada fila sale de una sola lectura, y cada lectura de una
+#'   `ejecucion_dbi`. En SQLite, donde la corrida preguntó si una columna de
+#'   afinidad numérica guarda texto, `ejecucion_dbi$texto_guardado` dice la
+#'   respuesta por tabla y columna (`texto`, `sin_texto`, `blob` o
+#'   `desconocido`): la columna que guarda texto se mide sobre su lectura como
+#'   texto con la conversión de SQLite (`CAST(x AS TEXT)`), y lo que necesita
+#'   números sobre ella se declara `no_medible`. Cada fila sale de una sola lectura, y cada lectura de una
 #'   tabla queda en `attr(x, "lecturas")`: si dos lecturas de la misma tabla en la
 #'   corrida ven distinto número de filas, sus cifras quedan `no_cierran` y
 #'   `medir_dbi()` avisa. Ese control ve filas agregadas o quitadas, no un
@@ -4887,7 +5535,10 @@ medir_dbi <- function(modelo, conexion, tablas = NULL,
       next
     }
     if (identical(x$via, "no_medible")) {
-      cob(.no_medible_dbi(instancia, id_medicion, fecha, x$motivo, en_base = TRUE))
+      cob(.no_medible_dbi(
+        instancia, id_medicion, fecha, x$motivo, en_base = TRUE,
+        como_resolverlo = x$como_resolverlo
+      ))
       next
     }
     if (identical(x$via, "bloques_r")) {
@@ -5100,10 +5751,12 @@ medir_dbi <- function(modelo, conexion, tablas = NULL,
   }
 
   # Ejecutar metricas por bloques agrupadas por entidad (una pasada por entidad).
+  detecciones_bloques <- list()
   if (length(pendientes_bloques)) {
     entidades_b <- unique(vapply(pendientes_bloques, `[[`, character(1L), "entidad"))
     for (eb in entidades_b) {
       items_b <- Filter(function(x) identical(x$entidad, eb), pendientes_bloques)
+      registro_bloques <- new.env(parent = emptyenv())
       # La lectura por bloques no lleva agregados donde poner el contador del
       # motor: si hay contador, se lee antes y despues, y la lectura vale como
       # instantanea solo si los dos coinciden.
@@ -5115,8 +5768,13 @@ medir_dbi <- function(modelo, conexion, tablas = NULL,
         proteger_datos_personales = proteger_datos_personales,
         columnas_personales = columnas_personales,
         validadores_personales = validadores_personales,
-        contador = contador
+        contador = contador, registro = registro_bloques
       )
+      if (is.list(registro_bloques$deteccion)) {
+        detecciones_bloques[[length(detecciones_bloques) + 1L]] <- list(
+          sql = p$esquemas[[eb]]$sql, deteccion = registro_bloques$deteccion
+        )
+      }
       despues <- .leer_contador_tabla_dbi(con, p$esquemas[[eb]], contadores[[eb]], contador)
       instantanea_b <- if (!is.na(antes) && identical(antes, despues)) antes else if (
         !is.na(antes) && !is.na(despues)) paste0("cambio:", antes, "->", despues) else NA_character_
@@ -5240,6 +5898,18 @@ medir_dbi <- function(modelo, conexion, tablas = NULL,
   # Donde el contador del motor se leyo aparte: si se leyo y, si no, por que.
   if (length(contador_motor)) {
     attr(resultado, "ejecucion_dbi")$contador_motor <- do.call(rbind, contador_motor)
+  }
+  # SQLite: lo que dijo la deteccion de las columnas de afinidad numerica que
+  # alguna regla lee por su valor -la rama que tomo la corrida de las dos que
+  # anuncia el plan-. Solo donde hubo deteccion.
+  texto_guardado <- .texto_guardado_ejecucion_dbi(c(
+    p$esquemas, p$esquemas_referencial,
+    lapply(detecciones_bloques, function(d) {
+      list(sql = d$sql, deteccion = d$deteccion)
+    })
+  ))
+  if (NROW(texto_guardado)) {
+    attr(resultado, "ejecucion_dbi")$texto_guardado <- texto_guardado
   }
   class(resultado) <- c("medicion_resumen", "data.frame")
   resultado

@@ -3417,19 +3417,25 @@ estimar_costo_coleccion <- function(coleccion, pares = NULL,
       declarados <- .sql_tipo_declarado_sqlite_dbi(
         conexion, referencia_de(identificador), faltan
       )
+      consultar_tipos <- function(sql) {
+        respuesta <- .consultar_dbi(
+          conexion, sql, NULL, etapa = "tipos_mezclados"
+        )
+        if (isTRUE(respuesta$ok)) respuesta$datos else NULL
+      }
       nuevo <- if (is.null(declarados)) .lectura_tipo_mixto_vacia_dbi() else {
         .detectar_tipo_mixto_sqlite_dbi(
           conexion, tabla_sql, faltan,
           vapply(faltan, function(x) .citar_identificador_dbi(conexion, x),
                  character(1L), USE.NAMES = FALSE),
           afinidad = NULL,
-          consultar = function(sql) {
-            respuesta <- .consultar_dbi(
-              conexion, sql, NULL, etapa = "tipos_mezclados"
-            )
-            if (isTRUE(respuesta$ok)) respuesta$datos else NULL
-          },
-          tipo_declarado_sql = declarados
+          consultar = consultar_tipos,
+          tipo_declarado_sql = declarados,
+          # La columna que el controlador entrega como tiempo sigue con su
+          # lectura (`.lee_texto_sqlite_dbi()`).
+          temporales = .temporales_sin_prototipo_sqlite_dbi(
+            conexion, tabla_sql, faltan, consultar_tipos
+          )
         )
       }
       previo <- if (is.null(previo)) nuevo else rbind(previo, nuevo)
@@ -4697,9 +4703,14 @@ relaciones_coleccion <- function(coleccion, pares, muestra = 1e4,
     }
     # El par se comparo; si compara columnas mezcladas, lo dice: por valor,
     # que no es la regla del motor para una columna sin tipo declarado.
-    if (nrow(mixtas_1) || nrow(mixtas_2)) {
+    # Una columna de afinidad numerica que guarda solo texto se lee como texto
+    # y se compara como cualquier columna de texto: no es una mezcla que
+    # declarar.
+    mezcladas_1 <- .sin_solo_texto_tipo_mixto_dbi(mixtas_1)
+    mezcladas_2 <- .sin_solo_texto_tipo_mixto_dbi(mixtas_2)
+    if (nrow(mezcladas_1) || nrow(mezcladas_2)) {
       sin_comparar[[length(sin_comparar) + 1L]] <- .fila_par_tipo_mixto_dbi(
-        t1, t2, mixtas_1$columna, mixtas_2$columna
+        t1, t2, mezcladas_1$columna, mezcladas_2$columna
       )
       pares_lectura_unica <- pares_lectura_unica + 1L
     }
