@@ -83,7 +83,7 @@
 .temporales_sin_prototipo_sqlite_dbi <- function(conexion, tabla_sql, campos,
                                                  consultar) {
   extendidos <- tryCatch(
-    isTRUE(methods::slot(conexion, "extended_types")),
+    isTRUE(conexion@extended_types),
     error = function(e) FALSE
   )
   if (!extendidos || !length(campos)) return(character())
