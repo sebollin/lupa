@@ -2239,8 +2239,9 @@
 #' a una `Ĺ` y un espacio duro, que en Windows-1250 son una `Š`. La celda se
 #' repara entera, pero sale `reparado` sólo si esa reparación no cambió nada
 #' que el detector no acuse, no dejó ninguna secuencia sin decodificar —leída
-#' con cualquiera de las tablas de la reparación por subcadenas— y el detector
-#' ya no acusa nada en la celda. Si no,
+#' con cualquiera de las tablas de la reparación por subcadenas, salvo que lo
+#' que lee sea un no carácter— y el detector ya no acusa nada en la celda. Si
+#' no,
 #' sale `reparado_parcialmente`: no se aplica sola y la reparación entera queda
 #' como propuesta. Se aplica con `aplicar_parciales = TRUE`, después de mirarla
 #' en la evidencia: puede acertar (`MILOŠ`) o cambiar una letra bien escrita
@@ -2253,6 +2254,11 @@
 #' perfil siguiente la sigue encontrando. Lo mismo si el motor no puede reparar
 #' la celda, o si la repara sólo en parte: sus letras rotas quedan como están,
 #' también las de otra tabla (la `Ĺ` y el espacio duro de antes no se separan).
+#' Un espacio duro o un guion blando que con la letra de delante forman una
+#' secuencia de otra tabla quedan como están aunque el texto esté bien escrito
+#' (la `Š` y el espacio duro de un texto checo leen una `Р` en Windows-1257;
+#' `Москва`, un espacio duro y una raya, una marca samaritana): con los mismos
+#' bytes podrían ser una letra rota.
 #' Los controles que la
 #' reparación deja como están, como un U+0081 suelto o un guion blando fuera de
 #' una letra rota, se diagnostican y se quitan, también en una celda con

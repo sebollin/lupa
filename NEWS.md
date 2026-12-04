@@ -1010,7 +1010,15 @@
   espacio duro, que esa reparación dejaba como estaba. Y `normalizar_espacios_invisibles` y
   `eliminar_controles_invisibles` ya no separan esos bytes: antes volvían
   espacio común el espacio duro de la `Ĺ`, y la letra quedaba sin reparación
-  posible.
+  posible. Una secuencia leída así cuenta salvo que lo que lee no pueda ser
+  texto en ninguna versión de Unicode (un no carácter). Lo que lee puede ser
+  una letra de otro alfabeto, una marca de combinación, un dígito, una moneda,
+  un control o un carácter más nuevo que la versión de Unicode de PCRE, y con los
+  mismos bytes el texto bien escrito y el roto leen lo mismo: el acento del
+  vietnamita escrito descompuesto, roto en Windows-1251, es una `М` y una `Ѓ`,
+  y una palabra cirílica seguida de un espacio duro y una raya (`Москва`) lee
+  una marca samaritana. Las dos celdas se declaran, y el espacio duro de la
+  segunda queda sin limpiar.
 - Siguen sin poder decidirse dos casos, que se reparan como antes: una letra
   pegada al mojibake sin nada en el medio (`cafÃ©ÉŽ`), o cuyo separador forma
   con ella una secuencia (una `ß` y un espacio duro), y una segunda pasada que

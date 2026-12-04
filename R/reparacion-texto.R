@@ -471,7 +471,8 @@ names(.ftfy_tablas_bytes) <- c(
   # Las continuaciones de una secuencia de otra tabla tambien son bytes de una
   # letra rota: en una celda que mezcla latin-1 con Windows-1250, el espacio
   # duro detras de una L con acento agudo es el segundo byte de una S con
-  # caron, y quitarlo la dejaba sin reparacion posible.
+  # caron, y quitarlo la dejaba sin reparacion posible. Solo las que pueden ser
+  # texto: con el espacio duro o el guion blando como continuacion, todas.
   otras <- .ftfy_secuencias_utf8(entrada)
   if (length(otras$inicio)) {
     largos <- otras$fin - otras$inicio
@@ -1368,9 +1369,29 @@ names(.ftfy_tablas_bytes) <- c(
 # ninguno en la celda, esa tabla no forma unidades y no se recorre.
 .ftfy_iniciales_por_tabla <- lapply(.ftfy_tablas_bytes,
                                     function(t) t[(0xc2L:0xf4L) - 127L])
-.ftfy_secuencias_utf8 <- function(cps) {
+# Leer con todas las tablas encuentra tambien lo que no es mojibake: cualquier
+# letra seguida de un espacio duro, de un guion blando o de un signo forma una
+# secuencia en alguna tabla. Pero con los mismos bytes el mojibake de verdad
+# lee lo mismo, y lo que lee puede ser una letra de otro alfabeto, una marca de
+# combinacion (la tilde del vietnamita escrito descompuesto, un punto vocalico
+# hebreo o arabe), un digito arabe o persa o una moneda: en Windows-1251, la
+# `M` cirilica y la `GJE` cirilica son el acento agudo que combina, y la `SHCHA`
+# cirilica con un espacio duro, el cero arabe. Ninguna prueba sobre la secuencia separa el
+# texto bien escrito del roto, y el texto de al lado no prueba nada (puede ser
+# el mismo mojibake). Por eso una secuencia deja de contar solo si lo que lee
+# no puede ser texto en ninguna version de Unicode: un no caracter (U+FDD0 a
+# U+FDEF, o los dos ultimos puntos de un plano). Un codigo que la tabla de
+# propiedades de PCRE da por sin asignar puede ser una letra o un emoji de una
+# version mas nueva, y un control C1 puede ser el dato: cuentan. Todo lo demas
+# cuenta tambien, y la celda se declara.
+.ftfy_puede_ser_texto <- function(punto) {
+  !is.na(punto) & !(punto >= 0xFDD0L & punto <= 0xFDEFL) &
+    bitwAnd(punto, 0xFFFFL) < 0xFFFEL
+}
+.ftfy_secuencias_utf8 <- function(cps, verosimiles = TRUE) {
   inicio <- integer()
   fin <- integer()
+  punto <- integer()
   if (length(cps) < 2L || anyNA(cps) || !any(cps >= 128L)) {
     return(list(inicio = inicio, fin = fin))
   }
@@ -1382,6 +1403,13 @@ names(.ftfy_tablas_bytes) <- c(
     propias <- !unidades$restaurada
     inicio <- c(inicio, unidades$inicio[propias])
     fin <- c(fin, unidades$fin[propias])
+    punto <- c(punto, unidades$punto[propias])
+  }
+  # Las lecturas de todas las tablas se miran juntas, en una sola llamada.
+  if (isTRUE(verosimiles) && length(inicio)) {
+    texto <- .ftfy_puede_ser_texto(punto)
+    inicio <- inicio[texto]
+    fin <- fin[texto]
   }
   list(inicio = inicio, fin = fin)
 }
@@ -1431,8 +1459,10 @@ names(.ftfy_tablas_bytes) <- c(
                                      usar_extensiones = TRUE) {
   n <- length(cps)
   sin_evidencia <- !is.null(tabla) && !tabla %in% .ftfy_tablas_subcadenas
+  # Para partir, toda secuencia cuenta: una que no se lee como letra (un
+  # signo de apertura roto, un euro) tambien es mojibake que separa piezas.
   unidades <- if (is.null(tabla) || sin_evidencia) {
-    .ftfy_secuencias_utf8(cps)
+    .ftfy_secuencias_utf8(cps, verosimiles = FALSE)
   } else {
     .ftfy_unidades_utf8(cps, tabla)
   }
@@ -1480,7 +1510,8 @@ names(.ftfy_tablas_bytes) <- c(
 # no acusadas de las corridas acusadas. Devuelve sus posiciones (`apartar`) y
 # si alguna trae una unidad (`con_unidades`): un tramo que la reparacion entera
 # decodificaria sin que el detector lo acuse, leido con la tabla del paso o con
-# cualquiera de las de la reparacion por subcadenas. `tabla` es la del paso;
+# cualquiera de las de la reparacion por subcadenas si su lectura puede ser
+# texto (`.ftfy_puede_ser_texto()`). `tabla` es la del paso;
 # `NULL` si ninguna tabla decodifica la celda entera. `partir = FALSE` cuando
 # se sabe que ninguna corrida tiene dos piezas (`.ftfy_paso_cubre_todo()`).
 .ftfy_corridas_no_acusadas <- function(cps, usar_extensiones = TRUE,
@@ -1518,6 +1549,9 @@ names(.ftfy_tablas_bytes) <- c(
                                    usar_extensiones)] <- TRUE
   }
   if (!any(libre)) return(nada)
+  # Las unidades de la tabla del paso cuentan todas, como siempre: una letra
+  # con un espacio duro que daria una marca tambien se declara. La prueba de
+  # si puede ser texto es para las de las otras tablas.
   unidades <- .ftfy_unidades_utf8(cps, tabla)
   otras <- .ftfy_secuencias_utf8(cps)
   con_unidades <- any(libre[unidades$inicio]) ||
@@ -1528,8 +1562,8 @@ names(.ftfy_tablas_bytes) <- c(
 # acusado: su expresion no mira despues de ciertos caracteres, y la primera
 # letra griega o baltica rota que sigue a un espacio duro quedaba como estaba
 # mientras el resto de la corrida se reparaba. Es una unidad de la entrada
-# -leida con cualquiera de las tablas de esa reparacion- que llega intacta a la
-# salida dentro de una corrida que si cambio.
+# -leida con cualquiera de las tablas de esa reparacion, si lo que lee puede
+# ser texto- que llega intacta a la salida dentro de una corrida que si cambio.
 .ftfy_quedaron_en_lo_acusado <- function(entrada, salida) {
   ce <- utf8ToInt(entrada)
   cs <- utf8ToInt(salida)
