@@ -2304,8 +2304,9 @@
 #' también las de otra tabla (la `Ĺ` y el espacio duro de antes no se separan).
 #' Un espacio duro o un guion blando que con la letra de delante forman una
 #' secuencia de otra tabla quedan como están aunque el texto esté bien escrito
-#' (la `Š` y el espacio duro de un texto checo leen una `Р` en Windows-1257;
-#' `Москва`, un espacio duro y una raya, una marca samaritana): con los mismos
+#' (la `Š` y el espacio duro de un texto checo leen una R cirílica en
+#' Windows-1257; una palabra cirílica, un espacio duro y una raya, una marca
+#' samaritana): con los mismos
 #' bytes podrían ser una letra rota.
 #' Los controles que la
 #' reparación deja como están, como un U+0081 suelto o un guion blando fuera de
