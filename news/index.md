@@ -4,6 +4,29 @@
 
 ### Perfilado
 
+- La traza de `faltantes_disfrazados` publica `marcadores_contados` y
+  `centinelas_fecha_contados` en un orden fijo (por bytes). Antes salían
+  en el orden en que aparecían en la muestra, y con una muestra de orden
+  inestable (la del motor en SQLite) dos corridas sobre los mismos datos
+  publicaban la misma lista en otro orden. Lo que se cuenta no cambia.
+
+- Una cadena declarada en `cadenas_ausencia` que se lee como número
+  (`"-1"`, `"0"`) cuenta como faltante disfrazado y ya no entra en las
+  magnitudes de la columna. Antes se contaba como faltante y, a la vez,
+  como un valor más para el mínimo, la media, la mediana, el desvío y
+  los negativos; ahora sale de ellos, como un centinela numérico, y se
+  cuenta en `n_valores_excluidos_resumen`. Los hallazgos de negativos,
+  ceros y valores atípicos la dejan afuera de la cuenta y de la traza
+  por igual, y lo mismo vale para enteros de más de 2^53 escritos como
+  texto.
+
+- Los dominios leen los valores de ausencia de la misma regla que el
+  resto del perfil. Con un centinela declarado en una columna de dominio
+  (por ejemplo `8888` en una edad, o `"8888"` en `cadenas_ausencia`), el
+  hallazgo de valor fuera del dominio ya no lo cuenta, no lo muestra en
+  la traza, no lo propone como código de ausencia ni lo usa para sugerir
+  que la columna está expresada en días o multiplicada por 100.
+
 - [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
   y
   [`medir_dbi()`](https://sebollin.github.io/lupa/reference/medir_dbi.md)
@@ -1360,6 +1383,52 @@
   [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md),
   que no traen esas listas, la acción lo declara y queda para activar a
   mano.
+
+- La reparación de texto ya no publica como `reparado` una celda cuyo
+  texto bien escrito está pegado al mojibake por un espacio duro, un
+  guion blando, un signo o un emoji. `cafÃ©`, un espacio duro y `PÅ` con
+  otro espacio duro salían `café` y `PŠ`: el detector miraba todo lo no
+  ASCII seguido como un solo tramo, y el mojibake de al lado alcanzaba
+  para cambiar la `Å`. Ahora cada parte se mira sola, y la celda sale
+  `reparado_parcialmente` con la reparación entera como propuesta. Lo
+  mismo cuando una tabla como MacRoman decodificaba la celda entera por
+  la letra de al lado (`cafÃ©`, un espacio duro y una `ñ` salían como
+  una marca de combinación y una letra extendida), y cuando el contexto
+  de un tramo entraba en el de al lado a través de un solo carácter. Con
+  los mismos bytes, una `Š` rota de verdad también se declara: no se
+  pierde su reparación, pero deja de aplicarse sola.
+
+- Una celda que mezcla mojibake de dos tablas ya no sale `reparado` con
+  una de ellas sin reparar: en `cafÃ© Ĺ`, un espacio duro y `KOLA` se
+  reparaba `café` y la `Ĺ` quedaba como estaba, aunque en Windows-1250
+  la `Ĺ` y el espacio duro son la `Š` de `ŠKOLA`. Las secuencias que
+  quedan sin decodificar se leen con todas las tablas de la reparación
+  por subcadenas (Windows-1250, 1251, 1253, 1254, 1257 e ISO-8859-2,
+  además de latin-1 y Windows-1252), también la primera letra griega o
+  báltica rota después de un espacio duro, que esa reparación dejaba
+  como estaba. Y `normalizar_espacios_invisibles` y
+  `eliminar_controles_invisibles` ya no separan esos bytes: antes
+  volvían espacio común el espacio duro de la `Ĺ`, y la letra quedaba
+  sin reparación posible. Una secuencia leída así cuenta salvo que lo
+  que lee no pueda ser texto en ninguna versión de Unicode (un no
+  carácter). Lo que lee puede ser una letra de otro alfabeto, una marca
+  de combinación, un dígito, una moneda, un control o un carácter más
+  nuevo que la versión de Unicode de PCRE, y con los mismos bytes el
+  texto bien escrito y el roto leen lo mismo: el acento del vietnamita
+  escrito descompuesto, roto en Windows-1251, es una `М` y una `Ѓ`, y
+  una palabra cirílica seguida de un espacio duro y una raya (`Москва`)
+  lee una marca samaritana. Las dos celdas se declaran, y el espacio
+  duro de la segunda queda sin limpiar. Y la decisión ya no depende del
+  largo de la celda: detrás de más de 256 caracteres no ASCII seguidos,
+  la misma letra griega sin decodificar salía `reparado`, porque la
+  corrida era demasiado larga para alinearla con la salida; ahora una
+  corrida así se mira en la salida.
+
+- Siguen sin poder decidirse dos casos, que se reparan como antes: una
+  letra pegada al mojibake sin nada en el medio (`cafÃ©ÉŽ`), o cuyo
+  separador forma con ella una secuencia (una `ß` y un espacio duro), y
+  una segunda pasada que lee junto lo que la reparación por subcadenas
+  ya reparó y el signo que le sigue (`Sí…` y un euro).
 
 - La reparación de texto ya no publica como `reparado` una celda en la
   que cambió texto que el detector no acusa. Una celda con mojibake

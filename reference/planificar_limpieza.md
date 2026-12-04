@@ -345,35 +345,47 @@ Si la columna contiene texto así, no active la acción. Una celda con
 mojibake puede tener, al lado, texto bien escrito que leído como bytes
 también es UTF-8 válido: `PÅ` y un espacio duro son los bytes de la `Š`
 de `MILOŠ`, y con los mismos bytes el texto solo no dice cuál de las dos
-lecturas vale. La celda se repara entera, pero sale `reparado` sólo si
-esa reparación no cambió nada que el detector no acuse, no dejó ninguna
-secuencia sin decodificar y el detector ya no acusa nada en la celda. Si
-no, sale `reparado_parcialmente`: no se aplica sola y la reparación
-entera queda como propuesta. Se aplica con `aplicar_parciales = TRUE`,
-después de mirarla en la evidencia: puede acertar (`MILOŠ`) o cambiar
-una letra bien escrita (`PÅ`). Unos mismos bytes pueden parecer un
-control: el segundo byte de una «Á» mal leída es un C1, el de una «í» un
-guion blando, y `c2 80` es la huella de un euro de Windows-1252 leído
-como latin-1. Lo que la reparación reemplaza no cuenta como carácter
-invisible y ninguna otra acción del plan lo toca: aunque se desmarque
-`reparar_codificacion`, la secuencia queda entera y el perfil siguiente
-la sigue encontrando. Lo mismo si el motor no puede reparar la celda:
-sus letras rotas quedan como están. Los controles que la reparación deja
-como están, como un U+0081 suelto o un guion blando fuera de una letra
-rota, se diagnostican y se quitan, también en una celda con mojibake,
-salvo que quitarlos vuelva reparable la celda: entonces la acción la
-deja como está, para que el resultado no dependa de si corre antes o
-después de `reparar_codificacion`. El perfil cuenta un invisible entre
-los que se pueden eliminar (`n_invisibles_eliminables`) sólo donde la
-acción puede quitarlo; el control que la acción deja así sigue contando
-en `n_controles_invisibles`, y si es el único el hallazgo dice que
-ninguna acción del plan lo quita, en vez de recomendar quitarlo. La
-reparación devuelve el texto que codificaban los bytes, y si ese texto
-trae un invisible —el mojibake de un U+200B se repara a un U+200B— el
-plan no lo quita en la misma pasada: el perfil describe los datos que
-recibió. El perfil del resultado lo señala, y su plan lo quita. Una
-celda cuyo texto no se puede leer —declarada `bytes` con bytes que no
-son UTF-8, o sin marca en una sesión UTF-8, que es lo que deja
+lecturas vale. Que haya mojibake al lado no es evidencia sobre el resto,
+tampoco cuando los pega un espacio duro, un guion blando, un signo o un
+emoji. Una celda también puede mezclar mojibake de dos tablas: `cafÃ©`
+junto a una `Ĺ` y un espacio duro, que en Windows-1250 son una `Š`. La
+celda se repara entera, pero sale `reparado` sólo si esa reparación no
+cambió nada que el detector no acuse, no dejó ninguna secuencia sin
+decodificar —leída con cualquiera de las tablas de la reparación por
+subcadenas, salvo que lo que lee sea un no carácter— y el detector ya no
+acusa nada en la celda. Si no, sale `reparado_parcialmente`: no se
+aplica sola y la reparación entera queda como propuesta. Se aplica con
+`aplicar_parciales = TRUE`, después de mirarla en la evidencia: puede
+acertar (`MILOŠ`) o cambiar una letra bien escrita (`PÅ`). Unos mismos
+bytes pueden parecer un control: el segundo byte de una «Á» mal leída es
+un C1, el de una «í» un guion blando, y `c2 80` es la huella de un euro
+de Windows-1252 leído como latin-1. Lo que la reparación reemplaza no
+cuenta como carácter invisible y ninguna otra acción del plan lo toca:
+aunque se desmarque `reparar_codificacion`, la secuencia queda entera y
+el perfil siguiente la sigue encontrando. Lo mismo si el motor no puede
+reparar la celda, o si la repara sólo en parte: sus letras rotas quedan
+como están, también las de otra tabla (la `Ĺ` y el espacio duro de antes
+no se separan). Un espacio duro o un guion blando que con la letra de
+delante forman una secuencia de otra tabla quedan como están aunque el
+texto esté bien escrito (la `Š` y el espacio duro de un texto checo leen
+una R cirílica en Windows-1257; una palabra cirílica, un espacio duro y
+una raya, una marca samaritana): con los mismos bytes podrían ser una
+letra rota. Los controles que la reparación deja como están, como un
+U+0081 suelto o un guion blando fuera de una letra rota, se diagnostican
+y se quitan, también en una celda con mojibake, salvo que quitarlos
+vuelva reparable la celda: entonces la acción la deja como está, para
+que el resultado no dependa de si corre antes o después de
+`reparar_codificacion`. El perfil cuenta un invisible entre los que se
+pueden eliminar (`n_invisibles_eliminables`) sólo donde la acción puede
+quitarlo; el control que la acción deja así sigue contando en
+`n_controles_invisibles`, y si es el único el hallazgo dice que ninguna
+acción del plan lo quita, en vez de recomendar quitarlo. La reparación
+devuelve el texto que codificaban los bytes, y si ese texto trae un
+invisible —el mojibake de un U+200B se repara a un U+200B— el plan no lo
+quita en la misma pasada: el perfil describe los datos que recibió. El
+perfil del resultado lo señala, y su plan lo quita. Una celda cuyo texto
+no se puede leer —declarada `bytes` con bytes que no son UTF-8, o sin
+marca en una sesión UTF-8, que es lo que deja
 [`read.csv()`](https://rdrr.io/r/utils/read.table.html) sin
 `fileEncoding` sobre un archivo latin1— no se transforma: el perfil no
 la midió y la informa como `codificacion_invalida`, cuyo remedio es

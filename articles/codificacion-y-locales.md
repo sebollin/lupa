@@ -235,13 +235,29 @@ identical(nombres$nombre[[1]], jose_roto)
   tener, al lado, texto bien escrito que leído como bytes también es
   UTF-8 válido: `PÅ` y un espacio duro son los bytes de la `Š` de
   `MILOŠ`, y con los mismos bytes el texto solo no dice cuál de las dos
-  lecturas vale. La celda se repara entera, pero sale `reparado` sólo si
+  lecturas vale. Que haya mojibake al lado no es evidencia sobre el
+  resto, tampoco cuando los pega un espacio duro, un guion blando, un
+  signo o un emoji. Una celda también puede mezclar mojibake de dos
+  tablas: `cafÃ©` junto a una `Ĺ` y un espacio duro, que en Windows-1250
+  son una `Š`. La celda se repara entera, pero sale `reparado` sólo si
   esa reparación no cambió nada que el detector no acuse, no dejó
   ninguna secuencia sin decodificar y el detector ya no acusa nada en la
   celda. Si no, queda `reparado_parcialmente`: no se aplica sola y la
-  reparación entera queda como propuesta. Antes de aplicarla con
-  `aplicar_parciales = TRUE` conviene mirarla en la evidencia: puede
-  acertar (`MILOŠ`) o cambiar una letra bien escrita (`PÅ`).
+  reparación entera queda como propuesta. Las secuencias sin decodificar
+  se leen con cualquiera de las tablas de la reparación por subcadenas,
+  y cuentan salvo que lo que leen no pueda ser texto en ninguna versión
+  de Unicode (un no carácter): la `Ĺ` y el espacio duro leen la `Š` de
+  `ŠKOLA`. Lo que leen puede ser también una letra de otro alfabeto, una
+  marca de combinación, un dígito, una moneda o un control, y ninguna
+  prueba separa el texto bien escrito del roto con los mismos bytes: una
+  `Š` checa con su espacio duro lee en Windows-1257 una `Р`, y una
+  palabra cirílica seguida de un espacio duro y una raya, una marca
+  samaritana, como el mojibake de verdad de esa marca. Las dos celdas se
+  declaran. Y no depende del largo de la celda: una corrida demasiado
+  larga para alinearla con la salida se mira en la salida. Antes de
+  aplicar la propuesta con `aplicar_parciales = TRUE` conviene mirarla
+  en la evidencia: puede acertar (`MILOŠ`) o cambiar una letra bien
+  escrita (`PÅ`).
 - **Una celda sin reparación no frena a las demás.** Una celda con el
   carácter de reemplazo U+FFFD, o que el motor no pudo reparar, queda
   como está. La justificación de la acción la cuenta.
@@ -260,7 +276,10 @@ identical(nombres$nombre[[1]], jose_roto)
   el de una «í», un guion blando. Lo que la reparación reemplaza no
   cuenta como carácter invisible, y ninguna otra acción del plan lo
   toca. Aunque se desmarque `reparar_codificacion`, la secuencia queda
-  entera y el perfil siguiente la sigue encontrando. Un control que la
+  entera y el perfil siguiente la sigue encontrando; también en una
+  celda que se repara sólo en parte, con las secuencias de otra tabla
+  que quedaron sin decodificar, aunque el texto esté bien escrito: con
+  los mismos bytes podrían ser una letra rota. Un control que la
   reparación deja como está, como un U+0081 suelto, se diagnostica y se
   quita aparte. Y la reparación corre antes que las demás acciones de su
   columna, sea cual sea su `orden`.
