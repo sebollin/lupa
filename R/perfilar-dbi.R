@@ -622,11 +622,34 @@
       NULL
     }
   )
+  if (inherits(crear, "lupa_temporal_dbi_no_sabida")) return(NA)
   is.data.frame(crear) && ncol(crear) >= 2L && any(
     grepl(
       "^CREATE TEMPORARY TABLE", as.character(crear[[2L]]),
       useBytes = TRUE
     )
+  )
+}
+
+.motivo_temporal_mysql_no_sabida_dbi <- function(presupuesto) {
+  paste(
+    .motivo_presupuesto_dbi(presupuesto),
+    "No se pudo decidir si la tabla visible era temporal:",
+    "no se sabe qu\u00e9 tabla se lee y no se publican columnas ni tipos del cat\u00e1logo permanente."
+  )
+}
+
+.permisos_temporal_mysql_no_sabida_dbi <- function(presupuesto, sql) {
+  list(
+    temporal_desconocida = TRUE,
+    motivo_temporal = .motivo_temporal_mysql_no_sabida_dbi(presupuesto),
+    sql_catalogo = sql,
+    columna = character(), ilegibles = character(),
+    enmascaradas = character(),
+    mascaras = stats::setNames(character(), character()),
+    proyectar = FALSE, catalogo = TRUE,
+    tipos_motor = stats::setNames(character(), character()),
+    not_null = NULL, tipo_objeto = NA_character_, es_temporal = NA
   )
 }
 
@@ -705,6 +728,10 @@
     .repropagar_transaccion_dbi(e)
     NULL
   })
+  if (is.null(traer) && !is.null(presupuesto) &&
+      isTRUE(presupuesto$agotado)) {
+    return(.permisos_temporal_mysql_no_sabida_dbi(presupuesto, sql))
+  }
   if (is.data.frame(traer)) names(traer) <- .minusculas_ascii(names(traer))
   if (is.data.frame(traer) && "lupa_temporal" %in% names(traer)) {
     marca_mariadb <- any(!is.na(as.character(traer$lupa_temporal)))
@@ -717,7 +744,7 @@
   }
   consultar_temporal <- function(sql) {
     if (!.reservar_dbi(presupuesto, etapa = "deteccion_temporal")) {
-      return(NULL)
+      return(structure(list(), class = "lupa_temporal_dbi_no_sabida"))
     }
     .marcar_utf8_tabla(.traer_consulta_dbi(conexion, sql))
   }
@@ -725,6 +752,10 @@
     es_temporal <- .detectar_temporal_mysql_dbi(
       conexion, tabla_sql, consultar_temporal, catalogo = traer
     )
+  }
+  if (is.na(es_temporal) && !is.null(presupuesto) &&
+      isTRUE(presupuesto$agotado)) {
+    return(.permisos_temporal_mysql_no_sabida_dbi(presupuesto, sql))
   }
   if (is.data.frame(traer) && isTRUE(es_temporal)) {
     traer <- traer[0L, , drop = FALSE]
@@ -747,19 +778,22 @@
     if (is.data.frame(mostradas) && nrow(mostradas) &&
         all(c("Field", "Type") %in% names(mostradas))) {
       # `information_schema.columns` no lista una temporal, pero `SHOW
-      # COLUMNS` sí la ve. Esa respuesta ya prueba la identidad visible y
-      # evita una segunda consulta de catálogo o un `SHOW CREATE` repetido.
+      # COLUMNS` si la ve. Esa respuesta ya prueba la identidad visible y
+      # evita una segunda consulta de catalogo o un `SHOW CREATE` repetido.
       if (is.na(es_temporal)) es_temporal <- TRUE
       tipo <- .minusculas_ascii(trimws(as.character(mostradas$Type)))
       base <- sub("[ (].*$", "", tipo)
+      unsigned <- base %in% c(
+        "tinyint", "smallint", "mediumint", "int", "integer", "bigint",
+        "float", "double", "real"
+      ) & grepl("\\bunsigned\\b", tipo, perl = TRUE)
       traer <- data.frame(
         posicion = seq_len(nrow(mostradas)),
         columna = as.character(mostradas$Field), legible = 1L,
         tipo_motor = ifelse(
           base %in% c("decimal", "numeric"), tipo,
-          ifelse(grepl("zerofill\\s*$", tipo, perl = TRUE), base,
-                 ifelse(grepl("\\sunsigned\\s*$", tipo, perl = TRUE),
-                        paste(base, "unsigned"), base))
+          ifelse(unsigned,
+                 paste(base, "unsigned"), base)
         ),
         tipo_objeto = NA_character_,
         not_null = if ("Null" %in% names(mostradas)) {
@@ -768,6 +802,10 @@
         stringsAsFactors = FALSE
       )
     }
+  }
+  if (is.na(es_temporal) && !is.null(presupuesto) &&
+      isTRUE(presupuesto$agotado)) {
+    return(.permisos_temporal_mysql_no_sabida_dbi(presupuesto, sql))
   }
   salida <- .interpretar_permisos_columnas_dbi(
     traer, NULL, proyectar = FALSE, sql = sql
@@ -918,6 +956,16 @@
       NULL
     }
   ) else NULL
+  if (is.list(permisos) && isTRUE(permisos$temporal_desconocida)) {
+    return(list(
+      campos = character(), motivo = permisos$motivo_temporal,
+      origen = "catalogo", columnas = permisos, tipos_motor = character(),
+      tipo_objeto = NA_character_, es_temporal = NA,
+      motor = .motor_permisos_columnas_dbi(conexion), error = NULL,
+      permisos_sin_consultar = NA_character_,
+      temporal_desconocida = TRUE
+    ))
+  }
   vacio <- list(
     campos = listados, ilegibles = character(), enmascaradas = character(),
     mascaras = stats::setNames(character(), character()), proyectar = FALSE,
@@ -3199,20 +3247,23 @@
 )
 
 # Las capacidades nuevas se sondean una vez por corrida. En cada motor se
-# prueban sólo las formas nativas que la corrida puede usar: fuera de SQL
-# Server no se manda el nombre `STDEV`, porque puede resolver a una rutina del
-# usuario.
+# prueban solo las formas nativas que la corrida puede usar: fuera de SQL
+# Server y SQLite no se acepta el nombre `STDEV` como sustituto de otra forma.
 
 # Las sondas van sobre una constante, no sobre la tabla: lo unico que se prueba
 # es si el motor conoce la funcion. `STDEV` solo se admite como forma nativa de
-# SQL Server; en los demas motores ese nombre puede ser una rutina del usuario.
+# SQL Server o SQLite; en los demas motores ese nombre puede ser una rutina del usuario.
 .sondar_forma_desvio <- function(conexion, presupuesto, alias) {
   if (!is.null(presupuesto$forma_desvio)) return(invisible(NULL))
   sqlserver <- grepl(
     "sql server|microsoft sql|sqlserver|mssql",
     .senas_conexion_dbi(conexion), perl = TRUE, useBytes = TRUE
   )
-  nativas <- if (sqlserver) c("STDDEV_SAMP", "STDEV") else "STDDEV_SAMP"
+  sqlite <- grepl(
+    "sqlite", .senas_conexion_dbi(conexion), perl = TRUE, useBytes = TRUE
+  )
+  nativas <- if (sqlserver || sqlite) c("STDDEV_SAMP", "STDEV") else
+    "STDDEV_SAMP"
   elegida <- NULL
   for (i in seq_along(nativas)) {
     sql <- paste0(
@@ -5592,11 +5643,11 @@
 }
 
 # Algunas APIs de metadatos de MySQL/MariaDB no pasan por `.consultar_dbi()`:
-# `dbExistsTable()` y `dbListFields()` se envían directamente después de
+# `dbExistsTable()` y `dbListFields()` se envian directamente despues de
 # contar la consulta. Reservar el saldo antes de esas llamadas evita que una
-# corrida con `max_consultas` agotado siga viajando al motor. Las otras vías
+# corrida con `max_consultas` agotado siga viajando al motor. Las otras vias
 # conservan `.contar_dbi()`, porque sus lecturas directas ya fueron hechas al
-# momento en que se conoce el número de bloques.
+# momento en que se conoce el numero de bloques.
 .reservar_dbi <- function(presupuesto, etapa = "portones") {
   if (is.null(presupuesto)) return(TRUE)
   .gastar_dbi(presupuesto, etapa = etapa)
@@ -5800,12 +5851,13 @@
     motor <- if (is.list(preparacion)) as.character(
       preparacion$motor %||% NA_character_
     ) else NA_character_
-    sqlserver <- length(motor) == 1L && !is.na(motor) && grepl(
-      "sqlserver", .minusculas_ascii(motor), fixed = TRUE, useBytes = TRUE
+    stdev_nativo <- length(motor) == 1L && !is.na(motor) && grepl(
+      "sqlserver|sqlite", .minusculas_ascii(motor), perl = TRUE,
+      useBytes = TRUE
     )
     return(switch(as.character(forma),
       `1` = "STDDEV_SAMP",
-      `2` = if (sqlserver) "STDEV" else "STDDEV_SAMP",
+      `2` = if (stdev_nativo) "STDEV" else "STDDEV_SAMP",
       `3` = "dos pasadas",
       "dos pasadas"
     ))
@@ -5862,7 +5914,8 @@
     preparacion$motor %||% NA_character_
   ) else NA_character_
   stdev_nativo <- length(motor) == 1L && !is.na(motor) && grepl(
-    "sqlserver", .minusculas_ascii(motor), fixed = TRUE, useBytes = TRUE
+    "sqlserver|sqlite", .minusculas_ascii(motor), perl = TRUE,
+    useBytes = TRUE
   )
   desvio_aceptado <- length(forma_desvio) == 1L && !is.na(forma_desvio) &&
     (as.integer(forma_desvio) == 1L ||
@@ -9504,7 +9557,7 @@
   invisible(.transaccion_para_compilar_dbi(conexion, motor))
 }
 
-# Un sondeo de capacidad prueba `STDDEV_SAMP`; sólo SQL Server agrega la
+# Un sondeo de capacidad prueba `STDDEV_SAMP`; solo SQL Server y SQLite agregan la
 # candidata nativa `STDEV`. La corrida usa la forma que corresponda al motor.
 # Al compilar, las candidatas no se compilan: se mandan como las manda la
 # corrida -sobre una constante, sin leer filas, con la guarda de la
@@ -15143,6 +15196,8 @@
     "sql server|microsoft sql|sqlserver|mssql", senas,
     perl = TRUE, useBytes = TRUE
   )
+  sqlite <- grepl("sqlite", senas, perl = TRUE, useBytes = TRUE)
+  stdev_nativo <- sqlserver || sqlite
   mysql <- .es_mysql_dbi(senas)
   postgres <- grepl("postgres|pqconnection", senas, useBytes = TRUE)
   escala_habilitada <- length(escala_sql) == 1L &&
@@ -15251,7 +15306,7 @@
   } else {
     desvio_muestral
   }
-  forma_alternativa <- if (sqlserver) {
+  forma_alternativa <- if (stdev_nativo) {
     paste0(
       "STDEV(CAST(", columna_desvio, " AS ",
       if (mysql) "DOUBLE))" else "FLOAT))",
@@ -21512,6 +21567,16 @@
   # Las columnas y lo que la credencial puede leer de cada una salen de la
   # misma funcion que usan las demas puertas: ver `.columnas_tabla_dbi()`.
   columnas <- .columnas_tabla_dbi(conexion, tabla, tabla_sql, presupuesto)
+  if (isTRUE(columnas$temporal_desconocida)) {
+    return(list(
+      campos = character(), motivo = columnas$motivo,
+      origen = columnas$origen, columnas = columnas,
+      tipos_motor = character(), tipo_objeto = NA_character_,
+      es_temporal = NA, motor = columnas$motor,
+      permisos_sin_consultar = NA_character_,
+      temporal_desconocida = TRUE
+    ))
+  }
   if (length(columnas$campos)) {
     return(list(
       campos = columnas$campos, motivo = NA_character_,
@@ -22994,12 +23059,12 @@
       conexion, preparacion$metricas_ejecucion, preparacion$universo
     ))
   if (isTRUE(desvio_plan)) {
-    # MySQL, MariaDB, DuckDB y PostgreSQL sólo preguntan por STDDEV_SAMP;
-    # `STDEV` queda reservado a la pareja nativa de SQL Server. El peaje del
-    # plan debe ser el mismo número de sentencias que la corrida realmente
+    # MySQL, MariaDB, DuckDB y PostgreSQL solo preguntan por STDDEV_SAMP;
+    # `STDEV` queda reservado a SQL Server y SQLite. El peaje del
+    # plan debe ser el mismo numero de sentencias que la corrida realmente
     # puede sondear.
     peaje_desvio <- if (grepl(
-      "sql server|microsoft sql|sqlserver|mssql",
+      "sql server|microsoft sql|sqlserver|mssql|sqlite",
       .senas_conexion_dbi(conexion), perl = TRUE, useBytes = TRUE
     )) .PEAJE_FORMA_DESVIO else 1L
     capacidades_adicionales <- rbind(capacidades_adicionales, data.frame(
@@ -29073,6 +29138,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
   }
   lista_campos <- .campos_dbi(conexion, tabla, tabla_sql, presupuesto)
   campos_declarados <- lista_campos$campos
+  esquema_desconocido <- isTRUE(lista_campos$temporal_desconocida)
   if (!is.null(orden_muestra) &&
       (!is.character(orden_muestra) || !length(orden_muestra) ||
        anyNA(orden_muestra) || any(!nzchar(orden_muestra)))) {
@@ -29099,7 +29165,12 @@ print.plan_perfilado_dbi <- function(x, ...) {
 
   permisos <- lista_campos$columnas
   sin_permiso <- if (is.null(permisos)) character() else permisos$ilegibles
-  esquema <- if (presupuesto_bajo_mysql && .saldo_dbi(presupuesto) < 1) {
+  esquema <- if (esquema_desconocido) {
+    .esquema_minimo_por_presupuesto_dbi(
+      conexion, tabla_sql, character(), lista_campos,
+      lista_campos$motivo
+    )
+  } else if (presupuesto_bajo_mysql && .saldo_dbi(presupuesto) < 1) {
     .esquema_minimo_por_presupuesto_dbi(
       conexion, tabla_sql, campos_declarados, lista_campos,
       .motivo_presupuesto_dbi(presupuesto)
@@ -29269,12 +29340,17 @@ print.plan_perfilado_dbi <- function(x, ...) {
   }
   # La forma de la consulta obligatoria se prueba antes de gastar el bloque de
   # agregados: proyeccion, ORDER BY y clausula de limite, con cero filas.
-  sql_forma <- paste0(
+  sql_forma <- if (esquema_desconocido) NA_character_ else paste0(
     "SELECT ", paste(esquema$campos_sql, collapse = ", "), " FROM ", tabla_sql,
     " WHERE 1 = 0",
     if (length(orden_sql)) paste0(" ORDER BY ", paste(orden_sql, collapse = ", ")) else ""
   )
-  resolucion <- .resolver_dialecto_dbi(
+  resolucion <- if (esquema_desconocido) {
+    list(
+      dialecto = .dialectos_dbi()$portable, sondas = character(),
+      declarado = TRUE, motivo = lista_campos$motivo
+    )
+  } else .resolver_dialecto_dbi(
     conexion, sql_forma, dialecto, presupuesto
   )
   es_numerico <- vapply(seq_along(campos), function(i) {
@@ -29320,7 +29396,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
   es_numerico[tipos_sin_agregados] <- FALSE
   muestreo <- NULL
   muestreo_plan <- NULL
-  if (identical(universo, "muestra_motor")) {
+  if (identical(universo, "muestra_motor") && !esquema_desconocido) {
     candidatos_plan <- .candidatos_muestreo_dbi(
       conexion, resolucion$dialecto, lista_campos$tipo_objeto
     )
@@ -33791,6 +33867,17 @@ perfilar_dbi <- function(conexion, tabla,
     cobertura,
     .cobertura_faltantes_dbi(resumen$faltantes_disfrazados, tabla)
   )
+  if (isTRUE(preparacion$lista_campos$temporal_desconocida)) {
+    cobertura <- rbind(cobertura, .registro_cobertura_dbi(
+      "resumen_tabla", .texto_tabla_dbi(tabla), "no_disponible",
+      preparacion$lista_campos$motivo,
+      paste(
+        "Subir `max_consultas` para decidir si la tabla visible es temporal",
+        "antes de publicar columnas, tipos o metricas."
+      ),
+      preparacion$lista_campos$columnas$sql_catalogo %||% NA_character_
+    ))
+  }
   cat_res <- resumen$meta$catalogo
   if (is.list(cat_res) && is.data.frame(cat_res$not_null) && nrow(cat_res$not_null)) {
     con_blancos <- which(!is.na(cat_res$not_null$not_null_con_blancos) &

@@ -247,9 +247,10 @@ test_that("SHOW COLUMNS conserva decimal unsigned y no confunde enum", {
     .traer_consulta_dbi = function(conexion, sql, ...) {
       if (grepl("SHOW COLUMNS", sql, fixed = TRUE, useBytes = TRUE)) {
         return(data.frame(
-          Field = c("monto", "estado"),
-          Type = c("decimal(65,30) unsigned", "enum('unsigned','ok')"),
-          Null = c("YES", "YES"), stringsAsFactors = FALSE
+          Field = c("monto", "entero", "estado"),
+          Type = c("decimal(65,30) unsigned", "int(10) unsigned zerofill",
+                   "enum('unsigned','ok')"),
+          Null = c("YES", "YES", "YES"), stringsAsFactors = FALSE
         ))
       }
       data.frame()
@@ -257,7 +258,7 @@ test_that("SHOW COLUMNS conserva decimal unsigned y no confunde enum", {
     .package = "lupa"
   )
   expect_identical(as.character(respuesta$tipo_motor),
-                   c("decimal(65,30) unsigned", "enum"))
+                   c("decimal(65,30) unsigned", "int unsigned", "enum"))
 })
 
 test_that("RMySQL prueba primero el nombre literal con punto", {
@@ -300,7 +301,7 @@ test_that("la estabilidad temporal no arma el contador de la permanente", {
   ))
 })
 
-test_that("la sonda de desvio no toca Random.seed ni pregunta por STDEV", {
+test_that("la sonda de desvio no toca Random.seed y respeta el motor", {
   skip_on_cran()
   conexion <- structure(list(), class = "conexion_falsa")
   presupuesto <- lupa:::.presupuesto_dbi()
@@ -322,6 +323,27 @@ test_that("la sonda de desvio no toca Random.seed ni pregunta por STDEV", {
   expect_false(any(grepl("STDEV", sql, fixed = TRUE, useBytes = TRUE)))
 })
 
+test_that("SQLite sondea STDDEV_SAMP y STDEV", {
+  skip_on_cran()
+  conexion <- structure(list(), class = "conexion_falsa")
+  presupuesto <- lupa:::.presupuesto_dbi()
+  sql <- character()
+  testthat::with_mocked_bindings(
+    lupa:::.sondar_forma_desvio(conexion, presupuesto, function(x) x),
+    .senas_conexion_dbi = function(conexion) "sqlite 3.45",
+    .sondear_candidata_dbi = function(conexion, sentencia, etapa, correr) {
+      sql <<- c(sql, sentencia)
+      list(ok = grepl("STDEV", sentencia, fixed = TRUE, useBytes = TRUE) &&
+             !grepl("STDDEV_SAMP", sentencia, fixed = TRUE, useBytes = TRUE))
+    },
+    .package = "lupa"
+  )
+  expect_identical(as.integer(presupuesto$forma_desvio), 2L)
+  expect_length(sql, 2L)
+  expect_true(grepl("STDDEV_SAMP", sql[[1L]], fixed = TRUE, useBytes = TRUE))
+  expect_true(grepl("STDEV", sql[[2L]], fixed = TRUE, useBytes = TRUE))
+})
+
 test_that("la forma alternativa no usa STDEV fuera de SQL Server", {
   skip_on_cran()
   formas <- lupa:::.formas_desvio_dbi(
@@ -329,6 +351,11 @@ test_that("la forma alternativa no usa STDEV fuera de SQL Server", {
     centro = 0, tipo = "DOUBLE"
   )
   expect_false(any(grepl("STDEV", formas, fixed = TRUE, useBytes = TRUE)))
+  formas_sqlite <- lupa:::.formas_desvio_dbi(
+    "`t`", "`x`", function(x) x, senas = "sqlite",
+    centro = 0, tipo = "REAL"
+  )
+  expect_true(grepl("STDEV", formas_sqlite[[2L]], fixed = TRUE, useBytes = TRUE))
   detalle <- lupa:::.fallas_capacidad_ajenas_dbi(
     structure({
       p <- lupa:::.presupuesto_dbi()
@@ -343,6 +370,35 @@ test_that("la forma alternativa no usa STDEV fuera de SQL Server", {
     preparacion = list(motor = "duckdb")
   )
   expect_identical(nrow(detalle), 1L)
+})
+
+test_that("la falta de saldo deja desconocida la identidad temporal", {
+  skip_on_cran()
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("RSQLite")
+  conexion <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(conexion), add = TRUE)
+  presupuesto <- lupa:::.presupuesto_dbi(1L)
+  catalogo <- data.frame(
+    posicion = 1L, columna = "permanente", legible = 1L,
+    tipo_motor = "int", tipo_objeto = NA_character_, not_null = 0L,
+    stringsAsFactors = FALSE
+  )
+  resultado <- testthat::with_mocked_bindings(
+    lupa:::.permisos_columnas_mysql_dbi(
+      conexion, "`lupa_p5675_temporal`", presupuesto
+    ),
+    .traer_consulta_dbi = function(conexion, sql, ...) {
+      if (grepl("information_schema.columns", sql, fixed = TRUE,
+                useBytes = TRUE)) return(catalogo)
+      data.frame()
+    },
+    .package = "lupa"
+  )
+  expect_true(isTRUE(resultado$temporal_desconocida))
+  expect_length(resultado$tipos_motor, 0L)
+  expect_match(resultado$motivo_temporal, "no se sabe qué tabla se lee",
+               fixed = TRUE)
 })
 
 test_that("medir conserva el punto literal con RMySQL", {

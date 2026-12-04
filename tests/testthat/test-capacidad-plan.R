@@ -33,10 +33,9 @@ test_that("las capacidades y las guardas numericas tienen clases separadas", {
     expect_true(is.na(fila_faltantes$n_consultas))
     expect_equal(fila_faltantes$n_consultas_max, 3)
     expect_equal(nrow(fila_desvio), 1L)
-    # Fuera de SQL Server solo se sondea STDDEV_SAMP: STDEV no es nativa y
-    # podria resolver a una rutina del usuario.
-    expect_equal(fila_desvio$n_consultas, 1)
-    expect_equal(fila_desvio$n_consultas_max, 1)
+    esperadas_desvio <- if (identical(motor, "sqlite")) 2 else 1
+    expect_equal(fila_desvio$n_consultas, esperadas_desvio)
+    expect_equal(fila_desvio$n_consultas_max, esperadas_desvio)
 
     perfil <- suppressWarnings(suppressMessages(
       lupa::perfilar_dbi(conexion, "cen1", muestra = 10,

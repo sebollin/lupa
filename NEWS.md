@@ -96,15 +96,15 @@
   cuenta esas filas y, con alguna, la regla se declara, o se compara en R si se
   pidió `estrategia_no_sql = "bloques"`.
 - `perfilar_dbi()` en MySQL y MariaDB ya no avisa una falla del desvío cuando el
-  motor aceptó una de sus dos formas. El plan sigue probando `STDDEV_SAMP` y
-  `STDEV`, y la que el motor no conoce es la respuesta de la prueba, no una
-  falla; el aviso queda sólo cuando ninguna forma fue aceptada, con el motivo
-  que dio el motor (con un usuario de sólo lectura, MySQL toma `STDEV` por una
-  rutina guardada y contesta que falta permiso para ejecutarla).
+  motor aceptó `STDDEV_SAMP`: el aviso queda sólo cuando ninguna forma fue
+  aceptada, con el motivo que dio el motor.
 - En MySQL y MariaDB, `perfilar_dbi()` reconoce una tabla temporal que tapa a una
   permanente del mismo nombre y publica las columnas de la temporal, no las de
   la permanente. El plan anuncia la consulta de más que hace falta para saberlo
-  y la corrida la emite; en MariaDB la marca del catálogo la evita.
+  (`SHOW CREATE TABLE`, salvo que el catálogo marque la tabla como temporal) y
+  la corrida la emite. Si `max_consultas` no alcanza para esa consulta, no se
+  publican columnas ni tipos tomados de la permanente: las métricas quedan sin
+  medir, con ese motivo.
 - La misma decisión vale para todo lo que `perfilar_dbi()` lee del catálogo de esa
   tabla. Una temporal que tapa a una permanente con `PRIMARY KEY` o `UNIQUE` ya
   no hereda su clave: antes se publicaba la clave como garantizada, los
@@ -129,12 +129,12 @@
   `max_consultas` antes de enviarse: con un tope de 1 o 2, MySQL y MariaDB
   devuelven el perfil con las métricas sin medir, como los demás motores, en vez
   de abortar. Un `DECIMAL ... UNSIGNED` conserva su precisión y su escala.
-- El desvío ya no se calcula con una función `STDEV` fuera de SQL Server: en
-  MySQL, MariaDB, DuckDB y PostgreSQL ese nombre sólo puede ser una rutina del
-  usuario, y una rutina que devolvía otra cosa daba un desvío falso cuando
-  `STDDEV_SAMP` fallaba. Fuera de SQL Server se sondea sólo `STDDEV_SAMP`, una
-  consulta menos por perfil; SQLite, que no la tiene, calcula el desvío en dos
-  pasadas (la misma cifra).
+- El desvío ya no se calcula con una función `STDEV` en MySQL, MariaDB, DuckDB
+  ni PostgreSQL: ahí ese nombre sólo puede ser una rutina del usuario, y una
+  rutina que devolvía otra cosa daba un desvío falso cuando `STDDEV_SAMP`
+  fallaba. Esos motores sondean sólo `STDDEV_SAMP` (una consulta menos por
+  perfil); SQL Server y SQLite, donde `STDEV` es del motor, siguen probando las
+  dos formas.
 
 - `perfilar_dbi()` y `medir_dbi()` comparan los faltantes disfrazados y los
   blancos de columnas `NOT NULL` con la misma regla binaria que `perfilar()`.

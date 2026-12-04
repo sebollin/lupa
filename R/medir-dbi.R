@@ -1343,9 +1343,9 @@
     sesion = sesion,
     n_campos = length(campos),
     prototipo = .normalizar_columnas_texto(proto),
-    # `consultas` es la bitácora de cada envío, incluida la sonda de temporal
-    # que sólo se arma cuando el catálogo no permite decidir. Usarla como piso
-    # evita que el estimador quede corto frente a una vía de respaldo.
+    # `consultas` es la bitacora de cada envio, incluida la sonda de temporal
+    # que solo se arma cuando el catalogo no permite decidir. Usarla como piso
+    # evita que el estimador quede corto frente a una via de respaldo.
     n_consultas_esquema = max(n_consultas, length(consultas)),
     consultas_esquema = consultas,
     identidad = identidad,
