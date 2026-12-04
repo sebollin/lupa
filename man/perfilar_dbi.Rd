@@ -580,8 +580,8 @@ sin seleccionar filas para el cliente.
 \code{perfil_muestra}, pero no vuelve a seleccionar filas.
 }
 \details{
-La función no escribe en la conexión ni crea objetos temporales del motor;
-\code{muestra_motor} puede crear un spool externo temporal de sesión, con bytes,
+La función no escribe en tablas del usuario ni crea objetos temporales para
+decidir capacidades; \code{muestra_motor} puede crear un spool externo temporal de sesión, con bytes,
 checksum, presupuesto y estado. \code{DBI} es una
 dependencia opcional. Cada agregado no disponible queda en \code{NA} y su
 consulta, estado y motivo se conservan en \code{resumen_tabla$sql}.

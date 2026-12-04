@@ -1069,9 +1069,6 @@
     filtro_esq <- paste0("c.table_schema = ", base_sql)
     es_mariadb <- isTRUE(sesion$es_mariadb)
     con_pad_attr <- !es_mariadb
-    catalogo_temporales_mariadb <- if (isTRUE(es_mariadb)) {
-      .temporales_catalogo_mariadb_dbi(conexion)
-    } else FALSE
     # Una TEMPORARY tapa a la permanente del mismo nombre en la sesion, y
     # `information_schema.columns` describe a la permanente. MariaDB lista las
     # temporales de la sesion en `information_schema.tables`: si el nombre es de
@@ -1139,8 +1136,9 @@
       tiene_marca_temporal <- "lupa_temporal" %in% names(info) &&
         any(!is.na(as.character(info$lupa_temporal)))
       if (es_mariadb) {
-        attr(info, "lupa_temporal_no_concluyente") <-
-          !isTRUE(.temporales_catalogo_mariadb_dbi(conexion))
+        attr(info, "lupa_temporal_no_concluyente") <- any(
+          as.character(info$lupa_temporal) %in% "no", na.rm = TRUE
+        )
       }
       es_temporal <- .detectar_temporal_mysql_dbi(
         conexion, q, consultar, catalogo = info
@@ -1149,15 +1147,6 @@
       if (isTRUE(es_temporal)) {
         info <- info[0L, , drop = FALSE]
       }
-    }
-    # En MariaDB cuya capacidad concreta ya probó que el catálogo lista las
-    # temporales, una respuesta vacía de `information_schema.columns` después
-    # de que `SELECT * ... WHERE 1 = 0` confirmó la tabla sólo puede ser la
-    # temporal visible: no hace falta repetir `SHOW CREATE TABLE`. Si la
-    # capacidad no está probada, se conserva la sonda anunciada como respaldo.
-    if (is.data.frame(info) && !nrow(info) && isTRUE(es_mariadb) &&
-        isTRUE(catalogo_temporales_mariadb) && length(campos)) {
-      es_temporal <- TRUE
     }
     if (is.na(es_temporal) && is.data.frame(info) && !nrow(info)) {
       es_temporal <- .detectar_temporal_mysql_dbi(
@@ -5385,15 +5374,6 @@ medir_dbi <- function(modelo, conexion, tablas = NULL,
 
   inicio <- proc.time()[["elapsed"]]
   motor <- .motor_medicion_dbi(con, dialecto)
-  # La sonda concreta del catalogo de temporales no pertenece a las consultas
-  # de la medicion: se ejecuta una vez, antes de abrir su contador. El plan que
-  # arma la medicion encuentra la respuesta en la conexion y no agrega viajes
-  # escondidos a `ejecucion_dbi`, mientras que una llamada independiente a
-  # `plan_medicion_dbi()` sigue probando y cacheando la capacidad por su cuenta.
-  if (identical(motor, "mariadb") ||
-      grepl("mariadb", .senas_conexion_dbi(con), fixed = TRUE, useBytes = TRUE)) {
-    .temporales_catalogo_mariadb_dbi(con, mariadb = TRUE)
-  }
   contador <- new.env(parent = emptyenv())
   # En DuckDB la corrida ya mando las dos sentencias de su guarda de
   # transaccion, y el plan las anuncia.

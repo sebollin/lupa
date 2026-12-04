@@ -121,12 +121,20 @@
   `Id` con otra base o un nombre con un punto podían mezclar las columnas de una
   tabla con la clave y los distintos de otra, también con `RMySQL`. Los
   contadores de estabilidad de una temporal no se toman de la permanente: si la
-  temporal no tiene los suyos, la estabilidad se declara. En MariaDB, si el
-  catálogo lista las temporales —se prueba con una consulta concreta, una vez por
-  conexión, y ante la duda (versiones viejas, un proxy, `RMySQL`) se pregunta con
-  `SHOW CREATE TABLE`—, las tablas permanentes y las vistas no pagan una consulta
-  de más. Las consultas de catálogo respetan `max_consultas`. Un `DECIMAL ...
-  UNSIGNED` conserva su precisión y su escala.
+  temporal no tiene los suyos, la estabilidad se declara. Que una tabla es
+  temporal se acepta sólo cuando el catálogo lo marca; si no lo marca, se
+  pregunta con `SHOW CREATE TABLE`, contado en el plan. `lupa` no escribe en la
+  sesión para averiguarlo, no guarda la conexión entre llamadas y no toca el
+  generador de números aleatorios. Toda consulta de catálogo reserva su lugar en
+  `max_consultas` antes de enviarse: con un tope de 1 o 2, MySQL y MariaDB
+  devuelven el perfil con las métricas sin medir, como los demás motores, en vez
+  de abortar. Un `DECIMAL ... UNSIGNED` conserva su precisión y su escala.
+- El desvío ya no se calcula con una función `STDEV` fuera de SQL Server: en
+  MySQL, MariaDB, DuckDB y PostgreSQL ese nombre sólo puede ser una rutina del
+  usuario, y una rutina que devolvía otra cosa daba un desvío falso cuando
+  `STDDEV_SAMP` fallaba. Fuera de SQL Server se sondea sólo `STDDEV_SAMP`, una
+  consulta menos por perfil; SQLite, que no la tiene, calcula el desvío en dos
+  pasadas (la misma cifra).
 
 - `perfilar_dbi()` y `medir_dbi()` comparan los faltantes disfrazados y los
   blancos de columnas `NOT NULL` con la misma regla binaria que `perfilar()`.

@@ -2533,7 +2533,9 @@
         as.character(DBI::dbQuoteIdentifier(conexion, tabla))
       )
       consultar_temporal <- function(sql) {
-        .contar_dbi(presupuesto)
+        if (!.reservar_dbi(presupuesto, etapa = "deteccion_temporal")) {
+          return(NULL)
+        }
         .traer_consulta_dbi(conexion, sql)
       }
       temporal <- .detectar_temporal_mysql_dbi(

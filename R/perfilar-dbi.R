@@ -612,10 +612,6 @@
   if (is.data.frame(catalogo) && "lupa_temporal" %in% names(catalogo)) {
     marca <- as.character(catalogo$lupa_temporal)
     if (any(marca %in% "si", na.rm = TRUE)) return(TRUE)
-    if (any(marca %in% "no", na.rm = TRUE) &&
-        !isTRUE(attr(catalogo, "lupa_temporal_no_concluyente", exact = TRUE))) {
-      return(FALSE)
-    }
   }
   crear <- tryCatch(
     consultar(paste0("SHOW CREATE TABLE ", tabla_sql)),
@@ -632,123 +628,6 @@
       useBytes = TRUE
     )
   )
-}
-
-# MariaDB 11.2 y posteriores exponen las temporales de la sesion en
-# `information_schema.tables`. La version no alcanza para decidirlo: hay
-# proxies que la anteponen, controladores que publican la del cliente y
-# versiones viejas que imitan la forma. La sonda crea una temporal y comprueba
-# el tipo que devuelve el catalogo; el resultado queda en la conexion.
-.CAPACIDADES_DBI <- new.env(parent = emptyenv())
-.CAPACIDADES_DBI$temporales_catalogo_mariadb <- list()
-
-.capacidad_temporales_mariadb_version_dbi <- function(conexion) {
-  info <- .info_senas_conexion_dbi(conexion)
-  valores <- character()
-  if (is.list(info) && length(info)) {
-    nombres <- .minusculas_ascii(gsub("[^A-Za-z0-9]", "", names(info)))
-    interes <- grepl("version", nombres, fixed = TRUE, useBytes = TRUE)
-    valores <- as.character(unlist(info[interes], use.names = FALSE))
-  }
-  valores <- valores[!is.na(valores) & nzchar(valores)]
-  valores <- valores[grepl("mariadb", .minusculas_ascii(valores),
-                           fixed = TRUE, useBytes = TRUE)]
-  if (!length(valores)) return(FALSE)
-  versiones <- lapply(valores, function(valor) {
-    encontrados <- regmatches(
-      valor, gregexpr("[0-9]+\\.[0-9]+(?:\\.[0-9]+)?", valor, perl = TRUE)
-    )[[1L]]
-    encontrados <- encontrados[nzchar(encontrados)]
-    if (length(encontrados) == 1L) encontrados else character()
-  })
-  versiones <- unlist(versiones, use.names = FALSE)
-  if (!length(versiones)) return(FALSE)
-  partes <- suppressWarnings(as.numeric(strsplit(tail(versiones, 1L), ".", fixed = TRUE)[[1L]]))
-  length(partes) >= 2L && !anyNA(partes) &&
-    (partes[[1L]] > 11 || (partes[[1L]] == 11 && partes[[2L]] >= 2))
-}
-
-.sondar_temporales_catalogo_mariadb_dbi <- function(conexion) {
-  nombre <- paste0(
-    "lupa_capacidad_temporal_", as.integer(Sys.getpid()), "_",
-    format(Sys.time(), "%Y%m%d%H%M%S"), "_",
-    as.integer(stats::runif(1L, 0, 1000000))
-  )
-  cita <- tryCatch(
-    as.character(DBI::dbQuoteIdentifier(conexion, nombre)),
-    error = function(e) NA_character_
-  )
-  literal <- tryCatch(
-    as.character(DBI::dbQuoteString(conexion, nombre)),
-    error = function(e) NA_character_
-  )
-  if (is.na(cita) || is.na(literal)) return(FALSE)
-  creada <- FALSE
-  on.exit(
-    if (creada) try(.orden_transaccion_dbi(
-      conexion, paste0("DROP TEMPORARY TABLE IF EXISTS ", cita)
-    ), silent = TRUE),
-    add = TRUE
-  )
-  tryCatch({
-    .orden_transaccion_dbi(
-      conexion, paste0("CREATE TEMPORARY TABLE ", cita, " (lupa_capacidad INT)")
-    )
-    creada <- TRUE
-    respuesta <- .orden_transaccion_dbi(
-      conexion,
-      paste0(
-        "SELECT table_type FROM information_schema.tables WHERE ",
-        "table_schema = DATABASE() AND table_name = ", literal
-      ),
-      traer = TRUE
-    )
-    is.data.frame(respuesta) && nrow(respuesta) &&
-      any(.minusculas_ascii(as.character(respuesta[[1L]])) == "temporary")
-  }, error = function(e) {
-    if (inherits(e, c("lupa_error_transaccion_dbi", "lupa_error_conexion_dbi")) ||
-        .es_interrupcion_dbi(e)) .detener(e)
-    FALSE
-  })
-}
-
-.temporales_catalogo_mariadb_dbi <- function(conexion, mariadb = NULL) {
-  corrida <- .corrida_dbi(conexion)
-  if (!is.null(corrida) && !is.null(corrida$temporales_catalogo_mariadb)) {
-    return(isTRUE(corrida$temporales_catalogo_mariadb))
-  }
-  if (!.es_conexion_dbi(conexion)) {
-    # Los dobles no representan una conexion persistente: no se puede
-    # distinguir con seguridad si dos valores estructuralmente iguales son la
-    # misma sesion. La capacidad concreta se cachea abajo para DBI reales.
-    return(.capacidad_temporales_mariadb_version_dbi(conexion))
-  }
-  clase <- paste(class(conexion), collapse = " ")
-  if (grepl("SQLite|duckdb", clase, perl = TRUE, useBytes = TRUE)) {
-    # Un doble SQLite puede llevar señas simuladas de MariaDB en las pruebas,
-    # pero no puede responder la sonda del catalogo de ese motor.
-    return(.capacidad_temporales_mariadb_version_dbi(conexion))
-  }
-  entradas <- .CAPACIDADES_DBI$temporales_catalogo_mariadb
-  for (entrada in entradas) {
-    if (.misma_conexion_dbi(entrada$conexion, conexion)) {
-      disponible <- isTRUE(entrada$valor)
-      if (!is.null(corrida)) corrida$temporales_catalogo_mariadb <- disponible
-      return(disponible)
-    }
-  }
-  disponible <- .sondar_temporales_catalogo_mariadb_dbi(conexion)
-  .CAPACIDADES_DBI$temporales_catalogo_mariadb <- c(
-    entradas, list(list(
-      conexion = conexion, valor = disponible,
-      mariadb = if (is.null(mariadb)) {
-        grepl("mariadb", .senas_conexion_dbi(conexion),
-              fixed = TRUE, useBytes = TRUE)
-      } else isTRUE(mariadb)
-    ))
-  )
-  if (!is.null(corrida)) corrida$temporales_catalogo_mariadb <- disponible
-  disponible
 }
 
 # MySQL y MariaDB entregan en `dbColumnInfo()` la clase de R para varias
@@ -794,7 +673,6 @@
   if (is.na(tabla_literal) || is.na(esquema)) return(NULL)
   es_mariadb <- grepl("mariadb", .senas_conexion_dbi(conexion),
                       fixed = TRUE, useBytes = TRUE)
-  catalogo_temporales_mariadb <- FALSE
   temporal <- paste0(
     "CASE WHEN LOCATE('mariadb', LOWER(VERSION())) > 0 THEN ",
     "CASE WHEN EXISTS (SELECT 1 FROM information_schema.tables lupa_tt ",
@@ -831,16 +709,11 @@
   if (is.data.frame(traer) && "lupa_temporal" %in% names(traer)) {
     marca_mariadb <- any(!is.na(as.character(traer$lupa_temporal)))
     es_mariadb <- isTRUE(es_mariadb) || marca_mariadb
-    if (isTRUE(es_mariadb)) {
-      catalogo_temporales_mariadb <- .temporales_catalogo_mariadb_dbi(
-        conexion, mariadb = TRUE
-      )
-    }
-    # En MariaDB viejo la vista puede contestar `no` aun cuando una temporal
-    # tapa a la permanente. En MariaDB nuevo la marca es concluyente; MySQL no
-    # trae esta columna y siempre resuelve por `SHOW CREATE TABLE`.
+    # `si` es una prueba de solo lectura concluyente. `no` no lo es: una
+    # temporal de la sesion puede tapar la permanente sin aparecer en
+    # `information_schema.columns`, y `SHOW CREATE TABLE` es la via segura.
     attr(traer, "lupa_temporal_no_concluyente") <- isTRUE(marca_mariadb) &&
-      !isTRUE(catalogo_temporales_mariadb)
+      any(as.character(traer$lupa_temporal) %in% "no", na.rm = TRUE)
   }
   consultar_temporal <- function(sql) {
     if (!.reservar_dbi(presupuesto, etapa = "deteccion_temporal")) {
@@ -3325,15 +3198,21 @@
   "pg_stats.n_distinct" = "acotado"
 )
 
-# Las capacidades nuevas se sondean una vez por corrida. Todas sus formas
-# candidatas se prueban aunque una ya haya acertado: el costo no puede depender
-# de que el primer candidato sea aceptado por el motor.
+# Las capacidades nuevas se sondean una vez por corrida. En cada motor se
+# prueban sólo las formas nativas que la corrida puede usar: fuera de SQL
+# Server no se manda el nombre `STDEV`, porque puede resolver a una rutina del
+# usuario.
 
 # Las sondas van sobre una constante, no sobre la tabla: lo unico que se prueba
-# es si el motor conoce la funcion.
+# es si el motor conoce la funcion. `STDEV` solo se admite como forma nativa de
+# SQL Server; en los demas motores ese nombre puede ser una rutina del usuario.
 .sondar_forma_desvio <- function(conexion, presupuesto, alias) {
   if (!is.null(presupuesto$forma_desvio)) return(invisible(NULL))
-  nativas <- c("STDDEV_SAMP", "STDEV")
+  sqlserver <- grepl(
+    "sql server|microsoft sql|sqlserver|mssql",
+    .senas_conexion_dbi(conexion), perl = TRUE, useBytes = TRUE
+  )
+  nativas <- if (sqlserver) c("STDDEV_SAMP", "STDEV") else "STDDEV_SAMP"
   elegida <- NULL
   for (i in seq_along(nativas)) {
     sql <- paste0(
@@ -5918,8 +5797,16 @@
       presupuesto$forma_desvio
     } else NULL
     if (length(forma) != 1L || is.na(forma)) return("dos pasadas")
+    motor <- if (is.list(preparacion)) as.character(
+      preparacion$motor %||% NA_character_
+    ) else NA_character_
+    sqlserver <- length(motor) == 1L && !is.na(motor) && grepl(
+      "sqlserver", .minusculas_ascii(motor), fixed = TRUE, useBytes = TRUE
+    )
     return(switch(as.character(forma),
-      `1` = "STDDEV_SAMP", `2` = "STDEV", `3` = "dos pasadas",
+      `1` = "STDDEV_SAMP",
+      `2` = if (sqlserver) "STDEV" else "STDDEV_SAMP",
+      `3` = "dos pasadas",
       "dos pasadas"
     ))
   }
@@ -5971,15 +5858,15 @@
   fallas <- presupuesto$fallas_sondas
   if (!length(fallas)) return(NULL)
   forma_desvio <- presupuesto$forma_desvio
+  motor <- if (is.list(preparacion)) as.character(
+    preparacion$motor %||% NA_character_
+  ) else NA_character_
+  stdev_nativo <- length(motor) == 1L && !is.na(motor) && grepl(
+    "sqlserver", .minusculas_ascii(motor), fixed = TRUE, useBytes = TRUE
+  )
   desvio_aceptado <- length(forma_desvio) == 1L && !is.na(forma_desvio) &&
-    as.integer(forma_desvio) %in% c(1L, 2L)
-  # MySQL y MariaDB no tienen `STDEV` agregado incorporado: si esa candidata
-  # resulta aceptada, puede ser una rutina definida por el usuario. No se deja
-  # que esa rutina tape una falla ajena de `STDDEV_SAMP`.
-  stdev_usuario <- isTRUE(as.integer(forma_desvio) == 2L) &&
-    is.list(preparacion) &&
-    as.character(preparacion$motor %||% NA_character_) %in% c("mysql", "mariadb")
-  if (stdev_usuario) desvio_aceptado <- FALSE
+    (as.integer(forma_desvio) == 1L ||
+     (as.integer(forma_desvio) == 2L && stdev_nativo))
   ajenas <- vapply(fallas, function(x) {
     if (identical(as.character(x$etapa), "sonda_desvio") &&
         desvio_aceptado) return(FALSE)
@@ -9617,8 +9504,8 @@
   invisible(.transaccion_para_compilar_dbi(conexion, motor))
 }
 
-# Un sondeo de capacidad prueba formas candidatas -`STDDEV_SAMP`, `STDEV`-
-# sabiendo que el motor puede rechazar alguna, y la corrida usa la que acepte.
+# Un sondeo de capacidad prueba `STDDEV_SAMP`; sólo SQL Server agrega la
+# candidata nativa `STDEV`. La corrida usa la forma que corresponda al motor.
 # Al compilar, las candidatas no se compilan: se mandan como las manda la
 # corrida -sobre una constante, sin leer filas, con la guarda de la
 # transaccion- y su respuesta es la del motor. Compilar el rechazo no agregaba
@@ -15364,16 +15251,16 @@
   } else {
     desvio_muestral
   }
+  forma_alternativa <- if (sqlserver) {
+    paste0(
+      "STDEV(CAST(", columna_desvio, " AS ",
+      if (mysql) "DOUBLE))" else "FLOAT))",
+      if (escala_habilitada) paste0(" * ", escala_salida) else ""
+    )
+  } else desvio_muestral
   list(
     paste0(desvio_muestral_publico, " AS ", alias("desvio")),
-    paste0(
-      if ((mysql || postgres) && escala_habilitada) {
-        "STDDEV_SAMP(CAST("
-      } else "STDEV(CAST(",
-      columna_desvio, " AS ", if (mysql) "DOUBLE))" else "FLOAT))",
-      if (escala_habilitada) paste0(" * ", escala_salida) else "",
-      " AS ", alias("desvio")
-    ),
+    paste0(forma_alternativa, " AS ", alias("desvio")),
     if (isTRUE(centro_en_ventana)) {
       # La media de la ventana es un doble y no la media exacta: sus cuadrados
       # suman ademas `n * (media - centro)^2`, que se resta (las dos pasadas
@@ -23107,10 +22994,18 @@
       conexion, preparacion$metricas_ejecucion, preparacion$universo
     ))
   if (isTRUE(desvio_plan)) {
+    # MySQL, MariaDB, DuckDB y PostgreSQL sólo preguntan por STDDEV_SAMP;
+    # `STDEV` queda reservado a la pareja nativa de SQL Server. El peaje del
+    # plan debe ser el mismo número de sentencias que la corrida realmente
+    # puede sondear.
+    peaje_desvio <- if (grepl(
+      "sql server|microsoft sql|sqlserver|mssql",
+      .senas_conexion_dbi(conexion), perl = TRUE, useBytes = TRUE
+    )) .PEAJE_FORMA_DESVIO else 1L
     capacidades_adicionales <- rbind(capacidades_adicionales, data.frame(
       clase_consulta = .clase_capacidad_dbi(.capacidad_etapa_dbi("desvio")),
-      n_consultas = .PEAJE_FORMA_DESVIO,
-      n_consultas_max = .PEAJE_FORMA_DESVIO, stringsAsFactors = FALSE
+      n_consultas = peaje_desvio,
+      n_consultas_max = peaje_desvio, stringsAsFactors = FALSE
     ))
   }
   cantidad_magnitud <- get(paste0("n_", "son", "das_magnitud"))
@@ -24287,8 +24182,8 @@
 #'   columna o una función que no existe, un permiso que falta.
 #' * `candidata_rechazada`: una forma candidata de un sondeo de capacidad que
 #'   el motor no conoce. El plan de perfilado prueba el desvío como
-#'   `STDDEV_SAMP` y como `STDEV` en todo motor, y la corrida usa la que el
-#'   motor acepte. Las candidatas no se compilan: se mandan como las manda la
+#'   `STDDEV_SAMP` y, sólo en SQL Server, como `STDEV`; la corrida usa la forma
+#'   que corresponda al motor. Las candidatas no se compilan: se mandan como las manda la
 #'   corrida, sobre una constante y sin leer filas, y la rechazada queda con
 #'   `metodo` vacío; es la respuesta del sondeo, no una falla del plan. Un plan
 #'   sano no tiene ninguna fila `no_compilada`.
@@ -29072,14 +28967,23 @@ print.plan_perfilado_dbi <- function(x, ...) {
     )
   }
   presupuesto <- .presupuesto_dbi(max_consultas, instrumentar = instrumentar)
-  if (identical(.motor_permisos_columnas_dbi(conexion), "mysql")) {
+  motor_permisos <- .motor_permisos_columnas_dbi(conexion)
+  presupuesto_bajo_mysql <- identical(motor_permisos, "mysql") &&
+    is.finite(max_consultas) && max_consultas <= 2
+  # Con uno o dos viajes no se puede pagar el porton de existencia y aun
+  # dejar una lectura de campos que permita armar el perfil. `dbListFields()`
+  # es el primer y unico porton de metadatos en ese camino; si no puede
+  # enumerar la tabla, la llamada falla como tabla inaccesible. Las metricas
+  # quedan degradadas por el saldo restante, no se aborta por falta de un
+  # porton accesorio.
+  if (identical(motor_permisos, "mysql") && !presupuesto_bajo_mysql) {
     if (!.reservar_dbi(presupuesto, etapa = "porton_tabla")) {
       .detener_dbi(
         "lupa_presupuesto_medicion_dbi",
         .motivo_presupuesto_dbi(presupuesto)
       )
     }
-  } else {
+  } else if (!presupuesto_bajo_mysql) {
     .contar_dbi(presupuesto)
   }
   # En DuckDB la corrida ya mando las dos sentencias de su guarda de
@@ -29104,9 +29008,8 @@ print.plan_perfilado_dbi <- function(x, ...) {
   # hacia que `coleccion("esquema.tabla")` funcionara y `perfilar_dbi()` con el
   # mismo texto fallara diciendo que la tabla no existe. Se conserva el literal
   # cuando existe y, si no, se usa el mismo parseo que `coleccion()`.
-  existe <- tryCatch(
-    .existe_tabla_dbi(conexion, tabla),
-    error = function(e) e
+  existe <- if (presupuesto_bajo_mysql) FALSE else tryCatch(
+    .existe_tabla_dbi(conexion, tabla), error = function(e) e
   )
   if (inherits(existe, "condition")) {
     # El tope de tiempo de R que vence aca no dice nada de la tabla: sale como
@@ -29117,11 +29020,20 @@ print.plan_perfilado_dbi <- function(x, ...) {
         "lupa_error_codificacion_dbi", conditionMessage(existe)
       )
     }
-    .detener_dbi("lupa_error_tabla_dbi", paste0(
-      "No se pudo comprobar `tabla`: ", .mensaje_motor(existe)
-    ))
+    if (identical(motor_permisos, "mysql")) {
+      # RMySQL no puede resolver `DBI::Id(schema=..., table=...)` con una
+      # conexion que no tiene base por omision: su dbExistsTable() falla antes
+      # de enviar la forma calificada. La consulta de cero filas que sigue usa
+      # el identificador citado y es la comprobacion comun; el fallo del
+      # adaptador ya quedo reservado y registrado como porton_tabla.
+      existe <- FALSE
+    } else {
+      .detener_dbi("lupa_error_tabla_dbi", paste0(
+        "No se pudo comprobar `tabla`: ", .mensaje_motor(existe)
+      ))
+    }
   }
-  if (!isTRUE(existe)) {
+  if (!isTRUE(existe) && !presupuesto_bajo_mysql) {
     literal <- .probar_tabla_literal_mysql_dbi(conexion, tabla, presupuesto)
     if (is.list(literal)) {
       tabla <- literal$tabla
@@ -29140,7 +29052,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
   }
   motivo_existe <- NA_character_
   reconocido_existe <- NA_character_
-  if (!isTRUE(existe)) {
+  if (!isTRUE(existe) && !presupuesto_bajo_mysql) {
     # Algunos controladores no implementan nombres calificados en
     # `dbExistsTable()`. La consulta no trae datos y confirma la tabla sin
     # depender de una API de metadatos incompleta.
@@ -29154,7 +29066,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
       reconocido_existe <- comprobacion$reconocido %||% NA_character_
     }
   }
-  if (!isTRUE(existe)) {
+  if (!isTRUE(existe) && !presupuesto_bajo_mysql) {
     .detener_dbi("lupa_error_tabla_dbi", paste(
       .mensaje_tabla_inaccesible_dbi(motivo_existe, reconocido_existe)
     ))
@@ -29187,7 +29099,12 @@ print.plan_perfilado_dbi <- function(x, ...) {
 
   permisos <- lista_campos$columnas
   sin_permiso <- if (is.null(permisos)) character() else permisos$ilegibles
-  esquema <- tryCatch(
+  esquema <- if (presupuesto_bajo_mysql && .saldo_dbi(presupuesto) < 1) {
+    .esquema_minimo_por_presupuesto_dbi(
+      conexion, tabla_sql, campos_declarados, lista_campos,
+      .motivo_presupuesto_dbi(presupuesto)
+    )
+  } else tryCatch(
     .esquema_dbi(
       conexion, tabla_sql, campos_declarados, presupuesto,
       sin_permiso = sin_permiso,
@@ -29897,8 +29814,8 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #' `bloque_muestra = "solo_agregados"` sigue omitiendo el objeto
 #' `perfil_muestra`, pero no vuelve a seleccionar filas.
 #'
-#' La función no escribe en la conexión ni crea objetos temporales del motor;
-#' `muestra_motor` puede crear un spool externo temporal de sesión, con bytes,
+#' La función no escribe en tablas del usuario ni crea objetos temporales para
+#' decidir capacidades; `muestra_motor` puede crear un spool externo temporal de sesión, con bytes,
 #' checksum, presupuesto y estado. `DBI` es una
 #' dependencia opcional. Cada agregado no disponible queda en `NA` y su
 #' consulta, estado y motivo se conservan en `resumen_tabla$sql`.

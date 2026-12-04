@@ -99,7 +99,7 @@ test_that("el catalogo de una temporal usa sus propias columnas", {
                         fixed = TRUE, useBytes = TRUE)))
 })
 
-test_that("la marca temporal del catalogo evita una consulta adicional", {
+test_that("solo la marca temporal positiva del catalogo es concluyente", {
   skip_on_cran()
   consultas <- character()
   consultar <- function(sql) {
@@ -115,7 +115,7 @@ test_that("la marca temporal del catalogo evita una consulta adicional", {
     conexion, "`dbi_tmp_table`", consultar,
     catalogo = data.frame(lupa_temporal = "no", stringsAsFactors = FALSE)
   ))
-  expect_length(consultas, 0L)
+  expect_length(consultas, 1L)
 })
 
 test_that("el catalogo no hereda garantias de una temporal", {
@@ -236,36 +236,6 @@ test_that("la identificacion conserva catalogo y punto literal", {
   expect_identical(partes$tabla, "t")
 })
 
-test_that("MariaDB conoce una vez si el catalogo lista temporales", {
-  skip_on_cran()
-  conexion <- structure(list(), class = "conexion_falsa")
-  expect_true(testthat::with_mocked_bindings(
-    lupa:::.temporales_catalogo_mariadb_dbi(conexion),
-    .info_senas_conexion_dbi = function(conexion) {
-      list(server_version = "11.8.2-MariaDB")
-    },
-    .senas_conexion_dbi = function(conexion) "mariadb 11.8.2",
-    .package = "lupa"
-  ))
-  expect_false(testthat::with_mocked_bindings(
-    lupa:::.temporales_catalogo_mariadb_dbi(conexion),
-    .info_senas_conexion_dbi = function(conexion) {
-      list(server_version = "11.1.2-MariaDB")
-    },
-    .senas_conexion_dbi = function(conexion) "mariadb 11.1.2",
-    .package = "lupa"
-  ))
-  expect_true(testthat::with_mocked_bindings(
-    lupa:::.temporales_catalogo_mariadb_dbi(conexion),
-    .info_senas_conexion_dbi = function(conexion) {
-      list(client_version = "8.0.46",
-           server_version = "11.8.8-MariaDB-ubu2404")
-    },
-    .senas_conexion_dbi = function(conexion) "mariadb 11.8.8",
-    .package = "lupa"
-  ))
-})
-
 test_that("SHOW COLUMNS conserva decimal unsigned y no confunde enum", {
   skip_on_cran()
   skip_if_not_installed("DBI")
@@ -308,7 +278,7 @@ test_that("RMySQL prueba primero el nombre literal con punto", {
   expect_identical(lupa:::.partes_id_dbi(respuesta$tabla)[["tabla"]], "lupa.punto")
 })
 
-test_that("RMySQL conserva la via MySQL y separa la capacidad MariaDB", {
+test_that("RMySQL conserva la via MySQL", {
   skip_on_cran()
   conexion <- structure(list(), class = "MySQLConnection")
   expect_identical(testthat::with_mocked_bindings(
@@ -316,14 +286,6 @@ test_that("RMySQL conserva la via MySQL y separa la capacidad MariaDB", {
     .senas_conexion_dbi = function(conexion) "rmysql mariadb 11.8.2",
     .package = "lupa"
   ), "mysql")
-  expect_true(testthat::with_mocked_bindings(
-    lupa:::.temporales_catalogo_mariadb_dbi(conexion),
-    .info_senas_conexion_dbi = function(conexion) {
-      list(server_version = "11.8.2-MariaDB")
-    },
-    .senas_conexion_dbi = function(conexion) "rmysql mariadb 11.8.2",
-    .package = "lupa"
-  ))
 })
 
 test_that("la estabilidad temporal no arma el contador de la permanente", {
@@ -338,38 +300,49 @@ test_that("la estabilidad temporal no arma el contador de la permanente", {
   ))
 })
 
-test_that("la prueba de capacidad MariaDB se cachea por conexion", {
+test_that("la sonda de desvio no toca Random.seed ni pregunta por STDEV", {
   skip_on_cran()
-  conexion <- structure(
-    list(id = 1L), class = c("conexion_falsa", "DBIConnection")
-  )
-  llamadas <- 0L
-  resultado <- testthat::with_mocked_bindings({
-    primero <- lupa:::.temporales_catalogo_mariadb_dbi(conexion)
-    segundo <- lupa:::.temporales_catalogo_mariadb_dbi(conexion)
-    c(primero, segundo, llamadas)
-  },
-    .sondar_temporales_catalogo_mariadb_dbi = function(conexion) {
-      llamadas <<- llamadas + 1L
-      TRUE
+  conexion <- structure(list(), class = "conexion_falsa")
+  presupuesto <- lupa:::.presupuesto_dbi()
+  semilla <- c(10403L, 1L, 2L, 3L)
+  .Random.seed <- semilla
+  sql <- character()
+  testthat::with_mocked_bindings(
+    lupa:::.sondar_forma_desvio(conexion, presupuesto, function(x) x),
+    .senas_conexion_dbi = function(conexion) "mariadb 11.8",
+    .sondear_candidata_dbi = function(conexion, sentencia, etapa, correr) {
+      sql <<- c(sql, sentencia)
+      list(ok = TRUE)
     },
     .package = "lupa"
   )
-  expect_identical(as.logical(resultado[1:2]), c(TRUE, TRUE))
-  expect_identical(as.integer(resultado[[3L]]), 1L)
+  expect_identical(.Random.seed, semilla)
+  expect_identical(as.integer(presupuesto$forma_desvio), 1L)
+  expect_length(sql, 1L)
+  expect_false(any(grepl("STDEV", sql, fixed = TRUE, useBytes = TRUE)))
 })
 
-test_that("el prefijo de proxy no declara capacidad MariaDB", {
+test_that("la forma alternativa no usa STDEV fuera de SQL Server", {
   skip_on_cran()
-  conexion <- structure(list(id = "proxy"), class = "conexion_falsa")
-  expect_false(testthat::with_mocked_bindings(
-    lupa:::.temporales_catalogo_mariadb_dbi(conexion),
-    .info_senas_conexion_dbi = function(conexion) {
-      list(server_version = "5.5.5-11.8.8-MariaDB-ubu2404")
-    },
-    .senas_conexion_dbi = function(conexion) "mariadb 11.8.8",
-    .package = "lupa"
-  ))
+  formas <- lupa:::.formas_desvio_dbi(
+    "`t`", "`x`", function(x) x, senas = "duckdb",
+    centro = 0, tipo = "DOUBLE"
+  )
+  expect_false(any(grepl("STDEV", formas, fixed = TRUE, useBytes = TRUE)))
+  detalle <- lupa:::.fallas_capacidad_ajenas_dbi(
+    structure({
+      p <- lupa:::.presupuesto_dbi()
+      p$forma_desvio <- 2L
+      p$fallas_sondas <- list(list(
+        etapa = "sonda_desvio", consulta_id = 1L,
+        motivo = "cancelada", sqlstate = NA_character_,
+        tipo = "cancelada", reconocido = "cancelada"
+      ))
+      p
+    }),
+    preparacion = list(motor = "duckdb")
+  )
+  expect_identical(nrow(detalle), 1L)
 })
 
 test_that("medir conserva el punto literal con RMySQL", {
@@ -401,4 +374,23 @@ test_that("las consultas directas respetan el saldo de max_consultas", {
   expect_true(isTRUE(presupuesto$agotado))
   expect_identical(length(presupuesto$consultas_emitidas), 1L)
   expect_identical(length(presupuesto$consultas_bloqueadas), 1L)
+})
+
+test_that("la capacidad no deja conexiones ni usa azar global", {
+  skip_on_cran()
+  ns <- asNamespace("lupa")
+  expect_false(exists(".CAPACIDADES_DBI", envir = ns, inherits = FALSE))
+  expect_false(exists(".sondar_temporales_catalogo_mariadb_dbi",
+                      envir = ns, inherits = FALSE))
+  semilla <- c(2207L, 1L, 2L, 3L)
+  .Random.seed <- semilla
+  presupuesto <- lupa:::.presupuesto_dbi(4L)
+  for (i in seq_len(4L)) {
+    expect_true(lupa:::.reservar_dbi(presupuesto, etapa = "capacidad"))
+  }
+  expect_identical(.Random.seed, semilla)
+  expect_identical(as.numeric(presupuesto$usadas), 4)
+  expect_false(isTRUE(presupuesto$agotado))
+  expect_false(lupa:::.reservar_dbi(presupuesto, etapa = "capacidad"))
+  expect_true(isTRUE(presupuesto$agotado))
 })
