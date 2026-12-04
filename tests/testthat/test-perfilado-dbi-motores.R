@@ -289,3 +289,116 @@ test_that("SHOW COLUMNS conserva decimal unsigned y no confunde enum", {
   expect_identical(as.character(respuesta$tipo_motor),
                    c("decimal(65,30) unsigned", "enum"))
 })
+
+test_that("RMySQL prueba primero el nombre literal con punto", {
+  skip_on_cran()
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("RSQLite")
+  conexion <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(conexion), add = TRUE)
+  respuesta <- testthat::with_mocked_bindings(
+    lupa:::.probar_tabla_literal_mysql_dbi(conexion, "lupa.punto", NULL),
+    .motor_permisos_columnas_dbi = function(conexion) "mysql",
+    .consultar_dbi = function(conexion, sql, presupuesto, etapa) {
+      list(ok = TRUE, datos = data.frame())
+    },
+    .package = "lupa"
+  )
+  expect_true(lupa:::.es_id_dbi(respuesta$tabla))
+  expect_identical(lupa:::.partes_id_dbi(respuesta$tabla)[["tabla"]], "lupa.punto")
+})
+
+test_that("RMySQL conserva la via MySQL y separa la capacidad MariaDB", {
+  skip_on_cran()
+  conexion <- structure(list(), class = "MySQLConnection")
+  expect_identical(testthat::with_mocked_bindings(
+    lupa:::.motor_clave_primaria(conexion),
+    .senas_conexion_dbi = function(conexion) "rmysql mariadb 11.8.2",
+    .package = "lupa"
+  ), "mysql")
+  expect_true(testthat::with_mocked_bindings(
+    lupa:::.temporales_catalogo_mariadb_dbi(conexion),
+    .info_senas_conexion_dbi = function(conexion) {
+      list(server_version = "11.8.2-MariaDB")
+    },
+    .senas_conexion_dbi = function(conexion) "rmysql mariadb 11.8.2",
+    .package = "lupa"
+  ))
+})
+
+test_that("la estabilidad temporal no arma el contador de la permanente", {
+  skip_on_cran()
+  conexion <- structure(list(), class = "conexion_falsa")
+  expect_null(testthat::with_mocked_bindings(
+    lupa:::.especificacion_contador_estabilidad_dbi(
+      conexion, "tabla", "`tabla`", temporal = TRUE
+    ),
+    .motor_contador_estabilidad_dbi = function(conexion) "mariadb",
+    .package = "lupa"
+  ))
+})
+
+test_that("la prueba de capacidad MariaDB se cachea por conexion", {
+  skip_on_cran()
+  conexion <- structure(
+    list(id = 1L), class = c("conexion_falsa", "DBIConnection")
+  )
+  llamadas <- 0L
+  resultado <- testthat::with_mocked_bindings({
+    primero <- lupa:::.temporales_catalogo_mariadb_dbi(conexion)
+    segundo <- lupa:::.temporales_catalogo_mariadb_dbi(conexion)
+    c(primero, segundo, llamadas)
+  },
+    .sondar_temporales_catalogo_mariadb_dbi = function(conexion) {
+      llamadas <<- llamadas + 1L
+      TRUE
+    },
+    .package = "lupa"
+  )
+  expect_identical(as.logical(resultado[1:2]), c(TRUE, TRUE))
+  expect_identical(as.integer(resultado[[3L]]), 1L)
+})
+
+test_that("el prefijo de proxy no declara capacidad MariaDB", {
+  skip_on_cran()
+  conexion <- structure(list(id = "proxy"), class = "conexion_falsa")
+  expect_false(testthat::with_mocked_bindings(
+    lupa:::.temporales_catalogo_mariadb_dbi(conexion),
+    .info_senas_conexion_dbi = function(conexion) {
+      list(server_version = "5.5.5-11.8.8-MariaDB-ubu2404")
+    },
+    .senas_conexion_dbi = function(conexion) "mariadb 11.8.8",
+    .package = "lupa"
+  ))
+})
+
+test_that("medir conserva el punto literal con RMySQL", {
+  skip_on_cran()
+  modelo <- structure(list(
+    metricas = list(list(entidad = "P"))
+  ), class = "modelo_falso")
+  conexion <- structure(list(), class = "conexion_falsa")
+  resultado <- testthat::with_mocked_bindings(
+    lupa:::.resolver_tablas_medir_dbi(modelo, conexion, "lupa.punto"),
+    .existe_tabla_dbi = function(conexion, tabla) FALSE,
+    .probar_tabla_literal_mysql_dbi = function(conexion, tabla, presupuesto) {
+      list(tabla = DBI::Id(table = tabla), existe = TRUE)
+    },
+    .package = "lupa"
+  )
+  expect_true(lupa:::.es_id_dbi(resultado$fisicas$P))
+  expect_identical(
+    lupa:::.partes_id_dbi(resultado$fisicas$P)[["tabla"]], "lupa.punto"
+  )
+})
+
+test_that("las consultas directas respetan el saldo de max_consultas", {
+  skip_on_cran()
+  presupuesto <- lupa:::.presupuesto_dbi(1L)
+  expect_true(lupa:::.reservar_dbi(presupuesto, etapa = "metadatos"))
+  expect_false(lupa:::.reservar_dbi(presupuesto, etapa = "metadatos"))
+  expect_identical(as.numeric(presupuesto$usadas), 1)
+  expect_true(isTRUE(presupuesto$agotado))
+  expect_identical(length(presupuesto$consultas_emitidas), 1L)
+  expect_identical(length(presupuesto$consultas_bloqueadas), 1L)
+})

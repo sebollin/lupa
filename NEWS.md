@@ -119,9 +119,13 @@
   identificación sirve para las columnas, las garantías, las estadísticas, la
   lectura por bloques, los contadores de estabilidad y `medir_dbi()`. Antes un
   `Id` con otra base o un nombre con un punto podían mezclar las columnas de una
-  tabla con la clave y los distintos de otra. En MariaDB, si la versión lista
-  las temporales en el catálogo, se averigua una vez por conexión y las tablas
-  permanentes y las vistas no pagan una consulta de más. Un `DECIMAL ...
+  tabla con la clave y los distintos de otra, también con `RMySQL`. Los
+  contadores de estabilidad de una temporal no se toman de la permanente: si la
+  temporal no tiene los suyos, la estabilidad se declara. En MariaDB, si el
+  catálogo lista las temporales —se prueba con una consulta concreta, una vez por
+  conexión, y ante la duda (versiones viejas, un proxy, `RMySQL`) se pregunta con
+  `SHOW CREATE TABLE`—, las tablas permanentes y las vistas no pagan una consulta
+  de más. Las consultas de catálogo respetan `max_consultas`. Un `DECIMAL ...
   UNSIGNED` conserva su precisión y su escala.
 
 - `perfilar_dbi()` y `medir_dbi()` comparan los faltantes disfrazados y los

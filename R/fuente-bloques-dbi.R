@@ -2064,7 +2064,8 @@
     prototipo = preparacion$prototipo, tipos = preparacion$tipos,
     orden_muestra = preparacion$orden_muestra, orden_sql = preparacion$orden_sql,
     clave = preparacion$catalogo_cardinalidad,
-    presupuesto = preparacion$presupuesto, bloque_filas = bloque_filas
+    presupuesto = preparacion$presupuesto, bloque_filas = bloque_filas,
+    temporal = preparacion$lista_campos$es_temporal
   )
   plan <- .plan_bloques_dbi(
     conexion, preparacion, fuente, bloque_filas, metricas, incluir_valores,

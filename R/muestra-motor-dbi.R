@@ -744,7 +744,12 @@
                                                      tipo_objeto = NA_character_,
                                                      tipos_motor = NULL,
                                                      campos = character(),
-                                                     campos_sql = NULL) {
+                                                     campos_sql = NULL,
+                                                     temporal = NULL) {
+  # Una tabla temporal puede tapar a la permanente que el contador del motor
+  # describe. Si no tiene un contador propio, la estabilidad se resuelve por
+  # las lecturas de la tabla visible; nunca se hereda el de la permanente.
+  if (isTRUE(temporal)) return(NULL)
   motor <- .motor_contador_estabilidad_dbi(conexion)
   tipo_obj <- if (length(tipo_objeto) == 1L && !is.na(tipo_objeto)) {
     .minusculas_ascii(trimws(as.character(tipo_objeto)))
@@ -980,11 +985,15 @@
 }
 
 .alcance_estabilidad_plan_dbi <- function(conexion, preparacion) {
+  if (isTRUE(preparacion$lista_campos$es_temporal)) {
+    return("declara la estabilidad de la tabla temporal sin contador permanente")
+  }
   spec <- .especificacion_contador_estabilidad_dbi(
-    conexion, preparacion$tabla_sql, preparacion$tabla_sql,
+    conexion, preparacion$tabla, preparacion$tabla_sql,
     tipo_objeto = preparacion$tipo_objeto,
     tipos_motor = preparacion$esquema$tipos_motor,
-    campos = preparacion$campos
+    campos = preparacion$campos,
+    temporal = preparacion$lista_campos$es_temporal
   )
   if (is.list(spec) && isTRUE(spec$solo_contador_cierre)) {
     return("lee el contador del motor")

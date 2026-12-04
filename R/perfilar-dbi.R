@@ -450,7 +450,10 @@
     return(NULL)
   }
   if (identical(motor, "mysql")) {
-    return(.permisos_columnas_mysql_dbi(conexion, tabla_sql, presupuesto))
+    return(.permisos_columnas_mysql_dbi(
+      conexion, tabla_sql, presupuesto,
+      tabla = attr(tabla_sql, "lupa_identificacion", exact = TRUE)
+    ))
   }
   literal <- tryCatch(
     as.character(DBI::dbQuoteString(conexion, tabla_sql)),
@@ -632,44 +635,118 @@
 }
 
 # MariaDB 11.2 y posteriores exponen las temporales de la sesion en
-# `information_schema.tables`. La version se obtiene de las senas ya leidas al
-# abrir la corrida y se guarda en ella: no se consulta una capacidad por tabla.
-.temporales_catalogo_mariadb_dbi <- function(conexion) {
-  corrida <- .corrida_dbi(conexion)
-  if (!is.null(corrida) && !is.null(corrida$temporales_catalogo_mariadb)) {
-    return(isTRUE(corrida$temporales_catalogo_mariadb))
-  }
+# `information_schema.tables`. La version no alcanza para decidirlo: hay
+# proxies que la anteponen, controladores que publican la del cliente y
+# versiones viejas que imitan la forma. La sonda crea una temporal y comprueba
+# el tipo que devuelve el catalogo; el resultado queda en la conexion.
+.CAPACIDADES_DBI <- new.env(parent = emptyenv())
+.CAPACIDADES_DBI$temporales_catalogo_mariadb <- list()
+
+.capacidad_temporales_mariadb_version_dbi <- function(conexion) {
   info <- .info_senas_conexion_dbi(conexion)
   valores <- character()
   if (is.list(info) && length(info)) {
     nombres <- .minusculas_ascii(gsub("[^A-Za-z0-9]", "", names(info)))
     interes <- grepl("version", nombres, fixed = TRUE, useBytes = TRUE)
-    valores <- unlist(info[interes], use.names = FALSE)
+    valores <- as.character(unlist(info[interes], use.names = FALSE))
   }
-  valores <- as.character(valores)
   valores <- valores[!is.na(valores) & nzchar(valores)]
-  if (!length(valores)) {
-    valores <- .senas_conexion_dbi(conexion)
-  }
-  senas <- .senas_conexion_dbi(conexion)
-  if (grepl("mariadb", tolower(senas), fixed = TRUE, useBytes = TRUE)) {
-    propios_mariadb <- valores[
-      grepl("mariadb", tolower(valores), fixed = TRUE, useBytes = TRUE)
-    ]
-    if (length(propios_mariadb)) valores <- propios_mariadb
-  }
-  version <- if (length(valores)) {
-    coincidencias <- regmatches(
-      valores,
-      regexpr("[0-9]+\\.[0-9]+", valores, perl = TRUE)
+  valores <- valores[grepl("mariadb", .minusculas_ascii(valores),
+                           fixed = TRUE, useBytes = TRUE)]
+  if (!length(valores)) return(FALSE)
+  versiones <- lapply(valores, function(valor) {
+    encontrados <- regmatches(
+      valor, gregexpr("[0-9]+\\.[0-9]+(?:\\.[0-9]+)?", valor, perl = TRUE)
+    )[[1L]]
+    encontrados <- encontrados[nzchar(encontrados)]
+    if (length(encontrados) == 1L) encontrados else character()
+  })
+  versiones <- unlist(versiones, use.names = FALSE)
+  if (!length(versiones)) return(FALSE)
+  partes <- suppressWarnings(as.numeric(strsplit(tail(versiones, 1L), ".", fixed = TRUE)[[1L]]))
+  length(partes) >= 2L && !anyNA(partes) &&
+    (partes[[1L]] > 11 || (partes[[1L]] == 11 && partes[[2L]] >= 2))
+}
+
+.sondar_temporales_catalogo_mariadb_dbi <- function(conexion) {
+  nombre <- paste0(
+    "lupa_capacidad_temporal_", as.integer(Sys.getpid()), "_",
+    format(Sys.time(), "%Y%m%d%H%M%S"), "_",
+    as.integer(stats::runif(1L, 0, 1000000))
+  )
+  cita <- tryCatch(
+    as.character(DBI::dbQuoteIdentifier(conexion, nombre)),
+    error = function(e) NA_character_
+  )
+  literal <- tryCatch(
+    as.character(DBI::dbQuoteString(conexion, nombre)),
+    error = function(e) NA_character_
+  )
+  if (is.na(cita) || is.na(literal)) return(FALSE)
+  creada <- FALSE
+  on.exit(
+    if (creada) try(.orden_transaccion_dbi(
+      conexion, paste0("DROP TEMPORARY TABLE IF EXISTS ", cita)
+    ), silent = TRUE),
+    add = TRUE
+  )
+  tryCatch({
+    .orden_transaccion_dbi(
+      conexion, paste0("CREATE TEMPORARY TABLE ", cita, " (lupa_capacidad INT)")
     )
-    coincidencias[nzchar(coincidencias)]
-  } else character()
-  numeros <- if (length(version)) {
-    suppressWarnings(as.numeric(strsplit(version[[1L]], ".", fixed = TRUE)[[1L]]))
-  } else numeric()
-  disponible <- length(numeros) == 2L && !anyNA(numeros) &&
-    (numeros[[1L]] > 11 || (numeros[[1L]] == 11 && numeros[[2L]] >= 2))
+    creada <- TRUE
+    respuesta <- .orden_transaccion_dbi(
+      conexion,
+      paste0(
+        "SELECT table_type FROM information_schema.tables WHERE ",
+        "table_schema = DATABASE() AND table_name = ", literal
+      ),
+      traer = TRUE
+    )
+    is.data.frame(respuesta) && nrow(respuesta) &&
+      any(.minusculas_ascii(as.character(respuesta[[1L]])) == "temporary")
+  }, error = function(e) {
+    if (inherits(e, c("lupa_error_transaccion_dbi", "lupa_error_conexion_dbi")) ||
+        .es_interrupcion_dbi(e)) .detener(e)
+    FALSE
+  })
+}
+
+.temporales_catalogo_mariadb_dbi <- function(conexion, mariadb = NULL) {
+  corrida <- .corrida_dbi(conexion)
+  if (!is.null(corrida) && !is.null(corrida$temporales_catalogo_mariadb)) {
+    return(isTRUE(corrida$temporales_catalogo_mariadb))
+  }
+  if (!.es_conexion_dbi(conexion)) {
+    # Los dobles no representan una conexion persistente: no se puede
+    # distinguir con seguridad si dos valores estructuralmente iguales son la
+    # misma sesion. La capacidad concreta se cachea abajo para DBI reales.
+    return(.capacidad_temporales_mariadb_version_dbi(conexion))
+  }
+  clase <- paste(class(conexion), collapse = " ")
+  if (grepl("SQLite|duckdb", clase, perl = TRUE, useBytes = TRUE)) {
+    # Un doble SQLite puede llevar señas simuladas de MariaDB en las pruebas,
+    # pero no puede responder la sonda del catalogo de ese motor.
+    return(.capacidad_temporales_mariadb_version_dbi(conexion))
+  }
+  entradas <- .CAPACIDADES_DBI$temporales_catalogo_mariadb
+  for (entrada in entradas) {
+    if (.misma_conexion_dbi(entrada$conexion, conexion)) {
+      disponible <- isTRUE(entrada$valor)
+      if (!is.null(corrida)) corrida$temporales_catalogo_mariadb <- disponible
+      return(disponible)
+    }
+  }
+  disponible <- .sondar_temporales_catalogo_mariadb_dbi(conexion)
+  .CAPACIDADES_DBI$temporales_catalogo_mariadb <- c(
+    entradas, list(list(
+      conexion = conexion, valor = disponible,
+      mariadb = if (is.null(mariadb)) {
+        grepl("mariadb", .senas_conexion_dbi(conexion),
+              fixed = TRUE, useBytes = TRUE)
+      } else isTRUE(mariadb)
+    ))
+  )
   if (!is.null(corrida)) corrida$temporales_catalogo_mariadb <- disponible
   disponible
 }
@@ -677,9 +754,27 @@
 # MySQL y MariaDB entregan en `dbColumnInfo()` la clase de R para varias
 # columnas distintas. El catalogo information_schema conserva el tipo que
 # declaro el motor y por eso gobierna la proyeccion de binarios.
-.permisos_columnas_mysql_dbi <- function(conexion, tabla_sql, presupuesto) {
-  partes <- tryCatch(.partir_identificador(as.character(tabla_sql))$partes,
-                     error = function(e) character())
+.permisos_columnas_mysql_dbi <- function(conexion, tabla_sql, presupuesto,
+                                         tabla = NULL) {
+  partes <- if (!is.null(tabla)) {
+    piezas <- tryCatch(.piezas_tabla_cardinalidad_dbi(tabla),
+                       error = function(e) NULL)
+    if (is.null(piezas) || is.na(piezas$tabla) || !nzchar(piezas$tabla)) {
+      character()
+    } else {
+      c(
+        if (!is.na(piezas$catalogo) && nzchar(piezas$catalogo)) {
+          piezas$catalogo
+        } else if (!is.na(piezas$esquema) && nzchar(piezas$esquema)) {
+          piezas$esquema
+        } else character(),
+        piezas$tabla
+      )
+    }
+  } else {
+    tryCatch(.partir_identificador(as.character(tabla_sql))$partes,
+             error = function(e) character())
+  }
   if (!length(partes) || length(partes) > 2L) return(NULL)
   partes <- vapply(partes, .quitar_comillas_identificador, character(1L),
                    USE.NAMES = FALSE)
@@ -699,6 +794,7 @@
   if (is.na(tabla_literal) || is.na(esquema)) return(NULL)
   es_mariadb <- grepl("mariadb", .senas_conexion_dbi(conexion),
                       fixed = TRUE, useBytes = TRUE)
+  catalogo_temporales_mariadb <- FALSE
   temporal <- paste0(
     "CASE WHEN LOCATE('mariadb', LOWER(VERSION())) > 0 THEN ",
     "CASE WHEN EXISTS (SELECT 1 FROM information_schema.tables lupa_tt ",
@@ -722,26 +818,42 @@
     " AND TABLE_NAME = ", tabla_literal, " ORDER BY ORDINAL_POSITION"
   )
   traer <- tryCatch({
-    .contar_dbi(presupuesto)
-    .marcar_utf8_tabla(.traer_consulta_dbi(conexion, sql))
+    if (!.reservar_dbi(presupuesto, etapa = "catalogo_columnas")) {
+      NULL
+    } else {
+      .marcar_utf8_tabla(.traer_consulta_dbi(conexion, sql))
+    }
   }, error = function(e) {
     .repropagar_transaccion_dbi(e)
     NULL
   })
   if (is.data.frame(traer)) names(traer) <- .minusculas_ascii(names(traer))
   if (is.data.frame(traer) && "lupa_temporal" %in% names(traer)) {
+    marca_mariadb <- any(!is.na(as.character(traer$lupa_temporal)))
+    es_mariadb <- isTRUE(es_mariadb) || marca_mariadb
+    if (isTRUE(es_mariadb)) {
+      catalogo_temporales_mariadb <- .temporales_catalogo_mariadb_dbi(
+        conexion, mariadb = TRUE
+      )
+    }
     # En MariaDB viejo la vista puede contestar `no` aun cuando una temporal
     # tapa a la permanente. En MariaDB nuevo la marca es concluyente; MySQL no
     # trae esta columna y siempre resuelve por `SHOW CREATE TABLE`.
-    attr(traer, "lupa_temporal_no_concluyente") <- isTRUE(es_mariadb) &&
-      !isTRUE(.temporales_catalogo_mariadb_dbi(conexion))
+    attr(traer, "lupa_temporal_no_concluyente") <- isTRUE(marca_mariadb) &&
+      !isTRUE(catalogo_temporales_mariadb)
   }
-  if (is.data.frame(traer) && nrow(traer) &&
-      (es_temporal <- .detectar_temporal_mysql_dbi(
-        conexion, tabla_sql, function(sql) {
-        .contar_dbi(presupuesto)
-        .marcar_utf8_tabla(.traer_consulta_dbi(conexion, sql))
-      }, catalogo = traer))) {
+  consultar_temporal <- function(sql) {
+    if (!.reservar_dbi(presupuesto, etapa = "deteccion_temporal")) {
+      return(NULL)
+    }
+    .marcar_utf8_tabla(.traer_consulta_dbi(conexion, sql))
+  }
+  if (is.data.frame(traer) && nrow(traer)) {
+    es_temporal <- .detectar_temporal_mysql_dbi(
+      conexion, tabla_sql, consultar_temporal, catalogo = traer
+    )
+  }
+  if (is.data.frame(traer) && isTRUE(es_temporal)) {
     traer <- traer[0L, , drop = FALSE]
   }
   # Una tabla `TEMPORARY` no esta en `information_schema` (MySQL 8 y MariaDB),
@@ -750,14 +862,21 @@
   if (is.data.frame(traer) && !nrow(traer)) {
     sql <- paste0("SHOW COLUMNS FROM ", as.character(tabla_sql))
     mostradas <- tryCatch({
-      .contar_dbi(presupuesto)
-      .marcar_utf8_tabla(.traer_consulta_dbi(conexion, sql))
+      if (!.reservar_dbi(presupuesto, etapa = "columnas_temporal")) {
+        NULL
+      } else {
+        .marcar_utf8_tabla(.traer_consulta_dbi(conexion, sql))
+      }
     }, error = function(e) {
       .repropagar_transaccion_dbi(e)
       NULL
     })
     if (is.data.frame(mostradas) && nrow(mostradas) &&
         all(c("Field", "Type") %in% names(mostradas))) {
+      # `information_schema.columns` no lista una temporal, pero `SHOW
+      # COLUMNS` sí la ve. Esa respuesta ya prueba la identidad visible y
+      # evita una segunda consulta de catálogo o un `SHOW CREATE` repetido.
+      if (is.na(es_temporal)) es_temporal <- TRUE
       tipo <- .minusculas_ascii(trimws(as.character(mostradas$Type)))
       base <- sub("[ (].*$", "", tipo)
       traer <- data.frame(
@@ -885,7 +1004,16 @@
 
 .columnas_tabla_dbi <- function(conexion, tabla, tabla_sql = NULL,
                                 presupuesto = NULL, catalogo = TRUE) {
-  .contar_dbi(presupuesto)
+  if (identical(.motor_permisos_columnas_dbi(conexion), "mysql")) {
+    if (!.reservar_dbi(presupuesto, etapa = "porton_campos")) {
+      .detener_dbi(
+        "lupa_presupuesto_medicion_dbi",
+        .motivo_presupuesto_dbi(presupuesto)
+      )
+    }
+  } else {
+    .contar_dbi(presupuesto)
+  }
   listados <- tryCatch(.listar_campos_dbi(conexion, tabla), error = function(e) e)
   if (inherits(listados, "lupa_error_transaccion_dbi")) .detener(listados)
   error <- if (inherits(listados, "condition")) listados else NULL
@@ -897,6 +1025,11 @@
       error = function(e) NA_character_
     )
   }
+  # El SQL citado es una vista para el motor, no la identidad: con RMySQL una
+  # tabla temporal cuyo nombre literal lleva un punto vuelve a parecer una
+  # tabla calificada. La identidad original viaja como atributo para que la
+  # consulta del catalogo no tenga que volver a partir el SQL.
+  attr(tabla_sql, "lupa_identificacion") <- tabla
   # El nombre de la base solo viaja cuando la tabla es de otra: para las demas
   # la llamada es la de siempre.
   otra_base <- if (isTRUE(catalogo)) .otra_base_sqlserver_dbi(conexion, tabla) else
@@ -5577,6 +5710,17 @@
     )
   }
   TRUE
+}
+
+# Algunas APIs de metadatos de MySQL/MariaDB no pasan por `.consultar_dbi()`:
+# `dbExistsTable()` y `dbListFields()` se envían directamente después de
+# contar la consulta. Reservar el saldo antes de esas llamadas evita que una
+# corrida con `max_consultas` agotado siga viajando al motor. Las otras vías
+# conservan `.contar_dbi()`, porque sus lecturas directas ya fueron hechas al
+# momento en que se conoce el número de bloques.
+.reservar_dbi <- function(presupuesto, etapa = "portones") {
+  if (is.null(presupuesto)) return(TRUE)
+  .gastar_dbi(presupuesto, etapa = etapa)
 }
 
 # Las llamadas de metadatos -`dbExistsTable()`, `dbListFields()`- tambien
@@ -13975,6 +14119,22 @@
     return(DBI::Id(schema = partes[[1L]], table = partes[[2L]]))
   }
   tabla
+}
+
+.probar_tabla_literal_mysql_dbi <- function(conexion, tabla, presupuesto) {
+  if (!is.character(tabla) || length(tabla) != 1L || is.na(tabla) ||
+      !grepl(".", tabla, fixed = TRUE, useBytes = TRUE) ||
+      grepl("[`\"]", tabla, perl = TRUE, useBytes = TRUE) ||
+      !identical(.motor_permisos_columnas_dbi(conexion), "mysql")) {
+    return(NULL)
+  }
+  literal <- DBI::Id(table = tabla)
+  sql <- .citar_identificador_dbi(conexion, literal)
+  respuesta <- .consultar_dbi(
+    conexion, paste0("SELECT 1 FROM ", sql, " WHERE 1 = 0"),
+    presupuesto, etapa = "porton_tabla_literal"
+  )
+  if (isTRUE(respuesta$ok)) list(tabla = literal, existe = TRUE) else NULL
 }
 
 .resolver_fuentes_cardinalidad_dbi <- function(conexion, tabla, columnas,
@@ -28912,7 +29072,16 @@ print.plan_perfilado_dbi <- function(x, ...) {
     )
   }
   presupuesto <- .presupuesto_dbi(max_consultas, instrumentar = instrumentar)
-  .contar_dbi(presupuesto)
+  if (identical(.motor_permisos_columnas_dbi(conexion), "mysql")) {
+    if (!.reservar_dbi(presupuesto, etapa = "porton_tabla")) {
+      .detener_dbi(
+        "lupa_presupuesto_medicion_dbi",
+        .motivo_presupuesto_dbi(presupuesto)
+      )
+    }
+  } else {
+    .contar_dbi(presupuesto)
+  }
   # En DuckDB la corrida ya mando las dos sentencias de su guarda de
   # transaccion: el plan las anuncia y `max_consultas` las cuenta, con su clase.
   guarda_duckdb <- .guarda_duckdb_contada_dbi(conexion, .ACCIONES_PERFIL_DBI)
@@ -28951,6 +29120,13 @@ print.plan_perfilado_dbi <- function(x, ...) {
     .detener_dbi("lupa_error_tabla_dbi", paste0(
       "No se pudo comprobar `tabla`: ", .mensaje_motor(existe)
     ))
+  }
+  if (!isTRUE(existe)) {
+    literal <- .probar_tabla_literal_mysql_dbi(conexion, tabla, presupuesto)
+    if (is.list(literal)) {
+      tabla <- literal$tabla
+      existe <- literal$existe
+    }
   }
   tabla <- .normalizar_identificacion_tabla_dbi(tabla, existe)
   tabla_sql <- .citar_identificador_dbi(
@@ -29637,7 +29813,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
     tamano_lote = tamanos_lote$planos,
     tamano_lote_planos = tamanos_lote$planos,
     tamano_lote_distintos = tamanos_lote$distintos,
-    tabla_sql = tabla_sql, tabla_nombre_sql = tabla_nombre_sql,
+    tabla = tabla, tabla_sql = tabla_sql, tabla_nombre_sql = tabla_nombre_sql,
     enmascaradas = enmascaradas, mascaras = mascaras,
     campos = campos, campos_sql = lectura$campos_sql,
     campos_sql_proyeccion = lectura$proyeccion_sql,
@@ -32101,7 +32277,8 @@ perfilar_dbi <- function(conexion, tabla,
       tipo_objeto = preparacion$tipo_objeto,
       tipos_motor = preparacion$esquema$tipos_motor,
       campos = preparacion$campos,
-      campos_sql = stats::setNames(preparacion$campos_sql, preparacion$campos)
+      campos_sql = stats::setNames(preparacion$campos_sql, preparacion$campos),
+      temporal = preparacion$lista_campos$es_temporal
     )
   } else NULL
   consultas_antes_resumen <- presupuesto$usadas

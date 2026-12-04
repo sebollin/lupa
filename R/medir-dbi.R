@@ -396,7 +396,16 @@
     if (is.character(ref) && length(ref) == 1L && !is.na(ref) &&
         grepl(".", ref, fixed = TRUE, useBytes = TRUE)) {
       existe <- tryCatch(.existe_tabla_dbi(con, ref), error = function(e) FALSE)
-      mapa[[e]] <- .normalizar_identificacion_tabla_dbi(ref, existe)
+      # RMySQL no siempre hace visible una temporal cuyo nombre literal lleva
+      # un punto a `dbExistsTable()`: si se parte ahi, la medicion puede caer
+      # en la tabla calificada de otra base. Probar la cita literal conserva
+      # la misma identidad que usa `perfilar_dbi()`.
+      literal <- tryCatch(
+        .probar_tabla_literal_mysql_dbi(con, ref, NULL),
+        error = function(err) NULL
+      )
+      mapa[[e]] <- if (is.list(literal)) literal$tabla else
+        .normalizar_identificacion_tabla_dbi(ref, existe)
     }
   }
   list(conexion = con, entidades = entidades, fisicas = mapa)
@@ -799,6 +808,7 @@
   # `medir_dbi()` lo declara, una vez por tabla.
   mascara_sin_comprobar <- FALSE
   crear <- NA_character_
+  es_temporal <- NA
   # En los servidores, los controladores citan `DBI::Id(catalog = "b", table =
   # "t")` como dos partes, `b.t`, y el motor lee `t` del esquema `b` (en MySQL y
   # MariaDB, de la base `b`): el catalogo de esa tabla es el de ese esquema. Con
@@ -1059,6 +1069,9 @@
     filtro_esq <- paste0("c.table_schema = ", base_sql)
     es_mariadb <- isTRUE(sesion$es_mariadb)
     con_pad_attr <- !es_mariadb
+    catalogo_temporales_mariadb <- if (isTRUE(es_mariadb)) {
+      .temporales_catalogo_mariadb_dbi(conexion)
+    } else FALSE
     # Una TEMPORARY tapa a la permanente del mismo nombre en la sesion, y
     # `information_schema.columns` describe a la permanente. MariaDB lista las
     # temporales de la sesion en `information_schema.tables`: si el nombre es de
@@ -1136,6 +1149,21 @@
       if (isTRUE(es_temporal)) {
         info <- info[0L, , drop = FALSE]
       }
+    }
+    # En MariaDB cuya capacidad concreta ya probó que el catálogo lista las
+    # temporales, una respuesta vacía de `information_schema.columns` después
+    # de que `SELECT * ... WHERE 1 = 0` confirmó la tabla sólo puede ser la
+    # temporal visible: no hace falta repetir `SHOW CREATE TABLE`. Si la
+    # capacidad no está probada, se conserva la sonda anunciada como respaldo.
+    if (is.data.frame(info) && !nrow(info) && isTRUE(es_mariadb) &&
+        isTRUE(catalogo_temporales_mariadb) && length(campos)) {
+      es_temporal <- TRUE
+    }
+    if (is.na(es_temporal) && is.data.frame(info) && !nrow(info)) {
+      es_temporal <- .detectar_temporal_mysql_dbi(
+        conexion, q, consultar, catalogo = info
+      )
+      n_consultas <- n_consultas + 1L
     }
     if (is.data.frame(info) && nrow(info)) {
       tiene_pad <- "pad_attribute" %in% names(info)
@@ -1326,9 +1354,13 @@
     sesion = sesion,
     n_campos = length(campos),
     prototipo = .normalizar_columnas_texto(proto),
-    n_consultas_esquema = n_consultas,
+    # `consultas` es la bitácora de cada envío, incluida la sonda de temporal
+    # que sólo se arma cuando el catálogo no permite decidir. Usarla como piso
+    # evita que el estimador quede corto frente a una vía de respaldo.
+    n_consultas_esquema = max(n_consultas, length(consultas)),
     consultas_esquema = consultas,
-    identidad = identidad
+    identidad = identidad,
+    es_temporal = es_temporal
   )
 }
 
@@ -4103,7 +4135,8 @@
     spec <- tryCatch(
       .especificacion_contador_estabilidad_dbi(
         conexion, esq$referencia %||% esq$sql, esq$sql,
-        tipos_motor = esq$tipos, campos = esq$campos
+        tipos_motor = esq$tipos, campos = esq$campos,
+        temporal = esq$es_temporal
       ),
       error = function(err) NULL
     )
@@ -5352,6 +5385,15 @@ medir_dbi <- function(modelo, conexion, tablas = NULL,
 
   inicio <- proc.time()[["elapsed"]]
   motor <- .motor_medicion_dbi(con, dialecto)
+  # La sonda concreta del catalogo de temporales no pertenece a las consultas
+  # de la medicion: se ejecuta una vez, antes de abrir su contador. El plan que
+  # arma la medicion encuentra la respuesta en la conexion y no agrega viajes
+  # escondidos a `ejecucion_dbi`, mientras que una llamada independiente a
+  # `plan_medicion_dbi()` sigue probando y cacheando la capacidad por su cuenta.
+  if (identical(motor, "mariadb") ||
+      grepl("mariadb", .senas_conexion_dbi(con), fixed = TRUE, useBytes = TRUE)) {
+    .temporales_catalogo_mariadb_dbi(con, mariadb = TRUE)
+  }
   contador <- new.env(parent = emptyenv())
   # En DuckDB la corrida ya mando las dos sentencias de su guarda de
   # transaccion, y el plan las anuncia.
@@ -5424,7 +5466,8 @@ medir_dbi <- function(modelo, conexion, tablas = NULL,
     tryCatch(
       .especificacion_contador_estabilidad_dbi(
         con, esq$referencia %||% esq$sql, esq$sql,
-        tipos_motor = esq$tipos, campos = esq$campos
+        tipos_motor = esq$tipos, campos = esq$campos,
+        temporal = esq$es_temporal
       ),
       error = function(err) NULL
     )
