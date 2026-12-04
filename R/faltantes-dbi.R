@@ -740,6 +740,41 @@
       motivo = NA_character_, normalizador = NULL
     )
   }
+  for (campo in names(salida)) {
+    policy <- salida[[campo]]
+    if (!is.list(policy)) next
+    posicion <- nombres[[campo]]
+    prototipo_campo <- .atributo_columna_dbi(prototipo, campo, posicion)
+    tipo_motor <- .atributo_columna_dbi(tipos_motor, campo, posicion)
+    tipo_declarado <- .atributo_columna_dbi(
+      tipos_declarados, campo, posicion
+    )
+    tipo <- if (length(tipo_declarado) == 1L && !is.na(tipo_declarado)) {
+      tipo_declarado
+    } else if (length(tipo_motor) == 1L && !is.na(tipo_motor)) {
+      tipo_motor
+    } else {
+      NA_character_
+    }
+    regla <- .regla_ausencia(
+      columna = campo,
+      clase = .clase_comparacion_ausencia(
+        prototipo = prototipo_campo, tipo_motor = tipo, senas = senas
+      ),
+      cadenas_ausencia = .cadenas_de_columna(
+        declaracion_cadenas, campo
+      ),
+      sentinelas_numericos = .sentinelas_de_columna(
+        declaracion_sentinelas, campo
+      ),
+      columnas_opcionales = columnas_opcionales,
+      aplicabilidad = if (is.list(aplicabilidad)) {
+        aplicabilidad[[campo]]
+      } else NULL
+    )
+    policy$regla <- regla
+    salida[[campo]] <- policy
+  }
   salida
 }
 
@@ -893,7 +928,7 @@
   )
 }
 
-.expresiones_faltantes_dbi <- function(
+.compilar_primitivas_ausencia_sql <- function(
     conexion, policy, columna, aliases, tabla_fuente,
     solo_guardas = FALSE, columna_original = columna,
     columna_normalizada = NULL, columna_numerica = NULL,
@@ -1287,6 +1322,66 @@
     )
   }
   expresiones
+}
+
+# La regla es la unica entrada publica del compilador. La politica conserva
+# los detalles de dialecto y de tipo que ya resolvio el esquema; el compilador
+# usa la tabla de efectos para decidir si esta parte de la regla participa en
+# el campo solicitado y delega la escritura de las primitivas a una sola
+# funcion.
+.compilar_regla_ausencia_sql <- function(
+    regla, columna_sql, conexion, esquema = NULL, policy = NULL,
+    aliases = NULL, tabla_fuente = NULL, solo_guardas = FALSE,
+    columna_original = columna_sql, columna_normalizada = NULL,
+    columna_numerica = NULL, comparar_double_original = FALSE,
+    peso = NULL, solo_condicion = FALSE) {
+  if (!is.list(policy)) return(character())
+  if (!is.list(regla)) {
+    return(.compilar_primitivas_ausencia_sql(
+      conexion, policy, columna_sql, aliases, tabla_fuente,
+      solo_guardas = solo_guardas, columna_original = columna_original,
+      columna_normalizada = columna_normalizada,
+      columna_numerica = columna_numerica,
+      comparar_double_original = comparar_double_original, peso = peso,
+      solo_condicion = solo_condicion
+    ))
+  }
+  campo <- "n_faltantes_disfrazados"
+  if (!.regla_cuenta_disfrazados_ausencia(regla) &&
+      !isTRUE(solo_condicion)) {
+    return(character())
+  }
+  if (!.efecto_ausencia(
+    regla, "centinela_declarado", campo, predeterminado = TRUE
+  ) && !length(policy$numericos) && !length(policy$textuales)) {
+    return(character())
+  }
+  .compilar_primitivas_ausencia_sql(
+    conexion, policy, columna_sql, aliases, tabla_fuente,
+    solo_guardas = solo_guardas, columna_original = columna_original,
+    columna_normalizada = columna_normalizada,
+    columna_numerica = columna_numerica,
+    comparar_double_original = comparar_double_original, peso = peso,
+    solo_condicion = solo_condicion
+  )
+}
+
+.expresiones_faltantes_dbi <- function(
+    conexion, policy, columna, aliases, tabla_fuente,
+    solo_guardas = FALSE, columna_original = columna,
+    columna_normalizada = NULL, columna_numerica = NULL,
+    comparar_double_original = FALSE, peso = NULL,
+    solo_condicion = FALSE) {
+  regla <- if (is.list(policy)) policy$regla else NULL
+  .compilar_regla_ausencia_sql(
+    regla, columna, conexion, policy = policy, aliases = aliases,
+    tabla_fuente = tabla_fuente, solo_guardas = solo_guardas,
+    columna_original = columna_original,
+    columna_normalizada = columna_normalizada,
+    columna_numerica = columna_numerica,
+    comparar_double_original = comparar_double_original, peso = peso,
+    solo_condicion = solo_condicion
+  )
 }
 
 .completar_guardas_faltantes_dbi <- function(
@@ -1798,6 +1893,7 @@
   salida <- list(
     activa = FALSE, declara_sentinelas = FALSE,
     columnas_medibles = list(), agregados_extra = list(),
+    reglas = list(),
     opcionales = character(), aplicadas = character(),
     con_universo = FALSE, sin_aplicar = sin_aplicar
   )
@@ -1888,6 +1984,7 @@
       # Sin condicion, ningun centinela declarado puede coincidir con el tipo
       # de la columna: no hay nada que excluir, igual que en memoria.
       if (is.null(condicion)) next
+      salida$reglas[[campo]] <- policy$regla %||% NULL
       salida$columnas_medibles[[campo]] <- condicion
       salida$agregados_extra[[campo]] <- c(
         salida$agregados_extra[[campo]],
@@ -2000,7 +2097,23 @@
           } else validos
         }
         if (is.na(utilizables)) return(NA_real_)
-        validos + n_nan - utilizables
+        regla <- ausencia$reglas[[campo]]
+        nan_excluido <- .efecto_ausencia(
+          regla, "nan", "n_valores_excluidos_resumen",
+          predeterminado = TRUE
+        )
+        infinito_excluido <- .efecto_ausencia(
+          regla, "infinito", "n_valores_excluidos_resumen",
+          predeterminado = TRUE
+        )
+        declarado_excluido <- .efecto_ausencia(
+          regla, "centinela_declarado", "n_valores_excluidos_resumen",
+          predeterminado = TRUE
+        )
+        if (!nan_excluido && !infinito_excluido && !declarado_excluido) {
+          return(0)
+        }
+        validos + (if (nan_excluido) n_nan else 0) - utilizables
       }, numeric(1L)
     )
   }
