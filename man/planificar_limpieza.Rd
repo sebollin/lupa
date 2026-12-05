@@ -333,7 +333,10 @@ puede ser el dato. Otra lectura cuenta salvo que traiga un no carácter, un
 control o un punto sin asignar: un signo de la escritura común (puntuación,
 dígitos, marcas compartidas) cuenta siempre, y una letra, o un signo que
 Unicode ata a ciertos sistemas, si el resto de la celda tiene letras de ese
-sistema o si la lectura propia tampoco las tiene. Tampoco sale \code{reparado} la
+sistema o si la lectura propia tampoco las tiene. El sistema y las
+extensiones de escritura salen de la base de datos de
+Unicode 16.0.0 (licencia de Unicode v3, ver \code{inst/COPYRIGHTS}). Tampoco sale
+\code{reparado} la
 reparación que arma un punto sin asignar que la celda no traía. Si no,
 sale \code{reparado_parcialmente}: no se aplica sola y la reparación entera queda
 como propuesta. Se aplica con \code{aplicar_parciales = TRUE}, después de mirarla

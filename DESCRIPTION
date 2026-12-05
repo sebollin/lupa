@@ -37,7 +37,9 @@ License: GPL-3
 Copyright: Parts of the encoding-repair engine are translated from ftfy
     6.3.1, copyright 2023 Robyn Speer (Apache-2.0); the missing-value
     sentinels come from naniar 1.1.0, copyright 2016-2018 Nicholas Tierney
-    (MIT). All other code is copyright 2026 Sebastián Lucas. See file
+    (MIT); the script and normalization tables derive from the Unicode
+    Character Database, copyright 1991-2024 Unicode, Inc. (Unicode License
+    v3). All other code is copyright 2026 Sebastián Lucas. See file
     inst/COPYRIGHTS.
 URL: https://github.com/sebollin/lupa, https://sebollin.github.io/lupa/
 BugReports: https://github.com/sebollin/lupa/issues

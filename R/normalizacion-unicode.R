@@ -2,6 +2,8 @@
 #
 # Descomposicion canonica (NFD) del latin precompuesto y clase combinante canonica
 # de las marcas U+0300 a U+0332, segun Unicode 14.0. Puntos de codigo en decimal.
+# Datos de UnicodeData.txt via ICU; Copyright (c) 1991-2024 Unicode, Inc., bajo la
+# licencia Unicode v3 (ver inst/COPYRIGHTS).
 .normalizacion_decomposiciones <-
   list(
     "192" = c(65, 768),

@@ -3,6 +3,8 @@
 # Sistema de escritura (Script) y extensiones de escritura (Script_Extensions) segun
 # la base de datos de Unicode 16.0.0: rangos de puntos de codigo en decimal, ordenados,
 # y codigos cortos de ISO 15924. Un punto fuera de los rangos no tiene sistema.
+# Datos derivados de Scripts.txt, ScriptExtensions.txt y PropertyValueAliases.txt;
+# Copyright (c) 1991-2024 Unicode, Inc., bajo la licencia Unicode v3 (ver inst/COPYRIGHTS).
 .unicode_escrituras <- c(
   "Zyyy", "Zinh", "Latn", "Bopo", "Grek", "Copt", "Cyrl", "Armn",
   "Hebr", "Arab", "Syrc", "Thaa", "Nkoo", "Samr", "Mand", "Deva",

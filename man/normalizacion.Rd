@@ -38,8 +38,9 @@ de sus marcas son siempre activos para que NFC y NFD sean equivalentes en el
 subconjunto latino cubierto por lupa: las letras latinas precompuestas, las
 marcas combinantes de U+0300 a U+0332 ordenadas por su clase combinante
 canónica, y los signos Kelvin y Ångström, que Unicode declara iguales a la
-\code{K} y a la \code{Å}. Las tablas se generan desde Unicode
-(\code{data-raw/normalizacion_unicode.R}). Los pasos optativos de ligaduras y ancho
+\code{K} y a la \code{Å}. Las tablas se generan desde los datos de Unicode 14.0
+(\code{data-raw/normalizacion_unicode.R}; licencia de Unicode v3, ver
+\code{inst/COPYRIGHTS}). Los pasos optativos de ligaduras y ancho
 completo tambien se aplican por punto de codigo, despues de declarar como
 UTF-8 los bytes validos, por lo que no dependen de \code{LC_CTYPE}. Bajar a
 minusculas tampoco depende del locale: usa un mapa explicito para el latin

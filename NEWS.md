@@ -1132,7 +1132,9 @@
   palabras latinas no cuentan como una letra china o como los cuatro puntos
   mongoles rotos, y el mojibake común de una sola tabla se sigue reparando como
   antes. El sistema y las extensiones de escritura de cada carácter salen de la
-  base de datos de Unicode 16.0.0, no de la versión de PCRE de la plataforma.
+  base de datos de Unicode 16.0.0, no de la versión de PCRE de la plataforma;
+  `inst/COPYRIGHTS` lleva el aviso de su licencia, también para las tablas de
+  `normalizacion()`, que salen de los datos de Unicode 14.0.
 
 - La reparación de texto ya no publica como `reparado` una celda en la que
   cambió texto que el detector no acusa. Una celda con mojibake (`cafÃ©`) puede

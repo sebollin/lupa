@@ -6,8 +6,9 @@
 #' subconjunto latino cubierto por lupa: las letras latinas precompuestas, las
 #' marcas combinantes de U+0300 a U+0332 ordenadas por su clase combinante
 #' canónica, y los signos Kelvin y Ångström, que Unicode declara iguales a la
-#' `K` y a la `Å`. Las tablas se generan desde Unicode
-#' (`data-raw/normalizacion_unicode.R`). Los pasos optativos de ligaduras y ancho
+#' `K` y a la `Å`. Las tablas se generan desde los datos de Unicode 14.0
+#' (`data-raw/normalizacion_unicode.R`; licencia de Unicode v3, ver
+#' `inst/COPYRIGHTS`). Los pasos optativos de ligaduras y ancho
 #' completo tambien se aplican por punto de codigo, despues de declarar como
 #' UTF-8 los bytes validos, por lo que no dependen de `LC_CTYPE`. Bajar a
 #' minusculas tampoco depende del locale: usa un mapa explicito para el latin
