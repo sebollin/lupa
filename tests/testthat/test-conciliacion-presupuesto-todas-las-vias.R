@@ -58,7 +58,7 @@ testthat::test_that(
         testthat::expect_true(isTRUE(consultas$agotado), info = via)
         testthat::expect_identical(conciliacion$estado, "desfasado", info = via)
         testthat::expect_identical(
-          conciliacion$plan_corrida$estado, "conciliado", info = via
+          conciliacion$plan_corrida$estado, "desfasado", info = via
         )
         testthat::expect_equal(
           conciliacion$diferencia,
@@ -102,7 +102,7 @@ testthat::test_that(
             info = paste(motor, "max_consultas", maximo)
           )
           testthat::expect_identical(
-            conciliacion$plan_corrida$estado, "conciliado",
+            conciliacion$plan_corrida$estado, "desfasado",
             info = paste(motor, "max_consultas", maximo)
           )
         }

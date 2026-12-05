@@ -15,10 +15,12 @@ skip_if_not_installed("DBI")
   con
 }
 
-# Las dos formas candidatas del desvio se prueban siempre; cual conoce el motor
-# depende de su version (el SQLite de RSQLite trae `STDEV` y no `STDDEV_SAMP`;
-# DuckDB, al reves). El oraculo es el motor mismo: la forma que rechaza al
-# ejecutarla es la que tiene que quedar como candidata rechazada.
+# En SQLite se prueban las dos formas candidatas del desvio; cual conoce el
+# motor depende de su version (el SQLite de RSQLite trae `STDEV` y no
+# `STDDEV_SAMP`). Fuera de SQL Server y SQLite `STDEV` solo puede ser una rutina
+# del usuario y no se prueba: DuckDB tiene una sola candidata, `STDDEV_SAMP`, y
+# la conoce. El oraculo es el motor mismo: la forma que rechaza al ejecutarla
+# es la que tiene que quedar como candidata rechazada.
 .cse_esperado_candidatas <- function(con, candidatas) {
   vapply(candidatas$sql, function(sql) {
     acepta <- tryCatch({
@@ -29,15 +31,15 @@ skip_if_not_installed("DBI")
   }, character(1L), USE.NAMES = FALSE)
 }
 
-.cse_probar_candidatas <- function(con) {
+.cse_probar_candidatas <- function(con, n_candidatas = 2L) {
   plan <- plan_perfilado_dbi(con, "cse_datos", compilar = TRUE)
   compilacion <- attr(plan, "compilacion", exact = TRUE)
   candidatas <- compilacion[grepl("^SELECT (STDDEV_SAMP|STDEV)\\(", compilacion$sql), ]
-  expect_identical(nrow(candidatas), 2L)
+  expect_identical(nrow(candidatas), n_candidatas)
   esperado <- .cse_esperado_candidatas(con, candidatas)
-  # Al menos una de las dos no existe en cada motor: si no, la prueba no
-  # ejerceria nada.
-  expect_true(any(esperado == "candidata_rechazada"))
+  # Con dos candidatas, al menos una no existe en el motor: si no, la prueba no
+  # ejerceria nada. Con una sola (DuckDB), el motor la conoce y no hay rechazo.
+  expect_identical(any(esperado == "candidata_rechazada"), n_candidatas > 1L)
   expect_identical(candidatas$estado, esperado)
   expect_true(all(nzchar(candidatas$motivo[esperado == "candidata_rechazada"])))
   # El plan sano no tiene ninguna consulta que no compile.
@@ -60,7 +62,7 @@ test_that("en un plan sano de DuckDB la forma candidata del desvio que el motor 
   con <- DBI::dbConnect(.duckdb_prueba(), dbdir = ":memory:")
   on.exit(try(DBI::dbDisconnect(con, shutdown = TRUE), silent = TRUE), add = TRUE)
   DBI::dbWriteTable(con, "cse_datos", data.frame(id = 1:30, x = seq(0.5, 15, by = 0.5)))
-  .cse_probar_candidatas(con)
+  .cse_probar_candidatas(con, n_candidatas = 1L)
 })
 
 test_that("una sentencia rechazada fuera de un sondeo de capacidad sigue siendo una consulta que no compila", {

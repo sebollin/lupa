@@ -422,7 +422,8 @@
       # un punto a `dbExistsTable()`: si se parte ahi, la medicion puede caer
       # en la tabla calificada de otra base. Probar la cita literal conserva
       # la misma identidad que usa `perfilar_dbi()`.
-      literal <- if ((identical(.motor_permisos_columnas_dbi(con), "mysql") ||
+      literal <- if (((identical(.motor_permisos_columnas_dbi(con), "mysql") &&
+                      inherits(con, "DBIConnection")) ||
                      !inherits(con, "DBIConnection")) &&
                      .reservar_resolucion_medicion_dbi(
                        contador, "resolver_literal"
@@ -3880,7 +3881,9 @@
     esquemas = esquemas_p,
     fisicas = fisicas,
     motor = motor,
-    n_esquema = if (is.null(contador)) n_esquema_estimadas else contador$n,
+    n_esquema = if (is.null(contador)) n_esquema_estimadas else {
+      contador$n - (contador$guardas %||% 0L)
+    },
     n_consolidadas = cuentas$n_consolidadas,
     n_contador = cuentas$n_contador,
     esquemas_referencial = esquemas_referencial,
@@ -4062,6 +4065,17 @@
     contador$sql <- c(contador$sql, sql)
   }
   .traer_con_presupuesto_dbi(conexion, sql, contador)
+}
+
+.motivo_resultado_ausente_medicion_dbi <- function(contador) {
+  if (!is.null(contador) && is.finite(contador$tope) &&
+      contador$n >= contador$tope) {
+    return(paste0(
+      "La regla no se midi\u00f3: se agot\u00f3 `max_consultas` (",
+      format(contador$tope, scientific = FALSE), " consultas)."
+    ))
+  }
+  "La consulta de la regla no produjo un resultado utilizable."
 }
 
 .sql_consolidada_medicion_dbi <- function(esq, items, motor, extra = character()) {
@@ -4985,9 +4999,18 @@ plan_medicion_dbi <- function(modelo, conexion, tablas = NULL,
   if (isTRUE(compilar)) .exigir_compilacion_segura_dbi(con, motor)
   contador <- new.env(parent = emptyenv())
   # The plan follows the same metadata gates and budget as the execution.
-  contador$n <- .guarda_duckdb_contada_dbi(con, .ACCIONES_MEDICION_DBI)
+  contador$guardas <- .guarda_duckdb_contada_dbi(con, .ACCIONES_MEDICION_DBI)
+  contador$n <- contador$guardas
   contador$tope <- args$max_consultas
   contador$sql <- character()
+  # La guarda de transaccion de PostgreSQL (dos lecturas de `now()`) queda
+  # fuera del presupuesto, como en `perfilar_dbi()`: se resuelve aca, antes de
+  # la primera consulta contada, y las demas la reusan. Contarla le quitaba dos
+  # viajes al esquema y a las reglas, y con un tope bajo la medicion salia sin
+  # ninguna regla donde `main` las media.
+  if (inherits(con, "DBIConnection") && .motor_aborta_transaccion_dbi(con)) {
+    .transaccion_dbi(con)
+  }
   p <- .planificar_medicion_dbi(
     modelo = modelo, conexion = conexion, tablas = tablas,
     aplicabilidad = aplicabilidad, motor = motor,
@@ -4999,6 +5022,7 @@ plan_medicion_dbi <- function(modelo, conexion, tablas = NULL,
     leer_datos = FALSE,
     tope_plan = args$max_consultas
   )
+  p <- .ajustar_contadores_aparte_medicion_dbi(p, contador)
   filas <- lapply(p$planes, function(x) {
     data.frame(
       metrica_instanciada = x$instancia$nombre,
@@ -5143,6 +5167,44 @@ plan_medicion_dbi <- function(modelo, conexion, tablas = NULL,
     consultas <- c(consultas, transaccion = guarda_duckdb)
   }
   consultas
+}
+
+# El contador de estabilidad que el motor puede negar es optativo cuando el
+# saldo no alcanza para la consulta de datos y sus dos lecturas del contador.
+# Gana la consulta de datos: si no, una lectura del contador se llevaba en
+# silencio todas las metricas de la tabla.
+.ajustar_contadores_aparte_medicion_dbi <- function(p, contador) {
+  aparte <- .contadores_aparte_medicion_dbi(
+    p$conexion, p$esquemas, p$planes
+  )
+  if (!length(aparte) || is.null(contador) || !is.finite(contador$tope)) {
+    p$contadores_omitidos <- character()
+    p$n_contador <- 2L * length(aparte)
+    return(p)
+  }
+  saldo <- .saldo_dbi(contador)
+  omitidos <- character()
+  for (e in names(aparte)) {
+    items <- Filter(
+      function(x) x$via %in% c("sql_consolidado", "sql_dedicado") &&
+        identical(x$entidad, e),
+      p$planes
+    )
+    n_datos <- length(.lotes_consolidada_medicion(
+      items, .senas_conexion_dbi(p$conexion), NULL
+    ))
+    n_datos <- n_datos + sum(vapply(
+      items, function(x) identical(x$via, "sql_dedicado"), logical(1L)
+    ))
+    if (saldo < n_datos + 2L) {
+      omitidos <- c(omitidos, e)
+    } else {
+      saldo <- saldo - n_datos - 2L
+    }
+  }
+  p$contadores_omitidos <- omitidos
+  p$n_contador <- 2L * (length(aparte) - length(omitidos))
+  p
 }
 
 # Una fila por regla que depende de la deteccion de texto: las columnas que
@@ -5417,9 +5479,18 @@ medir_dbi <- function(modelo, conexion, tablas = NULL,
   contador <- new.env(parent = emptyenv())
   # En DuckDB la corrida ya mando las dos sentencias de su guarda de
   # transaccion, y el plan las anuncia.
-  contador$n <- .guarda_duckdb_contada_dbi(con, .ACCIONES_MEDICION_DBI)
+  contador$guardas <- .guarda_duckdb_contada_dbi(con, .ACCIONES_MEDICION_DBI)
+  contador$n <- contador$guardas
   contador$tope <- args$max_consultas
   contador$sql <- character()
+  # La guarda de transaccion de PostgreSQL (dos lecturas de `now()`) queda
+  # fuera del presupuesto, como en `perfilar_dbi()`: se resuelve aca, antes de
+  # la primera consulta contada, y las demas la reusan. Contarla le quitaba dos
+  # viajes al esquema y a las reglas, y con un tope bajo la medicion salia sin
+  # ninguna regla donde `main` las media.
+  if (inherits(con, "DBIConnection") && .motor_aborta_transaccion_dbi(con)) {
+    .transaccion_dbi(con)
+  }
   p <- .planificar_medicion_dbi(
     modelo = modelo, conexion = conexion, tablas = tablas,
     aplicabilidad = aplicabilidad, motor = motor,
@@ -5435,6 +5506,7 @@ medir_dbi <- function(modelo, conexion, tablas = NULL,
     max_valores_in = args$max_valores_in, motor = motor,
     estrategia_no_sql = estrategia_no_sql
   )
+  p <- .ajustar_contadores_aparte_medicion_dbi(p, contador)
   nombres_disponibles <- unique(unlist(
     lapply(Filter(Negate(is.null), p$esquemas), `[[`, "campos"),
     use.names = FALSE
@@ -5496,6 +5568,7 @@ medir_dbi <- function(modelo, conexion, tablas = NULL,
   # El que el motor puede negar se lee aparte (`.contadores_aparte_medicion_dbi()`)
   # y no entra en las consultas que miden.
   aparte <- .contadores_aparte_medicion_dbi(con, p$esquemas, p$planes)
+  aparte_omitidos <- p$contadores_omitidos %||% character()
   contadores_en_consulta <- contadores
   for (e in names(aparte)) contadores_en_consulta[e] <- list(NULL)
   contador_motor <- list()
@@ -5507,7 +5580,7 @@ medir_dbi <- function(modelo, conexion, tablas = NULL,
       p$planes
     )
     if (!length(items)) next
-    spec_aparte <- aparte[[e]]
+    spec_aparte <- if (e %in% aparte_omitidos) NULL else aparte[[e]]
     antes_e <- if (is.list(spec_aparte)) {
       .leer_contador_aparte_medicion_dbi(con, spec_aparte, p$esquemas[[e]], contador)
     }
@@ -5728,8 +5801,15 @@ medir_dbi <- function(modelo, conexion, tablas = NULL,
       next
     }
     res <- resultados[[j]]
-    if (!is.null(res$error)) {
-      cob(.no_medible_dbi(instancia, id_medicion, fecha, res$error, en_base = TRUE))
+    if (!is.list(res) || !is.null(res$error)) {
+      vias_finales[[j]] <- "no_medible"
+      motivo_res <- if (is.list(res) && !is.null(res$error)) {
+        as.character(res$error)
+      } else {
+        .motivo_resultado_ausente_medicion_dbi(contador)
+      }
+      cob(.no_medible_dbi(instancia, id_medicion, fecha, motivo_res,
+                          en_base = TRUE))
       next
     }
     abstencion <- .abstencion_conteos_medicion_dbi(x, res, motor)

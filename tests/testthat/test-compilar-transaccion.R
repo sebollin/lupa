@@ -113,15 +113,14 @@ test_that("las formas candidatas del desvio se mandan como en la corrida, sin co
   r <- .ctr_enviadas(plan_perfilado_dbi(con, "ctr_datos", compilar = TRUE))
   compilacion <- attr(r$valor, "compilacion", exact = TRUE)
   candidatas <- compilacion[grepl("^SELECT (STDDEV_SAMP|STDEV)\\(", compilacion$sql), ]
-  # DuckDB conoce `STDDEV_SAMP` y no `STDEV`.
+  # DuckDB conoce `STDDEV_SAMP`. `STDEV` ya no se prueba fuera de SQL Server y
+  # SQLite (ahi solo puede ser una rutina del usuario): no queda una candidata
+  # rechazada, y `STDEV` no se manda ni tal cual ni como `EXPLAIN`.
   rechazada <- candidatas[candidatas$estado == "candidata_rechazada", ]
-  expect_identical(nrow(rechazada), 1L)
-  expect_match(rechazada$sql, "^SELECT STDEV\\(")
-  expect_true(is.na(rechazada$metodo))
-  # La rechazada se mando tal cual y nunca como `EXPLAIN`; la aceptada, despues,
-  # se compila como cualquier sentencia.
-  expect_true(any(grepl("^SELECT STDEV\\(", r$sql)))
+  expect_identical(nrow(rechazada), 0L)
+  expect_false(any(grepl("^SELECT STDEV\\(", r$sql)))
   expect_false(any(grepl("^EXPLAIN SELECT STDEV\\(", r$sql)))
+  # La aceptada se compila como cualquier sentencia.
   expect_identical(
     candidatas$metodo[candidatas$estado == "compilada"], "EXPLAIN"
   )

@@ -435,8 +435,15 @@
   usa_pk <- length(pk) > 0L &&
     isTRUE(garantia_pk) && !isTRUE(orden_textual_no_determinista)
 
+  # Una prueba de orden solo se manda si el saldo deja usar lo que prueba: el
+  # localizador de fila sirve para leer la tabla y verificar la segunda pasada
+  # (tres viajes con la prueba); `ROW_NUMBER()`, para leerla (dos). Con menos
+  # saldo la prueba se llevaba el viaje de la lectura, que es la que da las
+  # cifras, y el perfil quedaba sin ninguna.
+  saldo_orden <- if (is.null(presupuesto)) Inf else .saldo_dbi(presupuesto)
   localizador <- NULL
-  if (!usa_pk && !isTRUE(orden_textual_no_determinista)) {
+  if (!usa_pk && !isTRUE(orden_textual_no_determinista) &&
+      saldo_orden >= 3) {
     candidatos <- switch(
       motor,
       sqlite = list(sql = "rowid", nombre = "rowid", fuente = "sqlite_rowid"),
@@ -477,7 +484,7 @@
     orden_componentes <- localizador$nombre
     determinismos <- TRUE
     colaciones_orden <- "no_aplica"
-  } else if (!isTRUE(orden_textual_no_determinista)) {
+  } else if (!isTRUE(orden_textual_no_determinista) && saldo_orden >= 2) {
     # ROW_NUMBER() permite conservar ordinales de una lectura que el motor
     # entrega, pero no convierte ese orden en reproducible. La sonda se hace
     # sobre cero filas y no es un fallback a dbGetQuery().

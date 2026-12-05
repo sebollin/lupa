@@ -256,14 +256,6 @@
   )
 }
 
-.listar_con_presupuesto_dbi <- function(conexion, nombre, presupuesto = NULL) {
-  .invocar_con_presupuesto_dbi(
-    .listar_campos_dbi,
-    list(conexion, nombre),
-    presupuesto
-  )
-}
-
 .existe_con_presupuesto_dbi <- function(conexion, nombre, presupuesto = NULL) {
   .invocar_con_presupuesto_dbi(
     .existe_tabla_dbi,
@@ -967,10 +959,22 @@
 
 .columnas_tabla_dbi <- function(conexion, tabla, tabla_sql = NULL,
                                 presupuesto = NULL, catalogo = TRUE) {
+  motor_columnas <- .motor_permisos_columnas_dbi(conexion)
+  senas_columnas <- tryCatch(.senas_conexion_dbi(conexion),
+                             error = function(e) "")
+  # La consulta de `dbListFields()` falla en PostgreSQL 9.3, y RMySQL cita mal
+  # un nombre literal con una comilla invertida. En los dos casos el catalogo es
+  # la primera fuente de los nombres, para que un saldo chico conserve el
+  # esquema visible.
+  omitir_listado <- (identical(motor_columnas, "postgresql") &&
+                     grepl("rpostgres 903", senas_columnas, fixed = TRUE,
+                           useBytes = TRUE)) ||
+    (identical(motor_columnas, "mysql") && is.character(tabla) &&
+     any(grepl("`", tabla, fixed = TRUE, useBytes = TRUE)))
   # `dbListFields()` es un viaje real al motor: se reserva antes de enviarlo.
   # Si no queda saldo, se degrada el esquema y no se manda una consulta fuera
   # del tope.
-  if (!.reservar_dbi(presupuesto, etapa = "porton_campos")) {
+  if (!omitir_listado && !.reservar_dbi(presupuesto, etapa = "porton_campos")) {
     return(list(
       campos = character(), ilegibles = character(), enmascaradas = character(),
       mascaras = stats::setNames(character(), character()), proyectar = FALSE,
@@ -982,14 +986,28 @@
       origen = "presupuesto", presupuesto_desconocido = TRUE
     ))
   }
-  listados <- tryCatch(
-    .listar_con_presupuesto_dbi(conexion, tabla, presupuesto),
-    error = function(e) e
-  )
-  if (inherits(listados, "lupa_error_transaccion_dbi")) .detener(listados)
-  error <- if (inherits(listados, "condition")) listados else NULL
-  listados <- if (is.null(error) && length(listados)) as.character(listados) else
-    character()
+  if (omitir_listado) {
+    listados <- character()
+    error <- NULL
+  } else {
+    # Esta es la unica llamada a `.listar_campos_dbi()`: las demas puertas
+    # leen las columnas de aca. Las imitaciones de las pruebas pueden tener la
+    # firma de dos argumentos, sin `presupuesto`.
+    con_presupuesto <- any(c("presupuesto", "...") %in%
+                             names(formals(.listar_campos_dbi)))
+    listados <- tryCatch(
+      if (con_presupuesto) {
+        .listar_campos_dbi(conexion, tabla, presupuesto = presupuesto)
+      } else {
+        .listar_campos_dbi(conexion, tabla)
+      },
+      error = function(e) e
+    )
+    if (inherits(listados, "lupa_error_transaccion_dbi")) .detener(listados)
+    error <- if (inherits(listados, "condition")) listados else NULL
+    listados <- if (is.null(error) && length(listados)) as.character(listados) else
+      character()
+  }
   if (is.null(tabla_sql)) {
     tabla_sql <- tryCatch(
       .citar_identificador_dbi(conexion, tabla),
@@ -3322,18 +3340,31 @@
 # prueban solo las formas nativas que la corrida puede usar: fuera de SQL
 # Server y SQLite no se acepta el nombre `STDEV` como sustituto de otra forma.
 
+# Una conexion que hereda de `SQLiteConnection` es SQLite aunque su clase no lo
+# diga (asi la reconoce tambien `.motor_medicion_dbi()`): las senas salen de la
+# clase propia y de `dbGetInfo()`, y ninguna nombra el motor. La prueba de
+# `STDEV`, el plan que la anuncia y las formas del desvio deciden con estas
+# senas: si no, una decidia SQLite y otra no.
+.senas_forma_desvio_dbi <- function(conexion, senas = NULL) {
+  senas <- if (is.null(senas)) .senas_conexion_dbi(conexion) else as.character(senas)
+  if (identical(.motor_medicion_dbi(conexion), "sqlite") &&
+      !grepl("sqlite", senas, fixed = TRUE, useBytes = TRUE)) {
+    return(paste(senas, "sqlite"))
+  }
+  senas
+}
+
 # Las sondas van sobre una constante, no sobre la tabla: lo unico que se prueba
 # es si el motor conoce la funcion. `STDEV` solo se admite como forma nativa de
 # SQL Server o SQLite; en los demas motores ese nombre puede ser una rutina del usuario.
 .sondar_forma_desvio <- function(conexion, presupuesto, alias) {
   if (!is.null(presupuesto$forma_desvio)) return(invisible(NULL))
+  senas <- .senas_forma_desvio_dbi(conexion)
   sqlserver <- grepl(
     "sql server|microsoft sql|sqlserver|mssql",
-    .senas_conexion_dbi(conexion), perl = TRUE, useBytes = TRUE
+    senas, perl = TRUE, useBytes = TRUE
   )
-  sqlite <- grepl(
-    "sqlite", .senas_conexion_dbi(conexion), perl = TRUE, useBytes = TRUE
-  )
+  sqlite <- grepl("sqlite", senas, perl = TRUE, useBytes = TRUE)
   nativas <- if (sqlserver || sqlite) c("STDDEV_SAMP", "STDEV") else
     "STDDEV_SAMP"
   elegida <- NULL
@@ -10016,9 +10047,8 @@
 }
 
 .estadisticas_derrame_postgresql_dbi <- function(conexion, presupuesto = NULL) {
-  if (!.reservar_dbi(presupuesto, etapa = "instrumentacion_derrame")) {
-    return(NULL)
-  }
+  # `pg_stat_statements` observa la sesion, no consulta la tabla perfilada:
+  # queda fuera de `max_consultas` a proposito.
   sql <- paste(
     "SELECT queryid, query, calls, temp_blks_read, temp_blks_written",
     "FROM pg_stat_statements",
@@ -15385,21 +15415,15 @@
     columna_desvio <- columna_sql
     escala_salida <- NULL
   }
+  # La raiz va en el motor en todos ellos, tambien en SQLite: un motor que no
+  # tiene `SQRT` rechaza la forma y el desvio queda no disponible, con el motivo
+  # del motor, en lugar de publicar una varianza que alguien tiene que acordarse
+  # de pasar por la raiz en cada camino que la lee.
   raiz_varianza <- function(varianza) {
-    salida <- if (sqlite) {
-      paste0(
-        "CASE WHEN ", varianza, " < 0 THEN 0 ELSE ", varianza, " END"
-      )
-    } else {
-      paste0("SQRT(", varianza, ")")
-    }
-    if (escala_habilitada) {
-      salida <- paste0(
-        "(", salida, ") * ", escala_salida,
-        if (sqlite) paste0(" * ", escala_salida) else ""
-      )
-    }
-    salida
+    paste0(
+      "SQRT(", varianza, ")",
+      if (escala_habilitada) paste0(" * ", escala_salida) else ""
+    )
   }
   media_expr <- if (pg_double) {
     paste0("AVG(CAST(", columna_desvio, " AS DOUBLE PRECISION))")
@@ -15477,21 +15501,6 @@
   )
 }
 
-.desvio_dos_pasadas_sqlite_dbi <- function(senas, forma) {
-  grepl("sqlite", senas, perl = TRUE, useBytes = TRUE) &&
-    length(forma) == 1L && !is.na(forma) && as.integer(forma) == 3L
-}
-
-.raiz_desvio_dos_pasadas_sqlite_dbi <- function(resultado, senas, forma) {
-  if (!.desvio_dos_pasadas_sqlite_dbi(senas, forma) ||
-      !isTRUE(resultado$ok)) return(resultado)
-  valor <- suppressWarnings(as.numeric(resultado$valor %||% NA_real_))
-  if (length(valor) == 1L && is.finite(valor)) {
-    resultado$valor <- sqrt(max(0, valor))
-  }
-  resultado
-}
-
 .desvio_columna_dbi <- function(conexion, tabla_sql, columna_sql, alias,
                                 forma, presupuesto = NULL, metadatos = NULL,
                                 centro = NULL, tipo = NA_character_,
@@ -15501,6 +15510,7 @@
                                 escala = NULL) {
   centro <- suppressWarnings(as.numeric(centro))
   senas <- .senas_conexion_dbi(conexion)
+  senas_forma <- .senas_forma_desvio_dbi(conexion, senas)
   sqlserver <- grepl(
     "sql server|microsoft sql|sqlserver|mssql", senas,
     perl = TRUE, useBytes = TRUE
@@ -15541,7 +15551,7 @@
     NULL
   }
   formas <- .formas_desvio_dbi(
-    tabla_sql, columna_sql, alias, senas,
+    tabla_sql, columna_sql, alias, senas_forma,
     centro = if (centro_valido && is.null(centro_sql)) centro else NULL,
     centro_sql = centro_sql, tipo = tipo, numeric_exact = numeric_exact,
     infinitos_como_numeric = infinitos_como_numeric
@@ -15549,9 +15559,6 @@
   sql <- paste0("SELECT ", formas[[forma]], " FROM ", tabla_sql)
   resultado <- .escalar_dbi(
     conexion, sql, "desvio", presupuesto, etapa = "desvio"
-  )
-  resultado <- .raiz_desvio_dos_pasadas_sqlite_dbi(
-    resultado, senas, forma
   )
   resultado$sql <- sql
   resultado$metadatos <- metadatos
@@ -15619,6 +15626,7 @@
     tipo = NA_character_, infinitos_como_numeric = FALSE,
     escala = NULL) {
   senas <- .senas_conexion_dbi(conexion)
+  senas_forma <- .senas_forma_desvio_dbi(conexion, senas)
   mysql <- .es_mysql_dbi(senas)
   postgres <- grepl("postgres|pqconnection", senas, useBytes = TRUE)
   escala_tabla_alias <- alias("lupa_escala")
@@ -15676,7 +15684,7 @@
     " FROM ", tabla_escalada, ") AS ", alias("lupa_centrada_tabla")
   )
   formas <- .formas_desvio_dbi(
-    tabla_centrada, columna_centrada, alias, senas,
+    tabla_centrada, columna_centrada, alias, senas_forma,
     centro = NULL, tipo = tipo, numeric_exact = FALSE,
     infinitos_como_numeric = infinitos_como_numeric,
     escala_sql = escala_centrada, columna_escalada = TRUE
@@ -15687,9 +15695,6 @@
   )
   resultado <- .escalar_dbi(
     conexion, sql, "desvio", presupuesto, etapa = "desvio"
-  )
-  resultado <- .raiz_desvio_dos_pasadas_sqlite_dbi(
-    resultado, senas, forma
   )
   resultado$sql <- sql
   resultado$metadatos <- metadatos
@@ -16297,6 +16302,7 @@
   }
   # Ver `.media_sql_dbi()`: la media se pide como doble en T-SQL.
   senas <- .senas_conexion_dbi(conexion)
+  senas_forma <- .senas_forma_desvio_dbi(conexion, senas)
   metricas_basicos <- if ("basicos" %in% metricas) {
     if (incluir_valores) {
       c("minimo", "maximo", "media", "n_ceros", "n_negativos")
@@ -16738,7 +16744,7 @@
       if ("desvio" %in% metricas && es_numerico[[i]]) {
         formas <- .formas_desvio_dbi(
           tabla_agregados_sql, promedio_de(campo),
-          function(nombre) aliases$desvio, senas,
+          function(nombre) aliases$desvio, senas_forma,
           centro = if (is.null(centros_desvio)) NULL else {
             centros_desvio[[campo]]
           },
@@ -17467,11 +17473,6 @@
         entrada$consulta, entrada$sql, alias_por_columna[[grupo[[i]]]],
         metadatos
       )
-      if (!is.null(resultado$desvio)) {
-        resultado$desvio <- .raiz_desvio_dos_pasadas_sqlite_dbi(
-          resultado$desvio, .senas_conexion_dbi(conexion), forma
-        )
-      }
       resultado <- .adjuntar_guardian_distintos_dbi(
         resultado, entrada$consulta,
         guardian_por_columna[[grupo[[i]]]]
@@ -21337,10 +21338,12 @@
     indice <- if (is.null(motivos_ilegibles)) NA_integer_ else {
       .indice_nombre(campo, names(motivos_ilegibles))
     }
-    if (is.na(indice)) {
+    if (length(indice) != 1L || is.na(indice)) {
       return(NA_character_)
     }
-    motivos_ilegibles[[indice]]
+    motivo <- motivos_ilegibles[[indice]]
+    if (length(motivo) != 1L || is.na(motivo)) NA_character_ else
+      as.character(motivo)
   }
   resultados <- lapply(seq_along(campos), function(i) {
     campo <- campos[[i]]
@@ -21721,7 +21724,121 @@
 # solo: hay que sondear columna por columna y descartar la que falle, para que
 # las sanas se perfilen enteras.
 
+# En los motores con catalogo de columnas (PostgreSQL, MySQL y MariaDB, SQL
+# Server) el esquema completo son cuatro viajes: la existencia, los nombres, el
+# catalogo y la proyeccion de cero filas. Con un tope que ese esquema agota no
+# queda con que leer la tabla, y entonces la proyeccion de cero filas es a la
+# vez el porton, los nombres y los tipos, en un solo viaje. En los demas
+# motores la proyeccion no reemplaza lo que se lee despues: en SQLite el tipo
+# declarado no dice lo que la columna guarda (una columna REAL puede guardar
+# texto, y sin leer su afinidad el texto entraria en la media como cero), asi
+# que ahi el esquema de un viaje queda para el tope de una consulta, que no
+# alcanza para leer datos.
+.viajes_esquema_completo_dbi <- function(conexion) {
+  if (is.na(.motor_permisos_columnas_dbi(conexion))) 1L else 4L
+}
+
+# Se decide una vez, con el saldo que queda antes del primer metadato (en
+# DuckDB la guarda de transaccion ya gasto dos viajes), y la decision vale para
+# la guarda de PostgreSQL, el porton y los nombres: si se volviera a calcular
+# despues de `dbExistsTable()`, el saldo menor cambiaba de camino a mitad del
+# esquema.
+.priorizar_esquema_dbi <- function(conexion, tabla, presupuesto) {
+  if (is.null(presupuesto) || !is.finite(presupuesto$max)) return(FALSE)
+  if (is.logical(presupuesto$esquema_de_un_viaje)) {
+    return(presupuesto$esquema_de_un_viaje)
+  }
+  saldo <- .saldo_dbi(presupuesto)
+  decision <- if (saldo > 4) FALSE else {
+    motor <- .motor_permisos_columnas_dbi(conexion)
+    senas <- tryCatch(.senas_conexion_dbi(conexion), error = function(e) "")
+    literal_con_punto <- is.character(tabla) && length(tabla) == 1L &&
+      !is.na(tabla) && grepl(".", tabla, fixed = TRUE, useBytes = TRUE)
+    esquema_de_un_viaje <- is.character(tabla) && length(tabla) == 1L &&
+      !is.na(tabla) && saldo <= .viajes_esquema_completo_dbi(conexion)
+    esquema_de_un_viaje || literal_con_punto ||
+      (identical(motor, "postgresql") &&
+       grepl("rpostgres 903", senas, fixed = TRUE, useBytes = TRUE)) ||
+      (identical(motor, "mysql") && is.character(tabla) &&
+       any(grepl("`", tabla, fixed = TRUE, useBytes = TRUE)))
+  }
+  presupuesto$esquema_de_un_viaje <- isTRUE(decision)
+  # Si el esquema va en un viaje porque el saldo no alcanza para el completo,
+  # el presupuesto ya recorto la corrida: la existencia, los nombres y el
+  # catalogo no se leen aparte. Se declara agotado aunque despues no se bloquee
+  # ninguna otra consulta (en DuckDB la lectura por bloques no existe y nada
+  # mas pedia saldo: el perfil salia sin cifras y sin decir por que).
+  presupuesto$esquema_de_un_viaje_por_saldo <- isTRUE(decision) &&
+    is.character(tabla) && length(tabla) == 1L && !is.na(tabla) &&
+    saldo <= .viajes_esquema_completo_dbi(conexion)
+  isTRUE(decision)
+}
+
 .campos_dbi <- function(conexion, tabla, tabla_sql, presupuesto) {
+  # Ver `.priorizar_esquema_dbi()`: la proyeccion de cero filas hace de porton y
+  # da los nombres y los tipos. Gastar el saldo en `dbExistsTable()` dejaba sin
+  # forma de publicar las columnas visibles.
+  if (.priorizar_esquema_dbi(conexion, tabla, presupuesto) &&
+      .saldo_dbi(presupuesto) >= 1) {
+    respaldo_unico <- .leer_esquema_dbi(
+      conexion, paste0("SELECT * FROM ", tabla_sql, " WHERE 1 = 0"),
+      presupuesto, etapa = "esquema"
+    )
+    if (isTRUE(respaldo_unico$ok) && length(names(respaldo_unico$datos))) {
+      if (isTRUE(presupuesto$esquema_de_un_viaje_por_saldo)) {
+        presupuesto$agotado <- TRUE
+        presupuesto$consultas_bloqueadas <- c(
+          presupuesto$consultas_bloqueadas, "porton_tabla"
+        )
+      }
+      campos_respaldo <- names(respaldo_unico$datos)
+      campos_sql_respaldo <- vapply(
+        campos_respaldo,
+        function(campo) .citar_identificador_dbi(conexion, campo),
+        character(1L), USE.NAMES = FALSE
+      )
+      tipos_respaldo <- respaldo_unico$tipos
+      if (is.null(tipos_respaldo)) {
+        tipos_respaldo <- rep(NA_character_, length(campos_respaldo))
+      }
+      names(tipos_respaldo) <- campos_respaldo
+      tipos_motor_respaldo <- respaldo_unico$tipos_motor
+      if (!is.null(tipos_motor_respaldo)) {
+        names(tipos_motor_respaldo) <- campos_respaldo
+      }
+      prototipo_respaldo <- respaldo_unico$datos
+      names(prototipo_respaldo) <- campos_respaldo
+      esquema_respaldo <- list(
+        campos = campos_respaldo, campos_sql = campos_sql_respaldo,
+        prototipo = prototipo_respaldo, prototipo_desconocido = FALSE,
+        tipos = tipos_respaldo, tipos_motor = tipos_motor_respaldo,
+        sql = paste0(
+          "SELECT ", paste(campos_sql_respaldo, collapse = ", "),
+          " FROM ", tabla_sql, " WHERE 1 = 0"
+        ),
+        sql_tabla = attr(tipos_respaldo, "sql_tabla", exact = TRUE),
+        not_null = attr(tipos_respaldo, "not_null", exact = TRUE),
+        ilegibles = character(), motivos = stats::setNames(
+          vector("list", length(campos_respaldo)), campos_respaldo
+        ),
+        sondeo = FALSE, no_representables = character(),
+        sin_permiso = character(), motivo_conjunto = NA_character_,
+        sql_catalogo = NA_character_
+      )
+      return(list(
+        campos = campos_respaldo, origen = "select_cero_filas",
+        motivo = "Los nombres se leyeron con una consulta de cero filas.",
+        permisos_sin_consultar = NA_character_, es_temporal = NA,
+        motor = .motor_permisos_columnas_dbi(conexion),
+        tipos_motor = tipos_motor_respaldo, tipo_objeto = NA_character_,
+        esquema = esquema_respaldo, presupuesto_acotado = TRUE
+      ))
+    }
+    .detener_dbi("lupa_error_campos_dbi", paste0(
+      "No se pudieron leer los nombres y tipos con una consulta de cero filas: ",
+      respaldo_unico$motivo
+    ))
+  }
   # Las columnas y lo que la credencial puede leer de cada una salen de la
   # misma funcion que usan las demas puertas: ver `.columnas_tabla_dbi()`.
   columnas <- .columnas_tabla_dbi(conexion, tabla, tabla_sql, presupuesto)
@@ -23235,7 +23352,7 @@
     # puede sondear.
     peaje_desvio <- if (grepl(
       "sql server|microsoft sql|sqlserver|mssql|sqlite",
-      .senas_conexion_dbi(conexion), perl = TRUE, useBytes = TRUE
+      .senas_forma_desvio_dbi(conexion), perl = TRUE, useBytes = TRUE
     )) .PEAJE_FORMA_DESVIO else 1L
     capacidades_adicionales <- rbind(capacidades_adicionales, data.frame(
       clase_consulta = .clase_capacidad_dbi(.capacidad_etapa_dbi("desvio")),
@@ -24417,7 +24534,7 @@
 #'   columna o una función que no existe, un permiso que falta.
 #' * `candidata_rechazada`: una forma candidata de un sondeo de capacidad que
 #'   el motor no conoce. El plan de perfilado prueba el desvío como
-#'   `STDDEV_SAMP` y, sólo en SQL Server, como `STDEV`; la corrida usa la forma
+#'   `STDDEV_SAMP` y, sólo en SQL Server y SQLite, como `STDEV`; la corrida usa la forma
 #'   que corresponda al motor. Las candidatas no se compilan: se mandan como las manda la
 #'   corrida, sobre una constante y sin leer filas, y la rechazada queda con
 #'   `metodo` vacío; es la respuesta del sondeo, no una falla del plan. Un plan
@@ -29227,15 +29344,20 @@ print.plan_perfilado_dbi <- function(x, ...) {
   # metadato. Se pagan antes del porton para que la llamada que sigue nunca
   # viaje por fuera del saldo; con saldo menor se deja la guarda como no
   # disponible y el perfil continua sin abortar.
-  if (.motor_aborta_transaccion_dbi(conexion)) {
-    .transaccion_dbi(conexion, presupuesto = presupuesto)
+  if (.motor_aborta_transaccion_dbi(conexion) &&
+      !.priorizar_esquema_dbi(conexion, tabla, presupuesto)) {
+    # La guarda de transaccion queda fuera del presupuesto del perfil: se manda
+    # antes del primer metadato, pero no gasta el saldo del porton.
+    .transaccion_dbi(conexion)
   }
   # Un nombre de dos partes con punto es lo que cualquiera escribe, y
   # `dbExistsTable()` no lo resuelve: lo toma como un nombre literal. Antes esto
   # hacia que `coleccion("esquema.tabla")` funcionara y `perfilar_dbi()` con el
   # mismo texto fallara diciendo que la tabla no existe. Se conserva el literal
   # cuando existe y, si no, se usa el mismo parseo que `coleccion()`.
-  existencia_omitida <- !.reservar_dbi(presupuesto, etapa = "porton_tabla")
+  existencia_omitida <- .priorizar_esquema_dbi(
+    conexion, tabla, presupuesto
+  ) || !.reservar_dbi(presupuesto, etapa = "porton_tabla")
   existe <- if (existencia_omitida) {
     NA
   } else tryCatch(
@@ -29315,6 +29437,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
     }
   )
   campos_declarados <- lista_campos$campos
+  presupuesto_acotado <- isTRUE(lista_campos$presupuesto_acotado)
   esquema_desconocido <- isTRUE(lista_campos$temporal_desconocida) ||
     isTRUE(lista_campos$presupuesto_desconocido)
   if (!is.null(orden_muestra) &&
@@ -29343,7 +29466,9 @@ print.plan_perfilado_dbi <- function(x, ...) {
 
   permisos <- lista_campos$columnas
   sin_permiso <- if (is.null(permisos)) character() else permisos$ilegibles
-  esquema <- if (esquema_desconocido) {
+  esquema <- if (!is.null(lista_campos$esquema)) {
+    lista_campos$esquema
+  } else if (esquema_desconocido) {
     .esquema_minimo_por_presupuesto_dbi(
       conexion, tabla_sql, campos_declarados, lista_campos,
       lista_campos$motivo
@@ -29523,7 +29648,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
     " WHERE 1 = 0",
     if (length(orden_sql)) paste0(" ORDER BY ", paste(orden_sql, collapse = ", ")) else ""
   )
-  resolucion <- if (esquema_desconocido) {
+  resolucion <- if (esquema_desconocido || presupuesto_acotado) {
     list(
       dialecto = .dialectos_dbi()$portable, sondas = character(),
       declarado = TRUE, motivo = lista_campos$motivo
@@ -29657,7 +29782,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
   } else if (!is.null(esquema$not_null)) {
     esquema$not_null
   } else NULL
-  fuentes <- if (esquema_desconocido) {
+  fuentes <- if (esquema_desconocido || presupuesto_acotado) {
     list(
       fuentes = fuentes_cardinalidad_costo,
       catalogo = NULL, catalogo_garantias = NULL,
@@ -29711,7 +29836,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
   mediana_cte_ventana_resolucion <- NULL
   mediana_cte_ventana <- NULL
   mediana_cte_ventana_motivo <- NA_character_
-  if ("moda" %in% metricas && isTRUE(incluir_valores)) {
+  if (!presupuesto_acotado && "moda" %in% metricas && isTRUE(incluir_valores)) {
     moda_guardian_resolucion <- .sondar_moda_guardian_dbi(
       conexion, resolucion$dialecto, presupuesto
     )
@@ -29719,7 +29844,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
       moda_guardian <- moda_guardian_resolucion$candidato
     }
   }
-  if ("mediana" %in% metricas && isTRUE(incluir_valores) &&
+  if (!presupuesto_acotado && "mediana" %in% metricas && isTRUE(incluir_valores) &&
       any(es_numerico)) {
     mediana_consolidada_resolucion <- .sondar_mediana_consolidada_dbi(
       conexion, presupuesto
@@ -29739,7 +29864,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
     aproximaciones_resolucion$distintos <- resolucion_distintos
     aproximaciones$distintos <- estrategia_distintos$candidato
   }
-  if ("mediana" %in% metricas && isTRUE(incluir_valores) &&
+  if (!presupuesto_acotado && "mediana" %in% metricas && isTRUE(incluir_valores) &&
       any(es_numerico) && is.null(mediana_consolidada) &&
       is.null(mediana_escalar)) {
     mediana_escalar_resolucion <- .sondar_mediana_escalar_dbi(
@@ -29750,7 +29875,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
       mediana_escalar <- mediana_escalar_resolucion$candidato
     }
   }
-  if (identical(universo, "muestra_motor") && "mediana" %in% metricas &&
+  if (!presupuesto_acotado && identical(universo, "muestra_motor") && "mediana" %in% metricas &&
       isTRUE(incluir_valores) && any(es_numerico) &&
       is.null(mediana_consolidada) && is.null(mediana_escalar)) {
     mediana_cte_ventana_resolucion <- .sondar_mediana_cte_ventana_dbi(
@@ -29764,7 +29889,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
       )
     }
   }
-  if ("mediana" %in% metricas && isTRUE(incluir_valores) &&
+  if (!presupuesto_acotado && "mediana" %in% metricas && isTRUE(incluir_valores) &&
       any(es_numerico) && identical(estrategia_mediana, "aproximada_motor") &&
       is.null(mediana_consolidada) && is.null(mediana_escalar)) {
     resolucion_mediana <- .sondar_aproximacion_dbi(
@@ -29925,21 +30050,32 @@ print.plan_perfilado_dbi <- function(x, ...) {
   } else {
     "dos_consultas"
   }
-  presupuesto$estimacion_derrame_moda <-
-    .estimar_derrame_familia_postgresql_dbi(
-      conexion, tabla, columnas_moda_estimacion, presupuesto, "moda",
-      universo = universo, tamano_lote = tamanos_lote$planos,
-      forma = NA_character_, dialecto = resolucion$dialecto,
-      moda_guardian = moda_guardian, tipos = esquema$tipos,
-      prototipo = prototipo, tabla_sql = tabla_sql
-    )
-  presupuesto$estimacion_derrame_mediana <-
-    .estimar_derrame_familia_postgresql_dbi(
-      conexion, tabla, columnas_mediana_estimacion, presupuesto, "mediana",
-      universo = universo, tamano_lote = tamanos_lote$planos,
-      forma = forma_mediana_estimacion, tipos = esquema$tipos,
-      prototipo = prototipo, tabla_sql = tabla_sql
-    )
+  if (presupuesto_acotado) {
+    presupuesto$estimacion_derrame_moda <-
+      .estimacion_derrame_familia_vacia_dbi(
+        "moda", "No se estim\u00f3 el derrame porque el presupuesto est\u00e1 acotado."
+      )
+    presupuesto$estimacion_derrame_mediana <-
+      .estimacion_derrame_familia_vacia_dbi(
+        "mediana", "No se estim\u00f3 el derrame porque el presupuesto est\u00e1 acotado."
+      )
+  } else {
+    presupuesto$estimacion_derrame_moda <-
+      .estimar_derrame_familia_postgresql_dbi(
+        conexion, tabla, columnas_moda_estimacion, presupuesto, "moda",
+        universo = universo, tamano_lote = tamanos_lote$planos,
+        forma = NA_character_, dialecto = resolucion$dialecto,
+        moda_guardian = moda_guardian, tipos = esquema$tipos,
+        prototipo = prototipo, tabla_sql = tabla_sql
+      )
+    presupuesto$estimacion_derrame_mediana <-
+      .estimar_derrame_familia_postgresql_dbi(
+        conexion, tabla, columnas_mediana_estimacion, presupuesto, "mediana",
+        universo = universo, tamano_lote = tamanos_lote$planos,
+        forma = forma_mediana_estimacion, tipos = esquema$tipos,
+        prototipo = prototipo, tabla_sql = tabla_sql
+      )
+  }
   metricas_ejecucion <- if (isTRUE(muestreo_ejecutable)) metricas else
     character()
   # La expresion con que se lee cada columna: ver `.lectura_convertida_dbi()`.
@@ -31747,8 +31883,12 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #'   pregunta su versión y manda `SELECT 1`, una o dos veces por corrida. En
 #'   DuckDB sí cuentan las dos sentencias con que la llamada averigua si hay
 #'   una transacción abierta (ver la sección Dentro de una transacción). La
-#'   preparación y el recorrido por
-#'   bloques se cuentan pero no se omiten: sin ellos no hay perfil. Con
+#'   preparación y el recorrido por bloques también reservan su lugar antes de
+#'   mandarse: si no queda saldo no se mandan, y las métricas quedan
+#'   `no_disponible`. En PostgreSQL, MySQL, MariaDB y SQL Server, si el tope no
+#'   alcanza para el esquema completo (existencia, nombres, catálogo y
+#'   proyección), la consulta de cero filas comprueba la tabla y da sus nombres
+#'   y sus tipos en un solo viaje. Con
 #'   `max_consultas = attr(plan, "total_maximo")` ninguna métrica queda afuera
 #'   por el presupuesto.
 #' @param tamano_lote Cantidad máxima de columnas por consulta consolidada.
@@ -32825,32 +32965,6 @@ perfilar_dbi <- function(conexion, tabla,
       presupuesto
     )
     conciliacion_corrida <- conciliacion
-    if (isTRUE(presupuesto$agotado) && is.data.frame(plan_ejecutado)) {
-      plan_recortado <- plan_ejecutado
-      plan_recortado$n_consultas <- 0
-      plan_recortado$n_consultas_max <- 0
-      clases_recortadas <- as.character(plan_recortado$clase_consulta)
-      eventos_recortados <- as.character(
-        presupuesto$consultas_emitidas %||% character()
-      )
-      for (etapa in eventos_recortados) {
-        clase <- .clase_consulta_por_etapa_dbi(etapa, clases_recortadas)
-        if (is.na(clase)) clase <- clases_recortadas[[1L]]
-        posicion <- match(clase, clases_recortadas)
-        if (!is.na(posicion)) {
-          plan_recortado$n_consultas[[posicion]] <-
-            plan_recortado$n_consultas[[posicion]] + 1
-        }
-      }
-      conciliacion_corrida <- .conciliar_consultas_dbi(
-        plan_recortado, plan_recortado, presupuesto$usadas,
-        preparacion, NULL
-      )
-      conciliacion_corrida$motivo_presupuesto <- paste(
-        "El plan de la corrida se recorto al saldo disponible;",
-        "el plan completo y sus clases no emitidas quedan en la conciliacion"
-      )
-    }
     resultado$resumen_tabla$meta$consultas$conciliacion <- conciliacion
     resultado$resumen_tabla$meta$consultas$conciliacion$plan_corrida <-
       .atributos_conciliacion_dbi(conciliacion_corrida, plan_corrida)
@@ -32955,9 +33069,9 @@ perfilar_dbi <- function(conexion, tabla,
     }
     conciliacion_corrida <- if (is.data.frame(plan_bloques)) {
       .conciliar_consultas_dbi(
-        plan_para_corrida, plan_para_corrida,
+        plan_bloques, plan_para_corrida,
         resultado$resumen_tabla$meta$consultas$emitidas,
-        preparacion, NULL
+        preparacion, preparacion$presupuesto
       )
     } else {
       .conciliacion_consultas_sin_plan_dbi(
@@ -34492,44 +34606,24 @@ perfilar_dbi <- function(conexion, tabla,
   } else {
     plan_publicado
   }
+  # Cuando el presupuesto corta la corrida, el plan publicado se podia rearmar
+  # con los mismos eventos que debe auditar. Para la comparacion se conserva el
+  # plan de antes de correr, y el corte queda visible como `desfasado`.
+  plan_corrida <- if (isTRUE(presupuesto$agotado)) plan else {
+    plan_conciliacion
+  }
   conciliacion_corrida <- .conciliar_consultas_dbi(
-    plan_conciliacion, plan_ejecutado, presupuesto$usadas,
+    plan_corrida, plan_ejecutado, presupuesto$usadas,
     preparacion, presupuesto
   )
-  # Cuando el presupuesto recorta la corrida, el plan completo sigue siendo
-  # util para explicar lo que no se emitio. El plan de la corrida, en cambio,
-  # es el plan ejecutado: compararlo consigo mismo evita llamar desfasado a un
-  # recorrido que respeto el tope y publica solo lo que alcanzo a medir.
-  if (isTRUE(presupuesto$agotado) && is.data.frame(plan_ejecutado)) {
-    plan_recortado <- plan_ejecutado
-    plan_recortado$n_consultas <- 0
-    plan_recortado$n_consultas_max <- 0
-    clases_recortadas <- as.character(plan_recortado$clase_consulta)
-    eventos_recortados <- as.character(presupuesto$consultas_emitidas %||%
-      character())
-    for (etapa in eventos_recortados) {
-      clase <- .clase_consulta_por_etapa_dbi(etapa, clases_recortadas)
-      if (is.na(clase)) clase <- clases_recortadas[[1L]]
-      posicion <- match(clase, clases_recortadas)
-      if (!is.na(posicion)) {
-        plan_recortado$n_consultas[[posicion]] <-
-          plan_recortado$n_consultas[[posicion]] + 1
-      }
-    }
-    conciliacion_corrida <- .conciliar_consultas_dbi(
-      plan_recortado, plan_recortado, presupuesto$usadas,
-      preparacion, NULL
-    )
-    conciliacion_corrida$motivo_presupuesto <- paste(
-      "El plan de la corrida se recorto al saldo disponible;",
-      "el plan completo y sus clases no emitidas quedan en la conciliacion"
-    )
-  }
+  # Un corte por presupuesto tiene que quedar visible: se compara el plan que
+  # existia antes de las consultas de datos con el observado, nunca un plan
+  # armado con esas mismas observaciones contra si mismo.
   conciliacion <- .atributos_conciliacion_dbi(
     conciliacion, plan_conciliacion_historico
   )
   conciliacion_corrida <- .atributos_conciliacion_dbi(
-    conciliacion_corrida, plan_conciliacion
+    conciliacion_corrida, plan_corrida
   )
   # Una tabla vacia, o sin ningun valor, no emite las consultas que el plan
   # anuncio antes de saberlo. Se concilia con el plan de la corrida, como en

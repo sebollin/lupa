@@ -223,8 +223,12 @@ mandan para contestar \code{DBI::dbGetInfo()} o \code{DBI::dbIsValid()}: duckdb 
 pregunta su versión y manda \verb{SELECT 1}, una o dos veces por corrida. En
 DuckDB sí cuentan las dos sentencias con que la llamada averigua si hay
 una transacción abierta (ver la sección Dentro de una transacción). La
-preparación y el recorrido por
-bloques se cuentan pero no se omiten: sin ellos no hay perfil. Con
+preparación y el recorrido por bloques también reservan su lugar antes de
+mandarse: si no queda saldo no se mandan, y las métricas quedan
+\code{no_disponible}. En PostgreSQL, MySQL, MariaDB y SQL Server, si el tope no
+alcanza para el esquema completo (existencia, nombres, catálogo y
+proyección), la consulta de cero filas comprueba la tabla y da sus nombres
+y sus tipos en un solo viaje. Con
 \code{max_consultas = attr(plan, "total_maximo")} ninguna métrica queda afuera
 por el presupuesto.}
 
@@ -622,8 +626,8 @@ una fila por sentencia en \code{attr(plan, "compilacion")}, con \code{consulta_i
 columna o una función que no existe, un permiso que falta.
 \item \code{candidata_rechazada}: una forma candidata de un sondeo de capacidad que
 el motor no conoce. El plan de perfilado prueba el desvío como
-\code{STDDEV_SAMP} y como \code{STDEV} en todo motor, y la corrida usa la que el
-motor acepte. Las candidatas no se compilan: se mandan como las manda la
+\code{STDDEV_SAMP} y, sólo en SQL Server y SQLite, como \code{STDEV}; la corrida usa la forma
+que corresponda al motor. Las candidatas no se compilan: se mandan como las manda la
 corrida, sobre una constante y sin leer filas, y la rechazada queda con
 \code{metodo} vacío; es la respuesta del sondeo, no una falla del plan. Un plan
 sano no tiene ninguna fila \code{no_compilada}.

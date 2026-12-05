@@ -46,13 +46,19 @@ test_that("una tabla sana no publica nada nuevo sobre sus pruebas de capacidad",
   for (abrir in list(.cp_abrir_sqlite, .cp_abrir_duckdb)) {
     r <- .fcd_perfil(abrir)
     consultas <- r$valor$resumen_tabla$meta$consultas
-    # El motor rechazo al menos una forma candidata: es su respuesta.
-    expect_gte(nrow(consultas$sondas_fallidas), 1L)
-    expect_identical(unique(consultas$sondas_fallidas$tipo), "rechazada")
-    expect_identical(
-      names(consultas$sondas_fallidas),
-      c("etapa", "consulta_id", "motivo", "sqlstate", "tipo")
-    )
+    if (identical(abrir, .cp_abrir_sqlite)) {
+      # El motor rechazo al menos una forma candidata: es su respuesta.
+      expect_gte(nrow(consultas$sondas_fallidas), 1L)
+      expect_identical(unique(consultas$sondas_fallidas$tipo), "rechazada")
+      expect_identical(
+        names(consultas$sondas_fallidas),
+        c("etapa", "consulta_id", "motivo", "sqlstate", "tipo")
+      )
+    } else {
+      # DuckDB acepta su unica forma nativa: fuera de SQL Server y SQLite ya no
+      # se prueba `STDEV`, y no queda una segunda forma que el motor rechace.
+      expect_identical(NROW(consultas$sondas_fallidas), 0L)
+    }
     expect_null(consultas$sondas_fallidas_detalle)
     expect_identical(nrow(.fcd_capacidades(r$valor)), 0L)
   }
@@ -92,8 +98,8 @@ test_that("la prueba que falla por otra causa deja la causa y la estrategia que 
     fallida <- consultas$sondas_fallidas[
       consultas$sondas_fallidas$etapa == "sonda_desvio", , drop = FALSE
     ]
-    # La de `STDDEV_SAMP`, fabricada, y la de `STDEV`, que DuckDB no tiene.
-    expect_identical(nrow(fallida), 2L, info = causa)
+    # Solo `STDDEV_SAMP` se sondea fuera de SQL Server y SQLite.
+    expect_identical(nrow(fallida), 1L, info = causa)
     expect_identical(fallida$tipo[[1L]], caso[[2L]], info = causa)
     detalle <- consultas$sondas_fallidas_detalle
     expect_identical(nrow(detalle), 1L, info = causa)
@@ -134,7 +140,7 @@ test_that("el rechazo por capacidad ausente no agrega nada, tampoco fabricado", 
   )
   r <- .fcd_perfil(.cp_abrir_duckdb, .fcd_gancho_desvio(ausente))
   consultas <- r$valor$resumen_tabla$meta$consultas
-  expect_identical(sum(consultas$sondas_fallidas$etapa == "sonda_desvio"), 2L)
+  expect_identical(sum(consultas$sondas_fallidas$etapa == "sonda_desvio"), 1L)
   expect_null(consultas$sondas_fallidas_detalle)
   expect_identical(nrow(.fcd_capacidades(r$valor)), 0L)
 })

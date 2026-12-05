@@ -2519,6 +2519,84 @@
       )
     )
   }
+  catalogo_temporal <- function(motivo) {
+    clave <- if (identical(motor, "mariadb")) {
+      .clave_primaria_dbi(conexion, tabla, esquema, presupuesto = presupuesto)
+    } else {
+      via_pk <- .consultas_clave_primaria()
+      via_show <- via_pk[[which(vapply(
+        via_pk, function(v) v$nombre == "show_index", logical(1L)
+      ))[[1L]]]]
+      respuesta <- .consultar_dbi(
+        conexion, via_show$sql(esquema, tabla), presupuesto,
+        etapa = "clave_primaria"
+      )
+      if (isTRUE(respuesta$ok)) {
+        .interpretar_clave_primaria_dbi(
+          respuesta$datos, via_show, motor, vacio_pk
+        )
+      } else {
+        vacio_pk(
+          via_show$nombre,
+          paste0(via_show$nombre, ": ", respuesta$motivo),
+          garantia = "desconocida", visible = NA
+        )
+      }
+    }
+    motivo_no_cubierto <- paste(
+      motivo,
+      "Solo se usa la clave primaria visible de la temporal; no se infieren",
+      "garant\u00edas de otra tabla."
+    )
+    clave$motivo <- paste(
+      motivo_no_cubierto,
+      if (length(clave$motivo) && !is.na(clave$motivo[[1L]])) {
+        as.character(clave$motivo[[1L]])
+      } else character(),
+      collapse = " "
+    )
+    not_null_df <- .construir_tabla_not_null_dbi(
+      campos, not_null_columnas, tipo_objeto = tipo_objeto,
+      leido = !is.null(not_null_columnas), motivo_general = motivo_no_cubierto
+    )
+    ident <- .identificacion_catalogo_dbi(
+      clave, .claves_unicas_vacias_dbi()
+    )
+    list(
+      clave = clave,
+      catalogo = list(
+        fuente = clave$fuente, motor = motor,
+        visible = if (is.list(clave$estado)) clave$estado$visible else NA,
+        motivo = motivo_no_cubierto,
+        identificacion = ident,
+        clave_primaria = list(
+          columnas = clave$columnas,
+          grado = if (identical(clave$garantia, "garantizada")) {
+            "total"
+          } else "ninguna",
+          garantia = clave$garantia,
+          motivo = clave$motivo %||% motivo_no_cubierto
+        ),
+        claves_unicas = .claves_unicas_vacias_dbi(),
+        claves_foraneas = .claves_foraneas_vacias_dbi(),
+        not_null = not_null_df,
+        estado_lectura = list(
+          clave_primaria = list(
+            leido = !is.na(clave$estado$visible),
+            motivo = clave$motivo %||% NA_character_
+          ),
+          claves_unicas = list(leido = FALSE, motivo = motivo_no_cubierto),
+          claves_foraneas = list(leido = FALSE, motivo = motivo_no_cubierto),
+          not_null = list(
+            leido = !is.null(not_null_columnas),
+            motivo = if (is.null(not_null_columnas)) {
+              motivo_no_cubierto
+            } else NA_character_
+          )
+        )
+      )
+    )
+  }
   if (!length(tabla) || is.na(tabla) || !nzchar(tabla)) {
     return(fallo_completo("No se indic\u00f3 la tabla."))
   }
@@ -2544,8 +2622,8 @@
     }
     if (!is.na(base) && nzchar(base)) esquema <- base
     if (isTRUE(temporal)) {
-      return(fallo_completo(
-        "La tabla visible es temporal; no se usan garantias del catalogo permanente."
+      return(catalogo_temporal(
+        "La tabla visible es temporal; se consulta su clave primaria visible."
       ))
     }
   }

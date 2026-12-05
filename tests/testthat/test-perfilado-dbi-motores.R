@@ -397,7 +397,7 @@ test_that("la falta de saldo deja desconocida la identidad temporal", {
   )
   expect_true(isTRUE(resultado$temporal_desconocida))
   expect_length(resultado$tipos_motor, 0L)
-  expect_match(resultado$motivo_temporal, "no se sabe qué tabla se lee",
+  expect_match(resultado$motivo_temporal, "no se sabe qu\u00e9 tabla se lee",
                fixed = TRUE)
 })
 
@@ -573,16 +573,30 @@ test_that("el motor de SQLite se reconoce al publicar el aviso de desvio", {
   ))
 })
 
-test_that("SQLite saca en R la raiz de la varianza de dos pasadas", {
+test_that("SQLite saca la raiz de dos pasadas en el motor y una conexion heredada es SQLite", {
   skip_on_cran()
+  skip_if_not_installed("RSQLite")
   formas <- lupa:::.formas_desvio_dbi(
     "t", "x", identity, senas = "sqlite"
   )
-  expect_false(grepl("SQRT", formas[[3]], fixed = TRUE, useBytes = TRUE))
-  resultado <- lupa:::.raiz_desvio_dos_pasadas_sqlite_dbi(
-    list(ok = TRUE, valor = 4), "sqlite", 3L
-  )
-  expect_identical(as.numeric(resultado$valor), 2)
+  expect_true(grepl("SQRT(", formas[[3]], fixed = TRUE, useBytes = TRUE))
+  # La conexion cruda carga RSQLite, que define la clase de la que se hereda.
+  cruda <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(cruda), add = TRUE)
+  if (!methods::isClass("ConexionHeredadaSQLiteLupa")) {
+    methods::setClass("ConexionHeredadaSQLiteLupa",
+                      contains = "SQLiteConnection")
+  }
+  heredada <- methods::new("ConexionHeredadaSQLiteLupa")
+  for (ranura in methods::slotNames(cruda)) {
+    methods::slot(heredada, ranura) <- methods::slot(cruda, ranura)
+  }
+  DBI::dbWriteTable(cruda, "t", data.frame(x = c(1, 7, 3, 9)))
+  perfil <- suppressWarnings(lupa::perfilar_dbi(
+    heredada, "t", metricas = c("basicos", "desvio"),
+    proteger_datos_personales = FALSE
+  ))
+  expect_equal(perfil$resumen_tabla$columnas$desvio, stats::sd(c(1, 7, 3, 9)))
 })
 
 test_that("las clases dinamicas de bloques concilian sus consultas", {

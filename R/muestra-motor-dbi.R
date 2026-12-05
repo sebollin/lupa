@@ -1602,7 +1602,10 @@
   }
 
   # 4. La lectura de muestra devolvio un numero de filas distinto al esperado.
-  if (isTRUE(muestra_desajuste)) {
+  # Una contradiccion necesita las dos cuentas. El desajuste de la muestra
+  # puede llegar con la cuenta inicial no disponible: eso no prueba un cambio,
+  # y la estabilidad queda sin verificar.
+  if (isTRUE(muestra_desajuste) && is.finite(n_a) && is.finite(n_d)) {
     diferencias <- c(
       diferencias,
       "la lectura de muestra devolvi\u00f3 un n\u00famero de filas distinto al esperado"
@@ -1670,7 +1673,8 @@
   # Una sola consulta SQL es atomica en si misma. Si hubo biseccion en dos o
   # mas subconsultas sin contador del motor, solo se comparo COUNT(*) y cae a
   # `sin_cambio_en_los_controles`.
-  if (isTRUE(consulta_unica) && length(inter) <= 1L) {
+  if (isTRUE(consulta_unica) && length(inter) <= 1L &&
+      !isTRUE(muestra_desajuste)) {
     return(list(
       estado = "sin_cambio_observado",
       cambio_detectado = FALSE,

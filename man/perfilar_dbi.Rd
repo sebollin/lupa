@@ -224,8 +224,12 @@ mandan para contestar \code{DBI::dbGetInfo()} o \code{DBI::dbIsValid()}: duckdb 
 pregunta su versión y manda \verb{SELECT 1}, una o dos veces por corrida. En
 DuckDB sí cuentan las dos sentencias con que la llamada averigua si hay
 una transacción abierta (ver la sección Dentro de una transacción). La
-preparación y el recorrido por
-bloques se cuentan pero no se omiten: sin ellos no hay perfil. Con
+preparación y el recorrido por bloques también reservan su lugar antes de
+mandarse: si no queda saldo no se mandan, y las métricas quedan
+\code{no_disponible}. En PostgreSQL, MySQL, MariaDB y SQL Server, si el tope no
+alcanza para el esquema completo (existencia, nombres, catálogo y
+proyección), la consulta de cero filas comprueba la tabla y da sus nombres
+y sus tipos en un solo viaje. Con
 \code{max_consultas = attr(plan, "total_maximo")} ninguna métrica queda afuera
 por el presupuesto.}
 

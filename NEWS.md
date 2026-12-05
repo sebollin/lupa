@@ -25,10 +25,34 @@
   consultas medibles y de sus sondas, sin convertir un saldo bajo en un
   aborto: las columnas visibles se conservan y la lectura por bloques cuenta
   su costo real aunque las métricas restantes queden sin medir. La estabilidad
-  exige las dos cuentas, el plan de la corrida queda acotado al saldo realmente
-  emitido, y en SQLite sin funciones matemáticas la raíz del desvío se saca en R
-  de la varianza que da el motor. Una tabla que no existe vuelve a dar el error
-  de tabla inexistente aunque el tope sea bajo.
+  exige las dos cuentas (también cuando la muestra no coincide: con una de las
+  dos ausente queda `no_verificada`), y la conciliación compara el plan
+  anunciado antes de correr con lo emitido, así que una corrida que el tope
+  recorta queda `desfasado` en lugar de conciliarse contra sí misma. Una tabla
+  que no existe vuelve a dar el error de tabla inexistente aunque el tope sea
+  bajo.
+
+- Con un tope bajo, `perfilar_dbi()` gasta el saldo en leer la tabla. En
+  PostgreSQL, MySQL, MariaDB y SQL Server el esquema completo son cuatro viajes
+  (existencia, nombres, catálogo y proyección): si `max_consultas` no alcanza
+  para eso, la consulta de cero filas comprueba la tabla y da sus nombres y sus
+  tipos en un solo viaje, y el perfil lo declara como presupuesto agotado. La
+  prueba del localizador de fila de la lectura por bloques (y la de
+  `ROW_NUMBER()`) sólo se manda si queda saldo para usarlo. Así, con
+  `max_consultas = 4`, una tabla de PostgreSQL se perfila por bloques dentro
+  del tope; antes la moda salía de dos consultas enviadas fuera de él. En
+  DuckDB, con un tope que deja un solo viaje después de su guarda, se publican
+  las columnas visibles. En SQLite el esquema se sigue leyendo entero: el tipo
+  declarado no dice si una columna guarda texto, y leer la tabla sin saberlo
+  publicaba con tope bajo una media que contaba ese texto como cero.
+
+- Si `dbListFields()` falla (PostgreSQL 9.3, o `RMySQL` con una comilla
+  invertida en el nombre), un tope bajo conserva las columnas que da la
+  consulta de cero filas, y en MariaDB una temporal con su propia
+  `PRIMARY KEY` publica esa clave. `medir_dbi()` ya no pierde una regla que no
+  pudo medir: sale `no_medible` con su motivo y su vía; y cuando el saldo no
+  alcanza para la consulta de datos y las dos lecturas de un contador de
+  estabilidad optativo, gana la consulta de datos.
 
 - La traza de `faltantes_disfrazados` publica `marcadores_contados` y
   `centinelas_fecha_contados` en un orden fijo (por bytes). Antes salían en el
