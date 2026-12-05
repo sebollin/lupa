@@ -1731,6 +1731,15 @@
                   rss_maximo = NA_real_),
                 locators = locators, error = fuente$motivo))
   }
+  if (!.reservar_dbi(presupuesto, etapa = "fuente_bloques")) {
+    return(list(acumuladores = acumuladores, sobres = list(),
+                bloques = bloques, bytes = list(max_bloque = 0,
+                  entrada = 0, texto = 0, retenidos = 0,
+                  rss_maximo = NA_real_),
+                locators = locators,
+                error = paste0("no_disponible:presupuesto:",
+                               .motivo_presupuesto_dbi(presupuesto))))
+  }
   bloques$consultas_sql <- 1L
   resultado <- tryCatch(
     .enviar_consulta_dbi(conexion, fuente$consulta),
@@ -1931,6 +1940,12 @@
                 motivo = "metodo_orden_no_es_row_locator",
                 consultas_sql = 0L, fetches = 0L))
   }
+  if (!.reservar_dbi(presupuesto, etapa = "fuente_bloques_segunda_pasada")) {
+    return(list(estado = "no_disponible", identidad = NA,
+                motivo = paste0("presupuesto:",
+                                .motivo_presupuesto_dbi(presupuesto)),
+                consultas_sql = 0L, fetches = 0L))
+  }
   if (is.function(antes_segunda_pasada)) antes_segunda_pasada()
   esperados <- unlist(locators, use.names = FALSE)
   rs <- tryCatch(
@@ -2106,11 +2121,11 @@
     ausencia = ausencia,
     presupuesto = preparacion$presupuesto
   )
-  # El recorrido ya hizo la lectura directa cuando se conoce su costo; se
-  # cuenta despues para conservar el total real sin bloquear la salida con un
-  # tope bajo.
-  .contar_dbi(preparacion$presupuesto, recorrido$bloques$consultas_sql %||% 0L)
-  if (isTRUE(fuente$disponible) && !is.null(recorrido$error)) {
+  # El repliegue arma otra corrida de `perfilar_dbi()`. Si el recorrido ya fue
+  # bloqueado por saldo, llamarlo abriria un presupuesto nuevo y mandaria
+  # viajes fuera del tope de la corrida original.
+  if (isTRUE(fuente$disponible) && !is.null(recorrido$error) &&
+      !startsWith(as.character(recorrido$error), "no_disponible:presupuesto:")) {
     llamada_fallback <- argumentos_originales
     llamada_fallback$bloque_filas <- NULL
     efectivos <- list(
@@ -2210,7 +2225,6 @@
     motivo = if (is.null(recorrido$error)) "pk_o_resultset_sin_locator" else
       "primera_pasada_no_disponible", consultas_sql = 0L, fetches = 0L
   )
-  .contar_dbi(preparacion$presupuesto, segunda_pasada$consultas_sql %||% 0L)
   agregados_costo <- list(conteos = stats::setNames(lapply(
     preparacion$campos, function(campo) {
       sobre <- recorrido$sobres[[.clave_par_identificador(campo, "conteos", sep = "\u001f")]]

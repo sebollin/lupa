@@ -410,12 +410,21 @@
       if (!.reservar_resolucion_medicion_dbi(contador, "resolver_existe")) {
         next
       }
-      existe <- tryCatch(.existe_tabla_dbi(con, ref), error = function(e) FALSE)
+      existe <- tryCatch(
+        if (inherits(con, "DBIConnection")) {
+          .existe_con_presupuesto_dbi(con, ref, contador)
+        } else {
+          .existe_tabla_dbi(con, ref)
+        },
+        error = function(e) FALSE
+      )
       # RMySQL no siempre hace visible una temporal cuyo nombre literal lleva
       # un punto a `dbExistsTable()`: si se parte ahi, la medicion puede caer
       # en la tabla calificada de otra base. Probar la cita literal conserva
       # la misma identidad que usa `perfilar_dbi()`.
-      literal <- if (.reservar_resolucion_medicion_dbi(
+      literal <- if ((identical(.motor_permisos_columnas_dbi(con), "mysql") ||
+                     !inherits(con, "DBIConnection")) &&
+                     .reservar_resolucion_medicion_dbi(
                        contador, "resolver_literal"
                      )) tryCatch(
                        if (is.null(contador)) {
@@ -4052,7 +4061,7 @@
   if (isTRUE(registrar_sql)) {
     contador$sql <- c(contador$sql, sql)
   }
-  .traer_consulta_dbi(conexion, sql)
+  .traer_con_presupuesto_dbi(conexion, sql, contador)
 }
 
 .sql_consolidada_medicion_dbi <- function(esq, items, motor, extra = character()) {
@@ -5068,7 +5077,7 @@ plan_medicion_dbi <- function(modelo, conexion, tablas = NULL,
   }
   class(plan) <- c("plan_medicion_dbi", "data.frame")
   plan
-  })
+  }, max_consultas = args$max_consultas)
 }
 
 # Una fila por columna candidata que se detecto: su tabla (la sentencia
@@ -5972,5 +5981,5 @@ medir_dbi <- function(modelo, conexion, tablas = NULL,
   }
   class(resultado) <- c("medicion_resumen", "data.frame")
   resultado
-  })
+  }, max_consultas = args$max_consultas)
 }

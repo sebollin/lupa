@@ -193,7 +193,7 @@
 # Evalua el cuerpo de una llamada exportada dentro de su corrida. El cuerpo
 # llega sin evaluar y se evalua en el marco de quien llama, asi que `return()`,
 # `on.exit()`, `missing()` y `match.call()` valen lo mismo que afuera.
-.con_corrida_dbi <- function(conexion, accion, cuerpo) {
+.con_corrida_dbi <- function(conexion, accion, cuerpo, max_consultas = Inf) {
   if (!.es_conexion_dbi(conexion) || !is.null(.corrida_dbi(conexion))) {
     return(cuerpo)
   }
@@ -213,7 +213,7 @@
     }
   }, add = TRUE)
   tryCatch({
-    .preparar_corrida_dbi(corrida)
+    .preparar_corrida_dbi(corrida, max_consultas = max_consultas)
     cuerpo
   }, lupa_corte_conexion = function(corte) {
     corrida$traducida <- TRUE
@@ -224,7 +224,7 @@
 # Lo que se hace una vez al abrir: saber si en esta conexion ya se habia
 # reconocido un corte -y entonces no se manda nada-, leer `dbGetInfo()` si hace
 # falta y, en DuckDB, negarse si hay una transaccion abierta.
-.preparar_corrida_dbi <- function(corrida) {
+.preparar_corrida_dbi <- function(corrida, max_consultas = Inf) {
   conexion <- corrida$conexion
   cortada <- .corte_recordado_dbi(conexion)
   if (!is.null(cortada)) {
@@ -241,7 +241,12 @@
   if (corrida$controlador %in% c("RPostgres", "RMariaDB", "RMySQL")) {
     .leer_info_corrida_dbi(corrida)
   }
-  if (identical(corrida$controlador, "duckdb")) {
+  # La guarda de DuckDB necesita dos viajes. Con un tope menor no se puede
+  # abrir sin violar el contrato del tope; se omite y la corrida queda
+  # degradada por el presupuesto antes de mandar una sentencia de perfilado.
+  if (identical(corrida$controlador, "duckdb") &&
+      !(length(max_consultas) == 1L && is.finite(max_consultas) &&
+        max_consultas < 2)) {
     .negar_transaccion_duckdb_dbi(corrida)
   }
   corrida$abriendo <- FALSE

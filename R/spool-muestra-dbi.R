@@ -492,9 +492,10 @@
   NULL
 }
 
-# `contar_en` es un presupuesto donde se cuenta la consulta sin pasar por el:
-# la del aviso de costo no puede quedar fuera por `max_consultas` -se manda
-# siempre, antes de los agregados- pero viaja al motor y el plan la anticipa.
+# `contar_en` es el presupuesto que corresponde a la consulta del aviso de
+# costo. Antes se incrementaba con `.contar_dbi()` y luego se mandaba con
+# `presupuesto = NULL`: quedaba anunciada pero viajaba fuera del saldo.
+# Tambien este aviso reserva antes de enviar y, si no hay saldo, no se manda.
 .estimar_bytes_fila_muestra_dbi <- function(
     conexion, tabla, presupuesto, campos = NULL, tipos_motor = NULL,
     contar_en = NULL) {
@@ -506,9 +507,10 @@
   )
   consulta <- .sql_catalogo_bytes_fila_dbi(conexion, tabla, campos, tipos_motor)
   if (is.null(consulta)) return(vacia)
-  .contar_dbi(contar_en)
+  presupuesto_consulta <- contar_en %||% presupuesto
   resultado <- .consultar_dbi(
-    conexion, consulta$sql, presupuesto, etapa = "catalogo_bytes_muestra"
+    conexion, consulta$sql, presupuesto_consulta,
+    etapa = "catalogo_bytes_muestra"
   )
   if (!isTRUE(resultado$ok) || !is.data.frame(resultado$datos) ||
       !nrow(resultado$datos)) return(vacia)

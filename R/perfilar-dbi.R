@@ -212,26 +212,63 @@
 # Toda pregunta de metadatos con un nombre sale por aca, como toda consulta sale
 # por `.enviar_consulta_dbi()` (una prueba recorre el espacio de nombres y no
 # encuentra otro `dbExistsTable()` ni `dbListFields()`).
-.existe_tabla_dbi <- function(conexion, nombre) {
+.existe_tabla_dbi <- function(conexion, nombre, presupuesto = NULL) {
   .exigir_nombre_representable_dbi(conexion, nombre)
   .con_guarda_transaccion_dbi(
     conexion, function() {
       .dbi("dbExistsTable", conexion, DBI::dbExistsTable(conexion, nombre))
-    }
+    }, presupuesto = presupuesto
   )
 }
 
-.listar_campos_dbi <- function(conexion, nombre) {
+.listar_campos_dbi <- function(conexion, nombre, presupuesto = NULL) {
   .exigir_nombre_representable_dbi(conexion, nombre)
   withCallingHandlers(
     .con_guarda_transaccion_dbi(
       conexion, function() {
         .dbi("dbListFields", conexion, DBI::dbListFields(conexion, nombre))
-      }
+      }, presupuesto = presupuesto
     ),
     warning = function(aviso) {
       .controlar_aviso_rmysql_dbi(conexion, aviso)
     }
+  )
+}
+
+# Algunas pruebas reemplazan las primitivas internas con funciones de dos
+# argumentos. El paquete real declara `presupuesto`; conservar la llamada
+# corta solo para esos reemplazos mantiene compatibles los dobles sin dejar
+# sin saldo a ninguna llamada de produccion.
+.invocar_con_presupuesto_dbi <- function(fun, argumentos, presupuesto = NULL) {
+  formas <- tryCatch(names(formals(fun)), error = function(e) character())
+  if (!is.null(presupuesto) &&
+      ("presupuesto" %in% formas || "..." %in% formas)) {
+    argumentos$presupuesto <- presupuesto
+  }
+  do.call(fun, argumentos)
+}
+
+.traer_con_presupuesto_dbi <- function(conexion, sql, presupuesto = NULL) {
+  .invocar_con_presupuesto_dbi(
+    .traer_consulta_dbi,
+    list(conexion, sql),
+    presupuesto
+  )
+}
+
+.listar_con_presupuesto_dbi <- function(conexion, nombre, presupuesto = NULL) {
+  .invocar_con_presupuesto_dbi(
+    .listar_campos_dbi,
+    list(conexion, nombre),
+    presupuesto
+  )
+}
+
+.existe_con_presupuesto_dbi <- function(conexion, nombre, presupuesto = NULL) {
+  .invocar_con_presupuesto_dbi(
+    .existe_tabla_dbi,
+    list(conexion, nombre),
+    presupuesto
   )
 }
 
@@ -423,7 +460,9 @@
   if (!.reservar_dbi(presupuesto, etapa = "proteccion_fuera_de_muestra")) {
     return(FALSE)
   }
-  r <- tryCatch(.traer_consulta_dbi(conexion, sql), error = function(e) {
+  r <- tryCatch(
+    .traer_con_presupuesto_dbi(conexion, sql, presupuesto),
+    error = function(e) {
     .repropagar_transaccion_dbi(e)
     NULL
   })
@@ -467,7 +506,9 @@
       return(NULL)
     }
     tryCatch(
-      .marcar_utf8_tabla(.traer_consulta_dbi(conexion, sql)),
+      .marcar_utf8_tabla(.traer_con_presupuesto_dbi(
+        conexion, sql, presupuesto
+      )),
       error = function(e) {
         .repropagar_transaccion_dbi(e)
         NULL
@@ -727,7 +768,9 @@
     if (!.reservar_dbi(presupuesto, etapa = "catalogo_columnas")) {
       NULL
     } else {
-      .marcar_utf8_tabla(.traer_consulta_dbi(conexion, sql))
+      .marcar_utf8_tabla(.traer_con_presupuesto_dbi(
+        conexion, sql, presupuesto
+      ))
     }
   }, error = function(e) {
     .repropagar_transaccion_dbi(e)
@@ -751,7 +794,9 @@
     if (!.reservar_dbi(presupuesto, etapa = "deteccion_temporal")) {
       return(structure(list(), class = "lupa_temporal_dbi_no_sabida"))
     }
-    .marcar_utf8_tabla(.traer_consulta_dbi(conexion, sql))
+      .marcar_utf8_tabla(.traer_con_presupuesto_dbi(
+        conexion, sql, presupuesto
+      ))
   }
   if (is.data.frame(traer) && nrow(traer)) {
     es_temporal <- .detectar_temporal_mysql_dbi(
@@ -774,7 +819,9 @@
       if (!.reservar_dbi(presupuesto, etapa = "columnas_temporal")) {
         NULL
       } else {
-        .marcar_utf8_tabla(.traer_consulta_dbi(conexion, sql))
+        .marcar_utf8_tabla(.traer_con_presupuesto_dbi(
+          conexion, sql, presupuesto
+        ))
       }
     }, error = function(e) {
       .repropagar_transaccion_dbi(e)
@@ -920,11 +967,25 @@
 
 .columnas_tabla_dbi <- function(conexion, tabla, tabla_sql = NULL,
                                 presupuesto = NULL, catalogo = TRUE) {
-  # `dbListFields()` es la fuente de los nombres que ya conoce la sesion. La
-  # lectura se conserva aun cuando el saldo no alcance para metricas: asi un
-  # tope bajo degrada los valores, pero no borra columnas que `lupa/` publica.
-  .contar_dbi(presupuesto, etapa = "porton_campos")
-  listados <- tryCatch(.listar_campos_dbi(conexion, tabla), error = function(e) e)
+  # `dbListFields()` es un viaje real al motor: se reserva antes de enviarlo.
+  # Si no queda saldo, se degrada el esquema y no se manda una consulta fuera
+  # del tope.
+  if (!.reservar_dbi(presupuesto, etapa = "porton_campos")) {
+    return(list(
+      campos = character(), ilegibles = character(), enmascaradas = character(),
+      mascaras = stats::setNames(character(), character()), proyectar = FALSE,
+      catalogo = FALSE, sql_catalogo = NA_character_, tipos_motor = NULL,
+      tipo_objeto = NA_character_, es_temporal = NA, motor =
+        .motor_permisos_columnas_dbi(conexion), error = NULL,
+      permisos_sin_consultar = NA_character_,
+      motivo = .motivo_presupuesto_dbi(presupuesto),
+      origen = "presupuesto", presupuesto_desconocido = TRUE
+    ))
+  }
+  listados <- tryCatch(
+    .listar_con_presupuesto_dbi(conexion, tabla, presupuesto),
+    error = function(e) e
+  )
   if (inherits(listados, "lupa_error_transaccion_dbi")) .detener(listados)
   error <- if (inherits(listados, "condition")) listados else NULL
   listados <- if (is.null(error) && length(listados)) as.character(listados) else
@@ -1382,7 +1443,7 @@
   resultado
 }
 
-.traer_consulta_dbi <- function(conexion, sql) {
+.traer_consulta_dbi <- function(conexion, sql, presupuesto = NULL) {
   .exigir_sentencia_representable_dbi(conexion, sql)
   if (!inherits(conexion, "OdbcConnection")) {
     valor <- .ejecutar_vigilado_dbi(
@@ -1391,7 +1452,7 @@
           .con_guarda_transaccion_dbi(
             conexion, function() {
               .dbi("dbGetQuery", conexion, DBI::dbGetQuery(conexion, sql))
-            }
+            }, presupuesto = presupuesto
           ),
           warning = function(aviso) {
             .controlar_aviso_rmysql_dbi(conexion, aviso)
@@ -1935,13 +1996,13 @@
   entrada
 }
 
-.transaccion_dbi <- function(conexion, detectar = TRUE) {
+.transaccion_dbi <- function(conexion, detectar = TRUE, presupuesto = NULL) {
   if (!.motor_aborta_transaccion_dbi(conexion)) return(NULL)
   entrada <- .contexto_conexion_dbi(conexion, crear = detectar)
   if (is.null(entrada)) return(NULL)
   if (is.null(entrada$abierta)) {
     if (!isTRUE(detectar)) return(NULL)
-    entrada$abierta <- .transaccion_abierta_dbi(conexion)
+    entrada$abierta <- .transaccion_abierta_dbi(conexion, presupuesto)
   }
   entrada
 }
@@ -1953,7 +2014,7 @@
 # transaccion. Equivocarse hacia "abierta" no cuesta nada -el `SAVEPOINT` falla
 # fuera de una transaccion, sin efecto, y la via deja de pedirlo-; hacia
 # "cerrada" no puede: dentro de una, `now()` es el mismo.
-.transaccion_abierta_dbi <- function(conexion) {
+.transaccion_abierta_dbi <- function(conexion, presupuesto = NULL) {
   if (inherits(conexion, "PqConnection") && isNamespaceLoaded("RPostgres")) {
     marca <- tryCatch(
       isTRUE(.dbi(
@@ -1964,10 +2025,16 @@
     )
     if (marca) return(TRUE)
   }
+  # RPostgres necesita dos lecturas para saber si una transaccion manual esta
+  # abierta. Son viajes reales: se reservan juntos; si no caben, no se sondea
+  # y la corrida sigue sin guarda, como cualquier otra etapa no disponible.
+  if (!is.null(presupuesto) && .saldo_dbi(presupuesto) < 2) return(FALSE)
   ahora <- function() {
     tryCatch(
-      .orden_transaccion_dbi(conexion, "SELECT now() AS lupa_ahora",
-                             traer = TRUE)[[1L]],
+      .orden_transaccion_dbi(
+        conexion, "SELECT now() AS lupa_ahora", traer = TRUE,
+        presupuesto = presupuesto, etapa = "transaccion_estado"
+      )[[1L]],
       error = function(e) NULL
     )
   }
@@ -1988,15 +2055,20 @@
 # y su propio punto de guardado en PostgreSQL; y el `PREPARE` y `DEALLOCATE` de
 # MySQL y MariaDB, con nombre propio, donde `PREPARE` lleva la sentencia como
 # literal y pasa antes por la guarda de codificacion.
-.orden_transaccion_dbi <- function(conexion, orden, traer = FALSE) {
+.orden_transaccion_dbi <- function(conexion, orden, traer = FALSE,
+                                   presupuesto = NULL,
+                                   etapa = "transaccion") {
+  if (!is.null(presupuesto) && !.reservar_dbi(presupuesto, etapa = etapa)) {
+    return(NULL)
+  }
   if (isTRUE(traer)) {
     return(.dbi("dbGetQuery", conexion, DBI::dbGetQuery(conexion, orden)))
   }
   .dbi("dbExecute", conexion, DBI::dbExecute(conexion, orden))
 }
 
-.abrir_guarda_transaccion_dbi <- function(conexion) {
-  transaccion <- .transaccion_dbi(conexion)
+.abrir_guarda_transaccion_dbi <- function(conexion, presupuesto = NULL) {
+  transaccion <- .transaccion_dbi(conexion, presupuesto = presupuesto)
   if (is.null(transaccion) || !isTRUE(transaccion$abierta)) return(NULL)
   transaccion$puntos <- transaccion$puntos + 1L
   nombre <- paste0("lupa_guarda_", transaccion$puntos)
@@ -2036,8 +2108,8 @@
 
 # Evalua `codigo` -una llamada que manda una sentencia- dentro de un punto de
 # guardado si hace falta. Si falla, o si se interrumpe, se vuelve al punto.
-.con_guarda_transaccion_dbi <- function(conexion, codigo) {
-  guarda <- .abrir_guarda_transaccion_dbi(conexion)
+.con_guarda_transaccion_dbi <- function(conexion, codigo, presupuesto = NULL) {
+  guarda <- .abrir_guarda_transaccion_dbi(conexion, presupuesto = presupuesto)
   if (!is.function(codigo)) {
     .detener_dbi(
       "lupa_error_interno_dbi",
@@ -5599,6 +5671,9 @@
 }
 
 .saldo_dbi <- function(presupuesto) {
+  if (exists("tope", envir = presupuesto, inherits = FALSE)) {
+    return(presupuesto$tope - presupuesto$n)
+  }
   presupuesto$max - presupuesto$usadas - presupuesto$reserva
 }
 
@@ -5650,6 +5725,12 @@
 # momento en que se conoce el numero de bloques.
 .reservar_dbi <- function(presupuesto, etapa = "portones") {
   if (is.null(presupuesto)) return(TRUE)
+  if (exists("tope", envir = presupuesto, inherits = FALSE)) {
+    if (presupuesto$n >= presupuesto$tope) return(FALSE)
+    presupuesto$n <- presupuesto$n + 1L
+    presupuesto$etapas <- c(presupuesto$etapas %||% character(), etapa)
+    return(TRUE)
+  }
   .gastar_dbi(presupuesto, etapa = etapa)
 }
 
@@ -9786,7 +9867,7 @@
   if (filas < 0) {
     salida <- tryCatch(
       list(ok = TRUE, datos = .marcar_utf8_tabla(
-        .traer_consulta_dbi(conexion, sql)
+        .traer_con_presupuesto_dbi(conexion, sql, presupuesto)
       ), motivo = NA_character_),
       error = function(e) {
         if (inherits(e, "lupa_error_transaccion_dbi")) .detener(e)
@@ -9934,7 +10015,10 @@
        trimws(paste(salida[seq_len(n_salida)], collapse = "")))
 }
 
-.estadisticas_derrame_postgresql_dbi <- function(conexion) {
+.estadisticas_derrame_postgresql_dbi <- function(conexion, presupuesto = NULL) {
+  if (!.reservar_dbi(presupuesto, etapa = "instrumentacion_derrame")) {
+    return(NULL)
+  }
   sql <- paste(
     "SELECT queryid, query, calls, temp_blks_read, temp_blks_written",
     "FROM pg_stat_statements",
@@ -9950,7 +10034,7 @@
     "OR query ILIKE '%PERCENTILE_CONT%')"
   )
   datos <- tryCatch(
-    .traer_consulta_dbi(conexion, sql),
+    .traer_con_presupuesto_dbi(conexion, sql, presupuesto),
     error = function(e) NULL
   )
   if (is.null(datos) || !all(c(
@@ -10002,7 +10086,9 @@
       "consultar una estad\u00edstica de bloques temporales portable."
     )
   } else {
-    antes <- .estadisticas_derrame_postgresql_dbi(conexion)
+    antes <- .invocar_con_presupuesto_dbi(
+      .estadisticas_derrame_postgresql_dbi, list(conexion), presupuesto
+    )
     if (is.null(antes)) {
       estado$estado <- "no_disponible"
       estado$motivo <- paste(
@@ -10024,7 +10110,9 @@
   if (is.null(presupuesto)) return(invisible(NULL))
   estado <- presupuesto$derrame
   if (!identical(estado$estado, "observando")) return(invisible(NULL))
-  despues <- .estadisticas_derrame_postgresql_dbi(conexion)
+  despues <- .invocar_con_presupuesto_dbi(
+    .estadisticas_derrame_postgresql_dbi, list(conexion), presupuesto
+  )
   if (is.null(despues)) {
     estado$estado <- "no_disponible"
     estado$disponible <- FALSE
@@ -14066,6 +14154,10 @@
 .normalizar_identificacion_tabla_dbi <- function(tabla, existe) {
   if (!is.character(tabla) || length(tabla) != 1L || is.na(tabla) ||
       !grepl(".", tabla, fixed = TRUE, useBytes = TRUE)) return(tabla)
+  # Si se omitio el porton de existencia por falta de saldo, el punto sigue
+  # siendo parte del nombre literal hasta que `dbListFields()` diga lo
+  # contrario; partirlo aca cambiaria la identidad de la consulta siguiente.
+  if (length(existe) == 1L && is.na(existe)) return(tabla)
   if (isTRUE(existe)) return(DBI::Id(table = tabla))
   cortado <- tryCatch(.partir_identificador(tabla), error = function(e) NULL)
   partes <- if (!is.null(cortado) && !isTRUE(cortado$abierto)) {
@@ -24888,7 +24980,7 @@ plan_perfilado_dbi <- function(conexion, tabla,
   }
   class(plan) <- unique(c("plan_perfilado_dbi", class(plan)))
   plan
-  })
+  }, max_consultas = max_consultas)
 }
 
 .miles_dbi <- function(x) {
@@ -29131,13 +29223,24 @@ print.plan_perfilado_dbi <- function(x, ...) {
   .exigir_nombre_representable_dbi(
     conexion, tabla, que = "La tabla no se puede leer: su nombre"
   )
+  # La guarda de PostgreSQL necesita dos lecturas de estado antes del primer
+  # metadato. Se pagan antes del porton para que la llamada que sigue nunca
+  # viaje por fuera del saldo; con saldo menor se deja la guarda como no
+  # disponible y el perfil continua sin abortar.
+  if (.motor_aborta_transaccion_dbi(conexion)) {
+    .transaccion_dbi(conexion, presupuesto = presupuesto)
+  }
   # Un nombre de dos partes con punto es lo que cualquiera escribe, y
   # `dbExistsTable()` no lo resuelve: lo toma como un nombre literal. Antes esto
   # hacia que `coleccion("esquema.tabla")` funcionara y `perfilar_dbi()` con el
   # mismo texto fallara diciendo que la tabla no existe. Se conserva el literal
   # cuando existe y, si no, se usa el mismo parseo que `coleccion()`.
-  existe <- tryCatch(
-    .existe_tabla_dbi(conexion, tabla), error = function(e) e
+  existencia_omitida <- !.reservar_dbi(presupuesto, etapa = "porton_tabla")
+  existe <- if (existencia_omitida) {
+    NA
+  } else tryCatch(
+    .existe_con_presupuesto_dbi(conexion, tabla, presupuesto),
+    error = function(e) e
   )
   if (inherits(existe, "condition")) {
     # El tope de tiempo de R que vence aca no dice nada de la tabla: sale como
@@ -29161,7 +29264,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
       ))
     }
   }
-  if (!isTRUE(existe)) {
+  if (!isTRUE(existe) && !existencia_omitida) {
     literal <- .probar_tabla_literal_mysql_dbi(conexion, tabla, presupuesto)
     if (is.list(literal)) {
       tabla <- literal$tabla
@@ -29180,7 +29283,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
   }
   motivo_existe <- NA_character_
   reconocido_existe <- NA_character_
-  if (!isTRUE(existe)) {
+  if (!isTRUE(existe) && !existencia_omitida) {
     # Algunos controladores no implementan nombres calificados en
     # `dbExistsTable()`. La consulta no trae datos y confirma la tabla sin
     # depender de una API de metadatos incompleta.
@@ -29194,12 +29297,23 @@ print.plan_perfilado_dbi <- function(x, ...) {
       reconocido_existe <- comprobacion$reconocido %||% NA_character_
     }
   }
-  if (!isTRUE(existe)) {
+  if (!isTRUE(existe) && !existencia_omitida) {
     .detener_dbi("lupa_error_tabla_dbi", paste(
       .mensaje_tabla_inaccesible_dbi(motivo_existe, reconocido_existe)
     ))
   }
-  lista_campos <- .campos_dbi(conexion, tabla, tabla_sql, presupuesto)
+  lista_campos <- tryCatch(
+    .campos_dbi(conexion, tabla, tabla_sql, presupuesto),
+    error = function(e) {
+      if (existencia_omitida && inherits(e, "lupa_error_campos_dbi")) {
+        .detener_dbi("lupa_error_tabla_dbi", paste0(
+          "No se pudo comprobar `tabla` con `dbListFields()`: ",
+          conditionMessage(e)
+        ))
+      }
+      .detener(e)
+    }
+  )
   campos_declarados <- lista_campos$campos
   esquema_desconocido <- isTRUE(lista_campos$temporal_desconocida) ||
     isTRUE(lista_campos$presupuesto_desconocido)
@@ -32553,7 +32667,7 @@ perfilar_dbi <- function(conexion, tabla,
     sentinelas_numericos = sentinelas_numericos, texto_previo = texto_previo
   )
   con_fecha(estructura)
-  })
+  }, max_consultas = max_consultas)
 }
 
 # La forma de la muestra del motor, probada despues de preparar la tabla y
