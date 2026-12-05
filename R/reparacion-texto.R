@@ -2166,6 +2166,15 @@ names(.ftfy_tablas_bytes) <- c(
   list(texto = actual, pasos = pasos, estado = estado, consumidas = consumidas,
        otra_lectura = otra_lectura)
 }
+# Los caracteres que, en alguna tabla de la reparacion por subcadenas, son un
+# byte inicial que `.ftfy_restaurar_a0()` completa con el espacio de al lado
+# (`.ftfy_iniciales_a0`, y E2, E3 y F0 en secuencias de tres y cuatro bytes): un
+# caracter no ASCII solo, seguido de un espacio, solo es parte de una secuencia
+# si es uno de estos. La `e` acentuada seguida de un espacio no lo es.
+.ftfy_iniciales_con_espacio <- unique(unlist(lapply(
+  .ftfy_tablas_bytes[.ftfy_tablas_subcadenas],
+  function(t) t[c(.ftfy_iniciales_a0, 0xe2L, 0xe3L, 0xf0L) - 127L]
+), use.names = FALSE))
 # Una pasada mas: la salida entera todavia se lee con una de las tablas de la
 # reparacion por subcadenas, y alguna de sus corridas da una lectura que vale
 # tanto como la que quedo (`.ftfy_lectura_verosimil()`). El motor se detuvo
@@ -2182,12 +2191,19 @@ names(.ftfy_tablas_bytes) <- c(
   if (anyNA(cps)) return(FALSE)
   alto <- cps >= 128L
   if (!any(alto)) return(FALSE)
+  n <- length(cps)
+  solo <- alto & !c(FALSE, alto[-n]) & !c(alto[-1L], FALSE)
+  if (any(solo & !(c(cps[-1L], 0L) == 0x20L &
+                     cps %in% .ftfy_iniciales_con_espacio))) {
+    return(FALSE)
+  }
   corridas <- rle(alto)
   fin <- cumsum(corridas$lengths)
   inicio <- fin - corridas$lengths + 1L
   solas <- fin[corridas$values & corridas$lengths == 1L]
   if (length(solas) &&
-      any(solas == length(cps) | cps[pmin(solas + 1L, length(cps))] != 0x20L)) {
+      (any(solas == length(cps) | cps[pmin(solas + 1L, length(cps))] != 0x20L) ||
+       !all(cps[solas] %in% .ftfy_iniciales_con_espacio))) {
     return(FALSE)
   }
   # Y cada corrida tiene que empezar por un byte inicial de la tabla.
@@ -2245,9 +2261,11 @@ names(.ftfy_tablas_bytes) <- c(
   # en ISO-8859-2 entre palabras latinas salia, leido en Windows-1252, como dos
   # puntos sin asignar. Lo que la celda ya traia (un emoji mas nuevo que la
   # tabla de propiedades de PCRE) no cuenta.
+  # Hasta U+036F (latin, IPA y las marcas de combinacion) no hay puntos sin
+  # asignar ni no caracteres: sin nada mas alto no hace falta mirar.
   cs <- utf8ToInt(salida)
-  if (!anyNA(cs) && (!all(.ftfy_puede_ser_texto(cs)) ||
-                     grepl("\\p{Cn}", salida, perl = TRUE))) {
+  if (!anyNA(cs) && any(cs >= 0x370L) &&
+      (!all(.ftfy_puede_ser_texto(cs)) || grepl("\\p{Cn}", salida, perl = TRUE))) {
     ce <- utf8ToInt(enc2utf8(.declarar_utf8_valido(as.character(x))))
     armados <- setdiff(cs, ce)
     if (length(armados) &&
