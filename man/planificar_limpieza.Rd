@@ -333,7 +333,7 @@ puede ser el dato. Otra lectura cuenta salvo que traiga un no carácter, un
 control o un punto sin asignar: un signo de puntuación, un dígito o una
 marca cuentan siempre, y una letra si es del sistema de escritura de la
 lectura propia o de las letras de al lado. Tampoco sale \code{reparado} la
-reparación que deja un punto sin asignar. Si no,
+reparación que arma un punto sin asignar que la celda no traía. Si no,
 sale \code{reparado_parcialmente}: no se aplica sola y la reparación entera queda
 como propuesta. Se aplica con \code{aplicar_parciales = TRUE}, después de mirarla
 en la evidencia: puede acertar (\code{MILOŠ}) o cambiar una letra bien escrita

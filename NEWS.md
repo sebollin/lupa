@@ -1121,8 +1121,8 @@
   También se declara la celda con una letra de Windows-1250 seguida de un
   espacio común (`cafÃ© Ĺ KOLA`, la `Š` rota con el espacio duro vuelto
   común), y la que deja sin tocar una secuencia que el detector acusaba al
-  entrar mientras repara otra, y la que la reparación deja con un punto sin
-  asignar. Otra lectura cuenta salvo que traiga un no carácter, un control o un
+  entrar mientras repara otra, y aquella en la que la reparación arma un punto
+  sin asignar que la celda no traía. Otra lectura cuenta salvo que traiga un no carácter, un control o un
   punto sin asignar: un signo de puntuación, un dígito o una marca cuentan
   siempre, y una letra cuenta si es del sistema de escritura de la lectura
   propia o de las letras de al lado. Una vocal acentuada, un espacio duro y una

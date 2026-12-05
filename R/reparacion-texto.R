@@ -2240,12 +2240,21 @@ names(.ftfy_tablas_bytes) <- c(
 .ftfy_lectura_unica <- function(x, salida, pasos = character(),
                                 max_iteraciones = 20L,
                                 usar_extensiones_inicial = TRUE) {
-  # La propia lectura tampoco vale si arma algo que no puede ser texto: un
-  # punto sin asignar o un no caracter.
+  # La propia lectura tampoco vale si arma algo que no puede ser texto y que la
+  # celda no traia: un punto sin asignar o un no caracter. Un nombre hebreo roto
+  # en ISO-8859-2 entre palabras latinas salia, leido en Windows-1252, como dos
+  # puntos sin asignar. Lo que la celda ya traia (un emoji mas nuevo que la
+  # tabla de propiedades de PCRE) no cuenta.
   cs <- utf8ToInt(salida)
   if (!anyNA(cs) && (!all(.ftfy_puede_ser_texto(cs)) ||
                      grepl("\\p{Cn}", salida, perl = TRUE))) {
-    return(FALSE)
+    ce <- utf8ToInt(enc2utf8(.declarar_utf8_valido(as.character(x))))
+    armados <- setdiff(cs, ce)
+    if (length(armados) &&
+        (!all(.ftfy_puede_ser_texto(armados)) ||
+         any(grepl("^\\p{Cn}$", intToUtf8(armados, multiple = TRUE), perl = TRUE)))) {
+      return(FALSE)
+    }
   }
   if (.ftfy_otra_pasada(salida)) return(FALSE)
   if (all(grepl(";decode:utf-8(-variants)?$", pasos))) return(TRUE)
