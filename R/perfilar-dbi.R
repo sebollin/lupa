@@ -17937,7 +17937,6 @@
 .motivo_sin_agregados_cuantitativos_dbi <- function(conexion, prototipo,
                                                     tipo_declarado) {
   sin_tipo_sqlite <- .es_sqlite_tipo_mixto_dbi(conexion) &&
-    is.logical(prototipo) &&
     (length(tipo_declarado) != 1L || is.na(tipo_declarado) ||
        identical(as.character(tipo_declarado), "logical"))
   if (sin_tipo_sqlite) {
@@ -20755,6 +20754,28 @@
         conexion, tabla_metricas_sql, columna_moda_sql,
         dialecto, presupuesto, moda_guardian = guardian_moda,
         valor_sql = valor_moda_sql, orden_sql = orden_moda_sql
+      )
+    }
+    policy_moda <- if (is.list(politicas_faltantes)) {
+      politicas_faltantes[[campo]]
+    } else NULL
+    declarados_moda <- if (is.list(policy_moda)) {
+      policy_moda$declarados %||% numeric()
+    } else numeric()
+    if (!length(declarados_moda)) {
+      declarados_moda <- tryCatch(
+        .sentinelas_numericos_declarados(
+          .sentinelas_de_columna(sentinelas_numericos, campo)
+        ),
+        error = function(e) numeric()
+      )
+    }
+    if (length(declarados_moda) && .tipo_real_dbi(
+      tipo_motor_de(campo), .senas_conexion_dbi(conexion)
+    )) {
+      modas[[campo]] <- .alinear_moda_real_dbi(
+        modas[[campo]], tipo_motor_de(campo), declarados_moda,
+        .senas_conexion_dbi(conexion)
       )
     }
     if (!is.null(presupuesto)) {
@@ -26559,6 +26580,20 @@ print.plan_perfilado_dbi <- function(x, ...) {
     }
   }
   datos
+}
+
+.alinear_moda_real_dbi <- function(moda, tipo, sentinelas, senas) {
+  if (!is.list(moda) || !is.data.frame(moda$datos) ||
+      !"valor" %in% names(moda$datos) || !length(sentinelas) ||
+      !.tipo_real_dbi(tipo, senas)) {
+    return(moda)
+  }
+  tipos <- stats::setNames(as.character(tipo), "valor")
+  moda$datos <- .ajustar_sentinelas_real_dbi(
+    moda$datos, "valor", tipos, sentinelas, tipos_motor = tipos,
+    senas = senas
+  )
+  moda
 }
 
 .bloque_muestra_dbi <- function(conexion, tabla, tabla_sql, campos, campos_sql,

@@ -114,13 +114,16 @@ test_that("un centinela declarado sale de las magnitudes del resumen y sigue en 
       r$resumen_tabla$meta$politica_ausencia$sentinelas_numericos,
       c("id", "x"), info = motor
     )
-    # Sin declararlo, el resumen es el de siempre: cuenta el -9 y no agrega
-    # columnas ni metadatos.
+    # Sin declararlo, el resumen cuenta el -9. Tambien publica la exclusion
+    # cuantitativa de la memoria, que vale cero cuando no hay una ausencia
+    # declarada.
     sin <- .aud_dbi(con, "lupa_aud")
     expect_equal(.aud_fila(sin$resumen_tabla$columnas, "x")$minimo, -9,
                  info = motor)
-    expect_false("n_valores_excluidos_resumen" %in%
-                   names(sin$resumen_tabla$columnas), info = motor)
+    expect_equal(
+      .aud_fila(sin$resumen_tabla$columnas, "x")$n_valores_excluidos_resumen,
+      0, info = motor
+    )
     expect_null(sin$resumen_tabla$meta$politica_ausencia, info = motor)
     .aud_desconectar(con)
   }

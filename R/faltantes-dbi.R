@@ -640,7 +640,7 @@
       (length(tipo) == 1L && !is.na(tipo) && grepl(
         "bigint|int64", .minusculas_ascii(as.character(tipo)),
         useBytes = TRUE
-      ) && !grepl("postgres|pqconnection", senas, useBytes = TRUE))
+      ))
     if (es_texto) {
       todos <- .cadenas_ausencia_columna(character(), cadenas_ausencia)
       candidatos <- todos
@@ -714,7 +714,18 @@
       } else if (es_fecha) {
         "Date y POSIXt no cuentan centinelas numericos en R."
       } else if (!es_numero && !es_texto) {
-        "El tipo de la columna no estuvo disponible para decidir una politica exacta."
+        es_difftime <- inherits(prototipo_campo, "difftime") ||
+          (length(tipo) == 1L && !is.na(tipo) && grepl(
+            "interval", .minusculas_ascii(as.character(tipo)),
+            useBytes = TRUE
+          ))
+        if (es_difftime) {
+          "El tipo de la columna no estuvo disponible para decidir una politica exacta."
+        } else {
+          .motivo_sin_agregados_cuantitativos_dbi(
+            conexion, prototipo_campo, tipo
+          )
+        }
       } else {
         "No hay centinelas numericos aplicables a esta columna."
       }
@@ -1894,15 +1905,24 @@
     activa = FALSE, declara_sentinelas = FALSE,
     columnas_medibles = list(), agregados_extra = list(),
     reglas = list(),
+    publica_excluidos = FALSE,
     opcionales = character(), aplicadas = character(),
     con_universo = FALSE, sin_aplicar = sin_aplicar
   )
   declara_sentinelas <- .hay_sentinelas_declarados(sentinelas_numericos)
   opcionales <- campos[.nombres_presentes(campos, columnas_opcionales)]
   con_regla <- is.list(aplicabilidad) && length(aplicabilidad)
-  if (!declara_sentinelas && !length(opcionales) && !con_regla) return(salida)
-  salida$activa <- TRUE
+  publica_excluidos <- !declara_sentinelas && any(vapply(
+    campos, es_numerico_resumen, logical(1L)
+  ))
+  if (!declara_sentinelas && !length(opcionales) && !con_regla &&
+      !publica_excluidos) return(salida)
+  # Publicar el conteo cuantitativo sin declaraciones no convierte la ausencia
+  # en una politica declarada. En particular, no debe crear meta$politica_ausencia
+  # ni cambiar las celdas de politica solo porque existe un resumen numerico.
+  salida$activa <- declara_sentinelas || length(opcionales) > 0L || con_regla
   salida$declara_sentinelas <- declara_sentinelas
+  salida$publica_excluidos <- publica_excluidos
   salida$opcionales <- opcionales
   salida$con_universo <- length(opcionales) > 0L || con_regla
   if (con_regla) {
@@ -2052,8 +2072,9 @@
   salida
 }
 
-# Las columnas que el resumen publica solo cuando hay una politica de ausencia
-# declarada, con el nombre y la definicion de `perfilar()`:
+# Las columnas que el resumen publica cuando hay una politica de ausencia o un
+# resumen numerico sin centinelas declarados, con el nombre y la definicion de
+# `perfilar()`:
 # * `n_valores_excluidos_resumen`: cuantas celdas presentes no entraron en las
 #   magnitudes -centinelas declarados, `NaN` e infinitos-. `NA` donde el resumen
 #   no tiene magnitudes o no pudo establecerlas.
@@ -2061,18 +2082,25 @@
 #   medida sobre las celdas presentes (`n_faltantes = 0`).
 .columnas_ausencia_resumen_dbi <- function(columnas, resultados, agregados,
                                            ausencia, es_numerico_resumen) {
-  if (!isTRUE(ausencia$activa) || !nrow(columnas)) return(columnas)
+  if ((!isTRUE(ausencia$activa) &&
+       !isTRUE(ausencia$publica_excluidos)) || !nrow(columnas)) {
+    return(columnas)
+  }
   numero <- function(x) {
     if (is.null(x) || !length(x)) return(NA_real_)
     valor <- suppressWarnings(.numero_dbi(x))
     if (length(valor) != 1L) NA_real_ else as.numeric(valor)
   }
   nombres <- as.character(columnas$columna)
-  if (isTRUE(ausencia$declara_sentinelas)) {
+  if (isTRUE(ausencia$declara_sentinelas) ||
+      isTRUE(ausencia$publica_excluidos)) {
     columnas$n_valores_excluidos_resumen <- vapply(
       seq_along(nombres), function(i) {
         campo <- nombres[[i]]
-        if (!isTRUE(es_numerico_resumen(campo))) return(NA_real_)
+        if (!isTRUE(es_numerico_resumen(campo))) {
+          return(if (isTRUE(ausencia$publica_excluidos) &&
+                    !isTRUE(ausencia$declara_sentinelas)) 0 else NA_real_)
+        }
         resultado <- resultados[[i]]
         validos <- numero(columnas$n_validos[[i]])
         if (is.na(validos)) return(NA_real_)

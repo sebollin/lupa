@@ -2,6 +2,17 @@
 
 ## Perfilado
 
+- El resumen SQL de `perfilar_dbi()` se arma con la misma regla de ausencia que
+  la memoria y se alinea con ella en cuatro puntos: la moda de una columna
+  `FLOAT` sale con la precisión del valor guardado (`-9.9`, no
+  `-9.899999618530273`), como en DuckDB, MariaDB y SQL Server la lee R;
+  `n_valores_excluidos_resumen` se publica también cuando no se declara ninguna
+  ausencia, y cuenta los `NaN` e infinitos que la memoria excluye (en SQLite, que
+  guarda `NaN` como `NULL`, la base no tiene `NaN` que contar); una columna
+  lógica sin agregados cuantitativos lo dice con su motivo; y en PostgreSQL un
+  `integer64` con un centinela declarado se compara como entero en vez de quedar
+  sin medir.
+
 - La traza de `faltantes_disfrazados` publica `marcadores_contados` y
   `centinelas_fecha_contados` en un orden fijo (por bytes). Antes salían en el
   orden en que aparecían en la muestra, y con una muestra de orden inestable

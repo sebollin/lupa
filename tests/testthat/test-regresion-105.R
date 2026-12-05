@@ -80,6 +80,9 @@ resumen_r_columna_r105 <- function(x) {
       }
       sum(cuentas)
     } else 0,
+    # Este conteo cuantitativo tambien se publica sin una politica declarada;
+    # en esta referencia no hay una declaracion que agregue valores.
+    n_valores_excluidos_resumen = 0,
     stringsAsFactors = FALSE
   )
 }
@@ -110,7 +113,10 @@ test_that("el resumen SQL coincide con R sobre las 5000 filas", {
   expect_true(length(resultado$resumen_tabla$meta$motor$informacion_dbi) > 0L)
   expect_setequal(
     unique(resultado$resumen_tabla$sql$metrica),
-    setdiff(names(resultado$resumen_tabla$columnas), "columna")
+    setdiff(
+      names(resultado$resumen_tabla$columnas),
+      c("columna", "n_valores_excluidos_resumen")
+    )
   )
   expect_true(all(nzchar(resultado$resumen_tabla$sql$sql[
     resultado$resumen_tabla$sql$estado == "calculado"
