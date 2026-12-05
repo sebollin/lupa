@@ -1486,30 +1486,37 @@ names(.ftfy_tablas_bytes) <- c(
 .ftfy_son_letras <- function(puntos) {
   grepl("^\\p{L}$", intToUtf8(puntos, multiple = TRUE), perl = TRUE)
 }
-# Si otra lectura de un tramo vale tanto como la propia. Cada caracter que la
-# otra trae y la propia no: si es una letra, tiene que ser del sistema de
-# escritura de alguna letra de la propia o de las vecinas del tramo (sin
-# letras alrededor, cualquier letra vale); si no es una letra, la propia no
-# puede traer ninguna letra: un signo por otro signo vale, un signo en lugar de
-# una letra no. Las dos lecturas de la `c` lituana rota son letras latinas
-# entre letras latinas, y no hay como elegir; la lectura de "Malaga" rota en
-# Windows-1250 que da un signo de division en lugar de la `a` acentuada no es
-# texto que alguien escriba, y leer como una letra china o un signo mongol una
-# vocal acentuada, un espacio duro y una raya entre letras latinas tampoco.
+# Si otra lectura de un tramo vale tanto como la propia. No cuenta si trae algo
+# que no puede ser texto: un no caracter, un control o un punto sin asignar.
+# Fuera de eso, lo que trae de escritura comun o heredada (los signos de
+# puntuacion, los digitos, las marcas de combinacion) cuenta siempre, aunque la
+# propia traiga letras: el signo de apertura de pregunta roto dos veces en
+# Windows-1250 queda, tras la primera pasada, como una A con circunflejo y una
+# z con punto, y la lectura verdadera es el signo. Una letra cuenta si es del
+# sistema de escritura de algo de la propia lectura o de las letras vecinas:
+# una vocal acentuada, un espacio duro y una raya entre letras latinas no son
+# una letra china rota. Unicode da los cuatro puntos mongoles como escritura
+# comun, y una `a` acentuada, un espacio duro y unos puntos suspensivos los
+# leen: esa celda se declara, del lado seguro.
 .ftfy_lectura_verosimil <- function(propia, otra, vecinas = integer()) {
   p <- utf8ToInt(propia)
   o <- utf8ToInt(otra)
   if (anyNA(p) || anyNA(o) || identical(p, o)) return(FALSE)
   nuevos <- setdiff(o, p)
   if (!length(nuevos)) return(TRUE)
-  if (!all(.ftfy_puede_ser_texto(nuevos))) return(FALSE)
-  letra <- .ftfy_son_letras(nuevos)
-  propias <- .ftfy_son_letras(p)
-  if (any(!letra) && any(propias)) return(FALSE)
-  if (!any(letra)) return(TRUE)
-  contexto <- c(p[propias], vecinas)
+  if (!all(.ftfy_puede_ser_texto(nuevos)) ||
+      any(grepl("^[\\p{Cc}\\p{Cn}]$", intToUtf8(nuevos, multiple = TRUE),
+                perl = TRUE))) {
+    return(FALSE)
+  }
+  comun <- grepl("^[\\p{Common}\\p{Inherited}]$", intToUtf8(nuevos, multiple = TRUE),
+                 perl = TRUE)
+  if (all(comun)) return(TRUE)
+  contexto <- c(p, vecinas)
+  contexto <- contexto[!grepl("^[\\p{Common}\\p{Inherited}]$",
+                              intToUtf8(contexto, multiple = TRUE), perl = TRUE)]
   if (!length(contexto)) return(TRUE)
-  all(.ftfy_sistema_de(nuevos[letra]) %in% .ftfy_sistema_de(contexto))
+  all(.ftfy_sistema_de(nuevos[!comun]) %in% .ftfy_sistema_de(contexto))
 }
 # La letra mas cercana a cada lado de un tramo, fuera de el.
 .ftfy_letras_vecinas <- function(cps, desde, hasta) {
@@ -2188,16 +2195,19 @@ names(.ftfy_tablas_bytes) <- c(
                       .ftfy_tablas_para(unique(cps[inicio[corridas$values]]),
                                         "inician"))
   if (!length(tablas)) return(FALSE)
-  paso <- .ftfy_un_paso_tablas(texto, tablas = tablas, otras = FALSE)
-  if (is.null(paso)) return(FALSE)
-  tabla <- sub("^encode:([^;]+);.*$", "\\1", paso$paso)
-  for (k in which(corridas$values)) {
-    trozo <- intToUtf8(cps[inicio[[k]]:fin[[k]]])
-    leido <- .ftfy_leer_con_tabla(trozo, tabla)
-    if (!is.null(leido) &&
-        .ftfy_lectura_verosimil(trozo, leido$texto,
-                                .ftfy_letras_vecinas(cps, inicio[[k]], fin[[k]]))) {
-      return(TRUE)
+  # Todas las tablas que leen la salida entera, no solo la primera: el signo
+  # de apertura de comillas roto dos veces en ISO-8859-2 lo lee primero
+  # Windows-1250, como un control, y la lectura verdadera es la de ISO-8859-2.
+  for (tabla in tablas) {
+    if (is.null(.ftfy_leer_con_tabla(texto, tabla))) next
+    for (k in which(corridas$values)) {
+      trozo <- intToUtf8(cps[inicio[[k]]:fin[[k]]])
+      leido <- .ftfy_leer_con_tabla(trozo, tabla)
+      if (!is.null(leido) &&
+          .ftfy_lectura_verosimil(trozo, leido$texto,
+                                  .ftfy_letras_vecinas(cps, inicio[[k]], fin[[k]]))) {
+        return(TRUE)
+      }
     }
   }
   FALSE
@@ -2230,6 +2240,13 @@ names(.ftfy_tablas_bytes) <- c(
 .ftfy_lectura_unica <- function(x, salida, pasos = character(),
                                 max_iteraciones = 20L,
                                 usar_extensiones_inicial = TRUE) {
+  # La propia lectura tampoco vale si arma algo que no puede ser texto: un
+  # punto sin asignar o un no caracter.
+  cs <- utf8ToInt(salida)
+  if (!anyNA(cs) && (!all(.ftfy_puede_ser_texto(cs)) ||
+                     grepl("\\p{Cn}", salida, perl = TRUE))) {
+    return(FALSE)
+  }
   if (.ftfy_otra_pasada(salida)) return(FALSE)
   if (all(grepl(";decode:utf-8(-variants)?$", pasos))) return(TRUE)
   entrada <- enc2utf8(.declarar_utf8_valido(as.character(x)))

@@ -129,3 +129,37 @@ test_that("el plan no aplica sola una reparacion con dos lecturas", {
   expect_identical(salida$datos$t[1:3], celdas[1:3])
   expect_identical(salida$datos$t[[4L]], cafe)
 })
+
+test_that("un signo o una letra de otro alfabeto tambien son otra lectura", {
+  skip_on_cran()
+  # Signos rotos dos veces en Windows-1250, Windows-1253 o ISO-8859-2: tras la
+  # primera pasada quedan como letras que el detector no acusa, y la lectura
+  # verdadera es el signo.
+  for (tabla in c("sloppy-windows-1250", "sloppy-windows-1253", "iso-8859-2")) {
+    for (p in list(paste0(u(0xBF), "italiano?"), paste0(u(0xAB), "caf", u(0xE9, 0xBB)),
+                   paste0(u(0xA1), "italiano!"))) {
+      r <- .ftfy_reparar_uno(roto(roto(p, tabla), tabla))
+      expect_false(identical(r$estado, "reparado") && !identical(r$texto, p))
+    }
+  }
+  r <- .ftfy_reparar_uno(roto(roto(paste0(u(0xBF), "italiano?"), "sloppy-windows-1250"),
+                              "sloppy-windows-1250"))
+  expect_identical(r$estado, "reparado_parcialmente")
+  # Un nombre hebreo roto en ISO-8859-2 entre palabras latinas: Windows-1252
+  # lo lee como puntos sin asignar.
+  for (frase in list(c("el nombre ", " quedo"), c("dijo ", " ayer"), c("", ""))) {
+    celda <- paste0(frase[[1L]], roto(u(0x5E9, 0x5E9), "iso-8859-2"), frase[[2L]])
+    r <- .ftfy_reparar_uno(celda)
+    expect_identical(r$estado, "reparado_parcialmente")
+  }
+  # Lo comun de una tabla web no se declara: una vocal acentuada, un espacio
+  # duro y una raya, un euro o un signo de apertura no son una letra china.
+  for (resto in list(u(0x2014), u(0x20AC), paste0(u(0xA1), "ojo!"))) {
+    p <- paste0(cafe, duro, resto, " dato")
+    for (celda in list(roto(p), roto(roto(p)))) {
+      r <- .ftfy_reparar_uno(celda)
+      expect_identical(r$texto, p)
+      expect_identical(r$estado, "reparado")
+    }
+  }
+})

@@ -1105,11 +1105,14 @@
 - La reparación de texto ya no publica como `reparado` una celda cuyos bytes
   tienen otra lectura que vale tanto como la reparada; la celda sale
   `reparado_parcialmente`, con la reparación como propuesta. Son tres casos.
-  Otra tabla que lee la misma corrida y da otra letra del mismo alfabeto: la
-  `ą`, la `č` y la `ę` lituanas rotas en Windows-1257 se leían en Windows-1252,
-  que se prueba antes, y la `č` salía `Ĩ`. Una pasada más que la salida todavía
-  admite: `Œuvre` y `Île` rotas dos veces quedaban, tras la primera pasada, con
-  la `Å’` o la `ÃŽ` que el detector no acusa solas. Y un control C1 suelto junto
+  Otra tabla que lee la misma corrida y da otro texto: la `ą`, la `č` y la `ę`
+  lituanas rotas en Windows-1257 se leían en Windows-1252, que se prueba antes,
+  y la `č` salía `Ĩ`; un nombre hebreo roto en ISO-8859-2 junto a palabras
+  latinas salía como dos puntos sin asignar. Una pasada más que la salida
+  todavía admite: `Œuvre` y `Île` rotas dos veces quedaban, tras la primera
+  pasada, con la `Å’` o la `ÃŽ` que el detector no acusa solas, y `¿italiano?`,
+  `«café»` o `¡italiano!` rotos dos veces en Windows-1250, Windows-1253 o
+  ISO-8859-2 salían con `Âż` o `ÂŤ` en lugar del signo. Y un control C1 suelto junto
   al mojibake, que puede ser el signo de Windows-1252 leído como latin-1 o un
   control que estaba en el dato: `x`, un U+0082 y `Ã©` salía `x‚é`, y una
   corrida larga de mojibake con un C1 delante de una letra china rota salía
@@ -1118,10 +1121,16 @@
   También se declara la celda con una letra de Windows-1250 seguida de un
   espacio común (`cafÃ© Ĺ KOLA`, la `Š` rota con el espacio duro vuelto
   común), y la que deja sin tocar una secuencia que el detector acusaba al
-  entrar mientras repara otra. Una lectura de otra tabla que da un signo en
-  lugar de una letra, o una letra de otro alfabeto que las de alrededor (una
-  vocal acentuada, un espacio duro y una raya leídos como una letra china), no
-  cuenta: el mojibake común de una sola tabla se sigue reparando como antes.
+  entrar mientras repara otra, y la que la reparación deja con un punto sin
+  asignar. Otra lectura cuenta salvo que traiga un no carácter, un control o un
+  punto sin asignar: un signo de puntuación, un dígito o una marca cuentan
+  siempre, y una letra cuenta si es del sistema de escritura de la lectura
+  propia o de las letras de al lado. Una vocal acentuada, un espacio duro y una
+  raya entre palabras latinas no cuentan como una letra china rota, y el
+  mojibake común de una sola tabla se sigue reparando como antes; la excepción
+  es una `á` seguida de un espacio duro y de puntos suspensivos, que también se
+  leen como los cuatro puntos mongoles (un signo de la escritura común de
+  Unicode): esa celda se declara.
 
 - La reparación de texto ya no publica como `reparado` una celda en la que
   cambió texto que el detector no acusa. Una celda con mojibake (`cafÃ©`) puede

@@ -2290,9 +2290,13 @@
 #' con cualquiera de las tablas de la reparación por subcadenas, salvo que lo
 #' que lee sea un no carácter—, el detector ya no acusa nada en la celda y los
 #' mismos bytes no tienen otra lectura que valga tanto: otra tabla que lee la
-#' misma corrida y da otra letra del mismo alfabeto, una pasada más que la
-#' salida todavía admite (la OE francesa rota dos veces) o un control C1 suelto
-#' que puede ser el dato. Si no,
+#' misma corrida, una pasada más que la salida todavía admite (la OE francesa o
+#' un signo de apertura de pregunta rotos dos veces) o un control C1 suelto que
+#' puede ser el dato. Otra lectura cuenta salvo que traiga un no carácter, un
+#' control o un punto sin asignar: un signo de puntuación, un dígito o una
+#' marca cuentan siempre, y una letra si es del sistema de escritura de la
+#' lectura propia o de las letras de al lado. Tampoco sale `reparado` la
+#' reparación que deja un punto sin asignar. Si no,
 #' sale `reparado_parcialmente`: no se aplica sola y la reparación entera queda
 #' como propuesta. Se aplica con `aplicar_parciales = TRUE`, después de mirarla
 #' en la evidencia: puede acertar (`MILOŠ`) o cambiar una letra bien escrita
