@@ -18494,10 +18494,31 @@
       }
     }
   }
+  # Si el resumen leyo los extremos de la columna -los basicos y la consulta de
+  # magnitud los piden aun con `incluir_valores = FALSE`- y los dos son
+  # finitos, la columna no guarda infinitos ni `NaN` (el motor ordena el `NaN`
+  # al final): sus no nulos son los valores que entraron en las magnitudes.
+  # Sin esa lectura no se sabe; la media de PostgreSQL, por ejemplo, descarta
+  # los no finitos sin decirlo. Lo lee la cuenta de valores excluidos del
+  # resumen (`.columnas_ausencia_resumen_dbi()`).
+  extremos_finitos <-
+    (is.finite(minimo_basicos) && is.finite(maximo_basicos)) ||
+    (is.finite(minimo_sondeado) && is.finite(maximo_sondeado))
+  # Tampoco hace falta leerlos donde la columna no puede guardar un no finito:
+  # un motor que no escribe infinitos ni `NaN` (MySQL, MariaDB, SQL Server), o
+  # un tipo entero o decimal de duckdb y PostgreSQL. En SQLite cualquier
+  # columna puede guardar un infinito.
+  sin_no_finitos <- (is.null(.literales_infinito_dbi(conexion)) &&
+                       is.null(.literal_nan_dbi(conexion))) ||
+    (!grepl("sqlite", .senas_conexion_dbi(conexion), fixed = TRUE,
+            useBytes = TRUE) &&
+       !isTRUE(.tipo_puede_nan_dbi(tipo_operacion, prototipo, conexion)))
   list(fila = fila, sql = sql_final, literales = literales,
        cuenta_no_decide = isTRUE(infinitos_motor) || isTRUE(nan_motor) ||
          (isTRUE(nan_presente) && es_muestreado) ||
-         !isTRUE(magnitud_sondeada) || isTRUE(magnitud_desmentida))
+         !isTRUE(magnitud_sondeada) || isTRUE(magnitud_desmentida),
+       finitud_vista = !isTRUE(infinitos_motor) && !isTRUE(nan_motor) &&
+         (isTRUE(extremos_finitos) || isTRUE(sin_no_finitos)))
 }
 
 # Metadatos de alcance que acompanan cada registro SQL de la columna: tabla
@@ -30617,12 +30638,28 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #'   `NULL`—, las cifras por bloques de esa columna no se publican.
 #'
 #' `n_valores_excluidos_resumen` aparece para cada columna de
-#' `resumen_tabla$columnas`, aun sin una política de ausencia declarada. Publica
-#' la misma cifra que [perfilar()] sobre la tabla leída en R cuando el SQL pudo
-#' medirla con la misma regla; si la columna no tiene magnitudes SQL (un texto
-#' con números, por ejemplo), no se pidieron magnitudes, el motor no las pudo
-#' calcular o una `aplicabilidad` quedó sin aplicar, publica `NA`, nunca un
-#' cero por omisión. La lectura por bloques (`bloque_filas`) y el universo
+#' `resumen_tabla$columnas`, aun sin una política de ausencia declarada. Cuenta,
+#' con la regla de [perfilar()], los valores presentes que no entraron en las
+#' magnitudes: los centinelas declarados, los `NaN` y los infinitos. Publica
+#' `NA`, nunca un cero por omisión, cuando el SQL no puede establecer esa
+#' cuenta: la columna no tiene magnitudes SQL (un texto con números, por
+#' ejemplo); no se pidieron magnitudes; sin centinelas declarados, una magnitud
+#' no pedida o que quedó sin calcular —porque el motor no pudo, o porque queda
+#' `no_aplica`, como el desvío cuando una `aplicabilidad` deja un solo valor
+#' finito—, salvo que el motor haya contado aparte los valores finitos (lo hace
+#' cuando encuentra infinitos); una `aplicabilidad` quedó sin aplicar; o, con
+#' centinelas declarados, el resumen no leyó los extremos de una columna que
+#' puede guardar infinitos (sin `"basicos"` ni `"desvio"` y con
+#' `incluir_valores = FALSE`, por ejemplo). Coincide con la cifra de
+#' [perfilar()] sobre la tabla leída en R salvo donde el controlador entrega
+#' otra cosa que lo guardado. Un centinela declarado en una columna
+#' `FLOAT`/`REAL` de 4 bytes se compara en el motor con el valor en precisión
+#' simple, que R recibe ensanchado (`-9.899999618530273`) y [perfilar()] ya no
+#' reconoce: en DuckDB, MariaDB y SQL Server el SQL cuenta ese centinela y la
+#' memoria no. Un `BIGINT` que el controlador lee como doble (DuckDB por
+#' omisión, MySQL) se compara exacto en el motor, mientras la memoria compara
+#' los dobles redondeados, donde valores distintos desde 2^53 coinciden con el
+#' centinela. La lectura por bloques (`bloque_filas`) y el universo
 #' `"muestra_motor"` lo publican sólo cuando se declaró una política de
 #' ausencia.
 #' `n_aplicables`, `n_no_aplica` y `n_aplicabilidad_indeterminada` aparecen sólo

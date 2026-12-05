@@ -3,14 +3,18 @@
 ## Perfilado
 
 - El resumen SQL de `perfilar_dbi()` publica `n_valores_excluidos_resumen` en
-  cada columna, aun sin una ausencia declarada. Es la misma cifra que
-  `perfilar()` sobre la tabla leída en R, con los `NaN` e infinitos que ésta
-  excluye (SQLite guarda `NaN` como `NULL`: en su base no hay `NaN` que
-  contar), y queda en `NA` donde el SQL no la puede medir con esa regla —un
-  texto con números, `metricas` sin magnitudes, una `aplicabilidad` que no se
-  traduce o magnitudes que el motor no pudo calcular—, en vez de un cero que no
-  se midió. Con `bloque_filas` o `universo = "muestra_motor"` se sigue
-  publicando sólo con una ausencia declarada.
+  cada columna, aun sin una ausencia declarada. Cuenta con la regla de
+  `perfilar()` los centinelas declarados, `NaN` e infinitos (SQLite guarda
+  `NaN` como `NULL`: en su base no hay `NaN` que contar), y queda en `NA` donde
+  el SQL no la puede establecer con esa regla —un texto con números, `metricas`
+  sin magnitudes, una `aplicabilidad` que no se traduce, magnitudes que el
+  motor no pudo calcular o una columna con centinelas declarados cuyos
+  extremos no leyó—, en vez de un cero que no se midió o, con centinelas
+  declarados, una cuenta que dejaba afuera los infinitos. `?perfilar_dbi`
+  dice dónde difiere de `perfilar()` sobre la tabla leída en R (un `FLOAT` de
+  4 bytes, un `BIGINT` leído como doble). Con `bloque_filas` o
+  `universo = "muestra_motor"` se sigue publicando sólo con una ausencia
+  declarada.
 
 - En el resumen SQL de `perfilar_dbi()`, la moda de una columna `FLOAT` igual
   a un centinela declarado sale como el centinela (`-9.9`, no

@@ -2066,6 +2066,7 @@
     salida$literales <- c(salida$literales, medible$literales)
     salida$cuenta_no_decide <- medible$cuenta_no_decide
     salida$n_finitos <- medible$n_finitos
+    salida$finitud_vista <- medible$finitud_vista
   } else {
     salida <- medible
   }
@@ -2140,7 +2141,14 @@
         utilizables <- numero(resultado$n_finitos)
         if (is.na(utilizables)) {
           utilizables <- if (!is.null(ausencia$columnas_medibles[[campo]])) {
-            numero(resultado$n_medibles)
+            # `n_medibles` cuenta lo que no es centinela declarado, con los
+            # infinitos y `NaN` que la columna guarde. Es lo que entro en las
+            # magnitudes solo si el resumen vio que no los hay (o si no queda
+            # ningun valor); si no los pudo ver, la cuenta no se conoce.
+            medibles <- numero(resultado$n_medibles)
+            if (isTRUE(medibles == 0) || isTRUE(resultado$finitud_vista)) {
+              medibles
+            } else NA_real_
           } else if (any(
             as.character(magnitudes$estado) %in% c(
               "no_solicitado", "omitida", "omitido_por_costo", "no_disponible",

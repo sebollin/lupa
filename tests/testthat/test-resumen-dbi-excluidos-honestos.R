@@ -94,3 +94,49 @@ testthat::test_that(
     testthat::expect_equal(as.numeric(fila$moda), -9.9, tolerance = 1e-12)
   }
 )
+
+testthat::test_that(
+  "con centinelas declarados, un infinito que el resumen no vio da NA", {
+    for (motor in c("sqlite", "duckdb")) {
+      con <- .reh_dbi(motor)
+      tryCatch({
+        # Dos centinelas y un infinito: la memoria excluye 3. Sin `basicos` y
+        # con `incluir_valores = FALSE` el resumen no lee ningun extremo y no
+        # puede saber si la columna guarda infinitos; antes publicaba 2.
+        DBI::dbWriteTable(con, "t_inf", data.frame(
+          x = c(1, -9, -9, 5, Inf), y = seq_len(5L)
+        ))
+        perfil <- function(...) {
+          suppressWarnings(suppressMessages(perfilar_dbi(
+            con, "t_inf", sentinelas_numericos = -9,
+            proteger_datos_personales = FALSE, analizar_dependencias = FALSE,
+            ...
+          )))$resumen_tabla$columnas
+        }
+        sin_extremos <- perfil(
+          metricas = c("validos", "mediana", "distintos", "moda"),
+          incluir_valores = FALSE
+        )
+        testthat::expect_true(
+          is.na(.reh_fila(sin_extremos, "x")$n_valores_excluidos_resumen),
+          info = motor
+        )
+        # El control: con los extremos a la vista la cifra es la de la memoria.
+        con_extremos <- perfil(
+          metricas = c("validos", "basicos", "mediana", "distintos", "moda")
+        )
+        testthat::expect_equal(
+          .reh_fila(con_extremos, "x")$n_valores_excluidos_resumen, 3,
+          info = motor
+        )
+        # Un entero de duckdb no puede guardar un infinito: su cuenta se conoce
+        # sin leer extremos. En SQLite cualquier columna puede guardarlo.
+        if (identical(motor, "duckdb")) {
+          testthat::expect_equal(
+            .reh_fila(sin_extremos, "y")$n_valores_excluidos_resumen, 0
+          )
+        }
+      }, finally = .reh_cerrar(con, motor))
+    }
+  }
+)
