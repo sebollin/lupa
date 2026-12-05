@@ -1650,18 +1650,28 @@ filas —una columna sin tipo declarado cuyas primeras filas son todas
 \code{NULL}—, las cifras por bloques de esa columna no se publican.
 }
 
-Las columnas \code{n_valores_excluidos_resumen}, \code{n_aplicables}, \code{n_no_aplica} y
-\code{n_aplicabilidad_indeterminada} aparecen en \code{resumen_tabla$columnas} sólo si
-se declaró la política que las llena. Son conteos: se calculan cuando
-\code{metricas} incluye \code{"validos"} —y \code{n_valores_excluidos_resumen}, además, las
-magnitudes— y quedan en \code{NA} si no. Una columna \verb{NOT NULL} con una regla de
-\code{aplicabilidad} cuenta sus válidos en lugar de tomarlos del catálogo.
+\code{n_valores_excluidos_resumen} aparece para cada columna de
+\code{resumen_tabla$columnas}, aun sin una política de ausencia declarada. Publica
+la misma cifra que \code{\link[=perfilar]{perfilar()}} sobre la tabla leída en R cuando el SQL pudo
+medirla con la misma regla; si la columna no tiene magnitudes SQL (un texto
+con números, por ejemplo), no se pidieron magnitudes, el motor no las pudo
+calcular o una \code{aplicabilidad} quedó sin aplicar, publica \code{NA}, nunca un
+cero por omisión. La lectura por bloques (\code{bloque_filas}) y el universo
+\code{"muestra_motor"} lo publican sólo cuando se declaró una política de
+ausencia.
+\code{n_aplicables}, \code{n_no_aplica} y \code{n_aplicabilidad_indeterminada} aparecen sólo
+cuando se declaró \code{columnas_opcionales} o \code{aplicabilidad}. Son conteos: se
+calculan cuando \code{metricas} incluye \code{"validos"} —y
+\code{n_valores_excluidos_resumen}, además, las magnitudes— y quedan en \code{NA} si
+no. Una columna \verb{NOT NULL} con una regla de \code{aplicabilidad} cuenta sus
+válidos en lugar de tomarlos del catálogo.
 \code{resumen_tabla$meta$politica_ausencia}
 dice a qué columnas se aplicó cada una y, en \code{sin_aplicar}, a cuáles no y por
 qué; cada una de esas tiene su fila \code{degradado} en \code{resumen_tabla$cobertura},
-con \code{elemento = "<columna>::<política>"}. Sin política declarada el resumen
-es el de siempre. La política no agrega consultas: la exclusión viaja dentro
-de los mismos agregados.
+con \code{elemento = "<columna>::<política>"}. Sin política declarada no se crea
+\code{meta$politica_ausencia}, pero el conteo cuantitativo de excluidos sigue
+formando parte del resumen. La política no agrega consultas: la exclusión
+viaja dentro de los mismos agregados.
 
 Entre un objeto guardado por una versión que calculaba el resumen sin la
 política y uno que la aplica, \code{\link[=comparar_perfiles]{comparar_perfiles()}} y

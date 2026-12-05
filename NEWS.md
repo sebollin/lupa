@@ -2,16 +2,21 @@
 
 ## Perfilado
 
-- El resumen SQL de `perfilar_dbi()` se arma con la misma regla de ausencia que
-  la memoria y se alinea con ella en cuatro puntos: la moda de una columna
-  `FLOAT` sale con la precisión del valor guardado (`-9.9`, no
-  `-9.899999618530273`), como en DuckDB, MariaDB y SQL Server la lee R;
-  `n_valores_excluidos_resumen` se publica también cuando no se declara ninguna
-  ausencia, y cuenta los `NaN` e infinitos que la memoria excluye (en SQLite, que
-  guarda `NaN` como `NULL`, la base no tiene `NaN` que contar); una columna
-  lógica sin agregados cuantitativos lo dice con su motivo; y en PostgreSQL un
-  `integer64` con un centinela declarado se compara como entero en vez de quedar
-  sin medir.
+- El resumen SQL de `perfilar_dbi()` publica `n_valores_excluidos_resumen` en
+  cada columna, aun sin una ausencia declarada. Es la misma cifra que
+  `perfilar()` sobre la tabla leída en R, con los `NaN` e infinitos que ésta
+  excluye (SQLite guarda `NaN` como `NULL`: en su base no hay `NaN` que
+  contar), y queda en `NA` donde el SQL no la puede medir con esa regla —un
+  texto con números, `metricas` sin magnitudes, una `aplicabilidad` que no se
+  traduce o magnitudes que el motor no pudo calcular—, en vez de un cero que no
+  se midió. Con `bloque_filas` o `universo = "muestra_motor"` se sigue
+  publicando sólo con una ausencia declarada.
+
+- En el resumen SQL de `perfilar_dbi()`, la moda de una columna `FLOAT` igual
+  a un centinela declarado sale como el centinela (`-9.9`, no
+  `-9.899999618530273`), como en la muestra que lee R, también con `muestra`
+  finita; y una columna lógica sin agregados cuantitativos lo dice con su
+  motivo.
 
 - La traza de `faltantes_disfrazados` publica `marcadores_contados` y
   `centinelas_fecha_contados` en un orden fijo (por bytes). Antes salían en el

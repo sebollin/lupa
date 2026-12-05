@@ -80,9 +80,12 @@ resumen_r_columna_r105 <- function(x) {
       }
       sum(cuentas)
     } else 0,
-    # Este conteo cuantitativo tambien se publica sin una politica declarada;
-    # en esta referencia no hay una declaracion que agregue valores.
-    n_valores_excluidos_resumen = 0,
+    # Los valores presentes que no entran en las magnitudes: sin centinelas
+    # declarados, los `NaN` y los infinitos. Una columna sin magnitudes no
+    # tiene esa cuenta, y el resumen la publica en `NA`, no en cero.
+    n_valores_excluidos_resumen = if (es_numerico) {
+      as.numeric(sum(is.nan(x) | is.infinite(x)))
+    } else NA_real_,
     stringsAsFactors = FALSE
   )
 }

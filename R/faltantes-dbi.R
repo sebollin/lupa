@@ -640,7 +640,7 @@
       (length(tipo) == 1L && !is.na(tipo) && grepl(
         "bigint|int64", .minusculas_ascii(as.character(tipo)),
         useBytes = TRUE
-      ))
+      ) && !grepl("postgres|pqconnection", senas, useBytes = TRUE))
     if (es_texto) {
       todos <- .cadenas_ausencia_columna(character(), cadenas_ausencia)
       candidatos <- todos
@@ -1912,9 +1912,10 @@
   declara_sentinelas <- .hay_sentinelas_declarados(sentinelas_numericos)
   opcionales <- campos[.nombres_presentes(campos, columnas_opcionales)]
   con_regla <- is.list(aplicabilidad) && length(aplicabilidad)
-  publica_excluidos <- !declara_sentinelas && any(vapply(
-    campos, es_numerico_resumen, logical(1L)
-  ))
+  # El campo cuantitativo pertenece al resumen por columna, no a la politica
+  # declarada: una columna no numerica tambien debe decir `NA` cuando el SQL no
+  # tiene las magnitudes con las que se podria contar lo excluido.
+  publica_excluidos <- TRUE
   if (!declara_sentinelas && !length(opcionales) && !con_regla &&
       !publica_excluidos) return(salida)
   # Publicar el conteo cuantitativo sin declaraciones no convierte la ausencia
@@ -2097,9 +2098,12 @@
     columnas$n_valores_excluidos_resumen <- vapply(
       seq_along(nombres), function(i) {
         campo <- nombres[[i]]
-        if (!isTRUE(es_numerico_resumen(campo))) {
-          return(if (isTRUE(ausencia$publica_excluidos) &&
-                    !isTRUE(ausencia$declara_sentinelas)) 0 else NA_real_)
+        if (!isTRUE(es_numerico_resumen(campo))) return(NA_real_)
+        sin_aplicar <- ausencia$sin_aplicar
+        if (is.data.frame(sin_aplicar) && nrow(sin_aplicar) &&
+            any(as.character(sin_aplicar$politica) == "aplicabilidad" &
+                as.character(sin_aplicar$columna) == campo, na.rm = TRUE)) {
+          return(NA_real_)
         }
         resultado <- resultados[[i]]
         validos <- numero(columnas$n_validos[[i]])
@@ -2115,6 +2119,21 @@
                     fixed = TRUE, useBytes = TRUE)
           ), na.rm = TRUE
         )) return(NA_real_)
+        campos_magnitud <- unlist(
+          .CAMPOS_METRICA_DBI[.METRICAS_NUMERICAS_DBI], use.names = FALSE
+        )
+        if (!is.data.frame(sql) ||
+            !all(c("metrica", "estado") %in% names(sql))) {
+          return(NA_real_)
+        }
+        magnitudes <- sql[as.character(sql$metrica) %in% campos_magnitud,
+                          , drop = FALSE]
+        # El campo necesita al menos una magnitud pedida: sin ella no existe
+        # una cuenta del universo finito sobre la que decidir. Una magnitud
+        # individual puede quedar no disponible -por ejemplo, MAX de un
+        # BIGINT que el driver entrega sin precision-, pero el resultado aun
+        # puede traer `n_finitos` y permitir la cifra de excluidos.
+        if (!nrow(magnitudes)) return(NA_real_)
         nan <- agregados$nan[[campo]]
         n_nan <- if (is.list(nan) && isTRUE(nan$ok)) numero(nan$valor) else 0
         if (is.na(n_nan) || campo %in% ausencia$opcionales) n_nan <- 0
@@ -2122,6 +2141,13 @@
         if (is.na(utilizables)) {
           utilizables <- if (!is.null(ausencia$columnas_medibles[[campo]])) {
             numero(resultado$n_medibles)
+          } else if (any(
+            as.character(magnitudes$estado) %in% c(
+              "no_solicitado", "omitida", "omitido_por_costo", "no_disponible",
+              "no_medido", "no_aplica"
+            ), na.rm = TRUE
+          )) {
+            NA_real_
           } else validos
         }
         if (is.na(utilizables)) return(NA_real_)

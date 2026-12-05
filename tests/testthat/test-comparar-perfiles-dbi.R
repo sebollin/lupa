@@ -358,7 +358,24 @@ test_that("comparar_equivalencia no compara cifras SQL de otro universo o sin va
   expect_false(any(agotado$veredicto %in% c("identico", "equivalente",
                                             "materialmente_distinto")))
   numericas <- agotado[agotado$columna == "monto", , drop = FALSE]
-  expect_true(all(numericas$motivo == "estado_sql:calculado_vs_no_disponible"))
+  # `n_valores_excluidos_resumen` no tiene fila propia en `$sql`: sale de las
+  # magnitudes. La tabla completa publica la cifra de la memoria y la que se
+  # quedo sin consultas publica `NA`, no un cero; la comparacion lo dice
+  # medible en un solo lado.
+  n19 <- numericas$campo == "n_valores_excluidos_resumen"
+  expect_true(all(numericas$motivo[!n19] ==
+                  "estado_sql:calculado_vs_no_disponible"))
+  expect_identical(unique(numericas$motivo[n19]),
+                   "valor_medible_en_un_solo_lado")
+  monto <- function(x) x[x$columna == "monto", , drop = FALSE]
+  memoria <- .cpd_perfil(entregas$enero, .cpd_enero)
+  expect_equal(
+    monto(completa$resumen_tabla$columnas)$n_valores_excluidos_resumen,
+    as.numeric(monto(memoria$columnas)$n_valores_excluidos_resumen)
+  )
+  expect_true(is.na(
+    monto(sin_presupuesto$resumen_tabla$columnas)$n_valores_excluidos_resumen
+  ))
   # El control: la misma tabla en el mismo universo se compara como siempre.
   igual <- as.data.frame(comparar_equivalencia(completa, completa, tolerancia = 0))
   expect_false(any(grepl("^(estado_sql|universo_distinto):", igual$motivo)))
