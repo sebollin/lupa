@@ -1467,38 +1467,41 @@ names(.ftfy_tablas_bytes) <- c(
   m <- .ftfy_tablas_por_caracter[[que]][.ftfy_filas_tablas(puntos), , drop = FALSE]
   .ftfy_tablas_subcadenas[colSums(!m) == 0L]
 }
-# Los sistemas de escritura con que se mira si una letra cabe entre otras. Una
-# letra de un sistema que no esta en la lista es de su propio grupo.
-.ftfy_sistemas_escritura <- c(
-  "Latin", "Greek", "Cyrillic", "Armenian", "Hebrew", "Arabic", "Syriac",
-  "Thaana", "Devanagari", "Thai", "Georgian", "Hangul", "Hiragana", "Katakana",
-  "Han"
-)
-.ftfy_sistema_de <- function(puntos) {
-  letras <- intToUtf8(puntos, multiple = TRUE)
-  sistema <- rep("otro", length(puntos))
-  for (s in .ftfy_sistemas_escritura) {
-    sistema[sistema == "otro" &
-              grepl(paste0("^\\p{", s, "}$"), letras, perl = TRUE)] <- s
-  }
-  sistema
+# El sistema de escritura (Script) de cada punto, con el codigo corto de ISO
+# 15924: "Zyyy" la escritura comun, "Zinh" la heredada, "Zzzz" un punto sin
+# sistema. Y sus extensiones de escritura (Script_Extensions): los sistemas con
+# que Unicode usa un caracter, si no es solo el suyo. Las dos tablas salen de la
+# base de datos de Unicode (`R/escrituras-unicode.R`).
+.ftfy_escritura_de <- function(puntos) {
+  k <- findInterval(puntos, .unicode_escritura_inicio)
+  dentro <- k > 0L & puntos <= .unicode_escritura_fin[pmax(k, 1L)]
+  salida <- rep("Zzzz", length(puntos))
+  salida[dentro] <- .unicode_escrituras[.unicode_escritura_indice[k[dentro]]]
+  salida
 }
-.ftfy_son_letras <- function(puntos) {
-  grepl("^\\p{L}$", intToUtf8(puntos, multiple = TRUE), perl = TRUE)
+.ftfy_extensiones_de <- function(puntos) {
+  salida <- as.list(.ftfy_escritura_de(puntos))
+  k <- findInterval(puntos, .unicode_extension_inicio)
+  dentro <- k > 0L & puntos <= .unicode_extension_fin[pmax(k, 1L)]
+  salida[dentro] <- strsplit(.unicode_extension_codigos[k[dentro]], " ",
+                             fixed = TRUE)
+  salida
 }
 # Si otra lectura de un tramo vale tanto como la propia. No cuenta si trae algo
 # que no puede ser texto: un no caracter, un control o un punto sin asignar.
-# Fuera de eso, lo que trae de escritura comun o heredada (los signos de
-# puntuacion, los digitos, las marcas de combinacion) cuenta siempre, aunque la
-# propia traiga letras: el signo de apertura de pregunta roto dos veces en
-# Windows-1250 queda, tras la primera pasada, como una A con circunflejo y una
-# z con punto, y la lectura verdadera es el signo. Una letra cuenta si es del
-# sistema de escritura de algo de la propia lectura o de las letras vecinas:
-# una vocal acentuada, un espacio duro y una raya entre letras latinas no son
-# una letra china rota. Unicode da los cuatro puntos mongoles como escritura
-# comun, y una `a` acentuada, un espacio duro y unos puntos suspensivos los
-# leen: esa celda se declara, del lado seguro.
-.ftfy_lectura_verosimil <- function(propia, otra, vecinas = integer()) {
+# Fuera de eso, cada caracter que trae y la propia no cuenta si es de la
+# escritura comun o heredada sin otra extension (los signos de puntuacion, los
+# digitos y las marcas que comparten todos los sistemas), o si alguno de sus
+# sistemas -el suyo o sus extensiones de escritura- esta en el resto de la
+# celda (`contexto`: lo que no es el tramo). El signo de apertura de pregunta
+# roto dos veces en Windows-1250 queda, tras la primera pasada, como una A con
+# circunflejo y una z con punto, y la lectura verdadera es el signo, que es
+# comun. Una vocal acentuada, un espacio duro y una raya entre letras latinas
+# no son una letra china rota, y una `a` acentuada, un espacio duro y unos
+# puntos suspensivos no son los cuatro puntos mongoles: Unicode los da como
+# escritura comun, pero con extension mongola y phags-pa, y la celda no tiene
+# letras de esos sistemas.
+.ftfy_lectura_verosimil <- function(propia, otra, contexto = integer()) {
   p <- utf8ToInt(propia)
   o <- utf8ToInt(otra)
   if (anyNA(p) || anyNA(o) || identical(p, o)) return(FALSE)
@@ -1509,21 +1512,21 @@ names(.ftfy_tablas_bytes) <- c(
                 perl = TRUE))) {
     return(FALSE)
   }
-  comun <- grepl("^[\\p{Common}\\p{Inherited}]$", intToUtf8(nuevos, multiple = TRUE),
-                 perl = TRUE)
+  extensiones <- .ftfy_extensiones_de(nuevos)
+  comun <- vapply(extensiones, function(e) all(e %in% c("Zyyy", "Zinh")),
+                  logical(1L))
   if (all(comun)) return(TRUE)
-  contexto <- c(p, vecinas)
-  contexto <- contexto[!grepl("^[\\p{Common}\\p{Inherited}]$",
-                              intToUtf8(contexto, multiple = TRUE), perl = TRUE)]
-  if (!length(contexto)) return(TRUE)
-  all(.ftfy_sistema_de(nuevos[!comun]) %in% .ftfy_sistema_de(contexto))
-}
-# La letra mas cercana a cada lado de un tramo, fuera de el.
-.ftfy_letras_vecinas <- function(cps, desde, hasta) {
-  letra <- .ftfy_son_letras(cps)
-  izquierda <- which(letra & seq_along(cps) < desde)
-  derecha <- which(letra & seq_along(cps) > hasta)
-  cps[c(utils::tail(izquierda, 1L), utils::head(derecha, 1L))]
+  propios <- setdiff(.ftfy_escritura_de(unique(contexto)), c("Zyyy", "Zinh", "Zzzz"))
+  if (!length(propios)) return(TRUE)
+  anclado <- function(e) all(e %in% c("Zyyy", "Zinh")) || any(e %in% propios)
+  # La propia lectura tampoco tiene ancla si trae algo de un sistema que la
+  # celda no tiene: frente a ella, otra lectura que lo trae tambien vale tanto.
+  # Una marca malayalam rota en ISO-8859-2 entre palabras latinas se lee en
+  # Windows-1252 como una marca tibetana; las dos son de otro sistema.
+  if (!all(vapply(.ftfy_extensiones_de(setdiff(p, o)), anclado, logical(1L)))) {
+    return(TRUE)
+  }
+  all(vapply(extensiones[!comun], anclado, logical(1L)))
 }
 # Si otra de las tablas de la reparacion por subcadenas tambien lee la celda, o
 # una de sus corridas de caracteres no ASCII, y da otro texto que vale tanto
@@ -1562,11 +1565,11 @@ names(.ftfy_tablas_bytes) <- c(
   }
   candidata[, .ftfy_tablas_subcadenas == tabla] <- FALSE
   if (!any(candidata)) return(FALSE)
-  lee_otro <- function(trozo, propio, otras, vecinas) {
+  lee_otro <- function(trozo, propio, otras, contexto) {
     for (otra in otras) {
       leido <- .ftfy_leer_con_tabla(trozo, otra)
       if (!is.null(leido) &&
-          .ftfy_lectura_verosimil(propio, leido$texto, vecinas)) {
+          .ftfy_lectura_verosimil(propio, leido$texto, contexto)) {
         return(TRUE)
       }
     }
@@ -1577,7 +1580,7 @@ names(.ftfy_tablas_bytes) <- c(
     .ftfy_tablas_subcadenas %in% .ftfy_tablas_para(unique(cps[alto])) &
     colSums(candidata) > 0L
   if (any(celda) &&
-      lee_otro(texto, salida, .ftfy_tablas_subcadenas[celda], integer())) {
+      lee_otro(texto, salida, .ftfy_tablas_subcadenas[celda], cps)) {
     return(TRUE)
   }
   for (k in which(rowSums(candidata) > 0L)) {
@@ -1586,7 +1589,7 @@ names(.ftfy_tablas_bytes) <- c(
     propio <- .ftfy_leer_con_tabla(trozo, tabla)
     if (is.null(propio)) next
     if (lee_otro(trozo, propio$texto, .ftfy_tablas_subcadenas[candidata[k, ]],
-                 .ftfy_letras_vecinas(cps, inicio[[k]], fin[[k]]))) {
+                 cps[-(inicio[[k]]:fin[[k]])])) {
       return(TRUE)
     }
   }
@@ -2220,8 +2223,7 @@ names(.ftfy_tablas_bytes) <- c(
       trozo <- intToUtf8(cps[inicio[[k]]:fin[[k]]])
       leido <- .ftfy_leer_con_tabla(trozo, tabla)
       if (!is.null(leido) &&
-          .ftfy_lectura_verosimil(trozo, leido$texto,
-                                  .ftfy_letras_vecinas(cps, inicio[[k]], fin[[k]]))) {
+          .ftfy_lectura_verosimil(trozo, leido$texto, cps[-(inicio[[k]]:fin[[k]])])) {
         return(TRUE)
       }
     }

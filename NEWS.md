@@ -1122,15 +1122,17 @@
   espacio común (`cafÃ© Ĺ KOLA`, la `Š` rota con el espacio duro vuelto
   común), y la que deja sin tocar una secuencia que el detector acusaba al
   entrar mientras repara otra, y aquella en la que la reparación arma un punto
-  sin asignar que la celda no traía. Otra lectura cuenta salvo que traiga un no carácter, un control o un
-  punto sin asignar: un signo de puntuación, un dígito o una marca cuentan
-  siempre, y una letra cuenta si es del sistema de escritura de la lectura
-  propia o de las letras de al lado. Una vocal acentuada, un espacio duro y una
-  raya entre palabras latinas no cuentan como una letra china rota, y el
-  mojibake común de una sola tabla se sigue reparando como antes; la excepción
-  es una `á` seguida de un espacio duro y de puntos suspensivos, que también se
-  leen como los cuatro puntos mongoles (un signo de la escritura común de
-  Unicode): esa celda se declara.
+  sin asignar que la celda no traía. Otra lectura cuenta salvo que traiga un
+  no carácter, un control o un punto sin asignar. Un signo de la escritura
+  común (la puntuación, los dígitos, las marcas que comparten todos los
+  sistemas) cuenta siempre; una letra, o un signo que Unicode ata a ciertos
+  sistemas en sus extensiones de escritura, cuenta si el resto de la celda
+  tiene letras de ese sistema, o si la lectura propia tampoco las tiene. Una
+  vocal acentuada, un espacio duro y una raya o unos puntos suspensivos entre
+  palabras latinas no cuentan como una letra china o como los cuatro puntos
+  mongoles rotos, y el mojibake común de una sola tabla se sigue reparando como
+  antes. El sistema y las extensiones de escritura de cada carácter salen de la
+  base de datos de Unicode 16.0.0, no de la versión de PCRE de la plataforma.
 
 - La reparación de texto ya no publica como `reparado` una celda en la que
   cambió texto que el detector no acusa. Una celda con mojibake (`cafÃ©`) puede

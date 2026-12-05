@@ -19,3 +19,4 @@ docs/
 # raiz del proyecto. `.Rbuildignore` ya los deja fuera del tarball; esto los
 # deja fuera del repositorio, que es lo que `git add -A` no distingue.
 notas-desarrollo/
+/data-raw/ucd/

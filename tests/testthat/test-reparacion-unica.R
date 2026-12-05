@@ -163,3 +163,26 @@ test_that("un signo o una letra de otro alfabeto tambien son otra lectura", {
     }
   }
 })
+
+test_that("un signo atado a otro sistema no es otra lectura de una celda latina", {
+  skip_on_cran()
+  # Una vocal acentuada, un espacio duro y un signo forman una secuencia de tres
+  # bytes: los cuatro puntos mongoles (U+1805) con unos puntos suspensivos, el
+  # birga mongol (U+1800) con un euro. Unicode los da como escritura comun, pero
+  # con extension mongola; en una celda latina no son otra lectura.
+  for (vocal in c(0xE1, 0xE0)) {
+    for (signo in list(u(0x2026), u(0x20AC), u(0xA1), "?", "!", u(0xBF))) {
+      p <- paste0("est", u(vocal), duro, signo, " dato")
+      for (celda in list(roto(p), roto(p, "latin-1"), roto(roto(p)))) {
+        r <- .ftfy_reparar_uno(celda)
+        expect_identical(r$texto, p)
+        expect_identical(r$estado, "reparado")
+      }
+    }
+  }
+  # Las tablas salen de la base de datos de Unicode.
+  expect_identical(.ftfy_escritura_de(c(0x41L, 0x5D0L, 0xBFL, 0x301L, 0x378L)),
+                   c("Latn", "Hebr", "Zyyy", "Zinh", "Zzzz"))
+  expect_true("Mong" %in% .ftfy_extensiones_de(0x1805L)[[1L]])
+  expect_identical(.ftfy_extensiones_de(0xBFL)[[1L]], "Zyyy")
+})
