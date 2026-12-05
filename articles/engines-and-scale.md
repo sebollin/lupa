@@ -237,7 +237,7 @@ The metric `n` always keeps the total of the table, also with
 `muestra_motor`. The other SQL metrics of that universe are observations
 of the selection of the engine, not extrapolations to the universe.
 
-`resumen_tabla$columnas` carries 15 fields per column; `perfil_muestra`,
+`resumen_tabla$columnas` carries 16 fields per column; `perfil_muestra`,
 the full profile of
 [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md),
 carries 117. The accessors

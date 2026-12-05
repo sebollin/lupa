@@ -4,6 +4,33 @@
 
 ### Perfilado
 
+- El resumen SQL de
+  [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+  publica `n_valores_excluidos_resumen` en cada columna, aun sin una
+  ausencia declarada. Cuenta con la regla de
+  [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
+  los centinelas declarados, `NaN` e infinitos (SQLite guarda `NaN` como
+  `NULL`: en su base no hay `NaN` que contar), y queda en `NA` donde el
+  SQL no la puede establecer con esa regla —un texto con números,
+  `metricas` sin magnitudes, una `aplicabilidad` que no se traduce,
+  magnitudes que el motor no pudo calcular o una columna con centinelas
+  declarados cuyos extremos no leyó—, en vez de un cero que no se midió
+  o, con centinelas declarados, una cuenta que dejaba afuera los
+  infinitos.
+  [`?perfilar_dbi`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+  dice dónde difiere de
+  [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
+  sobre la tabla leída en R (un `FLOAT` de 4 bytes, un `BIGINT` leído
+  como doble). Con `bloque_filas` o `universo = "muestra_motor"` se
+  sigue publicando sólo con una ausencia declarada.
+
+- En el resumen SQL de
+  [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md),
+  la moda de una columna `FLOAT` igual a un centinela declarado sale
+  como el centinela (`-9.9`, no `-9.899999618530273`), como en la
+  muestra que lee R, también con `muestra` finita; y una columna lógica
+  sin agregados cuantitativos lo dice con su motivo.
+
 - La traza de `faltantes_disfrazados` publica `marcadores_contados` y
   `centinelas_fecha_contados` en un orden fijo (por bytes). Antes salían
   en el orden en que aparecían en la muestra, y con una muestra de orden
@@ -1501,6 +1528,45 @@
   separador forma con ella una secuencia (una `ß` y un espacio duro), y
   una segunda pasada que lee junto lo que la reparación por subcadenas
   ya reparó y el signo que le sigue (`Sí…` y un euro).
+
+- La reparación de texto ya no publica como `reparado` una celda cuyos
+  bytes tienen otra lectura que vale tanto como la reparada; la celda
+  sale `reparado_parcialmente`, con la reparación como propuesta. Son
+  tres casos. Otra tabla que lee la misma corrida y da otro texto: la
+  `ą`, la `č` y la `ę` lituanas rotas en Windows-1257 se leían en
+  Windows-1252, que se prueba antes, y la `č` salía `Ĩ`; un nombre
+  hebreo roto en ISO-8859-2 junto a palabras latinas salía como dos
+  puntos sin asignar. Una pasada más que la salida todavía admite:
+  `Œuvre` y `Île` rotas dos veces quedaban, tras la primera pasada, con
+  la `Å’` o la `ÃŽ` que el detector no acusa solas, y `¿italiano?`,
+  `«café»` o `¡italiano!` rotos dos veces en Windows-1250, Windows-1253
+  o ISO-8859-2 salían con `Âż` o `ÂŤ` en lugar del signo. Y un control
+  C1 suelto junto al mojibake, que puede ser el signo de Windows-1252
+  leído como latin-1 o un control que estaba en el dato: `x`, un U+0082
+  y `Ã©` salía `x‚é`, y una corrida larga de mojibake con un C1 delante
+  de una letra china rota salía con otra letra china. Una celda cuyo
+  único arreglo son sus C1 (comillas o apóstrofos de Windows-1252 leídos
+  como latin-1) sigue saliendo `reparado`. También se declara la celda
+  con una letra de Windows-1250 seguida de un espacio común
+  (`cafÃ© Ĺ KOLA`, la `Š` rota con el espacio duro vuelto común), y la
+  que deja sin tocar una secuencia que el detector acusaba al entrar
+  mientras repara otra, y aquella en la que la reparación arma un punto
+  sin asignar que la celda no traía. Otra lectura cuenta salvo que
+  traiga un no carácter, un control o un punto sin asignar. Un signo de
+  la escritura común (la puntuación, los dígitos, las marcas que
+  comparten todos los sistemas) cuenta siempre; una letra, o un signo
+  que Unicode ata a ciertos sistemas en sus extensiones de escritura,
+  cuenta si el resto de la celda tiene letras de ese sistema, o si la
+  lectura propia tampoco las tiene. Una vocal acentuada, un espacio duro
+  y una raya o unos puntos suspensivos entre palabras latinas no cuentan
+  como una letra china o como los cuatro puntos mongoles rotos, y el
+  mojibake común de una sola tabla se sigue reparando como antes. El
+  sistema y las extensiones de escritura de cada carácter salen de la
+  base de datos de Unicode 16.0.0, no de la versión de PCRE de la
+  plataforma; `inst/COPYRIGHTS` lleva el aviso de su licencia, también
+  para las tablas de
+  [`normalizacion()`](https://sebollin.github.io/lupa/reference/normalizacion.md),
+  que salen de los datos de Unicode 14.0.
 
 - La reparación de texto ya no publica como `reparado` una celda en la
   que cambió texto que el detector no acusa. Una celda con mojibake

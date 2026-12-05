@@ -406,8 +406,19 @@ a una <code>Ĺ</code> y un espacio duro, que en Windows-1250 son una <code>Š</c
 repara entera, pero sale <code>reparado</code> sólo si esa reparación no cambió nada
 que el detector no acuse, no dejó ninguna secuencia sin decodificar —leída
 con cualquiera de las tablas de la reparación por subcadenas, salvo que lo
-que lee sea un no carácter— y el detector ya no acusa nada en la celda. Si
-no,
+que lee sea un no carácter—, el detector ya no acusa nada en la celda y los
+mismos bytes no tienen otra lectura que valga tanto: otra tabla que lee la
+misma corrida, una pasada más que la salida todavía admite (la OE francesa o
+un signo de apertura de pregunta rotos dos veces) o un control C1 suelto que
+puede ser el dato. Otra lectura cuenta salvo que traiga un no carácter, un
+control o un punto sin asignar: un signo de la escritura común (puntuación,
+dígitos, marcas compartidas) cuenta siempre, y una letra, o un signo que
+Unicode ata a ciertos sistemas, si el resto de la celda tiene letras de ese
+sistema o si la lectura propia tampoco las tiene. El sistema y las
+extensiones de escritura salen de la base de datos de
+Unicode 16.0.0 (licencia de Unicode v3, ver <code>inst/COPYRIGHTS</code>). Tampoco sale
+<code>reparado</code> la
+reparación que arma un punto sin asignar que la celda no traía. Si no,
 sale <code>reparado_parcialmente</code>: no se aplica sola y la reparación entera queda
 como propuesta. Se aplica con <code>aplicar_parciales = TRUE</code>, después de mirarla
 en la evidencia: puede acertar (<code>MILOŠ</code>) o cambiar una letra bien escrita

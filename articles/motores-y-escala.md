@@ -227,7 +227,7 @@ La métrica `n` conserva siempre el total de la tabla, también con
 `muestra_motor`. Las demás métricas SQL de ese universo son
 observaciones de la selección del motor, no extrapolaciones al universo.
 
-`resumen_tabla$columnas` trae 15 campos por columna; `perfil_muestra`,
+`resumen_tabla$columnas` trae 16 campos por columna; `perfil_muestra`,
 el perfil completo de
 [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md),
 con 117. Los accesores

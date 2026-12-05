@@ -277,11 +277,11 @@ data.frame(
   )
 )
 #>           bloque calculado_en filas campos_analiticos
-#> 1  resumen_tabla     el motor  1000                16
+#> 1  resumen_tabla     el motor  1000                17
 #> 2 perfil_muestra            R   200               117
 ```
 
-The summary has 16 analytic fields per column. They are the ones SQL can
+The summary has 17 analytic fields per column. They are the ones SQL can
 compute without bringing the data: missing values, distinct values,
 mode, minimum, maximum, mean, median and standard deviation, among
 others. The profile of the sample has the 117 of

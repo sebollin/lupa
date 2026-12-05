@@ -267,11 +267,11 @@ data.frame(
   )
 )
 #>           bloque calculado_en filas campos_analiticos
-#> 1  resumen_tabla     el motor  1000                16
+#> 1  resumen_tabla     el motor  1000                17
 #> 2 perfil_muestra            R   200               117
 ```
 
-El resumen tiene 16 campos analíticos por columna. Son los que SQL puede
+El resumen tiene 17 campos analíticos por columna. Son los que SQL puede
 calcular sin traer los datos: faltantes, distintos, moda, mínimo,
 máximo, media, mediana y desvío, entre otros. El perfil de la muestra
 tiene los 117 de

@@ -1865,19 +1865,47 @@ campo por campo, o dice por columna que no pudo:
   leído filas —una columna sin tipo declarado cuyas primeras filas son
   todas `NULL`—, las cifras por bloques de esa columna no se publican.
 
-Las columnas `n_valores_excluidos_resumen`, `n_aplicables`,
-`n_no_aplica` y `n_aplicabilidad_indeterminada` aparecen en
-`resumen_tabla$columnas` sólo si se declaró la política que las llena.
-Son conteos: se calculan cuando `metricas` incluye `"validos"` —y
-`n_valores_excluidos_resumen`, además, las magnitudes— y quedan en `NA`
-si no. Una columna `NOT NULL` con una regla de `aplicabilidad` cuenta
-sus válidos en lugar de tomarlos del catálogo.
-`resumen_tabla$meta$politica_ausencia` dice a qué columnas se aplicó
-cada una y, en `sin_aplicar`, a cuáles no y por qué; cada una de esas
-tiene su fila `degradado` en `resumen_tabla$cobertura`, con
-`elemento = "<columna>::<política>"`. Sin política declarada el resumen
-es el de siempre. La política no agrega consultas: la exclusión viaja
-dentro de los mismos agregados.
+`n_valores_excluidos_resumen` aparece para cada columna de
+`resumen_tabla$columnas`, aun sin una política de ausencia declarada.
+Cuenta, con la regla de
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md),
+los valores presentes que no entraron en las magnitudes: los centinelas
+declarados, los `NaN` y los infinitos. Publica `NA`, nunca un cero por
+omisión, cuando el SQL no puede establecer esa cuenta: la columna no
+tiene magnitudes SQL (un texto con números, por ejemplo); no se pidieron
+magnitudes; sin centinelas declarados, una magnitud no pedida o que
+quedó sin calcular —porque el motor no pudo, o porque queda `no_aplica`,
+como el desvío cuando una `aplicabilidad` deja un solo valor finito—,
+salvo que el motor haya contado aparte los valores finitos (lo hace
+cuando encuentra infinitos); una `aplicabilidad` quedó sin aplicar; o,
+con centinelas declarados, el resumen no leyó los extremos de una
+columna que puede guardar infinitos (sin `"basicos"` ni `"desvio"` y con
+`incluir_valores = FALSE`, por ejemplo). Coincide con la cifra de
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
+sobre la tabla leída en R salvo donde el controlador entrega otra cosa
+que lo guardado. Un centinela declarado en una columna `FLOAT`/`REAL` de
+4 bytes se compara en el motor con el valor en precisión simple, que R
+recibe ensanchado (`-9.899999618530273`) y
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md) ya
+no reconoce: en DuckDB, MariaDB y SQL Server el SQL cuenta ese centinela
+y la memoria no. Un `BIGINT` que el controlador lee como doble (DuckDB
+por omisión, MySQL) se compara exacto en el motor, mientras la memoria
+compara los dobles redondeados, donde valores distintos desde 2^53
+coinciden con el centinela. La lectura por bloques (`bloque_filas`) y el
+universo `"muestra_motor"` lo publican sólo cuando se declaró una
+política de ausencia. `n_aplicables`, `n_no_aplica` y
+`n_aplicabilidad_indeterminada` aparecen sólo cuando se declaró
+`columnas_opcionales` o `aplicabilidad`. Son conteos: se calculan cuando
+`metricas` incluye `"validos"` —y `n_valores_excluidos_resumen`, además,
+las magnitudes— y quedan en `NA` si no. Una columna `NOT NULL` con una
+regla de `aplicabilidad` cuenta sus válidos en lugar de tomarlos del
+catálogo. `resumen_tabla$meta$politica_ausencia` dice a qué columnas se
+aplicó cada una y, en `sin_aplicar`, a cuáles no y por qué; cada una de
+esas tiene su fila `degradado` en `resumen_tabla$cobertura`, con
+`elemento = "<columna>::<política>"`. Sin política declarada no se crea
+`meta$politica_ausencia`, pero el conteo cuantitativo de excluidos sigue
+formando parte del resumen. La política no agrega consultas: la
+exclusión viaja dentro de los mismos agregados.
 
 Entre un objeto guardado por una versión que calculaba el resumen sin la
 política y uno que la aplica,
