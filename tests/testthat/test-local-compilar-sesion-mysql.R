@@ -63,9 +63,9 @@ skip_if_not_installed("DBI")
   expect_identical(compilado$compilacion$metodo, rep("PREPARE", 4L))
   expect_lt(tiempo, 1.5)
 
-  # El plan entero va por PREPARE; la forma candidata del desvio que el motor
-  # no conoce (`STDEV`) es una candidata rechazada, y el plan sano no tiene
-  # ninguna consulta que no compile.
+  # El plan entero va por PREPARE. MySQL y MariaDB sólo sondean
+  # `STDDEV_SAMP`: `STDEV` queda reservado a SQL Server y SQLite, así que en
+  # estos dos motores no hay una candidata rechazada que registrar.
   plan <- plan_perfilado_dbi(con, tabla, compilar = TRUE)
   compilacion <- attr(plan, "compilacion", exact = TRUE)
   enviadas <- !is.na(compilacion$metodo)
@@ -73,9 +73,7 @@ skip_if_not_installed("DBI")
   expect_true(all(compilacion$metodo[enviadas] == "PREPARE"))
   expect_identical(sum(compilacion$estado == "no_compilada"), 0L)
   rechazadas <- compilacion[compilacion$estado == "candidata_rechazada", ]
-  expect_true(nrow(rechazadas) >= 1L)
-  expect_true(all(grepl("^SELECT (STDDEV_SAMP|STDEV)\\(", rechazadas$sql)))
-  expect_true(all(nzchar(rechazadas$motivo)))
+  expect_identical(nrow(rechazadas), 0L)
   mod <- modelo(instanciar(especializar(metricas_nucleo()$NoNulo, "compilar_NN"), tabla, "x"))
   medicion <- attr(plan_medicion_dbi(mod, con, compilar = TRUE), "compilacion", exact = TRUE)
   expect_true(all(medicion$metodo[!is.na(medicion$metodo)] == "PREPARE"))

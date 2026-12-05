@@ -35,7 +35,7 @@ testthat::skip_on_cran()
 }
 
 testthat::test_that(
-  "el presupuesto agotado queda desfasado en las vias SQL spool y bloques", {
+  "el presupuesto agotado queda desfasado y conserva la corrida conciliada", {
     testthat::skip_if_not_installed("DBI")
     testthat::skip_if_not_installed("RSQLite")
     testthat::skip_if_not_installed("duckdb")
@@ -56,7 +56,10 @@ testthat::test_that(
         conciliacion <- consultas$conciliacion
 
         testthat::expect_true(isTRUE(consultas$agotado), info = via)
-        testthat::expect_identical(conciliacion$estado, "desfasado")
+        testthat::expect_identical(conciliacion$estado, "desfasado", info = via)
+        testthat::expect_identical(
+          conciliacion$plan_corrida$estado, "conciliado", info = via
+        )
         testthat::expect_equal(
           conciliacion$diferencia,
           conciliacion$emitidas - conciliacion$anunciadas,
@@ -72,7 +75,7 @@ testthat::test_that(
   }
 )
 testthat::test_that(
-  "el barrido de topes de bloques nunca concilia un presupuesto agotado", {
+  "el barrido de topes de bloques concilia el plan recortado", {
     testthat::skip_if_not_installed("DBI")
     testthat::skip_if_not_installed("RSQLite")
     testthat::skip_if_not_installed("duckdb")
@@ -96,6 +99,10 @@ testthat::test_that(
         if (agotado) {
           testthat::expect_identical(
             conciliacion$estado, "desfasado",
+            info = paste(motor, "max_consultas", maximo)
+          )
+          testthat::expect_identical(
+            conciliacion$plan_corrida$estado, "conciliado",
             info = paste(motor, "max_consultas", maximo)
           )
         }

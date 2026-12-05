@@ -450,3 +450,164 @@ test_that("la capacidad no deja conexiones ni usa azar global", {
   expect_false(lupa:::.reservar_dbi(presupuesto, etapa = "capacidad"))
   expect_true(isTRUE(presupuesto$agotado))
 })
+
+test_that("la resolucion de nombres reserva cada puerta", {
+  skip_on_cran()
+  modelo <- structure(list(
+    metricas = list(list(entidad = "P"))
+  ), class = "modelo_falso")
+  conexion <- structure(list(), class = "conexion_falsa")
+  for (motor in c("sqlite", "duckdb", "postgresql", "sqlserver",
+                  "mysql", "mariadb")) {
+    n_existe <- 0L
+    n_literal <- 0L
+    contador <- new.env(parent = emptyenv())
+    contador$n <- 0L
+    contador$tope <- 2L
+    contador$sql <- character()
+    testthat::with_mocked_bindings(
+      lupa:::.resolver_tablas_medir_dbi(
+        modelo, conexion, "lupa.punto", contador = contador
+      ),
+      .existe_tabla_dbi = function(conexion, tabla) {
+        n_existe <<- n_existe + 1L
+        FALSE
+      },
+      .probar_tabla_literal_mysql_dbi = function(conexion, tabla, presupuesto,
+                                                 contador = NULL) {
+        n_literal <<- n_literal + 1L
+        list(tabla = DBI::Id(table = tabla), existe = TRUE)
+      },
+      .package = "lupa"
+    )
+    expect_identical(n_existe, 1L)
+    expect_identical(n_literal, 1L)
+    expect_identical(as.numeric(contador$n), 2)
+  }
+})
+
+test_that("los nombres visibles llegan al esquema si la temporal es incierta", {
+  skip_on_cran()
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("RSQLite")
+  conexion <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(conexion), add = TRUE)
+  campos <- testthat::with_mocked_bindings(
+    lupa:::.campos_dbi(conexion, "t", "t", NULL),
+    .motor_permisos_columnas_dbi = function(conexion) "mysql",
+    .listar_campos_dbi = function(conexion, tabla) c("x", "z"),
+    .permisos_columnas_dbi = function(conexion, tabla_sql, presupuesto, ...) {
+      list(
+        temporal_desconocida = TRUE,
+        motivo_temporal = "identidad incierta",
+        sql_catalogo = "catalogo",
+        columna = character(), tipos_motor = character()
+      )
+    },
+    .package = "lupa"
+  )
+  expect_identical(campos$campos, c("x", "z"))
+  expect_true(isTRUE(campos$temporal_desconocida))
+  esquema <- lupa:::.esquema_minimo_por_presupuesto_dbi(
+    conexion, "t", campos$campos, campos, campos$motivo
+  )
+  expect_match(esquema$sql, "SELECT `x`, `z` FROM", fixed = TRUE)
+  expect_false(grepl("SELECT  FROM", esquema$sql, fixed = TRUE))
+  expect_true(all(is.na(esquema$tipos)))
+})
+
+test_that("lo que dbListFields ve se publica sin catalogo", {
+  skip_on_cran()
+  conexion <- structure(list(), class = "conexion_falsa")
+  salida <- testthat::with_mocked_bindings(
+    lupa:::.campos_dbi(conexion, "t", "t", NULL),
+    .columnas_tabla_dbi = function(conexion, tabla, tabla_sql, presupuesto) {
+      list(
+        campos = c("x", "z"), temporal_desconocida = TRUE,
+        origen = "dbListFields", motivo = "identidad incierta",
+        tipos_motor = c(x = NA_character_, z = NA_character_),
+        motor = "mysql"
+      )
+    },
+    .package = "lupa"
+  )
+  expect_identical(salida$campos, c("x", "z"))
+  expect_identical(salida$origen, "dbListFields")
+})
+
+test_that("la contradiccion sin las dos cuentas queda no verificada", {
+  skip_on_cran()
+  resultado <- lupa:::.evaluar_estabilidad_dbi(
+    "t", antes = list(n_filas = NA_real_),
+    despues = list(ok = TRUE, n_filas = 10),
+    cobertura_cambio = data.frame(columna = "x", stringsAsFactors = FALSE)
+  )
+  expect_identical(resultado$estado, "no_verificada")
+  expect_false(any(grepl("contradiccion", resultado$motivo, fixed = TRUE,
+                         useBytes = TRUE)))
+})
+
+test_that("una tabla inexistente conserva el error de tabla con tope bajo", {
+  skip_on_cran()
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("RSQLite")
+  conexion <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(conexion), add = TRUE)
+  expect_error(
+    lupa::perfilar_dbi(conexion, "lupa_no_existe_5675", max_consultas = 1),
+    class = "lupa_error_tabla_dbi"
+  )
+})
+
+test_that("el motor de SQLite se reconoce al publicar el aviso de desvio", {
+  skip_on_cran()
+  presupuesto <- lupa:::.presupuesto_dbi()
+  presupuesto$forma_desvio <- 2L
+  presupuesto[[paste0("fallas_", "son", "das")]] <- list(list(
+    etapa = lupa:::.capacidad_etapa_dbi("desvio"), consulta_id = 1L,
+    motivo = "execute command denied", sqlstate = NA_character_,
+    tipo = "rechazada", reconocido = "permiso"
+  ))
+  expect_null(lupa:::.fallas_capacidad_ajenas_dbi(
+    presupuesto, preparacion = list(motor = "sqlite")
+  ))
+})
+
+test_that("SQLite saca en R la raiz de la varianza de dos pasadas", {
+  skip_on_cran()
+  formas <- lupa:::.formas_desvio_dbi(
+    "t", "x", identity, senas = "sqlite"
+  )
+  expect_false(grepl("SQRT", formas[[3]], fixed = TRUE, useBytes = TRUE))
+  resultado <- lupa:::.raiz_desvio_dos_pasadas_sqlite_dbi(
+    list(ok = TRUE, valor = 4), "sqlite", 3L
+  )
+  expect_identical(as.numeric(resultado$valor), 2)
+})
+
+test_that("las clases dinamicas de bloques concilian sus consultas", {
+  skip_on_cran()
+  clases <- c(
+    "portones (esquema y sondas)",
+    "pruebas de capacidad de la fuente por bloques",
+    "fuente por bloques (dbSendQuery + dbFetch)",
+    "media, mediana y desvio de los decimales en el decimal",
+    "muestra", "verificacion de estabilidad (conteo y agregado final)"
+  )
+  expect_identical(
+    lupa:::.clase_consulta_por_etapa_dbi("sonda_collation_dbi", clases),
+    "pruebas de capacidad de la fuente por bloques"
+  )
+  expect_identical(
+    lupa:::.clase_consulta_por_etapa_dbi("fuente_bloques", clases),
+    "fuente por bloques (dbSendQuery + dbFetch)"
+  )
+  expect_identical(
+    lupa:::.clase_consulta_por_etapa_dbi("basicos", clases),
+    "media, mediana y desvio de los decimales en el decimal"
+  )
+  expect_identical(
+    lupa:::.clase_consulta_por_etapa_dbi("verificacion_estabilidad", clases),
+    "verificacion de estabilidad (conteo y agregado final)"
+  )
+})

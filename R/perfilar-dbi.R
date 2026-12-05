@@ -420,7 +420,9 @@
     "HAS_PERMS_BY_NAME(", base_unmask, ", 'DATABASE', 'UNMASK') AS base, ",
     "CAST(SERVERPROPERTY('ProductMajorVersion') AS INT) AS version"
   )
-  .contar_dbi(presupuesto)
+  if (!.reservar_dbi(presupuesto, etapa = "proteccion_fuera_de_muestra")) {
+    return(FALSE)
+  }
   r <- tryCatch(.traer_consulta_dbi(conexion, sql), error = function(e) {
     .repropagar_transaccion_dbi(e)
     NULL
@@ -461,7 +463,9 @@
   )
   if (is.na(literal)) return(NULL)
   traer <- function(sql) {
-    .contar_dbi(presupuesto)
+    if (!.reservar_dbi(presupuesto, etapa = "catalogo_columnas")) {
+      return(NULL)
+    }
     tryCatch(
       .marcar_utf8_tabla(.traer_consulta_dbi(conexion, sql)),
       error = function(e) {
@@ -635,7 +639,8 @@
   paste(
     .motivo_presupuesto_dbi(presupuesto),
     "No se pudo decidir si la tabla visible era temporal:",
-    "no se sabe qu\u00e9 tabla se lee y no se publican columnas ni tipos del cat\u00e1logo permanente."
+    "no se sabe qu\u00e9 tabla se lee; se publican los nombres que ve la sesi\u00f3n,",
+    "pero no los tipos, permisos ni garant\u00edas del cat\u00e1logo permanente."
   )
 }
 
@@ -915,16 +920,10 @@
 
 .columnas_tabla_dbi <- function(conexion, tabla, tabla_sql = NULL,
                                 presupuesto = NULL, catalogo = TRUE) {
-  if (identical(.motor_permisos_columnas_dbi(conexion), "mysql")) {
-    if (!.reservar_dbi(presupuesto, etapa = "porton_campos")) {
-      .detener_dbi(
-        "lupa_presupuesto_medicion_dbi",
-        .motivo_presupuesto_dbi(presupuesto)
-      )
-    }
-  } else {
-    .contar_dbi(presupuesto)
-  }
+  # `dbListFields()` es la fuente de los nombres que ya conoce la sesion. La
+  # lectura se conserva aun cuando el saldo no alcance para metricas: asi un
+  # tope bajo degrada los valores, pero no borra columnas que `lupa/` publica.
+  .contar_dbi(presupuesto, etapa = "porton_campos")
   listados <- tryCatch(.listar_campos_dbi(conexion, tabla), error = function(e) e)
   if (inherits(listados, "lupa_error_transaccion_dbi")) .detener(listados)
   error <- if (inherits(listados, "condition")) listados else NULL
@@ -958,8 +957,9 @@
   ) else NULL
   if (is.list(permisos) && isTRUE(permisos$temporal_desconocida)) {
     return(list(
-      campos = character(), motivo = permisos$motivo_temporal,
-      origen = "catalogo", columnas = permisos, tipos_motor = character(),
+      campos = listados, motivo = permisos$motivo_temporal,
+      origen = "dbListFields", columnas = permisos,
+      tipos_motor = character(),
       tipo_objeto = NA_character_, es_temporal = NA,
       motor = .motor_permisos_columnas_dbi(conexion), error = NULL,
       permisos_sin_consultar = NA_character_,
@@ -6283,6 +6283,23 @@
   }
   capacidad <- .clase_capacidad_dbi(etapa)
   if (!is.na(capacidad) && capacidad %in% clases) return(capacidad)
+  capacidad_bloques <- "pruebas de capacidad de la fuente por bloques"
+  if (etapa %in% c("sonda_collation_dbi", "sonda_fuente_bloques") &&
+      capacidad_bloques %in% clases) {
+    return(capacidad_bloques)
+  }
+  if (identical(etapa, "fuente_bloques") &&
+      "fuente por bloques (dbSendQuery + dbFetch)" %in% clases) {
+    return("fuente por bloques (dbSendQuery + dbFetch)")
+  }
+  if (etapa %in% c("mediana", "basicos", "desvio", "media_desvio") &&
+      "media, mediana y desvio de los decimales en el decimal" %in% clases) {
+    return("media, mediana y desvio de los decimales en el decimal")
+  }
+  if (identical(etapa, "verificacion_estabilidad") &&
+      .CLASE_PLAN_ESTABILIDAD_DBI %in% clases) {
+    return(.CLASE_PLAN_ESTABILIDAD_DBI)
+  }
   buscar <- function(fragmento) {
     posiciones <- grepl(
       fragmento, clases, fixed = TRUE, useBytes = TRUE
@@ -14061,7 +14078,8 @@
   tabla
 }
 
-.probar_tabla_literal_mysql_dbi <- function(conexion, tabla, presupuesto) {
+.probar_tabla_literal_mysql_dbi <- function(conexion, tabla, presupuesto = NULL,
+                                           contador = NULL) {
   if (!is.character(tabla) || length(tabla) != 1L || is.na(tabla) ||
       !grepl(".", tabla, fixed = TRUE, useBytes = TRUE) ||
       grepl("[`\"]", tabla, perl = TRUE, useBytes = TRUE) ||
@@ -14070,10 +14088,16 @@
   }
   literal <- DBI::Id(table = tabla)
   sql <- .citar_identificador_dbi(conexion, literal)
-  respuesta <- .consultar_dbi(
-    conexion, paste0("SELECT 1 FROM ", sql, " WHERE 1 = 0"),
-    presupuesto, etapa = "porton_tabla_literal"
-  )
+  sentencia <- paste0("SELECT 1 FROM ", sql, " WHERE 1 = 0")
+  respuesta <- if (is.null(contador)) {
+    .consultar_dbi(
+      conexion, sentencia, presupuesto, etapa = "porton_tabla_literal"
+    )
+  } else {
+    contador$sql <- c(contador$sql, sentencia)
+    list(ok = TRUE, datos = .traer_consulta_dbi(conexion, sentencia),
+         motivo = NA_character_)
+  }
   if (isTRUE(respuesta$ok)) list(tabla = literal, existe = TRUE) else NULL
 }
 
@@ -15269,6 +15293,22 @@
     columna_desvio <- columna_sql
     escala_salida <- NULL
   }
+  raiz_varianza <- function(varianza) {
+    salida <- if (sqlite) {
+      paste0(
+        "CASE WHEN ", varianza, " < 0 THEN 0 ELSE ", varianza, " END"
+      )
+    } else {
+      paste0("SQRT(", varianza, ")")
+    }
+    if (escala_habilitada) {
+      salida <- paste0(
+        "(", salida, ") * ", escala_salida,
+        if (sqlite) paste0(" * ", escala_salida) else ""
+      )
+    }
+    salida
+  }
   media_expr <- if (pg_double) {
     paste0("AVG(CAST(", columna_desvio, " AS DOUBLE PRECISION))")
   } else .media_sql_dbi(
@@ -15328,21 +15368,36 @@
         columna_desvio, ") * SUM(", columna_desvio, ") / ", conteo, ")"
       )
       paste0(
-        "SQRT(CASE WHEN ", suma_cuadrados, " < 0 THEN 0 ELSE ",
-        suma_cuadrados, " END / (", conteo, " - 1.0))",
-        if (escala_habilitada) paste0(" * ", escala_salida) else "",
+        raiz_varianza(paste0(
+          "CASE WHEN ", suma_cuadrados, " < 0 THEN 0 ELSE ",
+          suma_cuadrados, " END / (", conteo, " - 1.0)"
+        )),
         " AS ", alias("desvio")
       )
     } else {
       paste0(
-        "SQRT(SUM((", columna_desvio, " - ", media_sql, ") * (",
+        raiz_varianza(paste0("SUM((", columna_desvio, " - ", media_sql, ") * (",
         columna_desvio, " - ", media_sql, ")) / (",
-        .contar_no_nulos_sql_dbi(columna_desvio, senas), " - 1.0))",
-        if (escala_habilitada) paste0(" * ", escala_salida) else "",
+        .contar_no_nulos_sql_dbi(columna_desvio, senas), " - 1.0)")),
         " AS ", alias("desvio")
       )
     }
   )
+}
+
+.desvio_dos_pasadas_sqlite_dbi <- function(senas, forma) {
+  grepl("sqlite", senas, perl = TRUE, useBytes = TRUE) &&
+    length(forma) == 1L && !is.na(forma) && as.integer(forma) == 3L
+}
+
+.raiz_desvio_dos_pasadas_sqlite_dbi <- function(resultado, senas, forma) {
+  if (!.desvio_dos_pasadas_sqlite_dbi(senas, forma) ||
+      !isTRUE(resultado$ok)) return(resultado)
+  valor <- suppressWarnings(as.numeric(resultado$valor %||% NA_real_))
+  if (length(valor) == 1L && is.finite(valor)) {
+    resultado$valor <- sqrt(max(0, valor))
+  }
+  resultado
 }
 
 .desvio_columna_dbi <- function(conexion, tabla_sql, columna_sql, alias,
@@ -15402,6 +15457,9 @@
   sql <- paste0("SELECT ", formas[[forma]], " FROM ", tabla_sql)
   resultado <- .escalar_dbi(
     conexion, sql, "desvio", presupuesto, etapa = "desvio"
+  )
+  resultado <- .raiz_desvio_dos_pasadas_sqlite_dbi(
+    resultado, senas, forma
   )
   resultado$sql <- sql
   resultado$metadatos <- metadatos
@@ -15537,6 +15595,9 @@
   )
   resultado <- .escalar_dbi(
     conexion, sql, "desvio", presupuesto, etapa = "desvio"
+  )
+  resultado <- .raiz_desvio_dos_pasadas_sqlite_dbi(
+    resultado, senas, forma
   )
   resultado$sql <- sql
   resultado$metadatos <- metadatos
@@ -17314,6 +17375,11 @@
         entrada$consulta, entrada$sql, alias_por_columna[[grupo[[i]]]],
         metadatos
       )
+      if (!is.null(resultado$desvio)) {
+        resultado$desvio <- .raiz_desvio_dos_pasadas_sqlite_dbi(
+          resultado$desvio, .senas_conexion_dbi(conexion), forma
+        )
+      }
       resultado <- .adjuntar_guardian_distintos_dbi(
         resultado, entrada$consulta,
         guardian_por_columna[[grupo[[i]]]]
@@ -21567,11 +21633,21 @@
   # Las columnas y lo que la credencial puede leer de cada una salen de la
   # misma funcion que usan las demas puertas: ver `.columnas_tabla_dbi()`.
   columnas <- .columnas_tabla_dbi(conexion, tabla, tabla_sql, presupuesto)
-  if (isTRUE(columnas$temporal_desconocida)) {
+  if (isTRUE(columnas$presupuesto_desconocido)) {
     return(list(
       campos = character(), motivo = columnas$motivo,
-      origen = columnas$origen, columnas = columnas,
+      origen = "presupuesto", columnas = columnas,
       tipos_motor = character(), tipo_objeto = NA_character_,
+      es_temporal = NA, motor = columnas$motor,
+      permisos_sin_consultar = NA_character_,
+      presupuesto_desconocido = TRUE
+    ))
+  }
+  if (isTRUE(columnas$temporal_desconocida)) {
+    return(list(
+      campos = columnas$campos, motivo = columnas$motivo,
+      origen = columnas$origen, columnas = columnas,
+      tipos_motor = columnas$tipos_motor, tipo_objeto = NA_character_,
       es_temporal = NA, motor = columnas$motor,
       permisos_sin_consultar = NA_character_,
       temporal_desconocida = TRUE
@@ -22155,7 +22231,9 @@
   if (!inherits(conexion, "PqConnection")) return(1L)
   # La pregunta viaja al motor y se cuenta como el resto de la preparacion: el
   # plan, que prepara igual, la anticipa con la misma cuenta.
-  .contar_dbi(presupuesto)
+  if (!.reservar_dbi(presupuesto, etapa = "sesion_postgresql")) {
+    return(NA_integer_)
+  }
   valor <- tryCatch(
     .dbi(
       "dbGetQuery", conexion,
@@ -24377,6 +24455,7 @@ plan_perfilado_dbi <- function(conexion, tabla,
   ))
   .normalizar_centinelas_fecha(centinelas_fecha)
   if (!is.null(fecha)) .fecha_argumento_utc(fecha)
+  max_consultas <- .validar_max_consultas_dbi(max_consultas)
   # Las ausencias declaradas, con la regla de la corrida y antes de la primera
   # consulta: el plan aceptaba `sentinelas_numericos = "a"`.
   .argumento_dbi(.validar_ausencias_dbi(sentinelas_numericos, cadenas_ausencia))
@@ -29035,24 +29114,8 @@ print.plan_perfilado_dbi <- function(x, ...) {
   motor_permisos <- .motor_permisos_columnas_dbi(conexion)
   presupuesto_bajo_mysql <- identical(motor_permisos, "mysql") &&
     is.finite(max_consultas) && max_consultas <= 2
-  # Con uno o dos viajes no se puede pagar el porton de existencia y aun
-  # dejar una lectura de campos que permita armar el perfil. `dbListFields()`
-  # es el primer y unico porton de metadatos en ese camino; si no puede
-  # enumerar la tabla, la llamada falla como tabla inaccesible. Las metricas
-  # quedan degradadas por el saldo restante, no se aborta por falta de un
-  # porton accesorio.
-  if (identical(motor_permisos, "mysql") && !presupuesto_bajo_mysql) {
-    if (!.reservar_dbi(presupuesto, etapa = "porton_tabla")) {
-      .detener_dbi(
-        "lupa_presupuesto_medicion_dbi",
-        .motivo_presupuesto_dbi(presupuesto)
-      )
-    }
-  } else if (!presupuesto_bajo_mysql) {
-    .contar_dbi(presupuesto)
-  }
-  # En DuckDB la corrida ya mando las dos sentencias de su guarda de
-  # transaccion: el plan las anuncia y `max_consultas` las cuenta, con su clase.
+  # DuckDB ya mando las dos sentencias de su guarda al abrir la corrida.
+  # Registrarlas antes del porton evita que el porton viaje fuera del tope.
   guarda_duckdb <- .guarda_duckdb_contada_dbi(conexion, .ACCIONES_PERFIL_DBI)
   if (guarda_duckdb > 0L) {
     .contar_dbi(
@@ -29073,7 +29136,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
   # hacia que `coleccion("esquema.tabla")` funcionara y `perfilar_dbi()` con el
   # mismo texto fallara diciendo que la tabla no existe. Se conserva el literal
   # cuando existe y, si no, se usa el mismo parseo que `coleccion()`.
-  existe <- if (presupuesto_bajo_mysql) FALSE else tryCatch(
+  existe <- tryCatch(
     .existe_tabla_dbi(conexion, tabla), error = function(e) e
   )
   if (inherits(existe, "condition")) {
@@ -29098,7 +29161,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
       ))
     }
   }
-  if (!isTRUE(existe) && !presupuesto_bajo_mysql) {
+  if (!isTRUE(existe)) {
     literal <- .probar_tabla_literal_mysql_dbi(conexion, tabla, presupuesto)
     if (is.list(literal)) {
       tabla <- literal$tabla
@@ -29117,7 +29180,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
   }
   motivo_existe <- NA_character_
   reconocido_existe <- NA_character_
-  if (!isTRUE(existe) && !presupuesto_bajo_mysql) {
+  if (!isTRUE(existe)) {
     # Algunos controladores no implementan nombres calificados en
     # `dbExistsTable()`. La consulta no trae datos y confirma la tabla sin
     # depender de una API de metadatos incompleta.
@@ -29131,14 +29194,15 @@ print.plan_perfilado_dbi <- function(x, ...) {
       reconocido_existe <- comprobacion$reconocido %||% NA_character_
     }
   }
-  if (!isTRUE(existe) && !presupuesto_bajo_mysql) {
+  if (!isTRUE(existe)) {
     .detener_dbi("lupa_error_tabla_dbi", paste(
       .mensaje_tabla_inaccesible_dbi(motivo_existe, reconocido_existe)
     ))
   }
   lista_campos <- .campos_dbi(conexion, tabla, tabla_sql, presupuesto)
   campos_declarados <- lista_campos$campos
-  esquema_desconocido <- isTRUE(lista_campos$temporal_desconocida)
+  esquema_desconocido <- isTRUE(lista_campos$temporal_desconocida) ||
+    isTRUE(lista_campos$presupuesto_desconocido)
   if (!is.null(orden_muestra) &&
       (!is.character(orden_muestra) || !length(orden_muestra) ||
        anyNA(orden_muestra) || any(!nzchar(orden_muestra)))) {
@@ -29167,7 +29231,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
   sin_permiso <- if (is.null(permisos)) character() else permisos$ilegibles
   esquema <- if (esquema_desconocido) {
     .esquema_minimo_por_presupuesto_dbi(
-      conexion, tabla_sql, character(), lista_campos,
+      conexion, tabla_sql, campos_declarados, lista_campos,
       lista_campos$motivo
     )
   } else if (presupuesto_bajo_mysql && .saldo_dbi(presupuesto) < 1) {
@@ -29479,7 +29543,13 @@ print.plan_perfilado_dbi <- function(x, ...) {
   } else if (!is.null(esquema$not_null)) {
     esquema$not_null
   } else NULL
-  fuentes <- .resolver_fuentes_cardinalidad_dbi(
+  fuentes <- if (esquema_desconocido) {
+    list(
+      fuentes = fuentes_cardinalidad_costo,
+      catalogo = NULL, catalogo_garantias = NULL,
+      unicidad_estructural = list(), tipos_pragma = NULL
+    )
+  } else .resolver_fuentes_cardinalidad_dbi(
     conexion, tabla, campos, estrategia_distintos, presupuesto,
     not_null_columnas = not_null_previo,
     tipo_objeto = lista_campos$tipo_objeto %||% NA_character_,
@@ -29874,7 +29944,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
     max_bytes_materializacion = max_bytes_materializacion,
     resolucion = resolucion, campos_declarados = campos_declarados,
     lista_campos = lista_campos, tipo_objeto = lista_campos$tipo_objeto,
-    motor = lista_campos$motor
+    motor = .motor_medicion_dbi(conexion, "auto")
   )
 }
 
@@ -31901,6 +31971,7 @@ perfilar_dbi <- function(conexion, tabla,
   ))
   .validar_columnas_declaradas_dbi(argumentos_muestra)
   .fijar_numerica_c()  # LC_NUMERIC en "C" mientras lee de la conexion
+  max_consultas <- .validar_max_consultas_dbi(max_consultas)
   .con_corrida_dbi(conexion, "perfilar una tabla", {
   # Lo que el controlador entrego en latin1 ANTES de esta tabla -otra tabla de
   # la misma coleccion-: se declara solo lo de esta. Ver
@@ -32632,15 +32703,43 @@ perfilar_dbi <- function(conexion, tabla,
   )
   if (is.list(resultado$resumen_tabla$meta$consultas) &&
       !is.null(preparacion$presupuesto)) {
-    resultado$resumen_tabla$meta$consultas$emitidas <-
-      preparacion$presupuesto$usadas
-    resultado$resumen_tabla$meta$consultas$conciliacion <-
-      .conciliar_consultas_dbi(
-        plan_corrida,
-        .plan_ejecutado_spool_dbi(plan_corrida, preparacion$presupuesto),
-        preparacion$presupuesto$usadas, preparacion,
-        preparacion$presupuesto
+    presupuesto <- preparacion$presupuesto
+    resultado$resumen_tabla$meta$consultas$emitidas <- presupuesto$usadas
+    plan_ejecutado <- .plan_ejecutado_spool_dbi(plan_corrida, presupuesto)
+    conciliacion <- .conciliar_consultas_dbi(
+      plan_corrida, plan_ejecutado, presupuesto$usadas, preparacion,
+      presupuesto
+    )
+    conciliacion_corrida <- conciliacion
+    if (isTRUE(presupuesto$agotado) && is.data.frame(plan_ejecutado)) {
+      plan_recortado <- plan_ejecutado
+      plan_recortado$n_consultas <- 0
+      plan_recortado$n_consultas_max <- 0
+      clases_recortadas <- as.character(plan_recortado$clase_consulta)
+      eventos_recortados <- as.character(
+        presupuesto$consultas_emitidas %||% character()
       )
+      for (etapa in eventos_recortados) {
+        clase <- .clase_consulta_por_etapa_dbi(etapa, clases_recortadas)
+        if (is.na(clase)) clase <- clases_recortadas[[1L]]
+        posicion <- match(clase, clases_recortadas)
+        if (!is.na(posicion)) {
+          plan_recortado$n_consultas[[posicion]] <-
+            plan_recortado$n_consultas[[posicion]] + 1
+        }
+      }
+      conciliacion_corrida <- .conciliar_consultas_dbi(
+        plan_recortado, plan_recortado, presupuesto$usadas,
+        preparacion, NULL
+      )
+      conciliacion_corrida$motivo_presupuesto <- paste(
+        "El plan de la corrida se recorto al saldo disponible;",
+        "el plan completo y sus clases no emitidas quedan en la conciliacion"
+      )
+    }
+    resultado$resumen_tabla$meta$consultas$conciliacion <- conciliacion
+    resultado$resumen_tabla$meta$consultas$conciliacion$plan_corrida <-
+      .atributos_conciliacion_dbi(conciliacion_corrida, plan_corrida)
   }
   resultado <- .declarar_afirmados_sin_valor_dbi(resultado, preparacion)
   resultado <- .declarar_entero_minimo_duckdb_dbi(
@@ -32700,9 +32799,38 @@ perfilar_dbi <- function(conexion, tabla,
                                          texto_previo) {
   if (is.list(resultado$resumen_tabla$meta$consultas)) {
     plan_bloques <- resultado$resumen_tabla$meta$plan
+    plan_para_corrida <- plan_bloques
+    if (isTRUE(preparacion$presupuesto$agotado) &&
+        is.data.frame(plan_bloques)) {
+      plan_para_corrida$n_consultas <- 0
+      plan_para_corrida$n_consultas_max <- 0
+      clases_bloques <- as.character(plan_para_corrida$clase_consulta)
+      eventos_bloques <- as.character(
+        preparacion$presupuesto$consultas_emitidas %||% character()
+      )
+      for (etapa in eventos_bloques) {
+        clase <- .clase_consulta_por_etapa_dbi(etapa, clases_bloques)
+        if (is.na(clase)) clase <- clases_bloques[[1L]]
+        posicion <- match(clase, clases_bloques)
+        if (!is.na(posicion)) {
+          plan_para_corrida$n_consultas[[posicion]] <-
+            plan_para_corrida$n_consultas[[posicion]] + 1
+        }
+      }
+    }
+    if (!isTRUE(preparacion$presupuesto$agotado) &&
+        is.data.frame(plan_bloques)) {
+      plan_para_corrida <- .plan_ejecutado_consultas_dbi(
+        plan_bloques, preparacion$presupuesto
+      )
+      totales_corrida <- .totales_plan_consultas_dbi(plan_para_corrida)
+      attr(plan_para_corrida, "total") <- totales_corrida$total
+      attr(plan_para_corrida, "total_minimo") <- totales_corrida$minimo
+      attr(plan_para_corrida, "total_maximo") <- totales_corrida$maximo
+    }
     conciliacion_bloques <- if (is.data.frame(plan_bloques)) {
       .conciliar_consultas_dbi(
-        plan_bloques, plan_bloques,
+        plan_bloques, plan_para_corrida,
         resultado$resumen_tabla$meta$consultas$emitidas,
         preparacion, preparacion$presupuesto
       )
@@ -32711,15 +32839,29 @@ perfilar_dbi <- function(conexion, tabla,
         resultado$resumen_tabla$meta$consultas, preparacion$presupuesto
       )
     }
+    conciliacion_corrida <- if (is.data.frame(plan_bloques)) {
+      .conciliar_consultas_dbi(
+        plan_para_corrida, plan_para_corrida,
+        resultado$resumen_tabla$meta$consultas$emitidas,
+        preparacion, NULL
+      )
+    } else {
+      .conciliacion_consultas_sin_plan_dbi(
+        resultado$resumen_tabla$meta$consultas, NULL
+      )
+    }
     if (is.data.frame(plan_bloques)) {
       conciliacion_bloques <- .atributos_conciliacion_dbi(
         conciliacion_bloques, plan_bloques
+      )
+      conciliacion_corrida <- .atributos_conciliacion_dbi(
+        conciliacion_corrida, plan_para_corrida
       )
     }
     resultado$resumen_tabla$meta$consultas$conciliacion <-
       conciliacion_bloques
     resultado$resumen_tabla$meta$consultas$conciliacion$plan_corrida <-
-      conciliacion_bloques
+      conciliacion_corrida
   }
   if (isTRUE(attr(resultado, "epilogo_aplicado_dbi", exact = TRUE))) {
     attr(resultado, "epilogo_aplicado_dbi") <- NULL
@@ -33873,7 +34015,7 @@ perfilar_dbi <- function(conexion, tabla,
       preparacion$lista_campos$motivo,
       paste(
         "Subir `max_consultas` para decidir si la tabla visible es temporal",
-        "antes de publicar columnas, tipos o metricas."
+        "antes de publicar tipos, permisos, garantias o metricas del catalogo."
       ),
       preparacion$lista_campos$columnas$sql_catalogo %||% NA_character_
     ))
@@ -34240,6 +34382,35 @@ perfilar_dbi <- function(conexion, tabla,
     plan_conciliacion, plan_ejecutado, presupuesto$usadas,
     preparacion, presupuesto
   )
+  # Cuando el presupuesto recorta la corrida, el plan completo sigue siendo
+  # util para explicar lo que no se emitio. El plan de la corrida, en cambio,
+  # es el plan ejecutado: compararlo consigo mismo evita llamar desfasado a un
+  # recorrido que respeto el tope y publica solo lo que alcanzo a medir.
+  if (isTRUE(presupuesto$agotado) && is.data.frame(plan_ejecutado)) {
+    plan_recortado <- plan_ejecutado
+    plan_recortado$n_consultas <- 0
+    plan_recortado$n_consultas_max <- 0
+    clases_recortadas <- as.character(plan_recortado$clase_consulta)
+    eventos_recortados <- as.character(presupuesto$consultas_emitidas %||%
+      character())
+    for (etapa in eventos_recortados) {
+      clase <- .clase_consulta_por_etapa_dbi(etapa, clases_recortadas)
+      if (is.na(clase)) clase <- clases_recortadas[[1L]]
+      posicion <- match(clase, clases_recortadas)
+      if (!is.na(posicion)) {
+        plan_recortado$n_consultas[[posicion]] <-
+          plan_recortado$n_consultas[[posicion]] + 1
+      }
+    }
+    conciliacion_corrida <- .conciliar_consultas_dbi(
+      plan_recortado, plan_recortado, presupuesto$usadas,
+      preparacion, NULL
+    )
+    conciliacion_corrida$motivo_presupuesto <- paste(
+      "El plan de la corrida se recorto al saldo disponible;",
+      "el plan completo y sus clases no emitidas quedan en la conciliacion"
+    )
+  }
   conciliacion <- .atributos_conciliacion_dbi(
     conciliacion, plan_conciliacion_historico
   )

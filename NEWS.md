@@ -21,6 +21,14 @@
   `-9.899999618530273`), como en la muestra que lee R, también con `muestra`
   finita; y una columna lógica sin agregados cuantitativos lo dice con su
   motivo.
+- `perfilar_dbi()` y `medir_dbi()` reservan el presupuesto antes de las
+  consultas medibles y de sus sondas, sin convertir un saldo bajo en un
+  aborto: las columnas visibles se conservan y la lectura por bloques cuenta
+  su costo real aunque las métricas restantes queden sin medir. La estabilidad
+  exige las dos cuentas, el plan de la corrida queda acotado al saldo realmente
+  emitido, y en SQLite sin funciones matemáticas la raíz del desvío se saca en R
+  de la varianza que da el motor. Una tabla que no existe vuelve a dar el error
+  de tabla inexistente aunque el tope sea bajo.
 
 - La traza de `faltantes_disfrazados` publica `marcadores_contados` y
   `centinelas_fecha_contados` en un orden fijo (por bytes). Antes salían en el

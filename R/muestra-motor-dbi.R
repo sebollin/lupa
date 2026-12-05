@@ -1501,6 +1501,12 @@
                                      motivo_no_verificada = NULL) {
   id_tabla <- .identificador_tabla_dbi(tabla)
   diferencias <- character()
+  n_a <- if (is.list(antes) && length(antes$n_filas) == 1L) {
+    as.numeric(antes$n_filas)
+  } else NA_real_
+  n_d <- if (is.list(despues) && length(despues$n_filas) == 1L) {
+    as.numeric(despues$n_filas)
+  } else NA_real_
 
   # 1. Discrepancias en conteos de consultas consolidadas intermedias.
   inter <- suppressWarnings(as.numeric(conteos_intermedios))
@@ -1514,7 +1520,8 @@
   }
 
   # 2. Contradiccion entre consultas exactas (n_distintos > n_validos).
-  if (is.data.frame(cobertura_cambio) && nrow(cobertura_cambio) > 0L) {
+  if (is.data.frame(cobertura_cambio) && nrow(cobertura_cambio) > 0L &&
+      is.finite(n_a) && is.finite(n_d)) {
     cols_c <- unique(as.character(cobertura_cambio$columna))
     diferencias <- c(diferencias, paste0(
       "contradicci\u00f3n entre consultas exactas en ",
@@ -1524,12 +1531,6 @@
 
   # 3. Comparacion antes vs despues (contador de modificaciones, conteo y
   # maximo de clave indexada).
-  n_a <- if (is.list(antes) && length(antes$n_filas) == 1L) {
-    as.numeric(antes$n_filas)
-  } else NA_real_
-  n_d <- if (is.list(despues) && length(despues$n_filas) == 1L) {
-    as.numeric(despues$n_filas)
-  } else NA_real_
   solo_cnt_cierre <- is.list(despues) && isTRUE(despues$solo_contador)
 
   cnt_a <- if (is.list(antes)) antes$contador_antes else NULL

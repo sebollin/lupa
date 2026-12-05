@@ -640,7 +640,7 @@
   salida <- list()
   # `Inf` significa sin presupuesto de estado retenido. El acumulador de
   # bloques conserva un tope finito por seguridad cuando se lo invoca solo;
-  # aqui la API DBI ya validó explicitamente que el usuario pidió `Inf`, por
+  # aqui la API DBI ya valido explicitamente que el usuario pidio `Inf`, por
   # lo que no corresponde reintroducir ese tope silenciosamente.
   max_bytes_estado <- if (is.infinite(max_bytes_procesamiento)) 1e15 else
     max_bytes_procesamiento
@@ -1698,7 +1698,8 @@
                                          max_bytes_procesamiento =
                                            .MAX_BYTES_ESTADO_BLOQUES,
                                          columnas_binarias = character(),
-                                         ausencia = NULL) {
+                                         ausencia = NULL,
+                                         presupuesto = NULL) {
   metricas_acumuladores <- unique(c(
     metricas,
     if (isTRUE(incluir_valores) &&
@@ -1730,6 +1731,7 @@
                   rss_maximo = NA_real_),
                 locators = locators, error = fuente$motivo))
   }
+  bloques$consultas_sql <- 1L
   resultado <- tryCatch(
     .enviar_consulta_dbi(conexion, fuente$consulta),
     error = function(e) {
@@ -1745,7 +1747,6 @@
                 locators = locators,
                 error = paste0("no_disponible:dbSendQuery:", .mensaje_motor(resultado))))
   }
-  bloques$consultas_sql <- 1L
   on.exit(.limpiar_consulta_dbi(resultado, conexion), add = TRUE)
   ordinal <- 0
   repeat {
@@ -1923,7 +1924,8 @@
 
 .verificar_identidad_row_locator_dbi <- function(conexion, fuente, locators,
                                                  bloque_filas = fuente$bloque_filas,
-                                                 antes_segunda_pasada = NULL) {
+                                                 antes_segunda_pasada = NULL,
+                                                 presupuesto = NULL) {
   if (!identical(fuente$metodo_orden, "row_locator")) {
     return(list(estado = "no_aplica", identidad = NA,
                 motivo = "metodo_orden_no_es_row_locator",
@@ -2101,11 +2103,12 @@
     incluir_valores = incluir_valores,
     max_bytes_procesamiento = max_bytes_procesamiento,
     columnas_binarias = preparacion$columnas_binarias_bloques,
-    ausencia = ausencia
+    ausencia = ausencia,
+    presupuesto = preparacion$presupuesto
   )
-  # El recorrido no pasa por el presupuesto -sin el no hay perfil- pero viaja
-  # al motor: se cuenta antes de las consultas que si pueden quedar afuera, para
-  # que estas decidan con lo que de verdad queda.
+  # El recorrido ya hizo la lectura directa cuando se conoce su costo; se
+  # cuenta despues para conservar el total real sin bloquear la salida con un
+  # tope bajo.
   .contar_dbi(preparacion$presupuesto, recorrido$bloques$consultas_sql %||% 0L)
   if (isTRUE(fuente$disponible) && !is.null(recorrido$error)) {
     llamada_fallback <- argumentos_originales
@@ -2199,7 +2202,8 @@
                         is.null(recorrido$error)) {
     .verificar_identidad_row_locator_dbi(
       conexion, fuente, recorrido$locators, bloque_filas = bloque_filas,
-      antes_segunda_pasada = argumentos$antes_segunda_pasada
+      antes_segunda_pasada = argumentos$antes_segunda_pasada,
+      presupuesto = preparacion$presupuesto
     )
   } else list(
     estado = "no_aplica", identidad = NA,

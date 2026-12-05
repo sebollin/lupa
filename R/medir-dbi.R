@@ -317,7 +317,19 @@
   if (is.na(i)) NULL else col_tablas$referencia[[i]]
 }
 
-.resolver_tablas_medir_dbi <- function(modelo, conexion, tablas) {
+.reservar_resolucion_medicion_dbi <- function(contador, etapa) {
+  if (is.null(contador)) return(TRUE)
+  if (contador$n >= contador$tope) return(FALSE)
+  contador$n <- contador$n + 1L
+  if (!exists("etapas", envir = contador, inherits = FALSE)) {
+    contador$etapas <- character()
+  }
+  contador$etapas <- c(contador$etapas, etapa)
+  TRUE
+}
+
+.resolver_tablas_medir_dbi <- function(modelo, conexion, tablas,
+                                       contador = NULL) {
   entidades <- unique(unlist(lapply(modelo$metricas, `[[`, "entidad")))
   con <- conexion
   mapa <- stats::setNames(as.list(entidades), entidades)
@@ -395,15 +407,26 @@
     ref <- mapa[[e]]
     if (is.character(ref) && length(ref) == 1L && !is.na(ref) &&
         grepl(".", ref, fixed = TRUE, useBytes = TRUE)) {
+      if (!.reservar_resolucion_medicion_dbi(contador, "resolver_existe")) {
+        next
+      }
       existe <- tryCatch(.existe_tabla_dbi(con, ref), error = function(e) FALSE)
       # RMySQL no siempre hace visible una temporal cuyo nombre literal lleva
       # un punto a `dbExistsTable()`: si se parte ahi, la medicion puede caer
       # en la tabla calificada de otra base. Probar la cita literal conserva
       # la misma identidad que usa `perfilar_dbi()`.
-      literal <- tryCatch(
-        .probar_tabla_literal_mysql_dbi(con, ref, NULL),
-        error = function(err) NULL
-      )
+      literal <- if (.reservar_resolucion_medicion_dbi(
+                       contador, "resolver_literal"
+                     )) tryCatch(
+                       if (is.null(contador)) {
+                         .probar_tabla_literal_mysql_dbi(con, ref, NULL)
+                       } else {
+                         .probar_tabla_literal_mysql_dbi(
+                           con, ref, NULL, contador = contador
+                         )
+                       },
+                       error = function(err) NULL
+                     ) else NULL
       mapa[[e]] <- if (is.list(literal)) literal$tabla else
         .normalizar_identificacion_tabla_dbi(ref, existe)
     }
@@ -3334,7 +3357,9 @@
                                      tamano_lote = NULL, contador = NULL,
                                      orden_texto = "idioma",
                                      leer_datos = TRUE, tope_plan = Inf) {
-  resuelto <- .resolver_tablas_medir_dbi(modelo, conexion, tablas)
+  resuelto <- .resolver_tablas_medir_dbi(
+    modelo, conexion, tablas, contador = contador
+  )
   con <- resuelto$conexion
   entidades <- resuelto$entidades
   fisicas <- resuelto$fisicas
@@ -4949,6 +4974,11 @@ plan_medicion_dbi <- function(modelo, conexion, tablas = NULL,
   .fijar_proteccion_motor(.protege_mensaje_motor())
   motor <- .motor_medicion_dbi(con, dialecto)
   if (isTRUE(compilar)) .exigir_compilacion_segura_dbi(con, motor)
+  contador <- new.env(parent = emptyenv())
+  # The plan follows the same metadata gates and budget as the execution.
+  contador$n <- .guarda_duckdb_contada_dbi(con, .ACCIONES_MEDICION_DBI)
+  contador$tope <- args$max_consultas
+  contador$sql <- character()
   p <- .planificar_medicion_dbi(
     modelo = modelo, conexion = conexion, tablas = tablas,
     aplicabilidad = aplicabilidad, motor = motor,
@@ -4956,6 +4986,7 @@ plan_medicion_dbi <- function(modelo, conexion, tablas = NULL,
     estrategia_no_sql = estrategia_no_sql,
     tamano_lote = args$tamano_lote,
     orden_texto = orden_texto,
+    contador = contador,
     leer_datos = FALSE,
     tope_plan = args$max_consultas
   )
