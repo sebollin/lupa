@@ -442,8 +442,11 @@
   # cifras, y el perfil quedaba sin ninguna.
   saldo_orden <- if (is.null(presupuesto)) Inf else .saldo_dbi(presupuesto)
   localizador <- NULL
-  if (!usa_pk && !isTRUE(orden_textual_no_determinista) &&
-      saldo_orden >= 3) {
+  # El localizador que no se probo por saldo se publica igual, declarado: sin
+  # probar (`sondeado = FALSE`), con el motivo, y la segunda pasada no
+  # disponible. El orden sigue siendo el del resultset.
+  localizador_sin_probar <- NULL
+  if (!usa_pk && !isTRUE(orden_textual_no_determinista)) {
     candidatos <- switch(
       motor,
       sqlite = list(sql = "rowid", nombre = "rowid", fuente = "sqlite_rowid"),
@@ -451,6 +454,12 @@
       oracle = list(sql = "ROWID", nombre = "ROWID", fuente = "oracle_rowid"),
       NULL
     )
+    if (!is.null(candidatos) && saldo_orden < 3) {
+      localizador_sin_probar <- c(candidatos, list(
+        sondeado = FALSE, motivo = .motivo_presupuesto_dbi(presupuesto)
+      ))
+      candidatos <- NULL
+    }
     if (!is.null(candidatos)) {
       prueba <- paste0(
         "SELECT ", candidatos$sql, " AS ",
@@ -569,7 +578,7 @@
     ),
     fuente_id = fuente_id, tabla = tabla, tabla_sql = tabla_sql,
     campos = campos, campos_sql = campos_sql,
-    localizador = localizador, clave = clave,
+    localizador = localizador %||% localizador_sin_probar, clave = clave,
     pk = pk, collation = list(
       por_columna = colaciones$collation,
       determinista = colaciones$determinista,
@@ -606,6 +615,12 @@
       estado = "no_demostrada",
       motivo = "row_locator_requiere_verificacion_ordinal_fila",
       localizador = localizador$nombre
+    )
+  } else if (!is.null(localizador_sin_probar)) {
+    estructura$segunda_pasada <- list(
+      estado = "no_disponible",
+      motivo = paste0("presupuesto:", localizador_sin_probar$motivo),
+      localizador = localizador_sin_probar$nombre
     )
   }
   structure(estructura, class = "fuente_bloques_dbi")
@@ -1698,6 +1713,42 @@
   )
 }
 
+# Las familias de una lectura que el presupuesto no dejo mandar: cada una con la
+# misma forma que publica un recorrido, en `no_disponible` y con el motivo del
+# presupuesto. El resultado conserva sus campos, sin valor: los numeros del
+# acumulador vacio pasan a `NA` (un cero diria que se conto) y las tablas
+# quedan sin filas. Antes `meta$familias` quedaba vacio y quien lo lee no
+# encontraba ni la columna ni la familia.
+.sin_valor_resultado_bloques_dbi <- function(x) {
+  if (is.data.frame(x)) return(x[0L, , drop = FALSE])
+  if (is.list(x)) {
+    atributos <- attributes(x)
+    x <- lapply(x, .sin_valor_resultado_bloques_dbi)
+    attributes(x) <- atributos
+    return(x)
+  }
+  if (is.atomic(x) && length(x) == 1L && (is.numeric(x) || is.logical(x))) {
+    x[] <- NA
+  }
+  x
+}
+
+.sobres_sin_recorrido_dbi <- function(acumuladores, motivo) {
+  lapply(acumuladores, function(acumulador) {
+    # La forma del resultado sale del acumulador sin tocar; el estado, de uno
+    # marcado como no disponible.
+    forma <- .resultado_acumulador(acumulador)
+    acumulador$estado <- "no_disponible"
+    acumulador$fallo <- motivo
+    sobre <- .sobre_acumulador(acumulador)
+    sobre["resultado"] <- list(.sin_valor_resultado_bloques_dbi(forma))
+    sobre$exacto <- NA
+    sobre$motivo <- motivo
+    sobre$bytes_retenidos <- 0
+    sobre
+  })
+}
+
 .recorrer_fuente_bloques_dbi <- function(conexion, fuente, metricas,
                                          prototipo, tipos, bloque_filas,
                                          vigilante = NULL,
@@ -1739,13 +1790,14 @@
                 locators = locators, error = fuente$motivo))
   }
   if (!.reservar_dbi(presupuesto, etapa = "fuente_bloques")) {
-    return(list(acumuladores = acumuladores, sobres = list(),
+    motivo <- .motivo_presupuesto_dbi(presupuesto)
+    return(list(acumuladores = acumuladores,
+                sobres = .sobres_sin_recorrido_dbi(acumuladores, motivo),
                 bloques = bloques, bytes = list(max_bloque = 0,
                   entrada = 0, texto = 0, retenidos = 0,
                   rss_maximo = NA_real_),
                 locators = locators,
-                error = paste0("no_disponible:presupuesto:",
-                               .motivo_presupuesto_dbi(presupuesto))))
+                error = paste0("no_disponible:presupuesto:", motivo)))
   }
   bloques$consultas_sql <- 1L
   resultado <- tryCatch(
@@ -2227,6 +2279,15 @@
       antes_segunda_pasada = argumentos$antes_segunda_pasada,
       presupuesto = preparacion$presupuesto
     )
+  } else if (isFALSE(fuente$localizador$sondeado)) {
+    # El localizador no se probo por saldo: la segunda pasada se declara con los
+    # mismos campos que publica una hecha, sin filas contadas.
+    list(
+      estado = "no_disponible", identidad = NA,
+      motivo = paste0("presupuesto:", fuente$localizador$motivo),
+      filas_primera_pasada = NA_integer_, filas_segunda_pasada = NA_integer_,
+      consultas_sql = 0L, fetches = 0L
+    )
   } else list(
     estado = "no_aplica", identidad = NA,
     motivo = if (is.null(recorrido$error)) "pk_o_resultset_sin_locator" else
@@ -2448,6 +2509,9 @@
   names(filas) <- preparacion$campos
   sql <- list()
   universos_ausencia <- list()
+  sin_saldo_lectura <- isTRUE(fuente$disponible) && startsWith(
+    as.character(recorrido$error %||% ""), "no_disponible:presupuesto:"
+  )
   for (campo in preparacion$campos) {
     resultado <- if (isTRUE(fuente$disponible) && is.null(recorrido$error)) {
       .fila_y_registros_bloques_dbi(
@@ -2464,7 +2528,12 @@
         ausencia = ausencia
       )
     } else {
-      fila <- .fila_resumen_dbi(campo, NA_real_)
+      # Sin saldo para la lectura, la fila tiene la misma forma que la de una
+      # lectura hecha (ver `.fila_vacia_bloques_dbi()`), toda en `NA`: quien
+      # lee `columnas` encuentra las mismas columnas.
+      fila <- if (sin_saldo_lectura) {
+        .fila_vacia_bloques_dbi(campo, NA_real_)
+      } else .fila_resumen_dbi(campo, NA_real_)
       no <- .estado_no_disponible_bloques_dbi(
         recorrido$error %||% fuente$motivo
       )
@@ -2489,6 +2558,8 @@
   for (campo in preparacion$esquema$ilegibles) {
     filas[[length(filas) + 1L]] <- if (recorrida) {
       .fila_vacia_bloques_dbi(campo, n_total)
+    } else if (sin_saldo_lectura) {
+      .fila_vacia_bloques_dbi(campo, NA_real_)
     } else .fila_resumen_dbi(campo, NA_real_)
     sql[[length(sql) + 1L]] <- .registro_sql_dbi(
       campo, unlist(.CAMPOS_METRICA_DBI[metricas], use.names = FALSE),
@@ -2524,7 +2595,10 @@
     )
   }
   rownames(columnas) <- NULL
-  sql <- if (length(sql)) do.call(rbind, sql) else data.frame()
+  # Sin columnas leidas el registro conserva sus columnas, vacio.
+  sql <- if (length(sql)) do.call(rbind, sql) else .registro_sql_dbi(
+    character(), character(), character(), character(), character()
+  )
   cobertura <- .cobertura_bloques_dbi(preparacion$bloque_muestra)
   if (length(preparacion$esquema$ilegibles)) {
     cobertura <- rbind(cobertura, .cobertura_ilegibles_dbi(preparacion$esquema))
@@ -2703,6 +2777,16 @@
         recorrido$error %||% fuente$motivo, ")."
       )
     )
+    # Una lectura que el saldo no dejo mandar publica la cuenta de antes, sin
+    # valor: es el campo que la lectura hecha publica.
+    if (sin_saldo_lectura && is.null(resumen$meta$estabilidad$antes)) {
+      estabilidad <- resumen$meta$estabilidad
+      posicion <- match("tabla", names(estabilidad))
+      if (is.na(posicion)) posicion <- length(estabilidad)
+      resumen$meta$estabilidad <- append(
+        estabilidad, list(antes = list(n_filas = NA_real_)), after = posicion
+      )
+    }
   } else {
     antes_est <- .capturar_antes_estabilidad_dbi(
       conexion, preparacion, n_total,

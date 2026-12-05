@@ -625,3 +625,69 @@ test_that("las clases dinamicas de bloques concilian sus consultas", {
     "verificacion de estabilidad (conteo y agregado final)"
   )
 })
+
+test_that("con el presupuesto agotado la salida conserva sus columnas y declaraciones", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  skip_if_not_installed("duckdb")
+  datos <- data.frame(
+    id = 1:60, x = ((1:60) %% 17) / 4, g = rep(letters[1:4], 15L),
+    stringsAsFactors = FALSE
+  )
+  sqlite <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(sqlite), add = TRUE)
+  DBI::dbWriteTable(sqlite, "t", datos)
+  perfil <- suppressWarnings(lupa::perfilar_dbi(
+    sqlite, "t", bloque_filas = 20L, max_consultas = 1L
+  ))
+  columnas <- perfil$resumen_tabla$columnas
+  bloques <- c("n_nan", "n_infinito_positivo", "n_infinito_negativo",
+               "longitud_minima", "longitud_maxima", "longitud_media")
+  expect_true(all(bloques %in% names(columnas)))
+  expect_true(all(is.na(unlist(columnas[bloques]))))
+  familias <- perfil$resumen_tabla$meta$familias
+  expect_setequal(names(familias), c("id", "x", "g"))
+  expect_identical(familias$x$conteos$estado, "no_disponible")
+  expect_true(is.na(familias$x$conteos$resultado$n_validos))
+  expect_match(familias$x$conteos$motivo, "max_consultas", fixed = TRUE)
+  expect_false(is.null(perfil$resumen_tabla$meta$clave))
+  expect_identical(perfil$resumen_tabla$meta$clave$garantia, "desconocida")
+  expect_true("antes" %in% names(perfil$resumen_tabla$meta$estabilidad))
+
+  duck <- DBI::dbConnect(duckdb::duckdb(), ":memory:")
+  on.exit(DBI::dbDisconnect(duck, shutdown = TRUE), add = TRUE)
+  DBI::dbWriteTable(duck, "t", datos)
+  perfil <- suppressWarnings(lupa::perfilar_dbi(
+    duck, "t", bloque_filas = 20L, max_consultas = 1L
+  ))
+  clave <- perfil$resumen_tabla$meta$fuente_bloques$clave
+  expect_false(is.null(clave))
+  expect_identical(clave$garantia, "desconocida")
+  expect_match(clave$motivo, "max_consultas", fixed = TRUE)
+  expect_lte(perfil$resumen_tabla$meta$consultas$emitidas, 1)
+})
+
+test_that("la muestra del motor no pasa el tope de consultas", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  skip_if_not_installed("duckdb")
+  datos <- data.frame(
+    id = 1:40, x = (1:40) / 3, s = rep(c("a", "b"), 20L),
+    stringsAsFactors = FALSE
+  )
+  sqlite <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(sqlite), add = TRUE)
+  DBI::dbWriteTable(sqlite, "t", datos)
+  duck <- DBI::dbConnect(duckdb::duckdb(), ":memory:")
+  on.exit(DBI::dbDisconnect(duck, shutdown = TRUE), add = TRUE)
+  DBI::dbWriteTable(duck, "t", datos)
+  for (conexion in list(sqlite, duck)) {
+    for (tope in c(1, 2, 5, 10)) {
+      perfil <- suppressWarnings(suppressMessages(lupa::perfilar_dbi(
+        conexion, "t", universo = "muestra_motor", muestra_motor = 2L,
+        max_consultas = tope, proteger_datos_personales = FALSE
+      )))
+      expect_lte(perfil$resumen_tabla$meta$consultas$emitidas, tope)
+    }
+  }
+})

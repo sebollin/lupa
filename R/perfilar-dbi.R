@@ -3385,6 +3385,38 @@
   invisible(NULL)
 }
 
+# El plan que publica la corrida por el spool de la muestra del motor se arma
+# preparando la tabla de nuevo (ver `.cerrar_spool_perfilar_dbi()`), y esas
+# consultas viajan dentro de la misma corrida. Viajan con el saldo que la
+# corrida dejo: la preparacion del plan arranca con lo ya gastado y se detiene
+# donde se detendria la corrida, en lugar de contarse despues por encima del
+# tope.
+.estado_saldo_plan_dbi <- new.env(parent = emptyenv())
+
+.con_saldo_plan_dbi <- function(saldo, expr) {
+  anterior <- .estado_saldo_plan_dbi$saldo
+  .estado_saldo_plan_dbi$saldo <- saldo
+  on.exit(.estado_saldo_plan_dbi$saldo <- anterior, add = TRUE)
+  expr
+}
+
+.saldo_plan_prestado_dbi <- function() {
+  saldo <- .estado_saldo_plan_dbi$saldo
+  if (is.numeric(saldo) && length(saldo) == 1L && !is.na(saldo)) saldo else Inf
+}
+
+# Un presupuesto del mismo tope, ya sin saldo. Lo que el perfil no lee porque
+# el saldo se reserva para otra cosa (el esquema de un viaje, la lectura de la
+# tabla) se declara pidiendolo con este presupuesto: la funcion que lo lee no
+# manda nada y devuelve la misma declaracion que cuando el tope corta la
+# consulta, con sus campos y el motivo del presupuesto. Si no, el campo
+# desaparecia de la salida.
+.presupuesto_sin_saldo_dbi <- function(presupuesto) {
+  vacio <- .presupuesto_dbi(presupuesto$max, instrumentar = FALSE)
+  vacio$usadas <- vacio$max
+  vacio
+}
+
 .presupuesto_dbi <- function(max_consultas = Inf, instrumentar = TRUE) {
   estado <- new.env(parent = emptyenv())
   estado$max <- max_consultas
@@ -21905,6 +21937,21 @@
       es_temporal = columnas$es_temporal, motor = columnas$motor
     ))
   }
+  # Si la consulta de cero filas no se mando porque no quedaba saldo, no se
+  # sabe nada de la tabla: es un perfil sin saldo, no un error de la tabla (la
+  # preparacion del plan que publica una corrida puede arrancar asi, ver
+  # `.con_saldo_plan_dbi()`).
+  if (!isTRUE(respaldo$ok) &&
+      isTRUE(.consulta_bloqueada_por_presupuesto_dbi(respaldo, presupuesto))) {
+    return(list(
+      campos = character(), motivo = .motivo_presupuesto_dbi(presupuesto),
+      origen = "presupuesto", columnas = columnas,
+      tipos_motor = character(), tipo_objeto = NA_character_,
+      es_temporal = NA, motor = columnas$motor,
+      permisos_sin_consultar = NA_character_,
+      presupuesto_desconocido = TRUE
+    ))
+  }
   .detener_dbi("lupa_error_campos_dbi", paste0(
     "No se pudieron enumerar las columnas de la tabla. dbListFields(): ",
     motivo, ". Consulta de cero filas: ",
@@ -24780,7 +24827,8 @@ plan_perfilado_dbi <- function(conexion, tabla,
     max_celdas_muestra, max_bytes_muestra
   )
   # Con la sentencia de tipos anunciada (no mandada): cuenta en el plan.
-  consultas_antes_agregados <- preparacion$presupuesto$usadas +
+  consultas_antes_agregados <- preparacion$presupuesto$usadas -
+    (preparacion$presupuesto$usadas_iniciales %||% 0) +
     (preparacion$presupuesto$tipos_anunciados %||% 0)
   # La corrida real cuenta el universo antes de construir un porcentaje para
   # TABLESAMPLE. El plan no ejecuta ese COUNT(*), pero si debe publicarlo en la
@@ -24943,7 +24991,8 @@ plan_perfilado_dbi <- function(conexion, tabla,
   attr(plan, "columnas_numericas") <- sum(es_numerico)
   attr(plan, "columnas_ilegibles") <- preparacion$esquema$ilegibles
   attr(plan, "dialecto") <- preparacion$dialecto$nombre
-  attr(plan, "consultas_emitidas") <- preparacion$presupuesto$usadas
+  attr(plan, "consultas_emitidas") <- preparacion$presupuesto$usadas -
+    (preparacion$presupuesto$usadas_iniciales %||% 0)
   attr(plan, "metricas") <- preparacion$metricas
   attr(plan, "metricas_ejecucion") <- preparacion$metricas_ejecucion
   attr(plan, "muestreo") <- muestreo_plan_publico
@@ -29326,6 +29375,16 @@ print.plan_perfilado_dbi <- function(x, ...) {
   # DuckDB ya mando las dos sentencias de su guarda al abrir la corrida.
   # Registrarlas antes del porton evita que el porton viaje fuera del tope.
   guarda_duckdb <- .guarda_duckdb_contada_dbi(conexion, .ACCIONES_PERFIL_DBI)
+  # La preparacion del plan que publica una corrida arranca con lo que esa
+  # corrida ya gasto (ver `.con_saldo_plan_dbi()`).
+  saldo_prestado <- .saldo_plan_prestado_dbi()
+  presupuesto$usadas_iniciales <- 0
+  if (is.finite(saldo_prestado) && is.finite(presupuesto$max)) {
+    presupuesto$usadas_iniciales <- max(
+      0, presupuesto$max - max(0, saldo_prestado) - guarda_duckdb
+    )
+    presupuesto$usadas <- presupuesto$usadas_iniciales
+  }
   if (guarda_duckdb > 0L) {
     .contar_dbi(
       presupuesto, n = guarda_duckdb,
@@ -29448,7 +29507,11 @@ print.plan_perfilado_dbi <- function(x, ...) {
       "`orden_muestra` debe ser NULL o nombres de columnas."
     )
   }
-  if (length(orden_muestra)) {
+  # Sin saldo para leer los nombres no se sabe que columnas tiene la tabla:
+  # una columna de `orden_muestra` no se declara inexistente por eso.
+  nombres_sin_leer <- isTRUE(lista_campos$presupuesto_desconocido) &&
+    !length(campos_declarados)
+  if (length(orden_muestra) && !nombres_sin_leer) {
     for (columna in orden_muestra) {
       .exigir_nombre_representable_dbi(
         conexion, columna, que = "La columna de `orden_muestra`"
@@ -29575,7 +29638,11 @@ print.plan_perfilado_dbi <- function(x, ...) {
   esquema$prototipo <- prototipo
   esquema$tipos <- atributos$tipos
   esquema$tipos_motor <- atributos$tipos_motor
-  orden_sql <- if (length(orden_muestra)) {
+  orden_sql <- if (length(orden_muestra) && nombres_sin_leer) {
+    # Sin nombres leidos no hay orden que escribir: la muestra queda sin
+    # ordenar por falta de saldo, no por una columna rechazada.
+    character()
+  } else if (length(orden_muestra)) {
     posicion <- .resolver_columnas_dbi(orden_muestra, campos)
     if (anyNA(posicion)) {
       faltan <- orden_muestra[is.na(posicion)]
@@ -29782,14 +29849,18 @@ print.plan_perfilado_dbi <- function(x, ...) {
   } else if (!is.null(esquema$not_null)) {
     esquema$not_null
   } else NULL
-  fuentes <- if (esquema_desconocido || presupuesto_acotado) {
-    list(
-      fuentes = fuentes_cardinalidad_costo,
-      catalogo = NULL, catalogo_garantias = NULL,
-      unicidad_estructural = list(), tipos_pragma = NULL
-    )
-  } else .resolver_fuentes_cardinalidad_dbi(
-    conexion, tabla, campos, estrategia_distintos, presupuesto,
+  # Sin saber que tabla se lee (la temporal de MySQL o MariaDB que el saldo no
+  # dejo identificar) el catalogo no se lee: daria las garantias de la
+  # permanente. Se declara sin leerlo, con el motivo del presupuesto, y la
+  # salida conserva `meta$clave` y `meta$catalogo`. En los demas motores el
+  # esquema de un viaje si lee el catalogo de la tabla visible: es la misma
+  # consulta que la lectura por bloques mandaba despues para la clave.
+  catalogo_sin_leer <- esquema_desconocido || (
+    presupuesto_acotado && identical(motor_permisos, "mysql")
+  )
+  fuentes <- .resolver_fuentes_cardinalidad_dbi(
+    conexion, tabla, campos, estrategia_distintos,
+    if (catalogo_sin_leer) .presupuesto_sin_saldo_dbi(presupuesto) else presupuesto,
     not_null_columnas = not_null_previo,
     tipo_objeto = lista_campos$tipo_objeto %||% NA_character_,
     es_temporal = lista_campos$es_temporal
@@ -29836,18 +29907,25 @@ print.plan_perfilado_dbi <- function(x, ...) {
   mediana_cte_ventana_resolucion <- NULL
   mediana_cte_ventana <- NULL
   mediana_cte_ventana_motivo <- NA_character_
-  if (!presupuesto_acotado && "moda" %in% metricas && isTRUE(incluir_valores)) {
+  # Con el esquema de un viaje el saldo queda para leer la tabla: las pruebas
+  # de capacidad (el guardian de la moda, las formas de la mediana) se declaran
+  # sin mandarlas, con el motivo del presupuesto (ver
+  # `.presupuesto_sin_saldo_dbi()`), y sus campos siguen en la salida.
+  presupuesto_capacidades <- if (presupuesto_acotado) {
+    .presupuesto_sin_saldo_dbi(presupuesto)
+  } else presupuesto
+  if ("moda" %in% metricas && isTRUE(incluir_valores)) {
     moda_guardian_resolucion <- .sondar_moda_guardian_dbi(
-      conexion, resolucion$dialecto, presupuesto
+      conexion, resolucion$dialecto, presupuesto_capacidades
     )
     if (isTRUE(moda_guardian_resolucion$disponible)) {
       moda_guardian <- moda_guardian_resolucion$candidato
     }
   }
-  if (!presupuesto_acotado && "mediana" %in% metricas && isTRUE(incluir_valores) &&
+  if ("mediana" %in% metricas && isTRUE(incluir_valores) &&
       any(es_numerico)) {
     mediana_consolidada_resolucion <- .sondar_mediana_consolidada_dbi(
-      conexion, presupuesto
+      conexion, presupuesto_capacidades
     )
     if (isTRUE(mediana_consolidada_resolucion$disponible)) {
       mediana_consolidada <- mediana_consolidada_resolucion$candidato
@@ -29864,22 +29942,22 @@ print.plan_perfilado_dbi <- function(x, ...) {
     aproximaciones_resolucion$distintos <- resolucion_distintos
     aproximaciones$distintos <- estrategia_distintos$candidato
   }
-  if (!presupuesto_acotado && "mediana" %in% metricas && isTRUE(incluir_valores) &&
+  if ("mediana" %in% metricas && isTRUE(incluir_valores) &&
       any(es_numerico) && is.null(mediana_consolidada) &&
       is.null(mediana_escalar)) {
     mediana_escalar_resolucion <- .sondar_mediana_escalar_dbi(
-      conexion, resolucion$dialecto, presupuesto,
+      conexion, resolucion$dialecto, presupuesto_capacidades,
       materializar = identical(universo, "muestra_motor")
     )
     if (isTRUE(mediana_escalar_resolucion$disponible)) {
       mediana_escalar <- mediana_escalar_resolucion$candidato
     }
   }
-  if (!presupuesto_acotado && identical(universo, "muestra_motor") && "mediana" %in% metricas &&
+  if (identical(universo, "muestra_motor") && "mediana" %in% metricas &&
       isTRUE(incluir_valores) && any(es_numerico) &&
       is.null(mediana_consolidada) && is.null(mediana_escalar)) {
     mediana_cte_ventana_resolucion <- .sondar_mediana_cte_ventana_dbi(
-      conexion, presupuesto
+      conexion, presupuesto_capacidades
     )
     mediana_cte_ventana_motivo <- mediana_cte_ventana_resolucion$motivo
     if (isTRUE(mediana_cte_ventana_resolucion$disponible)) {
@@ -29889,11 +29967,11 @@ print.plan_perfilado_dbi <- function(x, ...) {
       )
     }
   }
-  if (!presupuesto_acotado && "mediana" %in% metricas && isTRUE(incluir_valores) &&
+  if ("mediana" %in% metricas && isTRUE(incluir_valores) &&
       any(es_numerico) && identical(estrategia_mediana, "aproximada_motor") &&
       is.null(mediana_consolidada) && is.null(mediana_escalar)) {
     resolucion_mediana <- .sondar_aproximacion_dbi(
-      conexion, "mediana", presupuesto
+      conexion, "mediana", presupuesto_capacidades
     )
     aproximaciones_resolucion$mediana <- resolucion_mediana
     if (isTRUE(resolucion_mediana$disponible)) {
@@ -32452,7 +32530,10 @@ perfilar_dbi <- function(conexion, tabla,
     # El camino del spool devuelve antes de construir el plan de agregados que
     # usa el camino SQL. Publicar el mismo plan evita que la corrida quede sin
     # la evidencia que permite contrastarla con `plan_perfilado_dbi()`.
-    plan_corrida <- plan_perfilado_dbi(
+    saldo_plan <- if (is.finite(preparacion$presupuesto$max)) {
+      max(0, preparacion$presupuesto$max - preparacion$presupuesto$usadas)
+    } else Inf
+    plan_corrida <- .con_saldo_plan_dbi(saldo_plan, plan_perfilado_dbi(
       conexion = conexion, tabla = tabla,
       universo = preparacion$universo, muestra_motor = muestra_motor,
       muestra = muestra, orden_muestra = orden_muestra,
@@ -32475,7 +32556,7 @@ perfilar_dbi <- function(conexion, tabla,
       sentinelas_numericos = sentinelas_numericos,
       cadenas_ausencia = argumentos_muestra[["cadenas_ausencia"]],
       clave = argumentos_muestra[["clave"]]
-    )
+    ))
     resultado <- .cerrar_spool_perfilar_dbi(
       resultado = resultado, plan_corrida = plan_corrida, conexion = conexion,
       tabla = tabla, preparacion = preparacion,
@@ -34085,6 +34166,14 @@ perfilar_dbi <- function(conexion, tabla,
     preparacion
   )
   resumen$meta$metricas <- preparacion$metricas
+  # La proyeccion del costo de los distintos, declarada aunque el presupuesto se
+  # haya agotado antes de llegar a los distintos: el campo no desaparece.
+  if (is.null(resumen$meta$costo_distintos) &&
+      "distintos" %in% preparacion$metricas && isTRUE(presupuesto$agotado)) {
+    resumen$meta$costo_distintos <- .proyeccion_distintos_vacia_dbi(
+      0L, .motivo_presupuesto_dbi(presupuesto)
+    )
+  }
   resumen$meta$metricas_ejecucion <- preparacion$metricas_ejecucion
   resumen$meta$politica_costo <- preparacion$politica_costo
   resumen$meta$estrategia_distintos <- .publicar_estrategia_distintos_dbi(

@@ -1317,9 +1317,12 @@
   controles <- if (is.list(antes) && length(antes$controles)) {
     antes$controles
   } else list()
+  # MySQL no deja nombrar una tabla temporal dos veces en una sentencia ("Can't
+  # reopen table"): ahi el conteo y el maximo van en un solo SELECT sobre una
+  # sola referencia, que da los mismos dos numeros.
   usar_subq_max <- !isTRUE(usar_contador_completo) &&
     length(controles) == 1L && isTRUE(controles[[1L]]$usar_maximo) &&
-    !isTRUE(.es_oracle_dbi(conexion))
+    !isTRUE(.es_oracle_dbi(conexion)) && !isTRUE(.es_mysql_dbi(senas))
 
   if (isTRUE(usar_subq_max)) {
     # En SQLite, combinar `COUNT(*)` y `MAX(pk)` en el mismo SELECT barre la

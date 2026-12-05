@@ -2027,6 +2027,16 @@ match <- function(x, table, nomatch = NA_integer_, incomparables = NULL) {
 # como uno y `BINARY` como dos sobre los mismos bytes.
 .sellar_tipos_motor_dbi <- function(estructura, preparacion) {
   tipos <- if (is.list(preparacion)) preparacion$tipos else NULL
+  # Si el presupuesto se agoto antes de leer ninguna columna, la tabla de tipos
+  # sale vacia y no desaparece: quien la lee encuentra sus dos columnas.
+  if (is.list(estructura) && is.list(estructura$resumen_tabla) &&
+      !length(tipos) && is.list(preparacion) &&
+      isTRUE(preparacion$presupuesto$agotado)) {
+    estructura$resumen_tabla$meta$tipos_motor <- data.frame(
+      columna = character(), tipo = character(), stringsAsFactors = FALSE
+    )
+    return(estructura)
+  }
   if (!is.list(estructura) || !is.list(estructura$resumen_tabla) ||
       !length(tipos) || is.null(names(tipos))) {
     return(estructura)
@@ -2042,7 +2052,15 @@ match <- function(x, table, nomatch = NA_integer_, incomparables = NULL) {
   } else if (length(sqlite)) {
     .cotejamientos_sql_tabla(sqlite, names(tipos), "binary")
   }
-  if (length(cotejamientos) && any(!is.na(cotejamientos))) {
+  # En DuckDB el cotejamiento sale de la definicion que lee la consulta de
+  # tipos declarados; el esquema de un viaje no la manda, y la tabla de
+  # cotejamientos se publica igual, en `NA`, en lugar de desaparecer.
+  sin_definicion <- !length(duckdb) && identical(preparacion$motor, "duckdb") &&
+    isTRUE(preparacion$lista_campos$presupuesto_acotado)
+  if (sin_definicion) {
+    cotejamientos <- stats::setNames(rep(NA_character_, length(tipos)), names(tipos))
+  }
+  if (length(cotejamientos) && (sin_definicion || any(!is.na(cotejamientos)))) {
     estructura$resumen_tabla$meta$cotejamientos <- data.frame(
       columna = names(cotejamientos), cotejamiento = unname(cotejamientos),
       stringsAsFactors = FALSE

@@ -46,6 +46,26 @@
   declarado no dice si una columna guarda texto, y leer la tabla sin saberlo
   publicaba con tope bajo una media que contaba ese texto como cero.
 
+- Con el presupuesto agotado, el perfil de `perfilar_dbi()` conserva todas sus
+  columnas y sus campos: lo que no se leyó sale en `NA` o declarado con el
+  motivo del presupuesto, en lugar de desaparecer. En la lectura por bloques,
+  `resumen_tabla$columnas` mantiene `n_nan`, `n_infinito_positivo`,
+  `n_infinito_negativo` y las longitudes; `meta$familias` publica cada familia
+  como no disponible, con los campos de su resultado; `meta$clave`,
+  `meta$catalogo`, `meta$fuente_bloques$clave` y las pruebas de capacidad de la
+  moda y la mediana salen declaradas (garantía `"desconocida"`); y un registro
+  `sql` sin columnas leídas conserva sus columnas.
+
+- Con `universo = "muestra_motor"` y un `max_consultas` finito, `perfilar_dbi()`
+  ya no pasa el tope. El plan que la corrida publica en `meta$plan` se arma
+  preparando la tabla otra vez, y esas consultas se contaban después, por
+  encima del tope (con `max_consultas = 5` viajaban diez). Ahora esa
+  preparación sólo usa el saldo que la corrida dejó.
+
+- En MySQL, la verificación de estabilidad de una tabla temporal con clave
+  primaria ya no falla con «Can't reopen table»: el conteo y el máximo de la
+  clave se leen en una sola referencia a la tabla.
+
 - Si `dbListFields()` falla (PostgreSQL 9.3, o `RMySQL` con una comilla
   invertida en el nombre), un tope bajo conserva las columnas que da la
   consulta de cero filas, y en MariaDB una temporal con su propia
