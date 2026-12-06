@@ -2574,6 +2574,13 @@
     do.call(rbind, unname(lapply(filas, function(fila) {
       as.data.frame(.fila_magnitudes_dobles_dbi(fila), stringsAsFactors = FALSE)
     })))
+  } else if (recorrida || sin_saldo_lectura) {
+    # Sin columnas leidas, la tabla vacia tiene las columnas de una fila de la
+    # lectura por bloques.
+    as.data.frame(
+      .fila_magnitudes_dobles_dbi(.fila_vacia_bloques_dbi("", NA_real_)),
+      stringsAsFactors = FALSE
+    )[0L, , drop = FALSE]
   } else .columnas_dbi_vacias()
   for (nombre in intersect(
     c("n", "n_validos", "n_faltantes", "n_distintos", "frecuencia_moda",

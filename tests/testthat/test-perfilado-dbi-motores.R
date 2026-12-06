@@ -691,3 +691,35 @@ test_that("la muestra del motor no pasa el tope de consultas", {
     }
   }
 })
+
+test_that("con un tope bajo un DBI::Id y un nombre calificado no abortan ni pierden columnas", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  skip_if_not_installed("duckdb")
+  datos <- data.frame(id = 1:30, x = (1:30) / 3, g = rep(c("a", "b"), 15L),
+                      stringsAsFactors = FALSE)
+  sqlite <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(sqlite), add = TRUE)
+  DBI::dbWriteTable(sqlite, "t", datos)
+  duck <- DBI::dbConnect(duckdb::duckdb(), ":memory:")
+  on.exit(DBI::dbDisconnect(duck, shutdown = TRUE), add = TRUE)
+  DBI::dbWriteTable(duck, "t", datos)
+  perfil <- function(conexion, tabla, tope) {
+    suppressWarnings(suppressMessages(lupa::perfilar_dbi(
+      conexion, tabla, max_consultas = tope, proteger_datos_personales = FALSE
+    )))
+  }
+  # Un `Id` va por el esquema de un viaje, como el nombre de texto.
+  p <- perfil(sqlite, DBI::Id(table = "t"), 1L)
+  expect_setequal(p$resumen_tabla$columnas$columna, c("id", "x", "g"))
+  p <- perfil(duck, DBI::Id(table = "t"), 3L)
+  expect_setequal(p$resumen_tabla$columnas$columna, c("id", "x", "g"))
+  # Un nombre con punto cuya forma calificada no se llego a probar no se declara
+  # inexistente.
+  expect_no_error(perfil(sqlite, "main.t", 1L))
+  # Sin ningun nombre leido (la guarda de DuckDB gasta los dos viajes), la tabla
+  # de columnas conserva sus columnas.
+  p <- perfil(duck, "t", 2L)
+  expect_identical(nrow(p$resumen_tabla$columnas), 0L)
+  expect_true("n_valores_excluidos_resumen" %in% names(p$resumen_tabla$columnas))
+})

@@ -2084,8 +2084,21 @@
 #   medida sobre las celdas presentes (`n_faltantes = 0`).
 .columnas_ausencia_resumen_dbi <- function(columnas, resultados, agregados,
                                            ausencia, es_numerico_resumen) {
-  if ((!isTRUE(ausencia$activa) &&
-       !isTRUE(ausencia$publica_excluidos)) || !nrow(columnas)) {
+  if (!isTRUE(ausencia$activa) && !isTRUE(ausencia$publica_excluidos)) {
+    return(columnas)
+  }
+  # Sin columnas leidas (el presupuesto se agoto antes de los nombres) la
+  # tabla conserva las mismas columnas, vacias.
+  if (!nrow(columnas)) {
+    if (isTRUE(ausencia$declara_sentinelas) ||
+        isTRUE(ausencia$publica_excluidos)) {
+      columnas$n_valores_excluidos_resumen <- numeric()
+    }
+    if (isTRUE(ausencia$con_universo) || length(ausencia$opcionales)) {
+      columnas$n_aplicables <- numeric()
+      columnas$n_no_aplica <- numeric()
+      columnas$n_aplicabilidad_indeterminada <- numeric()
+    }
     return(columnas)
   }
   numero <- function(x) {

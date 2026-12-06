@@ -56,6 +56,16 @@
   moda y la mediana salen declaradas (garantía `"desconocida"`); y un registro
   `sql` sin columnas leídas conserva sus columnas.
 
+- Con un tope bajo, `perfilar_dbi()` no aborta por lo que no pudo comprobar. Un
+  `DBI::Id(...)` también lee el esquema en un viaje, como un nombre de texto, y
+  ya no gasta el último viaje en `dbExistsTable()`. Un nombre de texto con un
+  punto (`"base.tabla"`) va por la comprobación del literal y después de la
+  forma calificada; si el tope no deja terminarla, el perfil sale sin columnas
+  leídas en lugar de decir que la tabla no existe: eso sólo se dice cuando se
+  comprobó. Una credencial con permiso sobre algunas columnas, a la que el motor
+  le rechaza la consulta de cero filas, sigue con lo que la sesión ve
+  (`dbListFields()` y el catálogo), con el saldo que quede.
+
 - Con `universo = "muestra_motor"` y un `max_consultas` finito, `perfilar_dbi()`
   ya no pasa el tope. El plan que la corrida publica en `meta$plan` se arma
   preparando la tabla otra vez, y esas consultas se contaban después, por

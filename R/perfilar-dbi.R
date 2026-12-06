@@ -12187,8 +12187,43 @@
                                                  columnas_opcionales = character(),
                                                  aplicabilidad = NULL,
                                                  sentinelas_numericos = NULL) {
-  if (!is.list(resultado) || !is.list(resultado$resumen_tabla) ||
-      is.null(resultado$perfil_muestra)) {
+  if (!is.list(resultado) || !is.list(resultado$resumen_tabla)) {
+    return(resultado)
+  }
+  if (is.null(resultado$perfil_muestra)) {
+    # Se pidio la muestra y no se leyo (por ejemplo, el presupuesto la corto):
+    # la corroboracion se declara no disponible, con el motivo de la muestra,
+    # en lugar de desaparecer de `meta`. Sin muestra pedida no hay nada que
+    # declarar.
+    cobertura <- resultado$resumen_tabla$cobertura
+    fila <- if (is.data.frame(cobertura) && nrow(cobertura) &&
+                all(c("bloque", "estado") %in% names(cobertura))) {
+      cobertura[cobertura$bloque == "perfil_muestra" &
+                  !cobertura$estado %in% "no_solicitado", , drop = FALSE]
+    } else NULL
+    if (is.data.frame(fila) && nrow(fila)) {
+      declarada <- .cobertura_corroboracion_bloques_dbi(NULL, NULL)$meta
+      # Los mismos campos que una comparacion hecha, sin valores.
+      declarada <- append(declarada, list(tolerancia = list(
+        absoluta = .TOLERANCIA_ABSOLUTA_CORROBORACION_DBI,
+        relativa = .TOLERANCIA_RELATIVA_CORROBORACION_DBI,
+        relativa_acumulada = .TOLERANCIA_RELATIVA_ACUMULADA_CORROBORACION_DBI,
+        metricas_acumuladas = .METRICAS_ACUMULADAS_CORROBORACION_DBI,
+        criterio = NA_character_
+      )), after = match("metricas", names(declarada)))
+      declarada$divergencias <- NA_integer_
+      declarada$no_comparadas <- data.frame(
+        columna = character(), metrica = character(), causa = character(),
+        stringsAsFactors = FALSE
+      )
+      motivo <- as.character(fila$motivo[[1L]] %||% NA_character_)
+      if (length(motivo) == 1L && !is.na(motivo) && nzchar(motivo)) {
+        declarada$motivo <- paste0(
+          "No se ley\u00f3 la muestra: ", motivo
+        )
+      }
+      resultado$resumen_tabla$meta$corroboracion_bloques <- declarada
+    }
     return(resultado)
   }
   resumen <- resultado$resumen_tabla
@@ -21784,11 +21819,17 @@
   decision <- if (saldo > 4) FALSE else {
     motor <- .motor_permisos_columnas_dbi(conexion)
     senas <- tryCatch(.senas_conexion_dbi(conexion), error = function(e) "")
-    literal_con_punto <- is.character(tabla) && length(tabla) == 1L &&
-      !is.na(tabla) && grepl(".", tabla, fixed = TRUE, useBytes = TRUE)
-    esquema_de_un_viaje <- is.character(tabla) && length(tabla) == 1L &&
-      !is.na(tabla) && saldo <= .viajes_esquema_completo_dbi(conexion)
-    esquema_de_un_viaje || literal_con_punto ||
+    # Un nombre de texto con un punto puede ser el literal o "base.tabla": la
+    # proyeccion de cero filas del literal no decide cual es, y su rechazo no
+    # dice que la tabla no exista. Esos nombres van por el porton, que prueba
+    # el literal y despues la calificada. Un `DBI::Id` si se cita entero.
+    nombre_unico <- inherits(tabla, "Id") || (
+      is.character(tabla) && length(tabla) == 1L && !is.na(tabla) &&
+        !grepl(".", tabla, fixed = TRUE, useBytes = TRUE)
+    )
+    esquema_de_un_viaje <- nombre_unico &&
+      saldo <= .viajes_esquema_completo_dbi(conexion)
+    esquema_de_un_viaje ||
       (identical(motor, "postgresql") &&
        grepl("rpostgres 903", senas, fixed = TRUE, useBytes = TRUE)) ||
       (identical(motor, "mysql") && is.character(tabla) &&
@@ -21801,8 +21842,10 @@
   # ninguna otra consulta (en DuckDB la lectura por bloques no existe y nada
   # mas pedia saldo: el perfil salia sin cifras y sin decir por que).
   presupuesto$esquema_de_un_viaje_por_saldo <- isTRUE(decision) &&
-    is.character(tabla) && length(tabla) == 1L && !is.na(tabla) &&
-    saldo <= .viajes_esquema_completo_dbi(conexion)
+    (inherits(tabla, "Id") || (
+      is.character(tabla) && length(tabla) == 1L && !is.na(tabla) &&
+        !grepl(".", tabla, fixed = TRUE, useBytes = TRUE)
+    )) && saldo <= .viajes_esquema_completo_dbi(conexion)
   isTRUE(decision)
 }
 
@@ -21866,10 +21909,20 @@
         esquema = esquema_respaldo, presupuesto_acotado = TRUE
       ))
     }
-    .detener_dbi("lupa_error_campos_dbi", paste0(
-      "No se pudieron leer los nombres y tipos con una consulta de cero filas: ",
-      respaldo_unico$motivo
-    ))
+    # La consulta de cero filas nombra todas las columnas: una credencial con
+    # permiso solo sobre algunas la ve rechazada aunque la tabla exista. Ese
+    # rechazo se resuelve con lo que la sesion ve (`dbListFields()` y el
+    # catalogo, que filtran por permiso), con el saldo que quede. Lo mismo si
+    # no se mando por saldo: sin respuesta no se sabe nada de la tabla.
+    if (!.motivo_de_permiso_dbi(respaldo_unico$motivo) &&
+        !isTRUE(.consulta_bloqueada_por_presupuesto_dbi(
+          respaldo_unico, presupuesto
+        ))) {
+      .detener_dbi("lupa_error_campos_dbi", paste0(
+        "No se pudieron leer los nombres y tipos con una consulta de cero filas: ",
+        respaldo_unico$motivo
+      ))
+    }
   }
   # Las columnas y lo que la credencial puede leer de cada una salen de la
   # misma funcion que usan las demas puertas: ver `.columnas_tabla_dbi()`.
@@ -29476,6 +29529,16 @@ print.plan_perfilado_dbi <- function(x, ...) {
     if (!isTRUE(existe)) {
       motivo_existe <- comprobacion$motivo
       reconocido_existe <- comprobacion$reconocido %||% NA_character_
+    }
+    # "La tabla no existe" solo se dice si se comprobo. Si la comprobacion no
+    # se mando por saldo (un nombre con punto cuyo literal no existe y cuya
+    # forma calificada no se llego a probar), no se sabe: el perfil sigue sin
+    # nombres leidos, como cualquier corrida sin saldo.
+    if (isTRUE(.consulta_bloqueada_por_presupuesto_dbi(
+      comprobacion, presupuesto
+    ))) {
+      existe <- NA
+      existencia_omitida <- TRUE
     }
   }
   if (!isTRUE(existe) && !existencia_omitida) {
