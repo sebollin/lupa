@@ -12219,7 +12219,7 @@
       motivo <- as.character(fila$motivo[[1L]] %||% NA_character_)
       if (length(motivo) == 1L && !is.na(motivo) && nzchar(motivo)) {
         declarada$motivo <- paste0(
-          "No se ley\u00f3 la muestra: ", motivo
+          "No se corrobor\u00f3 con la muestra: ", motivo
         )
       }
       resultado$resumen_tabla$meta$corroboracion_bloques <- declarada
