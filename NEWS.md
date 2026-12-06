@@ -65,8 +65,31 @@
   forma calificada; si el tope no deja terminarla, el perfil sale sin columnas
   leídas en lugar de decir que la tabla no existe: eso sólo se dice cuando se
   comprobó. Una credencial con permiso sobre algunas columnas, a la que el motor
-  le rechaza la consulta de cero filas, sigue con lo que la sesión ve
-  (`dbListFields()` y el catálogo), con el saldo que quede.
+  le rechaza la consulta de cero filas, sigue con las columnas que el catálogo
+  dice que puede leer, con el saldo que quede. Si el catálogo no lista ninguna
+  (la credencial no tiene permiso sobre la tabla, o la tabla no existe o no se
+  ve), es el error del motor, como con un tope alto; si el saldo no dejó
+  consultarlo, el perfil lo declara.
+
+- Un perfil de `perfilar_dbi()` sin columnas porque el tope no dejó leer sus
+  nombres ya no lo calla: lo dice un aviso, una fila de `resumen_tabla$cobertura`
+  y `meta$nombres_columnas`, y los argumentos que nombran columnas
+  (`columnas_opcionales`, `aplicabilidad`, `columnas_codigo`,
+  `cadenas_ausencia` y `sentinelas_numericos` por columna, `periodos`,
+  `orden_muestra`) quedan declarados sin aplicar, en lugar de abortar diciendo
+  que una columna que existe no existe.
+
+- En MySQL, una tabla temporal que tapa a una permanente sobre la que la
+  credencial tiene permiso por columnas ya no pierde columnas: `SHOW COLUMNS`
+  lista sólo las que ese permiso nombra, y la consulta de cero filas sobre la
+  temporal, que las ve todas, manda. Si el tope no deja hacerla, el perfil
+  declara que puede haber columnas que no se publican.
+
+- El error de una tabla que la credencial no puede ver ya no afirma que la
+  tabla existe cuando el motor no lo dijo: MySQL y MariaDB contestan «command
+  denied» también para una tabla que no existe, y PostgreSQL rechaza el
+  esquema sin buscar la tabla. `meta$corroboracion_bloques` declarada sin
+  muestra trae `no_corroboradas` y el motivo de la tabla.
 
 - Con `universo = "muestra_motor"` y un `max_consultas` finito, `perfilar_dbi()`
   ya no pasa el tope. El plan que la corrida publica en `meta$plan` se arma

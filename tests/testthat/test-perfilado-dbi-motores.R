@@ -723,3 +723,173 @@ test_that("con un tope bajo un DBI::Id y un nombre calificado no abortan ni pier
   expect_identical(nrow(p$resumen_tabla$columnas), 0L)
   expect_true("n_valores_excluidos_resumen" %in% names(p$resumen_tabla$columnas))
 })
+
+test_that("sin nombres leidos el perfil lo declara y no da por inexistente una columna", {
+  skip_on_cran()
+  skip_if_not_installed("duckdb")
+  duck <- DBI::dbConnect(duckdb::duckdb(), ":memory:")
+  on.exit(DBI::dbDisconnect(duck, shutdown = TRUE), add = TRUE)
+  DBI::dbWriteTable(duck, "t", data.frame(
+    id = 1:6, x = c(1, 2, 3, 4, 5, -99), g = c("a", "b", "NS/NC", "c", "d", "e"),
+    stringsAsFactors = FALSE
+  ))
+  # La guarda de transaccion de DuckDB gasta los dos viajes: ningun nombre se
+  # lee. Cada argumento que nombra columnas queda declarado sin aplicar, y la
+  # columna `g`, que existe, no se declara inexistente.
+  argumentos <- list(
+    columnas_opcionales = list(columnas_opcionales = "g"),
+    aplicabilidad = list(aplicabilidad = list(x = ~ id > 0)),
+    columnas_codigo = list(columnas_codigo = "g"),
+    cadenas_ausencia = list(cadenas_ausencia = list(g = "NS/NC")),
+    sentinelas_numericos = list(sentinelas_numericos = list(x = -99)),
+    periodos = list(periodos = c(inicio = "id", fin = "x")),
+    orden_muestra = list(orden_muestra = "id")
+  )
+  for (argumento in names(argumentos)) {
+    avisos <- list()
+    perfil <- withCallingHandlers(
+      suppressMessages(do.call(lupa::perfilar_dbi, c(
+        list(duck, "t", max_consultas = 2L, proteger_datos_personales = FALSE),
+        argumentos[[argumento]]
+      ))),
+      warning = function(w) {
+        avisos[[length(avisos) + 1L]] <<- w
+        invokeRestart("muffleWarning")
+      }
+    )
+    rt <- perfil$resumen_tabla
+    expect_identical(nrow(rt$columnas), 0L, info = argumento)
+    expect_identical(rt$meta$nombres_columnas$leidos, FALSE, info = argumento)
+    expect_identical(rt$meta$nombres_columnas$argumentos_sin_aplicar, argumento,
+                     info = argumento)
+    expect_true(argumento %in% rt$cobertura$elemento, info = argumento)
+    expect_true(any(grepl("No se leyeron los nombres de las columnas",
+                          rt$cobertura$motivo, fixed = TRUE)), info = argumento)
+    # Ni "la tabla no tiene columnas" ni "no hace falta hacer nada".
+    expect_false(any(grepl("no tiene columnas comparables", rt$cobertura$motivo,
+                           fixed = TRUE)), info = argumento)
+    expect_false(any(grepl("No hace falta hacer nada", rt$cobertura$como_resolverlo,
+                           fixed = TRUE)), info = argumento)
+    expect_true(any(vapply(avisos, inherits, logical(1L),
+                           what = "lupa_aviso_esquema_dbi")), info = argumento)
+    expect_lte(rt$meta$consultas$emitidas, 2)
+  }
+  # Con los nombres leidos, la misma columna inexistente sigue siendo un error.
+  expect_error(
+    suppressWarnings(lupa::perfilar_dbi(duck, "t", columnas_codigo = "nada")),
+    "inexistentes"
+  )
+})
+
+test_that("la corroboracion declarada tiene los campos de una hecha y el motivo de la tabla", {
+  skip_on_cran()
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("RSQLite")
+  duck <- DBI::dbConnect(duckdb::duckdb(), ":memory:")
+  on.exit(DBI::dbDisconnect(duck, shutdown = TRUE), add = TRUE)
+  DBI::dbWriteTable(duck, "t", data.frame(id = 1:30, x = (1:30) / 4))
+  sqlite <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(sqlite), add = TRUE)
+  DBI::dbWriteTable(sqlite, "t", data.frame(id = 1:30, x = (1:30) / 4))
+  hecha <- suppressWarnings(suppressMessages(lupa::perfilar_dbi(
+    sqlite, "t", proteger_datos_personales = FALSE
+  )))$resumen_tabla$meta$corroboracion_bloques
+  # DuckDB no lee por bloques: la fila de la tabla dice por que, y no la de
+  # una parte del bloque (los patrones).
+  declarada <- suppressWarnings(suppressMessages(lupa::perfilar_dbi(
+    duck, "t", bloque_filas = 9L, proteger_datos_personales = FALSE
+  )))$resumen_tabla$meta$corroboracion_bloques
+  expect_true(all(names(hecha) %in% names(declarada)))
+  expect_true(is.na(declarada$no_corroboradas))
+  expect_match(declarada$motivo, "fuente_bloques_no_disponible", fixed = TRUE)
+  expect_false(grepl("se_resuelve_en_perfil_muestra", declarada$motivo,
+                     fixed = TRUE))
+})
+
+test_that("un permiso negado que no dice si la tabla existe no se lee como que existe", {
+  skip_on_cran()
+  # MySQL y MariaDB contestan `command denied ... for table` tambien para una
+  # tabla que no existe; PostgreSQL contesta `permission denied for schema`
+  # antes de buscarla. `permission denied for table` si dice que existe.
+  for (motivo in c(
+    "SELECT command denied to user 'ro'@'localhost' for table `lupa`.`nada`",
+    "Access denied for user 'ro'@'%' to database 'otra'",
+    "ERROR:  permission denied for schema privado"
+  )) {
+    mensaje <- .mensaje_tabla_inaccesible_dbi(motivo)
+    expect_match(mensaje, "no tiene permiso para verla: el", fixed = TRUE,
+                 info = motivo)
+    expect_false(grepl("La tabla existe", mensaje, fixed = TRUE), info = motivo)
+    expect_match(mensaje, "no dice si la tabla existe", fixed = TRUE,
+                 info = motivo)
+  }
+  expect_match(
+    .mensaje_tabla_inaccesible_dbi("ERROR:  permission denied for table t"),
+    "La tabla existe pero", fixed = TRUE
+  )
+  # Rechazada la consulta de cero filas por otra causa, el mensaje no nombra
+  # una comprobacion que no se hizo.
+  mensaje <- .mensaje_tabla_inaccesible_dbi(
+    "Table 'lupa.nada' doesn't exist", via = "cero_filas"
+  )
+  expect_match(mensaje, "consulta de cero filas", fixed = TRUE)
+  expect_false(grepl("dbExistsTable", mensaje, fixed = TRUE))
+})
+
+test_that("PostgreSQL: sin permiso sobre la tabla o el esquema un tope bajo no calla el error", {
+  skip_on_cran()
+  skip_if_not_installed("RPostgres")
+  duenio <- tryCatch(DBI::dbConnect(
+    RPostgres::Postgres(), host = Sys.getenv("LUPA_PG_HOST", "127.0.0.1"),
+    port = as.integer(Sys.getenv("LUPA_PG_PORT", "55432")),
+    user = Sys.getenv("LUPA_PG_USER", "postgres"),
+    password = Sys.getenv("LUPA_PG_PASSWORD", "lupa"),
+    dbname = Sys.getenv("LUPA_PG_DBNAME", "lupa")
+  ), error = function(e) NULL)
+  skip_if(is.null(duenio), "PostgreSQL no disponible.")
+  on.exit(DBI::dbDisconnect(duenio), add = TRUE)
+  rol <- "lupa_pdm_sin_select"
+  esquema <- "lupa_pdm_privado"
+  clave <- paste0(sample(c(letters, LETTERS, 0:9), 20L, TRUE), collapse = "")
+  limpiar <- function() {
+    try(DBI::dbExecute(duenio, "DROP TABLE IF EXISTS lupa_pdm_oculta"), silent = TRUE)
+    try(DBI::dbExecute(duenio, paste0("DROP SCHEMA IF EXISTS ", esquema, " CASCADE")),
+        silent = TRUE)
+    try(DBI::dbExecute(duenio, paste0("DROP ROLE IF EXISTS ", rol)), silent = TRUE)
+  }
+  limpiar()
+  on.exit(limpiar(), add = TRUE, after = FALSE)
+  DBI::dbExecute(duenio, "CREATE TABLE lupa_pdm_oculta (a INT, b INT)")
+  DBI::dbExecute(duenio, paste0("CREATE SCHEMA ", esquema))
+  DBI::dbExecute(duenio, paste0("CREATE TABLE ", esquema, ".t (a INT)"))
+  creado <- tryCatch({
+    DBI::dbExecute(duenio, paste0("CREATE ROLE ", rol, " LOGIN PASSWORD '", clave, "'"))
+    TRUE
+  }, error = function(e) FALSE)
+  skip_if(!creado, "La credencial no puede crear un rol.")
+  lector <- DBI::dbConnect(
+    RPostgres::Postgres(), host = Sys.getenv("LUPA_PG_HOST", "127.0.0.1"),
+    port = as.integer(Sys.getenv("LUPA_PG_PORT", "55432")), user = rol,
+    password = clave, dbname = Sys.getenv("LUPA_PG_DBNAME", "lupa")
+  )
+  on.exit(DBI::dbDisconnect(lector), add = TRUE, after = FALSE)
+  for (objetivo in list("lupa_pdm_oculta", DBI::Id(schema = esquema, table = "t"))) {
+    for (tope in 1:4) {
+      perfil <- tryCatch(suppressWarnings(suppressMessages(lupa::perfilar_dbi(
+        lector, objetivo, max_consultas = tope, proteger_datos_personales = FALSE
+      ))), error = function(e) e)
+      info <- paste(format(objetivo), "tope", tope)
+      if (!inherits(perfil, "error")) {
+        # Solo si el saldo no dejo consultar el catalogo, y declarado.
+        rt <- perfil$resumen_tabla
+        expect_identical(nrow(rt$columnas), 0L)
+        expect_identical(rt$meta$nombres_columnas$leidos, FALSE, info = info)
+        expect_false(is.na(rt$meta$nombres_columnas$rechazo_permiso), info = info)
+        expect_identical(tope, 1L, info = info)
+      } else if (identical(objetivo, DBI::Id(schema = esquema, table = "t"))) {
+        expect_false(grepl("La tabla existe", conditionMessage(perfil),
+                           fixed = TRUE), info = info)
+      }
+    }
+  }
+})
