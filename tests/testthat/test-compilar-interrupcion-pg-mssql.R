@@ -123,7 +123,7 @@ skip_if_not_installed("DBI")
     list(tx = TRUE, patron = "^ROLLBACK TO SAVEPOINT lupa_compilar"),
     list(tx = TRUE, patron = "^RELEASE SAVEPOINT lupa_compilar"),
     list(tx = TRUE, patron = "^SAVEPOINT lupa_guarda", armar = "^SET LOCAL statement_timeout"),
-    list(tx = TRUE, patron = "^SELECT STDEV\\("),
+    list(tx = TRUE, patron = "^SELECT STDDEV_SAMP\\("),
     list(tx = FALSE, patron = "^BEGIN$"),
     list(tx = FALSE, patron = "^SET LOCAL statement_timeout"),
     list(tx = FALSE, patron = "^EXPLAIN "),
@@ -131,10 +131,11 @@ skip_if_not_installed("DBI")
   )
   for (caso in casos) {
     for (cuando in c("antes", "despues")) {
-      # La candidata rechazada no tiene un "despues": falla al mandarse.
-      if (grepl("STDEV", caso$patron, fixed = TRUE) && identical(cuando, "despues")) next
+      # La sonda del desvio es la unica forma que PostgreSQL prueba (`STDEV` ya no
+      # se manda fuera de SQL Server y SQLite); se interrumpe antes de mandarse.
+      if (grepl("STDDEV_SAMP", caso$patron, fixed = TRUE) && identical(cuando, "despues")) next
       for (plan in c("perfilado", "medicion")) {
-        if (grepl("STDEV|lupa_guarda", caso$patron) && identical(plan, "medicion")) next
+        if (grepl("STDDEV_SAMP|lupa_guarda", caso$patron) && identical(plan, "medicion")) next
         info <- paste(sufijo, plan, caso$patron, cuando, if (caso$tx) "en transaccion" else "sin transaccion")
         con <- .cint_conectar_pg(puerto)
         if (isTRUE(caso$tx)) {
