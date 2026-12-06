@@ -73,17 +73,35 @@
 
 - Un perfil de `perfilar_dbi()` sin columnas porque el tope no dejó leer sus
   nombres ya no lo calla: lo dice un aviso, una fila de `resumen_tabla$cobertura`
-  y `meta$nombres_columnas`, y los argumentos que nombran columnas
-  (`columnas_opcionales`, `aplicabilidad`, `columnas_codigo`,
-  `cadenas_ausencia` y `sentinelas_numericos` por columna, `periodos`,
-  `orden_muestra`) quedan declarados sin aplicar, en lugar de abortar diciendo
-  que una columna que existe no existe.
+  y `meta$nombres_columnas`. Una sola regla vale para todo argumento que nombra
+  columnas (`clave`, `orden_muestra`, `columnas_codigo`, `columnas_opcionales`,
+  `aplicabilidad`, `cadenas_ausencia` y `sentinelas_numericos` por columna,
+  `periodos`, `dominios`, `columnas_sin_ceros`, `columnas_no_negativas`,
+  `columnas_personales`), en la corrida y en `plan_perfilado_dbi()`: sin los
+  nombres leídos o confirmados, lo que nombra una columna desconocida no se
+  aplica y se declara, en lugar de abortar diciendo que una columna que existe
+  no existe. La forma de esos argumentos se valida siempre, antes de leer, igual
+  en el plan y en la corrida.
+
+- En MySQL y MariaDB, una columna es legible sólo si la credencial tiene
+  `SELECT` sobre ella: `information_schema.columns` lista también las que sólo
+  tienen `INSERT`, `UPDATE` o `REFERENCES`, y `PRIVILEGES` dice cuáles. Esas
+  columnas ya no entran en la lectura del esquema (que el motor rechazaba, y
+  con un tope bajo la corrida abortaba) y se declaran ilegibles; sin ninguna
+  legible es el error, también con un tope bajo, en lugar de un perfil con
+  columnas que no se leen. Con el saldo agotado después del catálogo, lo que el
+  catálogo dijo que no se lee se declara igual (también en PostgreSQL); si el
+  motor rechaza la lectura conjunta del esquema y no queda saldo para probar las
+  columnas una por una, el perfil lo declara en lugar de abortar. Sin recorrido
+  por bloques, `meta$filas` es `NA` y no 0.
 
 - En MySQL, una tabla temporal que tapa a una permanente sobre la que la
   credencial tiene permiso por columnas ya no pierde columnas: `SHOW COLUMNS`
-  lista sólo las que ese permiso nombra, y la consulta de cero filas sobre la
-  temporal, que las ve todas, manda. Si el tope no deja hacerla, el perfil
-  declara que puede haber columnas que no se publican.
+  lista sólo las que ese permiso nombra, y las que la consulta de cero filas
+  sobre la temporal ve se suman. Las columnas `INVISIBLE`, que `SELECT *` no
+  trae y `SHOW COLUMNS` sí, se nombran aparte en esa consulta. Si el tope no
+  deja hacerla, o si el esquema se leyó en un viaje con `SELECT *` (en MySQL y
+  MariaDB), el perfil declara que puede haber columnas que no se publican.
 
 - El error de una tabla que la credencial no puede ver ya no afirma que la
   tabla existe cuando el motor no lo dijo: MySQL y MariaDB contestan «command

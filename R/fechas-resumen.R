@@ -143,6 +143,9 @@
 # no se declaro no es un periodo cerrado valido ni una inversion: es un posible
 # fin abierto sin declarar, y se cuenta aparte con un aviso.
 
+# `nombres = NULL`: se valida la forma y no la existencia, como en
+# `.normalizar_columnas_codigo()`. La via DBI la valida al entrar, antes de
+# conocer las columnas de la tabla.
 .normalizar_periodos <- function(periodos, nombres) {
   if (is.null(periodos)) return(NULL)
   uno <- function(p, etiqueta) {
@@ -166,6 +169,16 @@
         .detener("`", campo, "` de `periodos` debe ser un nombre de columna.",
                  call. = FALSE)
       }
+    }
+    if (is.null(nombres)) {
+      if (identical(p$inicio, p$fin)) {
+        .detener("`inicio` y `fin` de un periodo deben ser columnas distintas.",
+                 call. = FALSE)
+      }
+      fin_abierto <- if (is.null(p$fin_abierto)) character() else
+        .normalizar_centinelas_fecha(p$fin_abierto)
+      return(list(periodo = etiqueta, inicio = p$inicio, fin = p$fin,
+                  fin_abierto = fin_abierto))
     }
     indices <- .indice_nombre(c(p$inicio, p$fin), nombres)
     if (anyNA(indices)) {

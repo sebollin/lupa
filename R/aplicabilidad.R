@@ -53,6 +53,41 @@
   invisible(NULL)
 }
 
+# La forma de la declaracion del universo, sin mirar la tabla: lo que se puede
+# rechazar antes de leer nada (la via DBI, haya o no nombres leidos).
+.validar_forma_universo_declarado <- function(columnas_opcionales,
+                                              aplicabilidad) {
+  if (!is.null(columnas_opcionales) && !is.character(columnas_opcionales)) {
+    .detener("`columnas_opcionales` debe ser un vector de nombres de columnas.",
+         call. = FALSE)
+  }
+  if (is.null(aplicabilidad)) return(invisible(NULL))
+  .validar_forma_aplicabilidad(aplicabilidad)
+  no_formulas <- names(aplicabilidad)[
+    !vapply(aplicabilidad, function(f) inherits(f, "formula") && length(f) == 2L,
+            logical(1L))
+  ]
+  if (length(no_formulas)) {
+    .detener(
+      "Cada elemento de `aplicabilidad` debe ser una f\u00f3rmula de un solo lado, ",
+      "como `~ tiene_auto == \"Si\"`. No lo son: ",
+      paste(no_formulas, collapse = ", "), ".", call. = FALSE
+    )
+  }
+  # El mismo nombre en las dos declaraciones no depende de la tabla. Con los
+  # nombres de la tabla, `.validar_aplicabilidad()` lo compara ademas con la
+  # grafia de cada columna.
+  ambas <- intersect(as.character(columnas_opcionales), names(aplicabilidad))
+  if (length(ambas)) {
+    .detener(
+      "Estas columnas est\u00e1n declaradas en `columnas_opcionales` y en ",
+      "`aplicabilidad` a la vez: ", paste(ambas, collapse = ", "),
+      ". Corresponde una sola de las dos.", call. = FALSE
+    )
+  }
+  invisible(NULL)
+}
+
 .validar_aplicabilidad <- function(nombres, columnas_opcionales, aplicabilidad) {
   if (!is.character(columnas_opcionales)) {
     .detener("`columnas_opcionales` debe ser un vector de nombres de columnas.",

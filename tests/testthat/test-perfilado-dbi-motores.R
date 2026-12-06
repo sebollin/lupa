@@ -893,3 +893,137 @@ test_that("PostgreSQL: sin permiso sobre la tabla o el esquema un tope bajo no c
     }
   }
 })
+
+test_that("la forma de lo que nombra columnas se valida siempre, en el plan y en la corrida", {
+  skip_on_cran()
+  skip_if_not_installed("duckdb")
+  duck <- DBI::dbConnect(duckdb::duckdb(), ":memory:")
+  on.exit(DBI::dbDisconnect(duck, shutdown = TRUE), add = TRUE)
+  DBI::dbWriteTable(duck, "t", data.frame(
+    id = 1:4, x = c(1, 2, 3, 4), f = as.Date("2020-01-01") + 0:3,
+    h = as.Date("2021-01-01") + 0:3
+  ))
+  malas <- list(
+    list(periodos = list(p = list(inicio = "f"))),
+    list(periodos = list(p = list(inicio = "f", fin = "h", otro = 1))),
+    list(periodos = list(p = list(inicio = "f", fin = "f"))),
+    list(aplicabilidad = list(x = "no es una formula")),
+    list(columnas_opcionales = 5),
+    list(clave = 5)
+  )
+  # Con tope 2 no se leen los nombres (la guarda de DuckDB gasta el saldo), y
+  # con `Inf` si: la forma se rechaza igual en los dos, y en el plan.
+  for (tope in c(2, Inf)) {
+    for (argumentos in malas) {
+      info <- paste(names(argumentos), "tope", tope)
+      expect_error(suppressWarnings(do.call(lupa::perfilar_dbi, c(
+        list(duck, "t", max_consultas = tope), argumentos
+      ))), class = "lupa_error_argumento_dbi", info = info)
+      expect_error(suppressWarnings(do.call(lupa::plan_perfilado_dbi, c(
+        list(duck, "t", max_consultas = tope), argumentos
+      ))), class = "lupa_error_argumento_dbi", info = info)
+    }
+  }
+})
+
+test_that("sin nombres leidos, `clave` y los demas argumentos no se declaran inexistentes", {
+  skip_on_cran()
+  skip_if_not_installed("duckdb")
+  duck <- DBI::dbConnect(duckdb::duckdb(), ":memory:")
+  on.exit(DBI::dbDisconnect(duck, shutdown = TRUE), add = TRUE)
+  DBI::dbWriteTable(duck, "t", data.frame(id = 1:4, x = c(1, 2, 3, 4)))
+  for (argumentos in list(
+    list(clave = "id"), list(columnas_sin_ceros = "x"),
+    list(dominios = list(x = list(tipo = "rango", minimo = 0, maximo = 9)))
+  )) {
+    nombre <- names(argumentos)
+    perfil <- suppressWarnings(suppressMessages(do.call(lupa::perfilar_dbi, c(
+      list(duck, "t", max_consultas = 2L, proteger_datos_personales = FALSE),
+      argumentos
+    ))))
+    expect_identical(perfil$resumen_tabla$meta$nombres_columnas$leidos, FALSE,
+                     info = nombre)
+    expect_true(nombre %in%
+                  perfil$resumen_tabla$meta$nombres_columnas$argumentos_sin_aplicar,
+                info = nombre)
+  }
+  expect_no_error(suppressWarnings(lupa::plan_perfilado_dbi(
+    duck, "t", max_consultas = 2L, clave = "id"
+  )))
+  # Con los nombres leidos, la misma `clave` inexistente es un error.
+  expect_error(
+    suppressWarnings(lupa::perfilar_dbi(duck, "t", clave = "nada")),
+    "no est"
+  )
+})
+
+test_that("sin recorrido por bloques las filas no se publican como 0", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  sqlite <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(sqlite), add = TRUE)
+  DBI::dbWriteTable(sqlite, "t", data.frame(id = 1:5, x = (1:5) / 2))
+  for (tope in 1:3) {
+    perfil <- suppressWarnings(suppressMessages(lupa::perfilar_dbi(
+      sqlite, "t", bloque_filas = 10L, max_consultas = tope,
+      proteger_datos_personales = FALSE
+    )))
+    expect_true(is.na(perfil$resumen_tabla$meta$filas), info = tope)
+  }
+  perfil <- suppressWarnings(suppressMessages(lupa::perfilar_dbi(
+    sqlite, "t", bloque_filas = 10L, proteger_datos_personales = FALSE
+  )))
+  expect_identical(as.numeric(perfil$resumen_tabla$meta$filas), 5)
+})
+
+test_that("PostgreSQL: lo que el catalogo dice que no se lee no se pierde con tope 2", {
+  skip_on_cran()
+  skip_if_not_installed("RPostgres")
+  duenio <- tryCatch(DBI::dbConnect(
+    RPostgres::Postgres(), host = Sys.getenv("LUPA_PG_HOST", "127.0.0.1"),
+    port = as.integer(Sys.getenv("LUPA_PG_PORT", "55432")),
+    user = Sys.getenv("LUPA_PG_USER", "postgres"),
+    password = Sys.getenv("LUPA_PG_PASSWORD", "lupa"),
+    dbname = Sys.getenv("LUPA_PG_DBNAME", "lupa")
+  ), error = function(e) NULL)
+  skip_if(is.null(duenio), "PostgreSQL no disponible.")
+  on.exit(DBI::dbDisconnect(duenio), add = TRUE)
+  rol <- "lupa_pdm_insert"
+  clave <- paste0(sample(c(letters, LETTERS, 0:9), 20L, TRUE), collapse = "")
+  limpiar <- function() {
+    try(DBI::dbExecute(duenio, "DROP TABLE IF EXISTS lupa_pdm_ci"), silent = TRUE)
+    try(DBI::dbExecute(duenio, "DROP TABLE IF EXISTS lupa_pdm_sn"), silent = TRUE)
+    try(DBI::dbExecute(duenio, paste0("DROP ROLE IF EXISTS ", rol)), silent = TRUE)
+  }
+  limpiar()
+  on.exit(limpiar(), add = TRUE, after = FALSE)
+  DBI::dbExecute(duenio, "CREATE TABLE lupa_pdm_ci (id INT, a INT, g TEXT, secreto TEXT)")
+  DBI::dbExecute(duenio, "INSERT INTO lupa_pdm_ci VALUES (1, 2, 'x', 's'), (3, 4, 'y', 't')")
+  DBI::dbExecute(duenio, "CREATE TABLE lupa_pdm_sn (id INT, a INT)")
+  creado <- tryCatch({
+    DBI::dbExecute(duenio, paste0("CREATE ROLE ", rol, " LOGIN PASSWORD '", clave, "'"))
+    DBI::dbExecute(duenio, paste0("GRANT SELECT (id, a), INSERT (secreto) ON lupa_pdm_ci TO ", rol))
+    DBI::dbExecute(duenio, paste0("GRANT INSERT ON lupa_pdm_sn TO ", rol))
+    TRUE
+  }, error = function(e) FALSE)
+  skip_if(!creado, "La credencial no puede crear un rol.")
+  lector <- DBI::dbConnect(
+    RPostgres::Postgres(), host = Sys.getenv("LUPA_PG_HOST", "127.0.0.1"),
+    port = as.integer(Sys.getenv("LUPA_PG_PORT", "55432")), user = rol,
+    password = clave, dbname = Sys.getenv("LUPA_PG_DBNAME", "lupa")
+  )
+  on.exit(DBI::dbDisconnect(lector), add = TRUE, after = FALSE)
+  for (tope in 2:4) {
+    rt <- suppressWarnings(suppressMessages(lupa::perfilar_dbi(
+      lector, "lupa_pdm_ci", max_consultas = tope, proteger_datos_personales = FALSE
+    )))$resumen_tabla
+    for (columna in c("g", "secreto")) {
+      expect_true(any(rt$cobertura$elemento == columna &
+                        grepl("permiso SELECT", rt$cobertura$motivo)),
+                  info = paste(columna, "tope", tope))
+    }
+    expect_error(suppressWarnings(lupa::perfilar_dbi(
+      lector, "lupa_pdm_sn", max_consultas = tope, proteger_datos_personales = FALSE
+    )), info = paste("solo INSERT, tope", tope))
+  }
+})

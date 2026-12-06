@@ -1143,11 +1143,7 @@
                                         incluir_valores = TRUE,
                                         aplicabilidad_no_logica = NULL) {
   resumen_fechas <- isTRUE(argumentos$resumen_fechas)
-  # Sin nombres leidos no hay columnas de fecha ni periodos que medir, y una
-  # columna nombrada no se declara inexistente por eso: el perfil declara el
-  # argumento sin aplicar (`.declarar_nombres_sin_leer_dbi()`).
-  periodos <- if (isTRUE(preparacion$nombres_sin_leer)) NULL else
-    .normalizar_periodos(argumentos$periodos, preparacion$campos)
+  periodos <- .normalizar_periodos(argumentos$periodos, preparacion$campos)
   if ((!resumen_fechas && is.null(periodos)) || !is.list(x$resumen_tabla)) return(x)
   fecha_es_date <- inherits(argumentos$fecha, "Date")
   # Lo que gasta cada clase, del presupuesto: es lo que cuenta

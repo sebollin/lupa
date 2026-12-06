@@ -277,3 +277,164 @@ test_that("MySQL y MariaDB: un nombre de otra base con permiso por columnas no s
     }
   )
 })
+
+# Legible es tener SELECT, no aparecer en el catalogo: MySQL y MariaDB listan
+# en `information_schema.columns` toda columna con algun privilegio. Una con
+# solo `INSERT` no se nombra en la lectura (que el motor rechazaria) y se
+# declara; sin ninguna con `SELECT`, es el error, nunca un perfil.
+test_that("MySQL y MariaDB: una columna con privilegio que no es SELECT no se lee ni aborta", {
+  tabla <- "lupa_pct_insert"
+  sola <- "lupa_pct_solo_insert"
+  for (maria in c(FALSE, TRUE)) .pct_con_usuario(
+    maria, "lupa_pct_insert",
+    crear = function(duenio, base) {
+      for (t in c(tabla, sola)) {
+        DBI::dbExecute(duenio, paste0(
+          "CREATE TABLE ", t, " (id INT, a INT, b INT, secreto INT)"
+        ))
+        DBI::dbExecute(duenio, paste0(
+          "INSERT INTO ", t, " VALUES (1, 2, 3, 4), (5, 6, 7, 8)"
+        ))
+      }
+    },
+    borrar = function(duenio, base) {
+      for (t in c(tabla, sola)) DBI::dbExecute(duenio, paste0("DROP TABLE IF EXISTS ", t))
+    },
+    permisos = c(
+      paste0("GRANT SELECT (id, a), INSERT (secreto) ON `%b`.`", tabla, "` TO '%u'@'%'"),
+      paste0("GRANT INSERT ON `%b`.`", sola, "` TO '%u'@'%'")
+    ),
+    cuerpo = function(lector, motor) {
+      for (tope in c(1:8, Inf)) {
+        info <- paste(motor, "tope", tope)
+        perfil <- tryCatch(suppressWarnings(suppressMessages(perfilar_dbi(
+          lector, tabla, max_consultas = tope, proteger_datos_personales = FALSE
+        ))), error = function(e) e)
+        expect_false(inherits(perfil, "error"), info = info)
+        if (!inherits(perfil, "error")) {
+          rt <- perfil$resumen_tabla
+          publicadas <- as.character(rt$columnas$columna)
+          expect_false("b" %in% publicadas, info = info)
+          # `secreto` se publica solo declarada: no se lee.
+          if ("secreto" %in% publicadas) {
+            expect_true(any(rt$cobertura$elemento == "secreto" &
+                              grepl("permiso SELECT", rt$cobertura$motivo)),
+                        info = info)
+          }
+          expect_false(isTRUE(rt$meta$filas == 0), info = info)
+          expect_lte(rt$meta$consultas$emitidas, tope)
+        }
+        solo <- tryCatch(suppressWarnings(suppressMessages(perfilar_dbi(
+          lector, sola, max_consultas = tope, proteger_datos_personales = FALSE
+        ))), error = function(e) e)
+        if (!inherits(solo, "error")) {
+          # Solo si el saldo no dejo consultar el catalogo, y declarado.
+          expect_identical(nrow(solo$resumen_tabla$columnas), 0L)
+          expect_identical(solo$resumen_tabla$meta$nombres_columnas$leidos, FALSE,
+                           info = info)
+        }
+        if (tope >= 2) expect_true(inherits(solo, "error"), info = info)
+      }
+    }
+  )
+})
+
+# `SELECT *` no trae una columna `INVISIBLE`; `SHOW COLUMNS` la lista. La
+# temporal se publica con ella, con el tope por omision.
+test_that("MySQL y MariaDB: la columna INVISIBLE de una temporal no desaparece", {
+  for (maria in c(FALSE, TRUE)) {
+    duenio <- .pct_conectar(maria)
+    skip_if(is.null(duenio), "motor local no disponible")
+    tabla <- "lupa_pct_invisible"
+    creada <- tryCatch({
+      DBI::dbExecute(duenio, paste0(
+        "CREATE TEMPORARY TABLE ", tabla,
+        " (id INT, a INT, inv INT INVISIBLE, b VARCHAR(5))"
+      ))
+      TRUE
+    }, error = function(e) FALSE)
+    if (!creada) {
+      DBI::dbDisconnect(duenio)
+      skip("El motor no admite columnas INVISIBLE.")
+    }
+    DBI::dbExecute(duenio, paste0(
+      "INSERT INTO ", tabla, " (id, a, inv, b) VALUES (1, 2, 3, 'x'), (4, 5, 6, 'y')"
+    ))
+    perfil <- suppressWarnings(suppressMessages(perfilar_dbi(
+      duenio, tabla, proteger_datos_personales = FALSE
+    )))
+    expect_setequal(as.character(perfil$resumen_tabla$columnas$columna),
+                    c("id", "a", "inv", "b"))
+    # Con un tope que no deja leer el catalogo, los nombres salen de
+    # `SELECT *`: el perfil dice que puede faltar una invisible, y una columna
+    # que la nombra no se declara inexistente.
+    for (tope in 1:4) {
+      perfil <- tryCatch(suppressWarnings(suppressMessages(perfilar_dbi(
+        duenio, tabla, max_consultas = tope, columnas_codigo = "inv",
+        proteger_datos_personales = FALSE
+      ))), error = function(e) e)
+      info <- paste(if (maria) "MariaDB" else "MySQL", "tope", tope)
+      expect_false(inherits(perfil, "error"), info = info)
+      if (!inherits(perfil, "error")) {
+        nc <- perfil$resumen_tabla$meta$nombres_columnas
+        if (!"inv" %in% perfil$resumen_tabla$columnas$columna) {
+          expect_identical(nc$confirmados, FALSE, info = info)
+          expect_true("columnas_codigo" %in% nc$argumentos_sin_aplicar,
+                      info = info)
+        }
+      }
+    }
+    DBI::dbDisconnect(duenio)
+  }
+})
+
+# Con los nombres de la temporal sin confirmar (RMySQL, tope 5: `SHOW COLUMNS`
+# filtra por el permiso de la permanente), los argumentos que nombran una
+# columna de la temporal no se declaran inexistentes.
+test_that("MySQL: con los nombres sin confirmar ningun argumento declara inexistente una columna", {
+  tabla <- "lupa_pct_tapada_args"
+  .pct_con_usuario(
+    FALSE, "lupa_pct_tapada_args",
+    crear = function(duenio, base) DBI::dbExecute(duenio, paste0(
+      "CREATE TABLE ", tabla, " (id INT, a INT, b INT, secreto VARCHAR(5))"
+    )),
+    borrar = function(duenio, base) {
+      DBI::dbExecute(duenio, paste0("DROP TABLE IF EXISTS ", tabla))
+    },
+    permisos = c(
+      paste0("GRANT SELECT (id, a, b) ON `%b`.`", tabla, "` TO '%u'@'%'"),
+      "GRANT CREATE TEMPORARY TABLES ON `%b`.* TO '%u'@'%'"
+    ),
+    cuerpo = function(lector, motor) {
+      DBI::dbExecute(lector, paste0(
+        "CREATE TEMPORARY TABLE ", tabla,
+        " (id INT, a DOUBLE, secreto VARCHAR(9), extra INT)"
+      ))
+      DBI::dbExecute(lector, paste0(
+        "INSERT INTO ", tabla, " VALUES (1, 1.5, 'x1', 0), (2, 3, 'y', 1)"
+      ))
+      for (argumentos in list(
+        list(clave = "extra"), list(columnas_codigo = "extra"),
+        list(cadenas_ausencia = list(secreto = "x1")),
+        list(sentinelas_numericos = list(extra = -9)),
+        list(columnas_opcionales = "extra"),
+        list(aplicabilidad = list(extra = ~ id > 3))
+      )) {
+        for (tope in c(5, Inf)) {
+          info <- paste(names(argumentos), "tope", tope)
+          perfil <- tryCatch(suppressWarnings(suppressMessages(do.call(
+            perfilar_dbi, c(list(lector, tabla, max_consultas = tope,
+                                 proteger_datos_personales = FALSE), argumentos)
+          ))), error = function(e) e)
+          expect_false(inherits(perfil, "error"), info = info)
+          if (!inherits(perfil, "error") &&
+              isFALSE(perfil$resumen_tabla$meta$nombres_columnas$confirmados)) {
+            expect_true(names(argumentos) %in%
+                          perfil$resumen_tabla$meta$nombres_columnas$argumentos_sin_aplicar,
+                        info = info)
+          }
+        }
+      }
+    }
+  )
+})

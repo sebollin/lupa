@@ -2643,7 +2643,12 @@
          motivo = "orden_muestra_no_solicitado")
   }
   meta <- list(
-    universo = "tabla_completa", filas = n_total,
+    # Sin recorrido (fuente no disponible, saldo agotado o un error) las filas
+    # no se contaron: `NA`, con el motivo en la cobertura, y no un 0.
+    universo = "tabla_completa",
+    filas = if (isTRUE(fuente$disponible) && is.null(recorrido$error)) {
+      n_total
+    } else NA_real_,
     tabla = .texto_tabla_dbi(tabla), motor = .info_conexion_dbi(conexion),
     alcance = list(
       universo_id = "tabla_completa", fuente_id = fuente$fuente_id,
