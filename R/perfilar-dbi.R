@@ -31425,7 +31425,11 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #' memoria no. Un `BIGINT` que el controlador lee como doble (DuckDB por
 #' omisión, MySQL) se compara exacto en el motor, mientras la memoria compara
 #' los dobles redondeados, donde valores distintos desde 2^53 coinciden con el
-#' centinela. La lectura por bloques (`bloque_filas`) y el universo
+#' centinela. En SQLite, una columna numérica que el controlador lee como
+#' `integer64` (porque sus primeras filas traen enteros de valor absoluto
+#' desde 2^53) convierte un `Inf` posterior en el máximo de `integer64` y un
+#' `-Inf` en `NA`: el SQL cuenta esos infinitos guardados y la memoria ya no
+#' los ve. La lectura por bloques (`bloque_filas`) y el universo
 #' `"muestra_motor"` lo publican sólo cuando se declaró una política de
 #' ausencia.
 #' `n_aplicables`, `n_no_aplica` y `n_aplicabilidad_indeterminada` aparecen sólo

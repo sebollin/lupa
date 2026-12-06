@@ -129,6 +129,20 @@ test_that("un centinela declarado sale de las magnitudes del resumen y sigue en 
   }
 })
 
+test_that("SQLite: un infinito guardado cuenta aunque el controlador lo lea como integer64", {
+  # RSQLite elige `integer64` por las primeras filas y convierte el `Inf`
+  # posterior en el maximo de `integer64`: la memoria ya no lo ve. El resumen
+  # SQL describe lo guardado y lo cuenta como excluido.
+  con <- .aud_sqlite()
+  on.exit(.aud_desconectar(con), add = TRUE)
+  DBI::dbExecute(con, "CREATE TABLE t (x INTEGER, y INTEGER)")
+  DBI::dbExecute(con, paste(
+    "INSERT INTO t VALUES (9007199254740992, 1), (9e999, 2), (1, 3)"
+  ))
+  fila <- .aud_fila(.aud_dbi(con, "t")$resumen_tabla$columnas, "x")
+  expect_equal(fila$n_valores_excluidos_resumen, 1)
+})
+
 test_that("una columna que es toda centinela queda sin magnitudes y con sus conteos", {
   datos <- data.frame(id = 1:4, x = c(-9, -9, -9, NA))
   memoria <- .aud_memoria(datos, sentinelas_numericos = -9)

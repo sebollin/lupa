@@ -12,7 +12,9 @@
   extremos no leyó—, en vez de un cero que no se midió o, con centinelas
   declarados, una cuenta que dejaba afuera los infinitos. `?perfilar_dbi`
   dice dónde difiere de `perfilar()` sobre la tabla leída en R (un `FLOAT` de
-  4 bytes, un `BIGINT` leído como doble). Con `bloque_filas` o
+  4 bytes, un `BIGINT` leído como doble, un infinito que RSQLite convierte
+  al leer como `integer64` una columna con enteros desde 2^53). Con
+  `bloque_filas` o
   `universo = "muestra_motor"` se sigue publicando sólo con una ausencia
   declarada.
 

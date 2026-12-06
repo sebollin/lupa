@@ -1676,7 +1676,11 @@ reconoce: en DuckDB, MariaDB y SQL Server el SQL cuenta ese centinela y la
 memoria no. Un \code{BIGINT} que el controlador lee como doble (DuckDB por
 omisión, MySQL) se compara exacto en el motor, mientras la memoria compara
 los dobles redondeados, donde valores distintos desde 2^53 coinciden con el
-centinela. La lectura por bloques (\code{bloque_filas}) y el universo
+centinela. En SQLite, una columna numérica que el controlador lee como
+\code{integer64} (porque sus primeras filas traen enteros de valor absoluto
+desde 2^53) convierte un \code{Inf} posterior en el máximo de \code{integer64} y un
+\code{-Inf} en \code{NA}: el SQL cuenta esos infinitos guardados y la memoria ya no
+los ve. La lectura por bloques (\code{bloque_filas}) y el universo
 \code{"muestra_motor"} lo publican sólo cuando se declaró una política de
 ausencia.
 \code{n_aplicables}, \code{n_no_aplica} y \code{n_aplicabilidad_indeterminada} aparecen sólo
