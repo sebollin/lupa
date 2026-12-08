@@ -735,7 +735,8 @@
                                       umbral_densidad = .UMBRAL_DENSIDAD_SECUENCIA_ENTERA,
                                       min_distintos = .MIN_DISTINTOS_SECUENCIA_ENTERA,
                                       cuantitativos = NULL,
-                                      sentinelas_numericos = NULL) {
+                                      sentinelas_numericos = NULL,
+                                      ausencia = NULL) {
   vacio <- list(
     densa = FALSE, densidad = NA_real_, n_posiciones = NA_real_,
     n_huecos = NA_real_, hueco_maximo = NA_real_, salto_de_escala = FALSE,
@@ -792,9 +793,16 @@
     return(vacio)
   }
   presentes <- !is.na(x)
+  # La ausencia declarada no es una posicion de la numeracion: un `-5555`
+  # declarado en `1:40` publicaba 5.595 posiciones, densidad 0,006 y un salto de
+  # escala, al lado de un `minimo` de 1 que ya lo dejaba afuera. Ver
+  # `.mascara_ausencia_declarada()`.
+  if (is.logical(ausencia) && length(ausencia) == length(presentes)) {
+    presentes <- presentes & !ausencia
+  }
   valores <- cuantitativos$valores
   if (identical(cuantitativos$clase, "integer64")) {
-    finitos <- valores[!is.na(valores)]
+    finitos <- valores[presentes & !is.na(valores)]
     # El aviso de `bit64` -"integer precision lost while converting to double"-
     # se silencia a proposito: la conversion es la MEDICION, no un descuido.
     # Se esta preguntando si estos valores entran en un `double`, y si no
@@ -1240,11 +1248,16 @@
     ),
     error = function(e) NULL
   )
+  # La misma mascara que la columna en `.perfilar_columna()`.
+  ausencia_declarada <- .mascara_ausencia_declarada(
+    x, regla, if (all(aplicable)) cuantitativos_secuencia
+  )
   secuencia <- tryCatch(
     .resumen_secuencia_entera(
       x_analisis, inferencia, formatos,
       cuantitativos = cuantitativos_secuencia,
-      sentinelas_numericos = sentinelas_numericos
+      sentinelas_numericos = sentinelas_numericos,
+      ausencia = ausencia_declarada
     ),
     error = function(e) NULL
   )
@@ -1746,11 +1759,7 @@
       sentinelas_numericos
     )
   }
-  mascara_sentinelas <- if (length(sentinelas_numericos)) {
-    !is.na(x) & .texto_identidad(x) %in% .texto_identidad(sentinelas_numericos)
-  } else {
-    rep(FALSE, length(x))
-  }
+  mascara_sentinelas <- .mascara_sentinelas_integer64(x, sentinelas_numericos)
   n_excluidos <- as.integer(sum(mascara_sentinelas))
   n_presentes_integer64 <- as.integer(sum(!is.na(x)))
   vacio$n_valores_excluidos_resumen <- n_excluidos
@@ -1836,7 +1845,14 @@
   if (!length(declaradas)) return(rep(FALSE, length(x)))
   convencion <- regla[["convencion"]]
   leidas <- .leer_numeros_texto(declaradas, convencion)
-  numericas <- declaradas[is.finite(leidas)]
+  # Las que el resumen lee como valor, finito o no. Se pedia `is.finite()`, y
+  # una cadena declarada que se lee `Inf` o `NaN` -`"Inf"`, `"NaN"`, un entero
+  # de 400 cifras que el doble lleva a infinito- se contaba como faltante
+  # disfrazado y ADEMAS entraba al resumen: `valores_no_finitos` la acusaba
+  # como error y el entero enorme salia de `maximo_exacto`. Las que no se leen
+  # (`"nada"`) ya quedan afuera como texto ilegible y contarlas aca las contaria
+  # dos veces.
+  numericas <- declaradas[!is.na(leidas) | is.nan(leidas)]
   if (!length(numericas)) return(rep(FALSE, length(x)))
   textos <- .texto_analizable(x)[["valores"]]
   normalizados <- .minusculas_para_comparar(textos)
@@ -1892,7 +1908,8 @@
                                   sentinelas_numericos = NULL,
                                   vocabulario = NULL,
                                   valores_preparados = NULL,
-                                  cuantitativos = NULL, regla = NULL) {
+                                  cuantitativos = NULL, regla = NULL,
+                                  ausencia = NULL) {
   if (is.list(regla) && is.list(regla[["numeros"]])) {
     sentinelas_numericos <- regla[["numeros"]][["lista"]]
   }
@@ -1953,7 +1970,26 @@
   # declara los cinco en `n_presentes_fuera_de_aplicabilidad`. No es una
   # contradiccion, y un estado como `sin_valores_utilizables` seria lo falso.
   n_presentes_resumen <- as.integer(sum(!is.na(valores_originales)))
-  mascara_sentinelas <- if (!is.null(cuantitativos$mascara_sentinelas_texto)) {
+  # Con la regla de la columna, la mascara es la de la ausencia declarada
+  # (`.mascara_ausencia_declarada()`): la que `.perfilar_columna()` calcula una
+  # vez y pasa aca y a las demas familias. Del resumen sale lo que se lee como
+  # valor -incluidos `NaN` e infinitos-: lo que no se lee ya quedo afuera como
+  # ilegible, y contarlo de nuevo lo contaria dos veces. Asi tambien sale una
+  # fecha escrita que se declaro en `cadenas_ausencia` (`"1850-01-01"`), que
+  # entraba al `minimo_fecha` contada ademas como faltante disfrazado.
+  mascara_sentinelas <- if (is.list(regla)) {
+    declarada <- if (is.logical(ausencia) &&
+                     length(ausencia) == length(valores_originales)) {
+      ausencia
+    } else {
+      .mascara_ausencia_declarada(x, regla, cuantitativos)
+    }
+    if (length(declarada) == length(valores_originales)) {
+      declarada & (!is.na(valores_originales) | is.nan(valores_originales))
+    } else {
+      rep(FALSE, length(valores_originales))
+    }
+  } else if (!is.null(cuantitativos$mascara_sentinelas_texto)) {
     cuantitativos$mascara_sentinelas_texto
   } else if (identical(cuantitativos$clase, "numero")) {
     .mascara_sentinelas_resumen(
@@ -1961,11 +1997,6 @@
     )
   } else {
     rep(FALSE, length(valores_originales))
-  }
-  cadenas_numericas_declaradas <-
-    .mascara_cadenas_numericas_declaradas(x, inferencia, regla)
-  if (length(cadenas_numericas_declaradas) == length(mascara_sentinelas)) {
-    mascara_sentinelas <- mascara_sentinelas | cadenas_numericas_declaradas
   }
   if (!.efecto_ausencia(
     regla, "centinela_declarado", "n_valores_excluidos_resumen"
@@ -1987,6 +2018,23 @@
   if (identical(cuantitativos$clase, "numero") &&
       n_excluidos_resumen > 0L) {
     cuantitativos$estado <- "calculados_sobre_valores"
+  }
+  # Una fecha declarada ausencia tambien queda afuera, y el estado lo dice como
+  # en los numeros; `calculados_sobre_dias` nombra otra razon y se conserva.
+  # `n_fechas_resumidas` es el universo del resumen de fechas: sin las que
+  # salieron, o publicaba 40 fechas resumidas junto a 6 excluidas de 40.
+  if (n_sentinelas_excluidos > 0L &&
+      identical(cuantitativos$estado, "calculados")) {
+    cuantitativos$estado <- "calculados_sobre_valores"
+  }
+  if (n_sentinelas_excluidos > 0L &&
+      startsWith(as.character(cuantitativos$clase), "fecha") &&
+      length(cuantitativos$n_fechas_resumidas) == 1L &&
+      !is.na(cuantitativos$n_fechas_resumidas)) {
+    cuantitativos$n_fechas_resumidas <- as.integer(
+      cuantitativos$n_fechas_resumidas -
+        sum(mascara_sentinelas & is.finite(valores_originales))
+    )
   }
   valores <- valores_originales[!mascara_sentinelas]
   n_nan <- if (is.numeric(valores)) sum(is.nan(valores)) else 0L
@@ -2138,7 +2186,12 @@
     return(vacio)
   }
 
-  valores_basicos <- if (!is.null(cuantitativos$mascara_sentinelas_texto)) {
+  # Los numeros sin mascara de texto excluyen por valor en
+  # `.resumen_cuantitativo_bloques()`, sin copiar la columna; lo demas -texto
+  # leido como numero, fechas- recorta con la mascara.
+  valores_basicos <- if (!is.null(cuantitativos$mascara_sentinelas_texto) ||
+                         (!identical(cuantitativos$clase, "numero") &&
+                            any(mascara_sentinelas))) {
     valores_originales[!mascara_sentinelas]
   } else {
     valores_originales
@@ -4276,10 +4329,16 @@
                                            cadenas_ausencia, aplicable,
                                            nombre = NULL,
                                            cuantitativos = NULL,
-                                           regla = NULL) {
+                                           regla = NULL,
+                                           ausencia = NULL) {
   if (is.list(regla) && is.list(regla[["numeros"]])) {
     sentinelas_numericos <- regla[["numeros"]][["lista"]]
     sentinelas_declarados <- regla[["numeros"]][["declarados"]]
+  }
+  # La guarda de la numeracion mira la columna sin su ausencia declarada, como
+  # la secuencia que publica la fila (`.resumen_secuencia_entera()`).
+  if (!is.logical(ausencia) || length(ausencia) != length(x_analisis)) {
+    ausencia <- .mascara_ausencia_declarada(x_analisis, regla, cuantitativos)
   }
   # `cuantitativos` es la lectura de la columna como numero, si quien llama ya
   # la hizo: ver `.perfilar_columna()`.
@@ -4301,7 +4360,7 @@
     como_numero <- list(tipo = "doble")
     secuencia_entera <- .resumen_secuencia_entera(
       numeros, como_numero, NULL,
-      sentinelas_numericos = sentinelas_numericos
+      sentinelas_numericos = sentinelas_numericos, ausencia = ausencia
     )
     valores_numericos <- .valores_numericos_secuencia(
       numeros, como_numero, NULL
@@ -4309,8 +4368,12 @@
   }
   estadisticos_guarda <- secuencia_entera$estadisticos_guarda
   if (is.null(estadisticos_guarda)) {
+    if (length(valores_numericos) == length(ausencia) && any(ausencia)) {
+      valores_numericos[ausencia] <- NA
+    }
     estadisticos_guarda <- .estadisticos_guarda_numeracion(
-      valores_numericos, !is.na(x_analisis), sentinelas_numericos,
+      valores_numericos, !is.na(x_analisis) & !ausencia,
+      sentinelas_numericos,
       calcular_forma = isTRUE(secuencia_entera$densa)
     )
   }
@@ -4664,9 +4727,6 @@
   # textuales tienen su propio alcance, declarado por
   # `n_codificacion_invalida` y el hallazgo correspondiente.
   n_validos <- n_aplicables - n_faltantes
-  valor_concentrado <- .estadisticos_valor_concentrado(
-    x_identidad, sentinelas_declarados
-  )
   # La convencion decimal que la fila publica viaja con la inferencia a TODO lo
   # que lee la columna como numero -la secuencia entera, los faltantes
   # disfrazados, el resumen cuantitativo-, y por eso se calcula antes que ellos:
@@ -4694,10 +4754,24 @@
       x_analisis_diagnostico, inferencia, formatos, regla = regla
     )
   } else NULL
+  # La ausencia declarada, una sola vez: la usa el resumen y viaja en el
+  # resultado a toda familia que lea los valores. Ver
+  # `.mascara_ausencia_declarada()`. Se mide sobre la columna entera y no solo
+  # sobre el universo aplicable: las relaciones entre columnas leen todas las
+  # filas, y una celda declarada no es un valor en ninguna. La mascara de
+  # centinelas que ya armo la lectura como numero se reusa cuando cubre la
+  # columna entera.
+  ausencia_declarada <- .mascara_ausencia_declarada(
+    x, regla, if (all(aplicable)) cuantitativos_columna
+  )
+  valor_concentrado <- .estadisticos_valor_concentrado(
+    x_identidad, ausencia_declarada
+  )
   secuencia_entera <- .resumen_secuencia_entera(
     x_analisis_diagnostico, inferencia, formatos,
     cuantitativos = cuantitativos_columna,
-    sentinelas_numericos = sentinelas_numericos
+    sentinelas_numericos = sentinelas_numericos,
+    ausencia = ausencia_declarada
   )
   # Los desvios de `patron_raro` se deciden cuando la fila ya esta armada, mas
   # abajo: la numeracion se lee de ella.
@@ -4706,7 +4780,8 @@
     x_analisis_diagnostico, inferencia, formatos, secuencia_entera,
     sentinelas_numericos,
     sentinelas_declarados, cadenas_ausencia, aplicable, nombre = nombre,
-    cuantitativos = cuantitativos_columna, regla = regla
+    cuantitativos = cuantitativos_columna, regla = regla,
+    ausencia = ausencia_declarada
   )
   secuencia_entera$estadisticos_guarda <- NULL
   rol_propuesto <- .propuesta_escala(x, inferencia$tipo)$rol
@@ -4746,7 +4821,7 @@
     vocabulario = vocabulario_fecha,
     valores_preparados = x_analisis_diagnostico,
     cuantitativos = if (!length(sentinelas_declarados)) cuantitativos_columna,
-    regla = regla
+    regla = regla, ausencia = ausencia_declarada
   )
   # Declarada en `columnas_codigo`: ver `.resumen_codigo_declarado()`.
   if (isTRUE(codigo)) cuantitativo <- .resumen_codigo_declarado(cuantitativo)
@@ -5014,6 +5089,7 @@
     casi_clave = casi_clave,
     faltantes_disfrazados = faltantes_disfrazados,
     regla_ausencia = regla,
+    ausencia_declarada = ausencia_declarada,
     diagnostico_texto = diagnostico_texto,
     numeros_texto = numeros_texto,
     multivaluados = multivaluados,

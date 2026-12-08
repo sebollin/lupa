@@ -121,7 +121,6 @@
   if (is.null(formatos)) {
     formatos <- detectar_formatos_fecha(x_analisis, muestra = muestra)
   }
-  secuencia <- .resumen_secuencia_entera(x_analisis, inferencia, formatos)
   # Con un perfil, la politica que ese perfil declaro; sin el, la de
   # `perfilar()` por omision.
   # La de ESTA columna si el perfil declaro por columna.
@@ -146,6 +145,12 @@
       c("fecha", "fecha-hora"),
     numero_texto = as.character(inferencia$tipo) %in% c("entero", "doble"),
     convencion = inferencia$convencion_numero_texto
+  )
+  # La secuencia sin la ausencia declarada, como en `.perfilar_columna()`: la
+  # guarda de la numeracion decide igual aca y en el perfil.
+  secuencia <- .resumen_secuencia_entera(
+    x_analisis, inferencia, formatos,
+    ausencia = .mascara_ausencia_declarada(x, regla)
   )
   disfrazados <- .faltantes_disfrazados_columna(
     x_analisis, inferencia, formatos, secuencia, sentinelas,

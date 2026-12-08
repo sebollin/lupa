@@ -334,10 +334,15 @@ La reserva \strong{sólo} rige para la lista por omisión. Si usted declara sus
 propios valores —o pide \link{sentinelas_naniar}, que es optar por una
 heurística más ancha—, se cuentan todos, incluida la aparición única. Ésa
 es también la forma de recuperar el caso que la reserva calla: declarar el
-valor lo vuelve a contar y además lo saca de los estadísticos del resumen,
-de la ley de Benford, de las relaciones aritméticas, de las dependencias
-funcionales y de las asociaciones que se calculen con \code{\link[=analizar]{analizar()}}. En
-estas relaciones la fila que contiene el valor declarado no se evalúa.
+valor lo vuelve a contar y además lo saca de toda otra cifra y de todo
+otro hallazgo del perfil: los estadísticos del resumen y la secuencia
+entera, los atípicos, la concentración de valores, los dominios, la ley de
+Benford, las relaciones de orden y aritméticas, las dependencias
+funcionales y las asociaciones que se calculen con \code{\link[=analizar]{analizar()}}, también
+en un \code{integer64} o en un \code{units}. En las relaciones entre columnas la
+fila que contiene el valor declarado no se evalúa. Lo declarado se cuenta
+una sola vez, como faltante disfrazado, y lo que sale del resumen queda en
+\code{n_valores_excluidos_resumen}.
 
 En una columna de texto, una celda es el centinela si el número que
 escribe, leído con la convención de la columna (signo, ceros a la
@@ -377,7 +382,13 @@ declararlas las hace contar siempre. Es el equivalente textual de
 \code{sentinelas_numericos}. Como la lista incorporada, se comparan sin los
 blancos de los bordes y sin distinguir mayúsculas, con el pliegue de caja
 de \code{\link[=normalizacion]{normalizacion()}}: \verb{SIN INFORMACIÓN} es \verb{sin información} en cualquier
-locale.
+locale. En las columnas de texto (también un número o una fecha escritos
+como texto) una celda declarada sale de las cifras y de los hallazgos como
+un centinela declarado (ver \code{sentinelas_numericos}): un \code{"-1"}, un
+\code{"9999-12-31"}, un \code{"Inf"} o un entero de cuatrocientas cifras declarados
+no entran en el resumen, en las reglas de fecha, en los no finitos, en las
+relaciones de orden ni en las dependencias. Una columna numérica o de
+fecha nativa no tiene cadenas: la declaración no la toca.
 
 También acepta una \strong{lista por columna}, \verb{list(<columna> = cadenas)}: la
 entrada de una columna se suma a la lista incorporada en esa columna, y

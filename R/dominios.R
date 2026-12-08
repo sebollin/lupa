@@ -616,7 +616,14 @@
   valores <- tryCatch(suppressWarnings(as.numeric(cuantitativo$valores)),
                       error = function(e) NULL)
   if (is.null(valores) || length(valores) != length(aplicable)) return(NULL)
-  mascara_ausencia <- if (!is.null(cuantitativo$mascara_sentinelas_texto)) {
+  # La ausencia declarada que decidio el resumen de la columna
+  # (`.mascara_ausencia_declarada()`), tambien en una fecha escrita: un
+  # `"1850-01-01"` o un `"9999-12-31"` declarado en `cadenas_ausencia` se
+  # contaba como faltante disfrazado y ademas salia acusado en
+  # `fecha_nacimiento_fuera_rango`, `fecha_futura` y `fecha_centinela`.
+  mascara_ausencia <- if (is.list(regla_ausencia)) {
+    .ausencia_declarada_de(x, resultado, cuantitativo)
+  } else if (!is.null(cuantitativo$mascara_sentinelas_texto)) {
     cuantitativo$mascara_sentinelas_texto
   } else if (cuantitativo$clase %in% c("numero", "integer64")) {
     .mascara_sentinelas_resumen(

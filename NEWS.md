@@ -98,6 +98,28 @@
   aborta: el plan por bloques no guardaba cuántas columnas perfila ni el
   dialecto, que el encabezado lee. Ahora los guarda, como el plan SQL.
 
+- Una celda declarada ausencia (`cadenas_ausencia`, global o por columna, y
+  `sentinelas_numericos`) no es un valor en ninguna familia de `perfilar()`:
+  todas leen la misma máscara que decide el resumen, y el perfil es el de la
+  tabla con esas celdas en `NA` salvo las cuentas de ausencia. Antes, un
+  `"-1"` declarado en la columna de fin publicaba `relacion_orden_columnas`
+  sobre esa fila, o bajaba el cumplimiento y callaba una violación real; las
+  dependencias y `relacion_funcional_columnas` ignoraban las cadenas
+  declaradas (y callaban una dependencia exacta); `valor_concentrado` acusaba
+  el centinela declarado en `integer64` y `units`; una fecha escrita y
+  declarada (`"1850-01-01"`, `"9999-12-31"`) entraba en `minimo_fecha`, los
+  atípicos, `fecha_nacimiento_fuera_rango`, `fecha_futura` y
+  `fecha_centinela`; `"Inf"` y `"NaN"` declarados disparaban
+  `valores_no_finitos`; un entero declarado de 309 cifras o más no se excluía;
+  y la secuencia entera contaba las posiciones del centinela declarado
+  (`n_posiciones_secuencia_entera` de 5.595 en `1:40` con un `-5555`). Lo que
+  sale de un resumen de fechas también se cuenta en
+  `n_valores_excluidos_resumen` y en `n_fechas_resumidas`. `perfilar_por()` y
+  el plan de `planificar_limpieza()` siguen al perfil, y `detectar_claves()`
+  con un perfil decide la guarda de la numeración con la misma máscara. Lo que
+  no se declara no cambia: una cadena no toca una columna numérica ni de fecha
+  nativa, y la lista de centinelas por omisión sigue sin excluir nada.
+
 - El resumen SQL de `perfilar_dbi()` publica `n_valores_excluidos_resumen` en
   cada columna, aun sin una ausencia declarada. Cuenta con la regla de
   `perfilar()` los centinelas declarados, `NaN` e infinitos (SQLite guarda

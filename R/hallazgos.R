@@ -985,7 +985,8 @@
   as.character(valor[[1L]])
 }
 
-.valores_orden_columna <- function(x, fila, formatos, regla = NULL) {
+.valores_orden_columna <- function(x, fila, formatos, regla = NULL,
+                                   ausencia = NULL) {
   # El texto que midio el perfil, como en `.valores_cuantitativos_hallazgo()`:
   # sobre la columna cruda, una celda sin marca que no es UTF-8 valido hacia
   # abortar `trimws()` en una sesion UTF-8, el `tryCatch()` de abajo devolvia
@@ -993,6 +994,16 @@
   # dijera; bajo `C` se leia y la celda se contaba en
   # `n_valores_excluidos_conversion`.
   if (is.character(x) || is.factor(x)) x <- .texto_analizable(x)$valores
+  # La ausencia declarada de la columna (`.mascara_ausencia_declarada()`) sale
+  # ANTES de leer: un `"-1"` declarado en la columna de fin se comparaba con el
+  # inicio y la fila salia acusada de estar fuera de orden, o bajaba el
+  # cumplimiento y callaba la violacion real. Y una cadena declarada que no se
+  # lee como numero (`"nada"`) contaba como conversion parcial y sacaba la
+  # columna entera de la comparacion.
+  if (is.logical(ausencia) && length(ausencia) == length(x) &&
+      any(ausencia)) {
+    x[ausencia] <- NA
+  }
   inferencia <- list(
     tipo = as.character(fila$tipo_inferido[[1L]]),
     muestreado = isTRUE(fila$muestreado_tipo_inferido[[1L]]),
@@ -1143,12 +1154,14 @@
   # La conversion semantica de una columna se hace una sola vez. Sin esta
   # cache, una tabla ancha volveria a parsear cada columna por cada par.
   valores <- lapply(seleccion, function(indice) {
+    resultado <- if (is.list(resultados) && length(resultados) >= indice) {
+      resultados[[indice]]
+    } else NULL
     .valores_orden_columna(
       datos[[indice]], columnas[indice, , drop = FALSE],
       formatos_fecha[[indice]],
-      regla = if (is.list(resultados) && length(resultados) >= indice) {
-        resultados[[indice]]$regla_ausencia
-      } else NULL
+      regla = resultado$regla_ausencia,
+      ausencia = .ausencia_declarada_de(datos[[indice]], resultado)
     )
   })
   names(valores) <- as.character(seleccion)
@@ -3583,24 +3596,36 @@
   # `disponible`-, y la guarda de coherencia no lo veia porque la cuenta
   # coincidia. Es el mismo criterio que la aplicabilidad: marcar como ausente en
   # vez de recortar, para que los indices sigan alineados con la tabla.
-  sentinelas <- resultado$sentinelas_numericos_declarados %||% numeric()
-  if (identical(cuantitativos$clase, "numero")) {
-    mascara <- if (!is.null(cuantitativos$mascara_sentinelas_texto)) {
+  #
+  # La mascara es la de la ausencia declarada que decidio el resumen de la
+  # columna (`.mascara_ausencia_declarada()`), tambien para las fechas: una
+  # fecha escrita y declarada en `cadenas_ausencia` salia trazada como atipica.
+  mascara <- if (is.null(resultado$regla_ausencia) &&
+                 is.null(resultado$ausencia_declarada)) {
+    # Sin regla (un resultado armado a mano): los centinelas que trae.
+    sentinelas <- resultado$sentinelas_numericos_declarados %||% numeric()
+    if (identical(cuantitativos$clase, "integer64")) {
+      .mascara_sentinelas_integer64(cuantitativos$valores, sentinelas)
+    } else if (!is.null(cuantitativos$mascara_sentinelas_texto)) {
       cuantitativos$mascara_sentinelas_texto
-    } else {
+    } else if (identical(cuantitativos$clase, "numero")) {
       .mascara_sentinelas_resumen(cuantitativos$valores, sentinelas)
-    }
-    if (length(mascara) == length(cuantitativos$valores)) {
-      cuantitativos$valores[mascara] <- NA_real_
-    }
-  } else if (length(sentinelas) &&
-             identical(cuantitativos$clase, "integer64")) {
+    } else NULL
+  } else {
+    .ausencia_declarada_de(x, resultado, cuantitativos)
+  }
+  if (!is.logical(mascara) || length(mascara) != length(cuantitativos$valores) ||
+      !any(mascara)) {
+    return(cuantitativos)
+  }
+  if (identical(cuantitativos$clase, "integer64")) {
     # Sobre `integer64` no se asigna `NA` con `[<-`: sin el metodo de `bit64`
     # registrado, la asignacion escribe los bits de un `NA` doble, que no es el
     # `NA` de `integer64`. La mascara viaja aparte y la aplica
     # `.numerico_trazable()` despues de convertir a doble.
-    cuantitativos$excluidos_traza <- !is.na(cuantitativos$valores) &
-      .texto_identidad(cuantitativos$valores) %in% .texto_identidad(sentinelas)
+    cuantitativos$excluidos_traza <- mascara
+  } else if (is.numeric(cuantitativos$valores)) {
+    cuantitativos$valores[mascara] <- NA_real_
   }
   cuantitativos
 }
@@ -4206,22 +4231,20 @@
     if (anyNA(indices_columnas)) {
       return(.trazabilidad_vacia(limite = limite))
     }
-    izquierda <- tryCatch(
-      .valores_orden_columna(
-        datos[[indices_columnas[[1L]]]],
-        resultados[[indices_columnas[[1L]]]]$fila,
-        resultados[[indices_columnas[[1L]]]]$formatos
-      ),
-      error = function(e) NULL
-    )
-    derecha <- tryCatch(
-      .valores_orden_columna(
-        datos[[indices_columnas[[2L]]]],
-        resultados[[indices_columnas[[2L]]]]$fila,
-        resultados[[indices_columnas[[2L]]]]$formatos
-      ),
-      error = function(e) NULL
-    )
+    # Con la misma mascara que el detector: sin ella la traza volvia a leer la
+    # celda declarada y nombraba una fila que el hallazgo no cuenta.
+    lado <- function(k) {
+      tryCatch(
+        .valores_orden_columna(
+          datos[[k]], resultados[[k]]$fila, resultados[[k]]$formatos,
+          regla = resultados[[k]]$regla_ausencia,
+          ausencia = .ausencia_declarada_de(datos[[k]], resultados[[k]])
+        ),
+        error = function(e) NULL
+      )
+    }
+    izquierda <- lado(indices_columnas[[1L]])
+    derecha <- lado(indices_columnas[[2L]])
     if (is.null(izquierda) || is.null(derecha) ||
         length(izquierda) != length(derecha)) {
       return(.trazabilidad_vacia(limite = limite))

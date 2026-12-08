@@ -2429,7 +2429,13 @@
 #'   `sentinelas_numericos`. Como la lista incorporada, se comparan sin los
 #'   blancos de los bordes y sin distinguir mayúsculas, con el pliegue de caja
 #'   de [normalizacion()]: `SIN INFORMACIÓN` es `sin información` en cualquier
-#'   locale.
+#'   locale. En las columnas de texto (también un número o una fecha escritos
+#'   como texto) una celda declarada sale de las cifras y de los hallazgos como
+#'   un centinela declarado (ver `sentinelas_numericos`): un `"-1"`, un
+#'   `"9999-12-31"`, un `"Inf"` o un entero de cuatrocientas cifras declarados
+#'   no entran en el resumen, en las reglas de fecha, en los no finitos, en las
+#'   relaciones de orden ni en las dependencias. Una columna numérica o de
+#'   fecha nativa no tiene cadenas: la declaración no la toca.
 #'
 #'   También acepta una **lista por columna**, `list(<columna> = cadenas)`: la
 #'   entrada de una columna se suma a la lista incorporada en esa columna, y
@@ -2453,10 +2459,15 @@
 #'   propios valores —o pide [sentinelas_naniar], que es optar por una
 #'   heurística más ancha—, se cuentan todos, incluida la aparición única. Ésa
 #'   es también la forma de recuperar el caso que la reserva calla: declarar el
-#'   valor lo vuelve a contar y además lo saca de los estadísticos del resumen,
-#'   de la ley de Benford, de las relaciones aritméticas, de las dependencias
-#'   funcionales y de las asociaciones que se calculen con [analizar()]. En
-#'   estas relaciones la fila que contiene el valor declarado no se evalúa.
+#'   valor lo vuelve a contar y además lo saca de toda otra cifra y de todo
+#'   otro hallazgo del perfil: los estadísticos del resumen y la secuencia
+#'   entera, los atípicos, la concentración de valores, los dominios, la ley de
+#'   Benford, las relaciones de orden y aritméticas, las dependencias
+#'   funcionales y las asociaciones que se calculen con [analizar()], también
+#'   en un `integer64` o en un `units`. En las relaciones entre columnas la
+#'   fila que contiene el valor declarado no se evalúa. Lo declarado se cuenta
+#'   una sola vez, como faltante disfrazado, y lo que sale del resumen queda en
+#'   `n_valores_excluidos_resumen`.
 #'
 #'   En una columna de texto, una celda es el centinela si el número que
 #'   escribe, leído con la convención de la columna (signo, ceros a la
@@ -3904,8 +3915,12 @@ perfilar <- function(datos,
   # cada perfil seria ruido. La fila dice cuantos valores quedaron fuera.
   # Las dependencias y las lecturas baratas necesitan los valores enteros.
   # Solo las operaciones textuales costosas reciben la copia con largos fuera.
-  datos_diagnostico <- datos
   datos_texto_caro <- .datos_sin_textos_largos(datos, resultados)
+  # La tabla con la ausencia declarada en `NA` -la mascara que decidio el
+  # resumen de cada columna, puesta una vez- para las familias que leen varias
+  # columnas a la vez: las dependencias, Benford y la aritmetica. Ver
+  # `.datos_sin_ausencia_declarada()`.
+  datos_ausencia <- .datos_sin_ausencia_declarada(datos, resultados)
 
   # Los nombres de fila se descartan abajo: ver `.apilar_filas()`.
   columnas <- if (length(resultados)) {
@@ -3930,13 +3945,17 @@ perfilar <- function(datos,
     trazador_tiempos, "dependencias",
     if (analizar_dependencias) {
       .detectar_dependencias_interno(
-        datos_diagnostico, umbral = umbral_dependencia,
+        datos_ausencia, umbral = umbral_dependencia,
         muestra = muestra_diagnosticos,
         max_columnas = max_columnas_dependencias,
         umbral_casi_clave = umbral_casi_clave_dependencia,
         max_comparaciones = max_comparaciones_dependencias,
         max_trabajo = max_trabajo_dependencias,
-        sentinelas_numericos = sentinelas_numericos,
+        # La ausencia declarada ya esta en `NA` en `datos_ausencia`, con la
+        # mascara del resumen: volver a pasar los centinelas la recalculaba con
+        # otra regla (solo numeros, con su propia inferencia) y las cadenas
+        # declaradas no salian nunca.
+        sentinelas_numericos = NULL,
         # El perfil se protege entero despues, con la declaracion del usuario.
         proteger_datos_personales = FALSE,
         # Las filas que rompen cada dependencia casi exacta, para su hallazgo.
@@ -4007,7 +4026,7 @@ perfilar <- function(datos,
   # Lo declarado fuera del universo -centinelas y aplicabilidad- sale de Benford
   # y de la aritmetica como sale del resumen: ver `.universo_del_resumen()`.
   datos_magnitudes <- .universo_del_resumen(
-    datos, sentinelas_numericos, aplicabilidad_resuelta$mascaras
+    datos_ausencia, NULL, aplicabilidad_resuelta$mascaras
   )
   relaciones_aritmeticas <- .detectar_aritmetica_columnas(
     datos_magnitudes, umbral = umbral_aritmetica,
