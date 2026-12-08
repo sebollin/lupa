@@ -1100,6 +1100,7 @@
       as.character(DBI::dbQuoteString(conexion, base_my))
     } else "DATABASE()"
     filtro_esq <- paste0("c.table_schema = ", base_sql)
+    invisibles_my <- character()
     es_mariadb <- isTRUE(sesion$es_mariadb)
     con_pad_attr <- !es_mariadb
     # Una TEMPORARY tapa a la permanente del mismo nombre en la sesion, y
@@ -1116,13 +1117,14 @@
       "CASE WHEN EXISTS (SELECT 1 FROM information_schema.tables lupa_tt ",
       "WHERE lupa_tt.table_schema = ", base_sql, " AND lupa_tt.table_name = ",
       DBI::dbQuoteString(conexion, nombre_cat),
-      " AND lupa_tt.table_type = 'TEMPORARY') THEN 'si' ELSE 'no' END ",
+      " AND lupa_tt.table_type = 'TEMPORARY') THEN 'si' WHEN ",
+      .SQL_MARIADB_LISTA_TEMPORALES_DBI, " THEN 'no' ELSE 'no_sin_lista' END ",
       "AS lupa_temporal, "
     )
     sql_my <- if (con_pad_attr) {
       paste0(
         "SELECT ", servidor_my, "c.table_schema AS lupa_esquema, c.table_name AS lupa_tabla, ",
-        "c.column_name, c.data_type, c.column_type, ",
+        "c.column_name, c.data_type, c.column_type, c.extra AS lupa_extra, ",
         "c.collation_name, co.pad_attribute ",
         "FROM information_schema.columns c ",
         "LEFT JOIN information_schema.collations co ",
@@ -1135,7 +1137,7 @@
       paste0(
         "SELECT ", servidor_my, temporal_my,
         "c.table_schema AS lupa_esquema, c.table_name AS lupa_tabla, ",
-        "c.column_name, c.data_type, c.column_type, ",
+        "c.column_name, c.data_type, c.column_type, c.extra AS lupa_extra, ",
         "c.collation_name ",
         "FROM information_schema.columns c ",
         "WHERE ", filtro_esq, " AND c.table_name = ",
@@ -1150,7 +1152,7 @@
         if (!con_pad_attr) .detener(e)
         consultar(paste0(
           "SELECT ", servidor_my, "c.table_schema AS lupa_esquema, c.table_name AS lupa_tabla, ",
-          "c.column_name, c.data_type, c.column_type, ",
+          "c.column_name, c.data_type, c.column_type, c.extra AS lupa_extra, ",
           "c.collation_name ",
           "FROM information_schema.columns c ",
           "WHERE ", filtro_esq, " AND c.table_name = ",
@@ -1170,13 +1172,26 @@
         any(!is.na(as.character(info$lupa_temporal)))
       if (es_mariadb) {
         attr(info, "lupa_temporal_no_concluyente") <- any(
-          as.character(info$lupa_temporal) %in% "no", na.rm = TRUE
+          as.character(info$lupa_temporal) %in% "no_sin_lista", na.rm = TRUE
         )
       }
       es_temporal <- .detectar_temporal_mysql_dbi(
         conexion, q, consultar, catalogo = info
       )
-      if (!tiene_marca_temporal) n_consultas <- n_consultas + 1L
+      # La consulta de creacion viajo salvo que la marca del catalogo decidiera
+      # (`.detectar_temporal_mysql_dbi()`).
+      marcas <- if (tiene_marca_temporal) as.character(info$lupa_temporal) else
+        character()
+      if (!(any(marcas %in% "si") || (length(marcas) && all(marcas %in% "no")))) {
+        n_consultas <- n_consultas + 1L
+      }
+      # Las columnas `INVISIBLE` de la permanente: las dice el catalogo.
+      invisibles_my <- if (!isTRUE(es_temporal) && "lupa_extra" %in% names(info)) {
+        as.character(info$column_name)[grepl(
+          "invisible", .minusculas_ascii(as.character(info$lupa_extra)),
+          fixed = TRUE, useBytes = TRUE
+        )]
+      } else character()
       if (isTRUE(es_temporal)) {
         info <- info[0L, , drop = FALSE]
       }
@@ -1186,6 +1201,49 @@
         conexion, q, consultar, catalogo = info
       )
       n_consultas <- n_consultas + 1L
+    }
+    # Y las de la temporal, la consulta de creacion. Si la temporal la decidio
+    # la marca del catalogo (MariaDB), la consulta no viajo: se pregunta, porque
+    # `SELECT *` no dice si la temporal tiene alguna `INVISIBLE`.
+    if (isTRUE(es_temporal)) {
+      invisibles_my <- attr(es_temporal, "invisibles")
+      if (is.null(invisibles_my)) {
+        crear_my <- tryCatch(
+          consultar(paste0("SHOW CREATE TABLE ", q)),
+          lupa_presupuesto_medicion_dbi = function(e) .detener(e),
+          error = function(e) NULL
+        )
+        n_consultas <- n_consultas + 1L
+        invisibles_my <- if (is.data.frame(crear_my) && ncol(crear_my) >= 2L) {
+          .columnas_invisibles_crear_mysql_dbi(as.character(crear_my[[2L]])[[1L]])
+        } else character()
+      }
+      invisibles_my <- as.character(invisibles_my)
+    }
+    attributes(es_temporal) <- NULL
+    # `SELECT *` no trae las columnas `INVISIBLE`, que existen: una regla que
+    # nombra una no se mide y avisa como si no existiera. Se leen nombrandolas,
+    # en una consulta de cero filas mas, solo si la tabla tiene alguna.
+    faltan_my <- invisibles_my[is.na(.indice_nombre(invisibles_my, campos))]
+    if (length(faltan_my)) {
+      proto <- consultar(paste0(
+        "SELECT *, ", paste(vapply(faltan_my, function(campo) {
+          as.character(DBI::dbQuoteIdentifier(conexion, campo))
+        }, character(1L)), collapse = ", "),
+        " FROM ", q, " WHERE 1 = 0"
+      ))
+      n_consultas <- n_consultas + 1L
+      campos <- names(proto)
+      clases <- vapply(proto, .clase_r_columna_dbi, character(1L))
+      vacio_chr <- stats::setNames(rep(NA_character_, length(campos)), campos)
+      vacio_lgl <- stats::setNames(rep(NA, length(campos)), campos)
+      tipos <- vacio_chr
+      tipos_base <- vacio_chr
+      cotejamientos <- vacio_chr
+      colacion_determinista <- vacio_lgl
+      colacion_binaria <- vacio_lgl
+      colacion_no_pad <- vacio_lgl
+      colacion_bin2 <- vacio_lgl
     }
     if (is.data.frame(info) && nrow(info)) {
       tiene_pad <- "pad_attribute" %in% names(info)

@@ -99,7 +99,7 @@ test_that("el catalogo de una temporal usa sus propias columnas", {
                         fixed = TRUE, useBytes = TRUE)))
 })
 
-test_that("solo la marca temporal positiva del catalogo es concluyente", {
+test_that("la marca del catalogo decide solo donde el catalogo lista las temporales", {
   skip_on_cran()
   consultas <- character()
   consultar <- function(sql) {
@@ -107,6 +107,8 @@ test_that("solo la marca temporal positiva del catalogo es concluyente", {
     stop("no debe consultar el motor")
   }
   conexion <- structure(list(), class = "conexion_falsa")
+  # `si` y `no` (MariaDB desde la 11.2, que lista la temporal de la sesion)
+  # deciden sin la consulta de creacion.
   expect_true(lupa:::.detectar_temporal_mysql_dbi(
     conexion, "`dbi_tmp_table`", consultar,
     catalogo = data.frame(lupa_temporal = "si", stringsAsFactors = FALSE)
@@ -114,6 +116,12 @@ test_that("solo la marca temporal positiva del catalogo es concluyente", {
   expect_false(lupa:::.detectar_temporal_mysql_dbi(
     conexion, "`dbi_tmp_table`", consultar,
     catalogo = data.frame(lupa_temporal = "no", stringsAsFactors = FALSE)
+  ))
+  expect_length(consultas, 0L)
+  # Antes de la 11.2 la marca `no` no prueba nada: se pregunta.
+  expect_false(lupa:::.detectar_temporal_mysql_dbi(
+    conexion, "`dbi_tmp_table`", consultar,
+    catalogo = data.frame(lupa_temporal = "no_sin_lista", stringsAsFactors = FALSE)
   ))
   expect_length(consultas, 1L)
 })
@@ -138,7 +146,7 @@ test_that("un no concluyente del catalogo usa SHOW CREATE TABLE", {
   skip_on_cran()
   conexion <- structure(list(), class = "conexion_falsa")
   catalogo <- data.frame(
-    lupa_temporal = "no", stringsAsFactors = FALSE
+    lupa_temporal = "no_sin_lista", stringsAsFactors = FALSE
   )
   attr(catalogo, "lupa_temporal_no_concluyente") <- TRUE
   enviadas <- character()
@@ -934,7 +942,7 @@ test_that("sin nombres leidos, `clave` y los demas argumentos no se declaran ine
   DBI::dbWriteTable(duck, "t", data.frame(id = 1:4, x = c(1, 2, 3, 4)))
   for (argumentos in list(
     list(clave = "id"), list(columnas_sin_ceros = "x"),
-    list(dominios = list(x = list(tipo = "rango", minimo = 0, maximo = 9)))
+    list(dominios = list(x = list(minimo = 0, maximo = 9)))
   )) {
     nombre <- names(argumentos)
     perfil <- suppressWarnings(suppressMessages(do.call(lupa::perfilar_dbi, c(
@@ -1026,4 +1034,326 @@ test_that("PostgreSQL: lo que el catalogo dice que no se lee no se pierde con to
       lector, "lupa_pdm_sn", max_consultas = tope, proteger_datos_personales = FALSE
     )), info = paste("solo INSERT, tope", tope))
   }
+})
+
+test_that("por bloques, `orden_muestra` pasa por la regla de los nombres", {
+  skip_on_cran()
+  skip_if_not_installed("duckdb")
+  duck <- DBI::dbConnect(duckdb::duckdb(), ":memory:")
+  on.exit(DBI::dbDisconnect(duck, shutdown = TRUE), add = TRUE)
+  DBI::dbWriteTable(duck, "t", data.frame(id = 1:30, x = (1:30) / 2))
+  for (orden in list("id", c("x", "id"))) {
+    perfil <- suppressWarnings(suppressMessages(lupa::perfilar_dbi(
+      duck, "t", bloque_filas = 10L, max_consultas = 2L, orden_muestra = orden,
+      clave = "id", proteger_datos_personales = FALSE
+    )))
+    sin_aplicar <- perfil$resumen_tabla$meta$nombres_columnas$argumentos_sin_aplicar
+    expect_true("orden_muestra" %in% sin_aplicar)
+    expect_true("clave" %in% sin_aplicar)
+  }
+  # Con los nombres leidos, una columna que no existe es un error con clase.
+  expect_error(
+    suppressWarnings(lupa::perfilar_dbi(
+      duck, "t", bloque_filas = 10L, orden_muestra = "nada"
+    )),
+    class = "lupa_error_argumento_dbi"
+  )
+})
+
+test_that("la forma de `dominios` y de los demas argumentos del plan se valida con clase", {
+  skip_on_cran()
+  skip_if_not_installed("duckdb")
+  duck <- DBI::dbConnect(duckdb::duckdb(), ":memory:")
+  on.exit(DBI::dbDisconnect(duck, shutdown = TRUE), add = TRUE)
+  DBI::dbWriteTable(duck, "t", data.frame(id = 1:4, x = c(1, 2, 3, 4)))
+  for (dominios in list(5, list(x = list(otro = 1)), list(x = list()))) {
+    for (tope in c(2, Inf)) {
+      expect_error(suppressWarnings(lupa::perfilar_dbi(
+        duck, "t", dominios = dominios, max_consultas = tope
+      )), class = "lupa_error_argumento_dbi")
+      expect_error(suppressWarnings(lupa::plan_perfilado_dbi(
+        duck, "t", dominios = dominios, max_consultas = tope
+      )), class = "lupa_error_argumento_dbi")
+    }
+  }
+  for (argumentos in list(
+    list(compilar = 5), list(resumen_fechas = "si"),
+    list(centinelas_fecha = 5), list(fecha = "no es una fecha")
+  )) {
+    expect_error(suppressWarnings(do.call(lupa::plan_perfilado_dbi, c(
+      list(duck, "t"), argumentos
+    ))), class = "lupa_error_argumento_dbi", info = names(argumentos))
+  }
+})
+
+test_that("las columnas INVISIBLE salen de la consulta de creacion", {
+  skip_on_cran()
+  sql <- paste(
+    "CREATE TEMPORARY TABLE `t` (",
+    "  `x` int DEFAULT NULL,",
+    "  `inv` int DEFAULT NULL /*!80023 INVISIBLE */ COMMENT 'no INVISIBLE',",
+    "  `q``r` int DEFAULT NULL INVISIBLE,",
+    "  `d` varchar(5) DEFAULT 'INVISIBLE',",
+    "  KEY `k` (`x`) /*!80000 INVISIBLE */",
+    ") ENGINE=InnoDB",
+    sep = "\n"
+  )
+  expect_identical(.columnas_invisibles_crear_mysql_dbi(sql), c("inv", "q`r"))
+  expect_identical(.columnas_invisibles_crear_mysql_dbi(NA_character_),
+                   character())
+})
+
+test_that("PostgreSQL: una vista que el lector no puede leer da el error, no un perfil por presupuesto", {
+  skip_on_cran()
+  skip_if_not_installed("RPostgres")
+  duenio <- tryCatch(DBI::dbConnect(
+    RPostgres::Postgres(), host = Sys.getenv("LUPA_PG_HOST", "127.0.0.1"),
+    port = as.integer(Sys.getenv("LUPA_PG_PORT", "55432")),
+    user = Sys.getenv("LUPA_PG_USER", "postgres"),
+    password = Sys.getenv("LUPA_PG_PASSWORD", "lupa"),
+    dbname = Sys.getenv("LUPA_PG_DBNAME", "lupa")
+  ), error = function(e) NULL)
+  skip_if(is.null(duenio), "PostgreSQL no disponible.")
+  on.exit(DBI::dbDisconnect(duenio), add = TRUE)
+  rol_duenio <- "lupa_pdm_vista_duenio"
+  rol_lector <- "lupa_pdm_vista_lector"
+  clave <- paste0(sample(c(letters, LETTERS, 0:9), 20L, TRUE), collapse = "")
+  limpiar <- function() {
+    try(DBI::dbExecute(duenio, "DROP VIEW IF EXISTS lupa_pdm_vista"), silent = TRUE)
+    try(DBI::dbExecute(duenio, "DROP TABLE IF EXISTS lupa_pdm_vista_base"), silent = TRUE)
+    for (r in c(rol_lector, rol_duenio)) {
+      try(DBI::dbExecute(duenio, paste0("DROP ROLE IF EXISTS ", r)), silent = TRUE)
+    }
+  }
+  limpiar()
+  on.exit(limpiar(), add = TRUE, after = FALSE)
+  creado <- tryCatch({
+    DBI::dbExecute(duenio, "CREATE TABLE lupa_pdm_vista_base (id INT, a INT, g TEXT)")
+    DBI::dbExecute(duenio, "INSERT INTO lupa_pdm_vista_base VALUES (1, 2, 'x')")
+    DBI::dbExecute(duenio, paste0("CREATE ROLE ", rol_duenio))
+    DBI::dbExecute(duenio, paste0("CREATE ROLE ", rol_lector, " LOGIN PASSWORD '", clave, "'"))
+    DBI::dbExecute(duenio, "CREATE VIEW lupa_pdm_vista AS SELECT id, a, g FROM lupa_pdm_vista_base")
+    DBI::dbExecute(duenio, paste0("ALTER VIEW lupa_pdm_vista OWNER TO ", rol_duenio))
+    DBI::dbExecute(duenio, paste0("GRANT SELECT ON lupa_pdm_vista TO ", rol_lector))
+    TRUE
+  }, error = function(e) FALSE)
+  skip_if(!creado, "La credencial no puede crear los roles.")
+  lector <- DBI::dbConnect(
+    RPostgres::Postgres(), host = Sys.getenv("LUPA_PG_HOST", "127.0.0.1"),
+    port = as.integer(Sys.getenv("LUPA_PG_PORT", "55432")), user = rol_lector,
+    password = clave, dbname = Sys.getenv("LUPA_PG_DBNAME", "lupa")
+  )
+  on.exit(DBI::dbDisconnect(lector), add = TRUE, after = FALSE)
+  for (tope in c(1:6, Inf)) {
+    perfil <- tryCatch(suppressWarnings(suppressMessages(lupa::perfilar_dbi(
+      lector, "lupa_pdm_vista", max_consultas = tope,
+      proteger_datos_personales = FALSE
+    ))), error = function(e) e)
+    info <- paste("tope", tope)
+    if (tope >= 3) {
+      expect_s3_class(perfil, "lupa_error_dbi")
+    } else if (!inherits(perfil, "error")) {
+      # Sin saldo para leer las columnas, el perfil dice el rechazo por
+      # permiso, no solo el presupuesto.
+      rt <- perfil$resumen_tabla
+      expect_true(any(grepl("permission denied|permiso", rt$cobertura$motivo)),
+                  info = info)
+    }
+  }
+})
+
+test_that("sin nombres leidos, las tres salidas declaran y no aplican lo que nombra columnas", {
+  skip_on_cran()
+  skip_if_not_installed("duckdb")
+  duck <- DBI::dbConnect(duckdb::duckdb(), ":memory:")
+  on.exit(DBI::dbDisconnect(duck, shutdown = TRUE), add = TRUE)
+  DBI::dbWriteTable(duck, "t", data.frame(
+    id = 1:12, x = c(1:11, -9), g = rep(c("a", "b", "NS/NC"), 4),
+    f = as.Date("2020-01-01") + 0:11, h = as.Date("2021-01-01") + 0:11,
+    stringsAsFactors = FALSE
+  ))
+  argumentos <- list(
+    columnas_codigo = "g", columnas_sin_ceros = "x", columnas_no_negativas = "x",
+    columnas_personales = "g", sentinelas_numericos = list(x = -9),
+    cadenas_ausencia = list(g = "NS/NC"),
+    periodos = list(p1 = list(inicio = "f", fin = "h"), p2 = c(inicio = "h", fin = "f")),
+    aplicabilidad = list(x = ~ id > 3), dominios = list(id = FALSE),
+    clave = "id", orden_muestra = "id"
+  )
+  salidas <- list(
+    comun = list(),
+    bloques = list(bloque_filas = 5L),
+    muestra_motor = list(universo = "muestra_motor", muestra_motor = 6L)
+  )
+  for (salida in names(salidas)) {
+    llamada <- c(list(duck, "t", proteger_datos_personales = FALSE),
+                 salidas[[salida]], argumentos)
+    # Con saldo, los nombres se leen y nada queda sin aplicar.
+    completo <- suppressWarnings(suppressMessages(do.call(lupa::perfilar_dbi, llamada)))
+    expect_null(completo$resumen_tabla$meta$nombres_columnas, info = salida)
+    expect_gt(nrow(completo$resumen_tabla$columnas), 0L)
+    # Sin saldo para leerlos (la guarda de DuckDB gasta los dos viajes), el
+    # perfil no tiene columnas, lo dice, y deja sin aplicar cada argumento.
+    corto <- suppressWarnings(suppressMessages(do.call(
+      lupa::perfilar_dbi, c(llamada, list(max_consultas = 2L))
+    )))
+    rt <- corto$resumen_tabla
+    expect_identical(nrow(rt$columnas), 0L, info = salida)
+    expect_identical(rt$meta$nombres_columnas$leidos, FALSE, info = salida)
+    expect_setequal(rt$meta$nombres_columnas$argumentos_sin_aplicar, names(argumentos))
+    expect_true(all(names(argumentos) %in% rt$cobertura$elemento), info = salida)
+    expect_lte(rt$meta$consultas$emitidas, 2)
+  }
+  # El plan acepta lo mismo que la corrida, con y sin saldo, y rechaza lo mismo.
+  plan_args <- argumentos[intersect(names(argumentos), names(formals(lupa::plan_perfilado_dbi)))]
+  for (tope in c(2, Inf)) {
+    expect_no_error(suppressWarnings(do.call(lupa::plan_perfilado_dbi, c(
+      list(duck, "t", max_consultas = tope), plan_args
+    ))))
+  }
+  expect_error(suppressWarnings(lupa::plan_perfilado_dbi(
+    duck, "t", columnas_opcionales = "nada"
+  )), class = "lupa_error_argumento_dbi")
+})
+
+test_that("con el tope a mitad de perfil, lo publicado es lo leido o queda declarado", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  sqlite <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(sqlite), add = TRUE)
+  DBI::dbWriteTable(sqlite, "t", data.frame(
+    id = 1:40, x = c((1:39) / 4, NA), g = rep(c("a", "b", "c", "d"), 10),
+    stringsAsFactors = FALSE
+  ))
+  for (bloques in list(NULL, 10L)) {
+    completo <- suppressWarnings(suppressMessages(lupa::perfilar_dbi(
+      sqlite, "t", bloque_filas = bloques, proteger_datos_personales = FALSE
+    )))$resumen_tabla
+    for (tope in 1:12) {
+      rt <- suppressWarnings(suppressMessages(lupa::perfilar_dbi(
+        sqlite, "t", bloque_filas = bloques, max_consultas = tope,
+        proteger_datos_personales = FALSE
+      )))$resumen_tabla
+      info <- paste(if (is.null(bloques)) "sql" else "bloques", "tope", tope)
+      expect_lte(rt$meta$consultas$emitidas, tope)
+      # Las filas: o las leidas, o NA (nunca un 0 que no se leyo).
+      if (!is.na(rt$meta$filas)) {
+        expect_identical(as.numeric(rt$meta$filas), as.numeric(completo$meta$filas),
+                         info = info)
+      }
+      # Cada cifra publicada es la de la corrida con saldo; si falta, la
+      # corrida lo declara (presupuesto agotado).
+      if (nrow(rt$columnas)) {
+        for (campo in intersect(c("n", "n_validos", "n_distintos", "minimo", "maximo", "media"),
+                                names(rt$columnas))) {
+          v <- rt$columnas[[campo]]
+          ref <- completo$columnas[[campo]][match(rt$columnas$columna, completo$columnas$columna)]
+          leidos <- !is.na(v)
+          expect_equal(v[leidos], ref[leidos], info = paste(info, campo))
+        }
+        if (anyNA(rt$columnas$n_validos)) {
+          expect_true(isTRUE(rt$meta$consultas$agotado), info = info)
+        }
+      }
+    }
+  }
+})
+
+test_that("medir_dbi() con el tope corto mide lo que lee y declara lo demas", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  sqlite <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(sqlite), add = TRUE)
+  DBI::dbWriteTable(sqlite, "t", data.frame(id = 1:8, x = c(1, NA, 3, NA, 5, 6, 7, 8)))
+  nuc <- metricas_nucleo()
+  m <- modelo(instanciar(especializar(nuc$NoNulo, "N_x"), "E", "x"))
+  completo <- as.data.frame(lupa::medir_dbi(
+    m, sqlite, tablas = list(E = "t"), id_medicion = "c",
+    fecha = as.POSIXct("2026-12-07", tz = "UTC")
+  ))
+  expect_equal(as.numeric(completo$resultado[[1L]]), 0.75)
+  for (tope in 1:6) {
+    r <- as.data.frame(suppressWarnings(lupa::medir_dbi(
+      m, sqlite, tablas = list(E = "t"), id_medicion = "c",
+      fecha = as.POSIXct("2026-12-07", tz = "UTC"), max_consultas = tope
+    )))
+    if (nrow(r) && !is.na(r$resultado[[1L]])) {
+      expect_equal(as.numeric(r$resultado[[1L]]), 0.75, info = tope)
+    }
+  }
+})
+
+test_that("una columna que el controlador no lee no hace abortar un perfil con tope bajo", {
+  skip_on_cran()
+  skip_if_not_installed("duckdb")
+  duck <- DBI::dbConnect(duckdb::duckdb(), ":memory:")
+  on.exit(DBI::dbDisconnect(duck, shutdown = TRUE), add = TRUE)
+  # duckdb para R no lee el tipo BIT: la consulta de cero filas que nombra la
+  # columna falla aunque la tabla exista.
+  DBI::dbExecute(duck, "CREATE TABLE t (a INT, b BIT, c DOUBLE)")
+  DBI::dbExecute(duck, "INSERT INTO t VALUES (1, 1::BIT, 1.5), (2, 0::BIT, 2.5)")
+  perfil <- function(tope) suppressWarnings(suppressMessages(lupa::perfilar_dbi(
+    duck, "t", max_consultas = tope, proteger_datos_personales = FALSE
+  )))$resumen_tabla
+  motivo_de <- function(rt, columna) {
+    paste(rt$cobertura$motivo[rt$cobertura$elemento == columna], collapse = " ")
+  }
+  for (tope in c(2:9, Inf)) {
+    rt <- perfil(tope)
+    info <- paste("tope", tope)
+    expect_true(all(rt$columnas$columna %in% c("a", "b", "c")), info = info)
+    # Nunca una cifra de la columna que no se lee.
+    if ("b" %in% rt$columnas$columna) {
+      expect_true(is.na(rt$columnas$media[rt$columnas$columna == "b"]), info = info)
+    }
+    expect_lte(rt$meta$consultas$emitidas, tope)
+  }
+  # Con tope 3 la consulta de cero filas fallo y no quedo saldo para los
+  # nombres: el perfil lo dice, con el fallo.
+  rt <- perfil(3)
+  expect_identical(rt$meta$nombres_columnas$leidos, FALSE)
+  expect_match(rt$meta$nombres_columnas$motivo, "Unknown type", fixed = TRUE)
+  # Con tope 5 la lectura conjunta fallo y no hubo saldo para probarlas una
+  # por una; con 6, la columna `b` quedo sin probar; desde 7 el motor la
+  # rechazo, y las demas se leen.
+  expect_false(is.null(perfil(5)$meta$lectura_sin_comprobar))
+  expect_match(motivo_de(perfil(6), "b"), "No se prob", fixed = TRUE)
+  rt <- perfil(Inf)
+  expect_match(motivo_de(rt, "b"), "rechaz", fixed = TRUE)
+  expect_equal(rt$columnas$media[rt$columnas$columna == "a"], 1.5)
+  expect_equal(rt$columnas$media[rt$columnas$columna == "c"], 2)
+})
+
+test_that("con el esquema de un viaje de MySQL los nombres quedan sin confirmar", {
+  skip_on_cran()
+  skip_if_not_installed("duckdb")
+  duck <- DBI::dbConnect(duckdb::duckdb(), ":memory:")
+  on.exit(DBI::dbDisconnect(duck, shutdown = TRUE), add = TRUE)
+  DBI::dbWriteTable(duck, "t", data.frame(id = 1:5, x = (1:5) / 2))
+  # DuckDB hace de MySQL: con un tope que deja un solo viaje para el esquema,
+  # los nombres salen de `SELECT *`, que en MySQL y MariaDB no trae las
+  # columnas `INVISIBLE`. El perfil lo dice, y una columna que nombra un
+  # argumento y `SELECT *` no trajo no se declara inexistente.
+  for (tope in 3:4) {
+    rt <- testthat::with_mocked_bindings(
+      suppressWarnings(suppressMessages(lupa::perfilar_dbi(
+        duck, "t", max_consultas = tope, columnas_codigo = "inv",
+        proteger_datos_personales = FALSE
+      )))$resumen_tabla,
+      .motor_permisos_columnas_dbi = function(conexion) "mysql",
+      .package = "lupa"
+    )
+    info <- paste("tope", tope)
+    expect_setequal(rt$columnas$columna, c("id", "x"))
+    expect_identical(rt$meta$nombres_columnas$confirmados, FALSE, info = info)
+    expect_identical(rt$meta$nombres_columnas$argumentos_sin_aplicar,
+                     "columnas_codigo", info = info)
+    expect_true(any(grepl("INVISIBLE", rt$cobertura$motivo, fixed = TRUE)),
+                info = info)
+  }
+  # Sin la identidad de MySQL, el mismo tope confirma los nombres y la
+  # columna inexistente es un error.
+  expect_error(suppressWarnings(lupa::perfilar_dbi(
+    duck, "t", max_consultas = 3L, columnas_codigo = "inv"
+  )), class = "lupa_error_argumento_dbi")
 })

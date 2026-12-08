@@ -438,3 +438,126 @@ test_that("MySQL: con los nombres sin confirmar ningun argumento declara inexist
     }
   )
 })
+
+# La temporal que tapa a una permanente con permiso por columnas: `SHOW
+# COLUMNS` calla su columna `INVISIBLE` y `SELECT *` no la trae; la consulta
+# de creacion si la dice.
+test_that("MySQL: la temporal tapada con permiso por columnas conserva su INVISIBLE", {
+  tabla <- "lupa_pct_tapada_inv"
+  for (maria in c(FALSE, TRUE)) .pct_con_usuario(
+    maria, "lupa_pct_tapada_inv",
+    crear = function(duenio, base) DBI::dbExecute(duenio, paste0(
+      "CREATE TABLE ", tabla, " (id INT, a INT, b INT, secreto VARCHAR(5))"
+    )),
+    borrar = function(duenio, base) {
+      DBI::dbExecute(duenio, paste0("DROP TABLE IF EXISTS ", tabla))
+    },
+    permisos = c(
+      paste0("GRANT SELECT (id, a, b) ON `%b`.`", tabla, "` TO '%u'@'%'"),
+      "GRANT CREATE TEMPORARY TABLES ON `%b`.* TO '%u'@'%'"
+    ),
+    cuerpo = function(lector, motor) {
+      DBI::dbExecute(lector, paste0(
+        "CREATE TEMPORARY TABLE ", tabla,
+        " (id INT, a DOUBLE, inv INT INVISIBLE, extra INT)"
+      ))
+      DBI::dbExecute(lector, paste0(
+        "INSERT INTO ", tabla, " (id, a, inv, extra) VALUES (1, 1.5, 7, 0), (2, 3, 8, 1)"
+      ))
+      for (tope in c(6:8, Inf)) {
+        rt <- suppressWarnings(suppressMessages(perfilar_dbi(
+          lector, tabla, max_consultas = tope, proteger_datos_personales = FALSE
+        )))$resumen_tabla
+        info <- paste(motor, "tope", tope)
+        publicadas <- as.character(rt$columnas$columna)
+        expect_false("b" %in% publicadas, info = info)
+        if (!isFALSE(rt$meta$nombres_columnas$confirmados)) {
+          expect_setequal(publicadas, c("id", "a", "inv", "extra"))
+        }
+      }
+    }
+  )
+})
+
+# `medir_dbi()` mide una columna `INVISIBLE` que existe: su esquema era
+# `SELECT *`, que no la trae, y la regla avisaba como si no existiera.
+test_that("MySQL y MariaDB: medir_dbi() mide una columna INVISIBLE", {
+  for (maria in c(FALSE, TRUE)) {
+    duenio <- .pct_conectar(maria)
+    skip_if(is.null(duenio), "motor local no disponible")
+    tabla <- "lupa_pct_medir_inv"
+    limpiar <- function() {
+      try(DBI::dbExecute(duenio, paste0("DROP TABLE IF EXISTS ", tabla)), silent = TRUE)
+    }
+    limpiar()
+    DBI::dbExecute(duenio, paste0(
+      "CREATE TABLE ", tabla, " (id INT, a INT, inv INT INVISIBLE)"
+    ))
+    DBI::dbExecute(duenio, paste0(
+      "INSERT INTO ", tabla, " (id, a, inv) VALUES (1, 2, 3), (2, NULL, NULL), (3, 4, 5), (4, 6, NULL)"
+    ))
+    nuc <- metricas_nucleo()
+    m <- modelo(instanciar(especializar(nuc$NoNulo, "N_inv"), "E", "inv"))
+    for (temporal in c(FALSE, TRUE)) {
+      objetivo <- tabla
+      if (temporal) {
+        objetivo <- paste0(tabla, "_tmp")
+        DBI::dbExecute(duenio, paste0(
+          "CREATE TEMPORARY TABLE ", objetivo, " (id INT, inv INT INVISIBLE)"
+        ))
+        DBI::dbExecute(duenio, paste0(
+          "INSERT INTO ", objetivo, " (id, inv) VALUES (1, 3), (2, NULL)"
+        ))
+      }
+      avisos <- character()
+      r <- withCallingHandlers(
+        medir_dbi(m, duenio, tablas = list(E = objetivo), id_medicion = "inv",
+                  fecha = as.POSIXct("2026-12-07", tz = "UTC")),
+        warning = function(w) {
+          avisos <<- c(avisos, conditionMessage(w))
+          invokeRestart("muffleWarning")
+        }
+      )
+      info <- paste(if (maria) "MariaDB" else "MySQL", "temporal", temporal)
+      v <- as.data.frame(r)
+      expect_false(any(grepl("atributo ligado", avisos)), info = info)
+      expect_equal(as.numeric(v$resultado[[1L]]), if (temporal) 0.5 else 0.5,
+                   info = info)
+    }
+    limpiar()
+    DBI::dbDisconnect(duenio)
+  }
+})
+
+# En MariaDB desde la 11.2 el catalogo lista la temporal de la sesion: su marca
+# decide si el nombre es de una temporal, sin `SHOW CREATE TABLE`.
+test_that("MariaDB: la marca del catalogo decide la temporal sin la consulta de creacion", {
+  duenio <- .pct_conectar(TRUE)
+  skip_if(is.null(duenio), "motor local no disponible")
+  on.exit(DBI::dbDisconnect(duenio), add = TRUE)
+  version <- as.character(DBI::dbGetQuery(duenio, "SELECT VERSION() AS v")$v)
+  partes <- as.integer(strsplit(sub("-.*$", "", version), ".", fixed = TRUE)[[1L]][1:2])
+  skip_if(partes[[1L]] * 1000 + partes[[2L]] < 11002,
+          "MariaDB anterior a 11.2: el catalogo no lista las temporales")
+  tabla <- "lupa_pct_marca"
+  try(DBI::dbExecute(duenio, paste0("DROP TABLE IF EXISTS ", tabla)), silent = TRUE)
+  on.exit(try(DBI::dbExecute(duenio, paste0("DROP TABLE IF EXISTS ", tabla)),
+              silent = TRUE), add = TRUE, after = FALSE)
+  DBI::dbExecute(duenio, paste0("CREATE TABLE ", tabla, " (a INT, b INT)"))
+  etapas <- function() {
+    presupuesto <- .presupuesto_dbi(Inf)
+    salida <- .permisos_columnas_mysql_dbi(
+      duenio, paste0("`", tabla, "`"), presupuesto, tabla = tabla
+    )
+    list(salida = salida, etapas = presupuesto$consultas_emitidas)
+  }
+  permanente <- etapas()
+  expect_false(isTRUE(attr(permanente$salida, "es_temporal")))
+  expect_false("deteccion_temporal" %in% permanente$etapas)
+  DBI::dbExecute(duenio, paste0("CREATE TEMPORARY TABLE ", tabla, " (x INT)"))
+  on.exit(try(DBI::dbExecute(duenio, paste0("DROP TEMPORARY TABLE IF EXISTS ", tabla)),
+              silent = TRUE), add = TRUE, after = FALSE)
+  temporal <- etapas()
+  expect_true(isTRUE(attr(temporal$salida, "es_temporal")))
+  expect_false("deteccion_temporal" %in% temporal$etapas)
+})

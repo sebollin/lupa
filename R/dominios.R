@@ -322,6 +322,9 @@
   salida
 }
 
+# `nombres = NULL`: se valida la forma y no la existencia, como en
+# `.normalizar_periodos()`. La via DBI la valida al entrar, antes de conocer
+# las columnas de la tabla.
 .normalizar_dominios <- function(dominios, nombres) {
   inferir <- TRUE
   declarados <- list()
@@ -341,15 +344,19 @@
     if (anyDuplicated(.nombres_para_operar(names(dominios)))) {
       .detener("`dominios` no puede repetir columnas.", call. = FALSE)
     }
-    indices <- .indice_nombre(names(dominios), nombres)
-    if (anyNA(indices)) {
-      .detener(
-        "`dominios` nombra columnas inexistentes: ",
-        paste(names(dominios)[is.na(indices)], collapse = ", "), ".",
-        call. = FALSE
-      )
+    if (is.null(nombres)) {
+      nombres_reales <- names(dominios)
+    } else {
+      indices <- .indice_nombre(names(dominios), nombres)
+      if (anyNA(indices)) {
+        .detener(
+          "`dominios` nombra columnas inexistentes: ",
+          paste(names(dominios)[is.na(indices)], collapse = ", "), ".",
+          call. = FALSE
+        )
+      }
+      nombres_reales <- nombres[indices]
     }
-    nombres_reales <- nombres[indices]
     for (i in seq_along(dominios)) {
       valor <- dominios[[i]]
       if (is.logical(valor) && length(valor) == 1L && !is.na(valor) &&

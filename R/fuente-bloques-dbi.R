@@ -344,7 +344,10 @@
     }, character(1L), USE.NAMES = FALSE)
   }
   if (length(campos) != length(campos_sql)) {
-    .detener("`campos` y `campos_sql` deben tener el mismo largo.", call. = FALSE)
+    .detener_dbi(
+      "lupa_error_esquema_dbi",
+      "`campos` y `campos_sql` deben tener el mismo largo."
+    )
   }
   if (!is.null(orden_muestra) && length(orden_muestra)) {
     orden_muestra <- as.character(orden_muestra)
@@ -355,7 +358,10 @@
       .normalizacion_minusculas_vector(.nombres_para_operar(campos))
     )
     if (anyNA(posiciones)) {
-      .detener("`orden_muestra` contiene columnas inexistentes.", call. = FALSE)
+      .detener_dbi(
+        "lupa_error_argumento_dbi",
+        "`orden_muestra` contiene columnas inexistentes."
+      )
     }
     orden_muestra <- campos[posiciones]
     orden_sql <- vapply(orden_muestra, function(campo) {
@@ -2132,13 +2138,17 @@
   catalogo_aviso <- .consultas_catalogo_aviso_dbi(conexion, tabla, preparacion)
   usadas_antes_fuente <- if (is.null(preparacion$presupuesto)) 0 else
     preparacion$presupuesto$usadas
+  # `orden_muestra` pasa por la misma regla que los demas argumentos que
+  # nombran columnas: sin nombres leidos o confirmados, lo que nombra una
+  # columna desconocida no se aplica (la preparacion ya lo declaro).
+  orden_muestra_bloques <- .orden_muestra_aplicable_dbi(preparacion)
   fuente <- .fuente_bloques_dbi(
     conexion, tabla, tabla_sql = preparacion$tabla_sql,
     campos = preparacion$campos,
     campos_sql = preparacion$campos_sql_bloques %||%
       preparacion$campos_sql_proyeccion,
     prototipo = preparacion$prototipo, tipos = preparacion$tipos,
-    orden_muestra = preparacion$orden_muestra, orden_sql = preparacion$orden_sql,
+    orden_muestra = orden_muestra_bloques, orden_sql = preparacion$orden_sql,
     clave = preparacion$catalogo_cardinalidad,
     presupuesto = preparacion$presupuesto, bloque_filas = bloque_filas,
     temporal = preparacion$lista_campos$es_temporal
@@ -2149,6 +2159,7 @@
       preparacion$muestra, length(preparacion$campos), max_celdas_muestra,
       max_bytes_muestra
     ),
+    orden_muestra = orden_muestra_bloques,
     emitidas = usadas_antes_fuente - catalogo_aviso,
     pruebas_fuente = if (is.null(preparacion$presupuesto)) 0 else
       preparacion$presupuesto$usadas - usadas_antes_fuente,

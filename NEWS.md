@@ -80,8 +80,10 @@
   `columnas_personales`), en la corrida y en `plan_perfilado_dbi()`: sin los
   nombres leídos o confirmados, lo que nombra una columna desconocida no se
   aplica y se declara, en lugar de abortar diciendo que una columna que existe
-  no existe. La forma de esos argumentos se valida siempre, antes de leer, igual
-  en el plan y en la corrida.
+  no existe; también por bloques. La forma de esos argumentos (también la de
+  `dominios`) se valida siempre, antes de leer, igual en el plan y en la
+  corrida, y los errores de argumentos de `plan_perfilado_dbi()` llevan la
+  clase `lupa_error_argumento_dbi`.
 
 - En MySQL y MariaDB, una columna es legible sólo si la credencial tiene
   `SELECT` sobre ella: `information_schema.columns` lista también las que sólo
@@ -92,16 +94,28 @@
   columnas que no se leen. Con el saldo agotado después del catálogo, lo que el
   catálogo dijo que no se lee se declara igual (también en PostgreSQL); si el
   motor rechaza la lectura conjunta del esquema y no queda saldo para probar las
-  columnas una por una, el perfil lo declara en lugar de abortar. Sin recorrido
-  por bloques, `meta$filas` es `NA` y no 0.
+  columnas una por una, el perfil lo declara en lugar de abortar. Si el motor
+  rechaza por permiso leer las columnas que el catálogo dice legibles (una vista
+  cuyo dueño no puede leer la tabla de base), es el error; si no quedó saldo
+  para leerlas, el perfil declara ese rechazo, no sólo el presupuesto
+  (`meta$lectura_sin_comprobar`). Si la
+  consulta de cero filas de un tope bajo falla por otra causa que una tabla
+  inexistente (una columna de un tipo que el controlador no lee), el perfil
+  sigue por la vía común con el saldo que quede y lo declara. Sin
+  recorrido por bloques, `meta$filas` es `NA` y no 0.
 
 - En MySQL, una tabla temporal que tapa a una permanente sobre la que la
   credencial tiene permiso por columnas ya no pierde columnas: `SHOW COLUMNS`
   lista sólo las que ese permiso nombra, y las que la consulta de cero filas
   sobre la temporal ve se suman. Las columnas `INVISIBLE`, que `SELECT *` no
-  trae y `SHOW COLUMNS` sí, se nombran aparte en esa consulta. Si el tope no
-  deja hacerla, o si el esquema se leyó en un viaje con `SELECT *` (en MySQL y
-  MariaDB), el perfil declara que puede haber columnas que no se publican.
+  trae, salen de `SHOW COLUMNS` y de `SHOW CREATE TABLE` (que las dice aunque
+  el permiso de la permanente las calle) y se nombran aparte en esa consulta.
+  Si el tope no deja hacerla, o si el esquema se leyó en un viaje con
+  `SELECT *` (en MySQL y MariaDB), el perfil declara que puede haber columnas
+  que no se publican. `medir_dbi()` mide también una columna `INVISIBLE`, en
+  lugar de avisar que no existe. En MariaDB desde la 11.2 el catálogo lista
+  las temporales de la sesión, y su marca decide si un nombre es de una
+  temporal sin `SHOW CREATE TABLE`: un viaje menos por tabla permanente.
 
 - El error de una tabla que la credencial no puede ver ya no afirma que la
   tabla existe cuando el motor no lo dijo: MySQL y MariaDB contestan «command

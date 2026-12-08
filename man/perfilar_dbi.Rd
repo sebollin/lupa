@@ -233,7 +233,8 @@ y sus tipos en un solo viaje. Si el tope no deja leer ni los nombres, el
 perfil sale sin columnas y lo declara (un aviso de clase
 \code{lupa_aviso_esquema_dbi}, una fila de \code{resumen_tabla$cobertura} y
 \code{meta$nombres_columnas}), con los argumentos que nombran columnas sin
-aplicar. Con
+aplicar; si el motor rechazó la lectura de las columnas y no quedó saldo
+para comprobar cuáles se leen, lo dice \code{meta$lectura_sin_comprobar}. Con
 \code{max_consultas = attr(plan, "total_maximo")} ninguna métrica queda afuera
 por el presupuesto.}
 

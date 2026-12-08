@@ -644,11 +644,31 @@
 # MySQL y MariaDB no describen una tabla temporal en el catalogo permanente.
 # La consulta de creacion es la unica respuesta comun a las dos vias que
 # necesitan saber si el nombre visible pertenece a una temporal.
+#
+# En MariaDB desde la 11.2, `information_schema.tables` lista la temporal de la
+# sesion (`TEMPORARY`), tambien cuando tapa a una permanente: la marca del
+# catalogo decide en las dos direcciones (`si` y `no`) y la consulta de
+# creacion sobra. Antes de la 11.2 la marca `no` no prueba nada
+# (`no_sin_lista`) y se pregunta.
+#
+# La condicion, en SQL de MariaDB: la version desde la que el catalogo lista
+# las temporales de la sesion.
+.SQL_MARIADB_LISTA_TEMPORALES_DBI <- paste0(
+  "CAST(SUBSTRING_INDEX(VERSION(), '.', 1) AS UNSIGNED) * 1000 + ",
+  "CAST(SUBSTRING_INDEX(SUBSTRING_INDEX(VERSION(), '.', 2), '.', -1) ",
+  "AS UNSIGNED) >= 11002"
+)
+
+# La respuesta lleva las columnas `INVISIBLE` de la temporal que dice la
+# consulta de creacion (atributo `invisibles`): `SHOW COLUMNS` de una temporal
+# que tapa a una permanente con permiso por columnas las calla en MySQL, y
+# `SELECT *` no las trae nunca.
 .detectar_temporal_mysql_dbi <- function(conexion, tabla_sql, consultar,
                                         catalogo = NULL) {
   if (is.data.frame(catalogo) && "lupa_temporal" %in% names(catalogo)) {
     marca <- as.character(catalogo$lupa_temporal)
     if (any(marca %in% "si", na.rm = TRUE)) return(TRUE)
+    if (length(marca) && all(marca %in% "no")) return(FALSE)
   }
   crear <- tryCatch(
     consultar(paste0("SHOW CREATE TABLE ", tabla_sql)),
@@ -660,12 +680,37 @@
     }
   )
   if (inherits(crear, "lupa_temporal_dbi_no_sabida")) return(NA)
-  is.data.frame(crear) && ncol(crear) >= 2L && any(
+  es_temporal <- is.data.frame(crear) && ncol(crear) >= 2L && any(
     grepl(
       "^CREATE TEMPORARY TABLE", as.character(crear[[2L]]),
       useBytes = TRUE
     )
   )
+  if (es_temporal) {
+    attr(es_temporal, "invisibles") <- .columnas_invisibles_crear_mysql_dbi(
+      as.character(crear[[2L]])[[1L]]
+    )
+  }
+  es_temporal
+}
+
+# Las columnas `INVISIBLE` de una consulta de creacion de MySQL o MariaDB
+# (`SHOW CREATE TABLE`): una por linea que empieza con el nombre citado, con la
+# palabra fuera de los textos entre comillas (un `COMMENT` o un `DEFAULT` que
+# la digan no cuentan). MySQL la escribe `/*!80023 INVISIBLE */`; MariaDB,
+# `INVISIBLE`.
+.columnas_invisibles_crear_mysql_dbi <- function(sql) {
+  if (!length(sql) || is.na(sql[[1L]]) || !nzchar(sql[[1L]])) return(character())
+  lineas <- strsplit(sql[[1L]], "\n", perl = TRUE)[[1L]]
+  nombre_re <- "^\\s*`((?:[^`]|``)+)`"
+  lineas <- lineas[grepl(nombre_re, lineas, perl = TRUE)]
+  if (!length(lineas)) return(character())
+  nombres <- sub(paste0(nombre_re, ".*$"), "\\1", lineas, perl = TRUE)
+  resto <- sub(nombre_re, "", lineas, perl = TRUE)
+  resto <- gsub("'(?:[^'\\\\]|\\\\.|'')*'", "''", resto, perl = TRUE)
+  invisible_col <- grepl("(^|[^A-Za-z_])INVISIBLE([^A-Za-z_]|$)", resto,
+                         perl = TRUE)
+  gsub("``", "`", nombres[invisible_col], fixed = TRUE)
 }
 
 .motivo_temporal_mysql_no_sabida_dbi <- function(presupuesto) {
@@ -739,7 +784,8 @@
     "CASE WHEN EXISTS (SELECT 1 FROM information_schema.tables lupa_tt ",
     "WHERE lupa_tt.table_schema = ", esquema, " AND lupa_tt.table_name = ",
     tabla_literal, " AND lupa_tt.table_type = 'TEMPORARY') THEN 'si' ",
-    "ELSE 'no' END ELSE NULL END AS lupa_temporal, "
+    "WHEN ", .SQL_MARIADB_LISTA_TEMPORALES_DBI, " THEN 'no' ",
+    "ELSE 'no_sin_lista' END ELSE NULL END AS lupa_temporal, "
   )
   sql <- paste0(
     # `ORDINAL_POSITION` es entero sin signo en MySQL 8 y un `NULL` suelto no
@@ -800,7 +846,7 @@
     # temporal de la sesion puede tapar la permanente sin aparecer en
     # `information_schema.columns`, y `SHOW CREATE TABLE` es la via segura.
     attr(traer, "lupa_temporal_no_concluyente") <- isTRUE(marca_mariadb) &&
-      any(as.character(traer$lupa_temporal) %in% "no", na.rm = TRUE)
+      any(as.character(traer$lupa_temporal) %in% "no_sin_lista", na.rm = TRUE)
   }
   consultar_temporal <- function(sql) {
     if (!.reservar_dbi(presupuesto, etapa = "deteccion_temporal")) {
@@ -810,10 +856,14 @@
         conexion, sql, presupuesto
       ))
   }
+  invisibles_crear <- character()
   if (is.data.frame(traer) && nrow(traer)) {
     es_temporal <- .detectar_temporal_mysql_dbi(
       conexion, tabla_sql, consultar_temporal, catalogo = traer
     )
+    invisibles_crear <- as.character(attr(es_temporal, "invisibles") %||%
+                                       character())
+    attributes(es_temporal) <- NULL
   }
   if (is.na(es_temporal) && !is.null(presupuesto) &&
       isTRUE(presupuesto$agotado)) {
@@ -824,7 +874,9 @@
   # nombra (medido en 8.4; MariaDB lista todas). Que la credencial vea una
   # permanente con ese nombre es la condicion para que falten columnas: se
   # anota para confirmarlas con la proyeccion de cero filas o declararlas.
-  invisibles <- character()
+  # Las `INVISIBLE` de la consulta de creacion: `SHOW COLUMNS` las calla con
+  # el permiso por columnas de la permanente.
+  invisibles <- invisibles_crear
   permanente_visible <- is.data.frame(traer) && nrow(traer) > 0L &&
     isTRUE(es_temporal) && !isTRUE(es_mariadb) &&
     !any(as.character(traer$lupa_temporal %||% character()) %in% "si")
@@ -878,10 +930,10 @@
       # confirma los nombres de la temporal la tiene que nombrar
       # (`.esquema_legibles_dbi()`).
       if ("Extra" %in% names(mostradas)) {
-        invisibles <- as.character(mostradas$Field)[grepl(
+        invisibles <- unique(c(invisibles, as.character(mostradas$Field)[grepl(
           "invisible", .minusculas_ascii(as.character(mostradas$Extra)),
           fixed = TRUE, useBytes = TRUE
-        )]
+        )]))
       }
     }
   }
@@ -892,6 +944,21 @@
   salida <- .interpretar_permisos_columnas_dbi(
     traer, NULL, proyectar = FALSE, sql = sql
   )
+  # Una temporal ya decidida cuyo `SHOW COLUMNS` no contesto (sin saldo): sin
+  # catalogo, pero sigue siendo una temporal, con las `INVISIBLE` que dijo la
+  # consulta de creacion. Sin esto la respuesta se perdia entera y los nombres
+  # de `dbListFields()` pasaban por confirmados, sin la invisible.
+  if (is.null(salida) && isTRUE(es_temporal)) {
+    salida <- data.frame(
+      columna = character(), legible = logical(), enmascarada = logical(),
+      mascara = character(), tipo_motor = character(),
+      tipo_declarado_motor = character(), not_null = logical(),
+      stringsAsFactors = FALSE
+    )
+    attr(salida, "proyectar") <- FALSE
+    attr(salida, "sql") <- sql
+    attr(salida, "tipo_objeto") <- NA_character_
+  }
   if (!is.null(salida)) {
     attr(salida, "es_temporal") <- es_temporal
     attr(salida, "permanente_visible") <- permanente_visible
@@ -1134,6 +1201,14 @@
   if (temporal_mysql && length(listados) &&
       anyNA(.indice_nombre(listados, catalogo))) {
     campos <- c(campos, listados[is.na(.indice_nombre(listados, campos))])
+  }
+  # Y las `INVISIBLE` que dijo la consulta de creacion y `SHOW COLUMNS` callo.
+  invisibles_temporal <- as.character(attr(permisos, "invisibles", exact = TRUE) %||%
+                                        character())
+  if (temporal_mysql && length(invisibles_temporal)) {
+    campos <- c(campos, invisibles_temporal[
+      is.na(.indice_nombre(invisibles_temporal, campos))
+    ])
   }
   posiciones <- .indice_nombre(campos, catalogo)
   marca <- function(columna) {
@@ -21961,8 +22036,24 @@
   isTRUE(decision)
 }
 
+# Un error del motor que dice que la tabla no existe (o no se ve), en las
+# formas de los motores de la via.
+.PATRON_TABLA_INEXISTENTE_DBI <- paste0(
+  "does not exist|doesn't exist|no such table|invalid object name|",
+  "unknown table|not found|no existe"
+)
+
+.motivo_tabla_inexistente_dbi <- function(motivo) {
+  length(motivo) == 1L && !is.na(motivo) && isTRUE(tryCatch(
+    grepl(.regex_sin_caja(.PATRON_TABLA_INEXISTENTE_DBI), motivo, perl = TRUE),
+    error = function(e) FALSE
+  ))
+}
+
 .campos_dbi <- function(conexion, tabla, tabla_sql, presupuesto) {
   columnas <- NULL
+  motivo_rechazo <- NA_character_
+  fallo_cero_filas <- NA_character_
   # Ver `.priorizar_esquema_dbi()`: la proyeccion de cero filas hace de porton y
   # da los nombres y los tipos. Gastar el saldo en `dbExistsTable()` dejaba sin
   # forma de publicar las columnas visibles.
@@ -22035,13 +22126,21 @@
     # por saldo: sin respuesta no se sabe nada de la tabla. Otro rechazo es el
     # de una tabla que no existe o no se ve, y se dice como en el porton.
     rechazo_permiso <- .motivo_de_permiso_dbi(respaldo_unico$motivo)
+    if (rechazo_permiso) motivo_rechazo <- respaldo_unico$motivo
     if (!rechazo_permiso &&
         !isTRUE(.consulta_bloqueada_por_presupuesto_dbi(
           respaldo_unico, presupuesto
         ))) {
-      .detener_dbi("lupa_error_tabla_dbi", .mensaje_tabla_inaccesible_dbi(
-        respaldo_unico$motivo, via = "cero_filas"
-      ))
+      if (.motivo_tabla_inexistente_dbi(respaldo_unico$motivo)) {
+        .detener_dbi("lupa_error_tabla_dbi", .mensaje_tabla_inaccesible_dbi(
+          respaldo_unico$motivo, via = "cero_filas"
+        ))
+      }
+      # Otro rechazo (una columna de un tipo que el controlador no lee, por
+      # ejemplo): la tabla existe, y un saldo bajo no aborta el perfil. Se
+      # sigue por la via comun con el saldo que quede, y el rechazo viaja
+      # para declararlo (`.preparar_dbi()`).
+      fallo_cero_filas <- respaldo_unico$motivo
     }
     if (rechazo_permiso) {
       # La marca viaja en el SQL citado, como la identidad: las imitaciones
@@ -22095,7 +22194,7 @@
       tipos_motor = character(), tipo_objeto = NA_character_,
       es_temporal = NA, motor = columnas$motor,
       permisos_sin_consultar = NA_character_,
-      presupuesto_desconocido = TRUE
+      presupuesto_desconocido = TRUE, fallo_cero_filas = fallo_cero_filas
     ))
   }
   if (isTRUE(columnas$temporal_desconocida)) {
@@ -22115,7 +22214,11 @@
       columnas = columnas, tipos_motor = columnas$tipos_motor,
       tipo_objeto = columnas$tipo_objeto,
       es_temporal = columnas$es_temporal, motor = columnas$motor,
-      permisos_sin_consultar = columnas$permisos_sin_consultar
+      permisos_sin_consultar = columnas$permisos_sin_consultar,
+      # El rechazo por permiso de la consulta de cero filas, si lo hubo: las
+      # columnas legibles salen del catalogo, y hasta leerlas no se comprobo
+      # que se lean (`.preparar_dbi()`). Lo mismo con otro rechazo.
+      rechazo_permiso = motivo_rechazo, fallo_cero_filas = fallo_cero_filas
     ))
   }
   campos <- if (is.null(columnas$error)) character() else columnas$error
@@ -22313,19 +22416,22 @@
                          sin_permiso = character(),
                          sql_catalogo = NA_character_,
                          proyectar_todas = FALSE,
-                         invisibles = character()) {
+                         invisibles = character(),
+                         catalogo_exacto = FALSE) {
   negadas <- .nombres_presentes(campos, sin_permiso)
   if (!any(negadas)) {
     return(.esquema_legibles_dbi(
       conexion, tabla_sql, campos, presupuesto,
-      proyectar_todas = proyectar_todas, invisibles = invisibles
+      proyectar_todas = proyectar_todas, invisibles = invisibles,
+      catalogo_exacto = catalogo_exacto
     ))
   }
   if (all(negadas)) {
     .detener_dbi("lupa_error_esquema_dbi", .mensaje_ninguna_legible_dbi())
   }
   esquema <- .esquema_legibles_dbi(
-    conexion, tabla_sql, campos[!negadas], presupuesto
+    conexion, tabla_sql, campos[!negadas], presupuesto,
+    catalogo_exacto = catalogo_exacto
   )
   negadas <- campos[negadas]
   motivos <- stats::setNames(
@@ -22398,9 +22504,15 @@
 # de la sesion, asi que `SELECT *` no se rechaza por una columna. `SELECT *` no
 # trae las columnas `INVISIBLE`: se nombran aparte (`invisibles`), en la misma
 # consulta. El mismo viaje que la lectura de siempre.
+# `catalogo_exacto`: el catalogo del motor contesto que columnas lee la
+# credencial (`has_column_privilege()`, `PRIVILEGES`, `HAS_PERMS_BY_NAME()`),
+# y `campos` son las legibles. Si el motor rechaza igual por permiso leerlas
+# juntas, no es una columna: el objeto no se lee (una vista cuyo dueno no lee
+# su tabla de base), y es el error, sin sondear columna por columna.
 .esquema_legibles_dbi <- function(conexion, tabla_sql, campos, presupuesto,
                                   proyectar_todas = FALSE,
-                                  invisibles = character()) {
+                                  invisibles = character(),
+                                  catalogo_exacto = FALSE) {
   representables <- vapply(
     campos, .nombre_representable_dbi, logical(1L), conexion = conexion
   )
@@ -22515,6 +22627,14 @@
       "No se pudo leer el esquema de la tabla: ", motivo_conjunto
     ))
   }
+  if (isTRUE(catalogo_exacto) && .motivo_de_permiso_dbi(motivo_conjunto)) {
+    .detener_dbi("lupa_error_esquema_dbi", paste(
+      "No se pudo leer el esquema de la tabla: el motor rechaz\u00f3 por permiso",
+      "leer las columnas que su cat\u00e1logo dice que la credencial puede leer,",
+      "as\u00ed que la tabla no se lee con esta credencial (pasa, por ejemplo, con",
+      "una vista cuyo due\u00f1o no puede leer la tabla de base).", motivo_conjunto
+    ))
+  }
   legibles <- character()
   legibles_sql <- character()
   prototipos <- list()
@@ -22563,9 +22683,9 @@
   # las columnas una por una.
   if (!length(legibles) && length(sin_sondear)) {
     .detener_dbi("lupa_error_esquema_dbi", paste0(
-      .motivo_presupuesto_dbi(presupuesto), " El motor rechaz\u00f3 la lectura ",
-      "conjunta del esquema (", motivo_conjunto, ") y no qued\u00f3 saldo para ",
-      "probar las columnas una por una."
+      "El motor rechaz\u00f3 la lectura conjunta del esquema (", motivo_conjunto,
+      ") y no qued\u00f3 saldo para probar las columnas una por una: no se sabe ",
+      "cu\u00e1les se leen. ", .motivo_presupuesto_dbi(presupuesto)
     ), datos = list(sin_sondear = TRUE))
   }
   if (!length(legibles)) {
@@ -25036,15 +25156,16 @@ plan_perfilado_dbi <- function(conexion, tabla,
                                resumen_fechas = FALSE,
                                fecha = NULL,
                                estrategia_no_sql = c("no_medible", "bloques")) {
+  # Con la clase de la via, como en la corrida: salian como `simpleError`.
   if (!is.logical(compilar) || length(compilar) != 1L || is.na(compilar)) {
-    .detener("`compilar` debe ser TRUE o FALSE.", call. = FALSE)
+    .detener_dbi("lupa_error_argumento_dbi", "`compilar` debe ser TRUE o FALSE.")
   }
-  resumen_fechas <- .validar_resumen_fechas(resumen_fechas)
+  resumen_fechas <- .argumento_dbi(.validar_resumen_fechas(resumen_fechas))
   estrategia_no_sql <- .argumento_dbi(.elegir_opcion(
     estrategia_no_sql, c("no_medible", "bloques")
   ))
-  .normalizar_centinelas_fecha(centinelas_fecha)
-  if (!is.null(fecha)) .fecha_argumento_utc(fecha)
+  .argumento_dbi(.normalizar_centinelas_fecha(centinelas_fecha))
+  if (!is.null(fecha)) .argumento_dbi(.fecha_argumento_utc(fecha))
   max_consultas <- .validar_max_consultas_dbi(max_consultas)
   # Las ausencias declaradas, con la regla de la corrida y antes de la primera
   # consulta: el plan aceptaba `sentinelas_numericos = "a"`.
@@ -25052,7 +25173,7 @@ plan_perfilado_dbi <- function(conexion, tabla,
   # Y la forma de lo demas que nombra columnas, como la corrida.
   .validar_columnas_declaradas_dbi(list(
     clave = clave, columnas_opcionales = columnas_opcionales,
-    aplicabilidad = aplicabilidad, periodos = periodos
+    aplicabilidad = aplicabilidad, periodos = periodos, dominios = dominios
   ))
   .fijar_numerica_c()  # LC_NUMERIC en "C" mientras lee de la conexion
   .con_corrida_dbi(conexion, "planificar un perfil", {
@@ -29900,7 +30021,9 @@ print.plan_perfilado_dbi <- function(x, ...) {
     if (anyNA(posicion) && !identical(.estado_nombres_dbi(
       nombres_sin_leer,
       isTRUE(lista_campos$columnas$nombres_sin_confirmar) ||
-        isTRUE(lista_campos$invisibles_sin_saber)
+        isTRUE(lista_campos$invisibles_sin_saber) ||
+        (identical(motor_permisos, "mysql") &&
+           isTRUE(lista_campos$temporal_desconocida))
     ), "confirmados")) {
       orden_diferido <- orden_muestra[is.na(posicion)]
     } else if (anyNA(posicion)) {
@@ -29939,7 +30062,8 @@ print.plan_perfilado_dbi <- function(x, ...) {
       sin_permiso = sin_permiso,
       sql_catalogo = if (is.null(permisos)) NA_character_ else permisos$sql_catalogo,
       proyectar_todas = temporal_mysql,
-      invisibles = if (is.list(permisos)) permisos$invisibles else character()
+      invisibles = if (is.list(permisos)) permisos$invisibles else character(),
+      catalogo_exacto = is.list(permisos) && isTRUE(permisos$catalogo)
     ),
     error = function(e) {
       bloqueado <- isTRUE(presupuesto$agotado) && grepl(
@@ -29947,12 +30071,14 @@ print.plan_perfilado_dbi <- function(x, ...) {
         useBytes = TRUE
       )
       if (!bloqueado) .detener(e)
-      .esquema_minimo_por_presupuesto_dbi(
+      minimo <- .esquema_minimo_por_presupuesto_dbi(
         conexion, tabla_sql, campos_declarados, lista_campos,
         if (isTRUE(e$datos$sin_sondear)) conditionMessage(e) else
           .motivo_presupuesto_dbi(presupuesto),
         sin_permiso = sin_permiso
       )
+      minimo$sin_sondear <- isTRUE(e$datos$sin_sondear)
+      minimo
     }
   )
   # SQL Server/FreeTDS publica codigos ODBC que no distinguen `geography` de
@@ -30042,10 +30168,15 @@ print.plan_perfilado_dbi <- function(x, ...) {
   temporal_sin_confirmar <- temporal_mysql &&
     isTRUE(lista_campos$columnas$nombres_sin_confirmar) &&
     isTRUE(esquema$prototipo_desconocido)
-  nombres_sin_confirmar <- temporal_sin_confirmar ||
+  # Y si el saldo no dejo decidir si el nombre es de una temporal: los nombres
+  # son los que ve la sesion, sin catalogo que los confirme.
+  identidad_sin_saber <- identical(motor_permisos, "mysql") &&
+    isTRUE(lista_campos$temporal_desconocida) && !nombres_sin_leer
+  nombres_sin_confirmar <- temporal_sin_confirmar || identidad_sin_saber ||
     (isTRUE(lista_campos$invisibles_sin_saber) && !nombres_sin_leer)
   motivo_sin_confirmar <- if (temporal_sin_confirmar) "temporal" else
-    if (nombres_sin_confirmar) "invisibles" else NA_character_
+    if (identidad_sin_saber) "identidad" else
+      if (nombres_sin_confirmar) "invisibles" else NA_character_
   estado_nombres <- .estado_nombres_dbi(nombres_sin_leer, nombres_sin_confirmar)
   argumentos_sin_aplicar_preparacion <- character()
   # Las de `orden_muestra` que el catalogo de la temporal no listaba: con la
@@ -30064,6 +30195,33 @@ print.plan_perfilado_dbi <- function(x, ...) {
   }
   if (length(orden_muestra) && (nombres_sin_leer || orden_sin_confirmar)) {
     argumentos_sin_aplicar_preparacion <- "orden_muestra"
+  }
+  # Columnas publicadas sin que se haya comprobado que se leen: el motor
+  # rechazo por permiso la consulta de cero filas y el catalogo dice que estas
+  # se leen, o rechazo la lectura conjunta y no hubo saldo para probarlas una
+  # por una. El motivo es ese rechazo, no el presupuesto
+  # (`.declarar_nombres_sin_leer_dbi()`).
+  motivo_lectura_sin_comprobar <- NA_character_
+  rechazo_previo <- lista_campos$rechazo_permiso
+  fallo_previo <- lista_campos$fallo_cero_filas
+  if (!nombres_sin_leer && length(campos) &&
+      isTRUE(esquema$prototipo_desconocido)) {
+    if (isTRUE(esquema$sin_sondear)) {
+      motivo_lectura_sin_comprobar <- as.character(esquema$motivo_conjunto)
+    } else if (length(fallo_previo) == 1L && !is.na(fallo_previo)) {
+      motivo_lectura_sin_comprobar <- paste0(
+        "La consulta de cero filas sobre la tabla fall\u00f3 (", fallo_previo,
+        ") y no qued\u00f3 saldo para leer las columnas y saber cu\u00e1les se leen. ",
+        .motivo_presupuesto_dbi(presupuesto)
+      )
+    } else if (length(rechazo_previo) == 1L && !is.na(rechazo_previo)) {
+      motivo_lectura_sin_comprobar <- paste0(
+        "El motor rechaz\u00f3 por permiso la consulta de cero filas (",
+        rechazo_previo, "); el cat\u00e1logo dice que la credencial puede leer ",
+        "las columnas publicadas, pero no qued\u00f3 saldo para leerlas y ",
+        "comprobarlo. ", .motivo_presupuesto_dbi(presupuesto)
+      )
+    }
   }
   orden_sql <- if (length(orden_muestra) &&
                    (nombres_sin_leer || orden_sin_confirmar)) {
@@ -30722,6 +30880,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
     nombres_sin_leer = nombres_sin_leer,
     nombres_sin_confirmar = nombres_sin_confirmar,
     motivo_sin_confirmar = motivo_sin_confirmar,
+    motivo_lectura_sin_comprobar = motivo_lectura_sin_comprobar,
     argumentos_sin_aplicar_preparacion = argumentos_sin_aplicar_preparacion,
     motor = .motor_medicion_dbi(conexion, "auto")
   )
@@ -32425,7 +32584,8 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #'   perfil sale sin columnas y lo declara (un aviso de clase
 #'   `lupa_aviso_esquema_dbi`, una fila de `resumen_tabla$cobertura` y
 #'   `meta$nombres_columnas`), con los argumentos que nombran columnas sin
-#'   aplicar. Con
+#'   aplicar; si el motor rechazó la lectura de las columnas y no quedó saldo
+#'   para comprobar cuáles se leen, lo dice `meta$lectura_sin_comprobar`. Con
 #'   `max_consultas = attr(plan, "total_maximo")` ninguna métrica queda afuera
 #'   por el presupuesto.
 #' @param tamano_lote Cantidad máxima de columnas por consulta consolidada.
@@ -33426,6 +33586,7 @@ perfilar_dbi <- function(conexion, tabla,
       argumentos[["columnas_opcionales"]], argumentos[["aplicabilidad"]]
     )
     .normalizar_periodos(argumentos[["periodos"]], NULL)
+    .normalizar_dominios(argumentos[["dominios"]], NULL)
   })
   invisible(NULL)
 }
@@ -33532,6 +33693,16 @@ perfilar_dbi <- function(conexion, tabla,
   list(valor = if (any(quedan)) valor[quedan] else NULL, sacado = TRUE)
 }
 
+# `orden_muestra` de la preparacion, por la regla: lo que la llamada por
+# bloques puede resolver contra los nombres de la tabla.
+.orden_muestra_aplicable_dbi <- function(preparacion) {
+  .depurar_argumentos_columnas_dbi(
+    list(orden_muestra = preparacion$orden_muestra), preparacion$campos,
+    .estado_nombres_dbi(preparacion$nombres_sin_leer,
+                        preparacion$nombres_sin_confirmar)
+  )$argumentos$orden_muestra
+}
+
 # La regla, sobre la lista de argumentos de la llamada: con los nombres
 # confirmados no cambia nada (un nombre que falta lo rechaza la validacion de
 # siempre); sin confirmar, saca lo que nombra columnas desconocidas y dice que
@@ -33561,6 +33732,7 @@ perfilar_dbi <- function(conexion, tabla,
 # se sabe si la credencial lee alguna columna ni si la tabla existe, y se dice.
 .declarar_nombres_sin_leer_dbi <- function(estructura, preparacion) {
   if (!is.list(estructura$resumen_tabla)) return(estructura)
+  estructura <- .declarar_lectura_sin_comprobar_dbi(estructura, preparacion)
   if (isTRUE(preparacion$nombres_sin_confirmar) &&
       !isTRUE(preparacion$nombres_sin_leer)) {
     return(.declarar_nombres_sin_confirmar_dbi(estructura, preparacion))
@@ -33577,10 +33749,14 @@ perfilar_dbi <- function(conexion, tabla,
   rechazo <- if (length(rechazo) == 1L && !is.na(rechazo) && nzchar(rechazo)) {
     as.character(rechazo)
   } else NA_character_
+  fallo <- preparacion$lista_campos$fallo_cero_filas
   motivo <- paste(
     "No se leyeron los nombres de las columnas de la tabla:", motivo_saldo,
     "El perfil sale sin columnas porque no se leyeron, no porque la tabla no",
     "las tenga.",
+    if (length(fallo) == 1L && !is.na(fallo)) paste0(
+      "La consulta de cero filas fall\u00f3 (", fallo, ")."
+    ) else NULL,
     if (!is.na(rechazo)) paste0(
       "El motor rechaz\u00f3 por permiso la consulta de cero filas (", rechazo,
       ") y no qued\u00f3 saldo para consultar el cat\u00e1logo: no se sabe si la ",
@@ -33633,6 +33809,37 @@ perfilar_dbi <- function(conexion, tabla,
 # nombres de `SHOW COLUMNS` y sin saldo para la proyeccion que los confirma
 # (ver `.permisos_columnas_mysql_dbi()`): las columnas publicadas existen, pero
 # puede haber otras que ese catalogo calla. Se declara, no se calla.
+# Columnas publicadas cuya lectura no se comprobo, con el motivo del rechazo
+# del motor (`motivo_lectura_sin_comprobar` de `.preparar_dbi()`): una fila de
+# cobertura, `meta$lectura_sin_comprobar` y un aviso.
+.declarar_lectura_sin_comprobar_dbi <- function(estructura, preparacion) {
+  motivo <- preparacion$motivo_lectura_sin_comprobar
+  if (length(motivo) != 1L || is.na(motivo)) return(estructura)
+  tabla <- .texto_tabla_dbi(preparacion$tabla)
+  remedio <- paste(
+    "Subir `max_consultas` para que se lean las columnas; si el motor vuelve",
+    "a rechazar la lectura, la credencial no lee la tabla (revisar sus",
+    "permisos, o los del due\u00f1o de la vista)."
+  )
+  nueva <- .registro_cobertura_dbi(
+    "resumen_tabla", tabla, "no_disponible", motivo, remedio
+  )
+  cobertura <- estructura$resumen_tabla$cobertura
+  estructura$resumen_tabla$cobertura <- if (is.data.frame(cobertura) &&
+                                            nrow(cobertura)) {
+    rbind(cobertura[names(nueva)], nueva)
+  } else nueva
+  rownames(estructura$resumen_tabla$cobertura) <- NULL
+  estructura$resumen_tabla$meta$lectura_sin_comprobar <- list(
+    comprobada = FALSE, motivo = motivo
+  )
+  .avisar_dbi("lupa_aviso_esquema_dbi", paste0(
+    "No se comprob\u00f3 que las columnas de `", tabla, "` se lean: ", motivo,
+    " Ver `resumen_tabla$cobertura`."
+  ))
+  estructura
+}
+
 # Lo que la llamada nombro y no se aplico: lo que resolvio la preparacion
 # (`orden_muestra`, `clave`) y lo demas (`.columnas_declaradas_perfilar_dbi()`).
 .argumentos_sin_aplicar_preparacion_dbi <- function(preparacion) {
@@ -33664,7 +33871,15 @@ perfilar_dbi <- function(conexion, tabla,
 # las lista. Si la tabla tiene alguna, no se publica: se declara.
 .declarar_invisibles_sin_saber_dbi <- function(estructura, preparacion, tabla,
                                               sin_aplicar) {
-  motivo <- paste(
+  motivo <- if (identical(preparacion$motivo_sin_confirmar, "identidad")) {
+    paste(
+      "No qued\u00f3 saldo para decidir si el nombre es de una tabla temporal: las",
+      "columnas publicadas son las que ve la sesi\u00f3n, sin el cat\u00e1logo que",
+      "las confirme, y puede faltar alguna (una `INVISIBLE`, que `SELECT *` no",
+      "trae, o una que el cat\u00e1logo de la permanente calla).",
+      .motivo_presupuesto_dbi(preparacion$presupuesto)
+    )
+  } else paste(
     "Los nombres se leyeron con una consulta de cero filas (`SELECT *`), que en",
     "MySQL y MariaDB no trae las columnas `INVISIBLE`, y no qued\u00f3 saldo para",
     "el cat\u00e1logo que las lista: si la tabla tiene alguna, no se publica.",
@@ -33694,8 +33909,7 @@ perfilar_dbi <- function(conexion, tabla,
     rechazo_permiso = NA_character_, argumentos_sin_aplicar = sin_aplicar
   )
   .avisar_dbi("lupa_aviso_esquema_dbi", paste0(
-    "Puede haber columnas `INVISIBLE` de `", tabla, "` que no se publican: ",
-    "los nombres salen de `SELECT *` y no qued\u00f3 saldo para el cat\u00e1logo.",
+    "Puede haber columnas de `", tabla, "` que no se publican: ", motivo,
     if (length(sin_aplicar)) paste0(
       " No se aplic\u00f3 (o no entero): ",
       paste0("`", sin_aplicar, "`", collapse = ", "), "."
@@ -33708,7 +33922,7 @@ perfilar_dbi <- function(conexion, tabla,
 .declarar_nombres_sin_confirmar_dbi <- function(estructura, preparacion) {
   tabla <- .texto_tabla_dbi(preparacion$tabla)
   sin_aplicar <- .argumentos_sin_aplicar_preparacion_dbi(preparacion)
-  if (identical(preparacion$motivo_sin_confirmar, "invisibles")) {
+  if (preparacion$motivo_sin_confirmar %in% c("invisibles", "identidad")) {
     return(.declarar_invisibles_sin_saber_dbi(estructura, preparacion,
                                              tabla, sin_aplicar))
   }
