@@ -228,7 +228,11 @@ mandarse: si no queda saldo no se mandan, y las métricas quedan
 \code{no_disponible}. En PostgreSQL, MySQL, MariaDB y SQL Server, si el tope no
 alcanza para el esquema completo (existencia, nombres, catálogo y
 proyección), la consulta de cero filas comprueba la tabla y da sus nombres
-y sus tipos en un solo viaje. Con
+y sus tipos en un solo viaje. Si el tope no deja leer ni los nombres, el
+perfil sale sin columnas y lo declara (un aviso de clase
+\code{lupa_aviso_esquema_dbi}, una fila de \code{resumen_tabla$cobertura} y
+\code{meta$nombres_columnas}), con los argumentos que nombran columnas sin
+aplicar. Con
 \code{max_consultas = attr(plan, "total_maximo")} ninguna métrica queda afuera
 por el presupuesto.}
 
