@@ -295,8 +295,16 @@ plan_perfilado_dbi(
   duckdb 1.1 pregunta su versión y manda `SELECT 1`, una o dos veces por
   corrida. En DuckDB sí cuentan las dos sentencias con que la llamada
   averigua si hay una transacción abierta (ver la sección Dentro de una
-  transacción). La preparación y el recorrido por bloques se cuentan
-  pero no se omiten: sin ellos no hay perfil. Con
+  transacción). La preparación y el recorrido por bloques también
+  reservan su lugar antes de mandarse: si no queda saldo no se mandan, y
+  las métricas quedan `no_disponible`. En PostgreSQL, MySQL, MariaDB y
+  SQL Server, si el tope no alcanza para el esquema completo
+  (existencia, nombres, catálogo y proyección), la consulta de cero
+  filas comprueba la tabla y da sus nombres y sus tipos en un solo
+  viaje. Si el tope no deja leer ni los nombres, el perfil sale sin
+  columnas y lo declara (un aviso de clase `lupa_aviso_esquema_dbi`, una
+  fila de `resumen_tabla$cobertura` y `meta$nombres_columnas`), con los
+  argumentos que nombran columnas sin aplicar. Con
   `max_consultas = attr(plan, "total_maximo")` ninguna métrica queda
   afuera por el presupuesto.
 
@@ -726,11 +734,12 @@ es uno de:
 
 - `candidata_rechazada`: una forma candidata de un sondeo de capacidad
   que el motor no conoce. El plan de perfilado prueba el desvío como
-  `STDDEV_SAMP` y como `STDEV` en todo motor, y la corrida usa la que el
-  motor acepte. Las candidatas no se compilan: se mandan como las manda
-  la corrida, sobre una constante y sin leer filas, y la rechazada queda
-  con `metodo` vacío; es la respuesta del sondeo, no una falla del plan.
-  Un plan sano no tiene ninguna fila `no_compilada`.
+  `STDDEV_SAMP` y, sólo en SQL Server y SQLite, como `STDEV`; la corrida
+  usa la forma que corresponda al motor. Las candidatas no se compilan:
+  se mandan como las manda la corrida, sobre una constante y sin leer
+  filas, y la rechazada queda con `metodo` vacío; es la respuesta del
+  sondeo, no una falla del plan. Un plan sano no tiene ninguna fila
+  `no_compilada`.
 
 - `no_verificada`: no se pudo saber, porque la forma de la consulta
   depende de un resultado anterior, de una capacidad del controlador o

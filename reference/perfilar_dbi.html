@@ -337,8 +337,16 @@ mandan para contestar <code><a href="https://dbi.r-dbi.org/reference/dbGetInfo.h
 pregunta su versión y manda <code>SELECT 1</code>, una o dos veces por corrida. En
 DuckDB sí cuentan las dos sentencias con que la llamada averigua si hay
 una transacción abierta (ver la sección Dentro de una transacción). La
-preparación y el recorrido por
-bloques se cuentan pero no se omiten: sin ellos no hay perfil. Con
+preparación y el recorrido por bloques también reservan su lugar antes de
+mandarse: si no queda saldo no se mandan, y las métricas quedan
+<code>no_disponible</code>. En PostgreSQL, MySQL, MariaDB y SQL Server, si el tope no
+alcanza para el esquema completo (existencia, nombres, catálogo y
+proyección), la consulta de cero filas comprueba la tabla y da sus nombres
+y sus tipos en un solo viaje. Si el tope no deja leer ni los nombres, el
+perfil sale sin columnas y lo declara (un aviso de clase
+<code>lupa_aviso_esquema_dbi</code>, una fila de <code>resumen_tabla$cobertura</code> y
+<code>meta$nombres_columnas</code>), con los argumentos que nombran columnas sin
+aplicar. Con
 <code>max_consultas = attr(plan, "total_maximo")</code> ninguna métrica queda afuera
 por el presupuesto.</p></dd>
 
@@ -733,8 +741,8 @@ Una <code>fecha</code> declarada queda también en <code>resumen_tabla$meta$fech
     </div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
-    <p>La función no escribe en la conexión ni crea objetos temporales del motor;
-<code>muestra_motor</code> puede crear un spool externo temporal de sesión, con bytes,
+    <p>La función no escribe en tablas del usuario ni crea objetos temporales para
+decidir capacidades; <code>muestra_motor</code> puede crear un spool externo temporal de sesión, con bytes,
 checksum, presupuesto y estado. <code>DBI</code> es una
 dependencia opcional. Cada agregado no disponible queda en <code>NA</code> y su
 consulta, estado y motivo se conservan en <code>resumen_tabla$sql</code>.
@@ -1815,7 +1823,11 @@ reconoce: en DuckDB, MariaDB y SQL Server el SQL cuenta ese centinela y la
 memoria no. Un <code>BIGINT</code> que el controlador lee como doble (DuckDB por
 omisión, MySQL) se compara exacto en el motor, mientras la memoria compara
 los dobles redondeados, donde valores distintos desde 2^53 coinciden con el
-centinela. La lectura por bloques (<code>bloque_filas</code>) y el universo
+centinela. En SQLite, una columna numérica que el controlador lee como
+<code>integer64</code> (porque sus primeras filas traen enteros de valor absoluto
+desde 2^53) convierte un <code>Inf</code> posterior en el máximo de <code>integer64</code> y un
+<code>-Inf</code> en <code>NA</code>: el SQL cuenta esos infinitos guardados y la memoria ya no
+los ve. La lectura por bloques (<code>bloque_filas</code>) y el universo
 <code>"muestra_motor"</code> lo publican sólo cuando se declaró una política de
 ausencia.
 <code>n_aplicables</code>, <code>n_no_aplica</code> y <code>n_aplicabilidad_indeterminada</code> aparecen sólo

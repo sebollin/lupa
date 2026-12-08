@@ -452,7 +452,7 @@ fallida y las que no se pudieron perfilar.
 seguida <- perfilar_coleccion(
   base_archivo, directorio_reanudacion = directorio, reanudar = TRUE
 )
-#> ℹ Se reanuda la corrida corrida-20261205-215443-32615c5b3ac4, empezada el 2026-12-05 21:54:43 UTC: se reusan 4 tablas y se vuelven a perfilar 1.
+#> ℹ Se reanuda la corrida corrida-20261208-012243-30714d3d12dc, empezada el 2026-12-08 01:22:43 UTC: se reusan 4 tablas y se vuelven a perfilar 1.
 seguida$meta$reanudacion[c("intento", "reanudada")]
 #> $intento
 #> [1] 2
@@ -498,10 +498,10 @@ rechazo$motivo
 # La carpeta temporal se abrevia para que el mensaje se lea.
 mensaje <- gsub(dirname(archivo), "...", conditionMessage(rechazo), fixed = TRUE)
 writeLines(strwrap(mensaje, 88))
-#> No se reanuda la corrida corrida-20261205-215443-32615c5b3ac4: desde su intento
-#> anterior (2026-12-05T21:54:44+0000) cambió la base: en `.../file3261680a0095.sqlite`,
-#> el tamaño, de 20480 a 24576 bytes y la fecha de modificación, de 2026-12-05
-#> 21:54:43.482 UTC a 2026-12-05 21:54:44.302 UTC. Las tablas guardadas la describen como
+#> No se reanuda la corrida corrida-20261208-012243-30714d3d12dc: desde su intento
+#> anterior (2026-12-08T01:22:44+0000) cambió la base: en `.../file30711561c969.sqlite`,
+#> el tamaño, de 20480 a 24576 bytes y la fecha de modificación, de 2026-12-08
+#> 01:22:43.706 UTC a 2026-12-08 01:22:44.504 UTC. Las tablas guardadas la describen como
 #> era y las que faltan la describirían como es ahora: el resultado no sería el de ninguna
 #> corrida. Una corrida nueva, con `reanudar = FALSE`, la mide entera como está.
 ```

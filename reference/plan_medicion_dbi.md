@@ -168,11 +168,12 @@ es uno de:
 
 - `candidata_rechazada`: una forma candidata de un sondeo de capacidad
   que el motor no conoce. El plan de perfilado prueba el desvío como
-  `STDDEV_SAMP` y como `STDEV` en todo motor, y la corrida usa la que el
-  motor acepte. Las candidatas no se compilan: se mandan como las manda
-  la corrida, sobre una constante y sin leer filas, y la rechazada queda
-  con `metodo` vacío; es la respuesta del sondeo, no una falla del plan.
-  Un plan sano no tiene ninguna fila `no_compilada`.
+  `STDDEV_SAMP` y, sólo en SQL Server y SQLite, como `STDEV`; la corrida
+  usa la forma que corresponda al motor. Las candidatas no se compilan:
+  se mandan como las manda la corrida, sobre una constante y sin leer
+  filas, y la rechazada queda con `metodo` vacío; es la respuesta del
+  sondeo, no una falla del plan. Un plan sano no tiene ninguna fila
+  `no_compilada`.
 
 - `no_verificada`: no se pudo saber, porque la forma de la consulta
   depende de un resultado anterior, de una capacidad del controlador o

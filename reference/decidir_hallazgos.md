@@ -213,7 +213,7 @@ decisiones
 #>                                              motivo           quien
 #> 1 La columna es opcional por diseño del formulario. equipo de datos
 #>                  fecha  severidad n_afectados
-#> 1 2026-12-05T21:54:11Z sospechoso           2
+#> 1 2026-12-08T01:22:11Z sospechoso           2
 #>                                             evidencia huella_valores
 #> 1 0 ausentes reales y 2 disfrazados (0.154 del total)           <NA>
 #>   huella_filas                                                    detalle

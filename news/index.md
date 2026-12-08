@@ -21,8 +21,10 @@
   dice dónde difiere de
   [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
   sobre la tabla leída en R (un `FLOAT` de 4 bytes, un `BIGINT` leído
-  como doble). Con `bloque_filas` o `universo = "muestra_motor"` se
-  sigue publicando sólo con una ausencia declarada.
+  como doble, un infinito que RSQLite convierte al leer como `integer64`
+  una columna con enteros desde 2^53). Con `bloque_filas` o
+  `universo = "muestra_motor"` se sigue publicando sólo con una ausencia
+  declarada.
 
 - En el resumen SQL de
   [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md),
@@ -30,6 +32,130 @@
   como el centinela (`-9.9`, no `-9.899999618530273`), como en la
   muestra que lee R, también con `muestra` finita; y una columna lógica
   sin agregados cuantitativos lo dice con su motivo.
+
+- [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+  y
+  [`medir_dbi()`](https://sebollin.github.io/lupa/reference/medir_dbi.md)
+  reservan el presupuesto antes de las consultas medibles y de sus
+  sondas, sin convertir un saldo bajo en un aborto: las columnas
+  visibles se conservan y la lectura por bloques cuenta su costo real
+  aunque las métricas restantes queden sin medir. La estabilidad exige
+  las dos cuentas (también cuando la muestra no coincide: con una de las
+  dos ausente queda `no_verificada`), y la conciliación compara el plan
+  anunciado antes de correr con lo emitido, así que una corrida que el
+  tope recorta queda `desfasado` en lugar de conciliarse contra sí
+  misma. Una tabla que no existe vuelve a dar el error de tabla
+  inexistente aunque el tope sea bajo.
+
+- Con un tope bajo,
+  [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+  gasta el saldo en leer la tabla. En PostgreSQL, MySQL, MariaDB y SQL
+  Server el esquema completo son cuatro viajes (existencia, nombres,
+  catálogo y proyección): si `max_consultas` no alcanza para eso, la
+  consulta de cero filas comprueba la tabla y da sus nombres y sus tipos
+  en un solo viaje, y el perfil lo declara como presupuesto agotado. La
+  prueba del localizador de fila de la lectura por bloques (y la de
+  `ROW_NUMBER()`) sólo se manda si queda saldo para usarlo. Así, con
+  `max_consultas = 4`, una tabla de PostgreSQL se perfila por bloques
+  dentro del tope; antes la moda salía de dos consultas enviadas fuera
+  de él. En DuckDB, con un tope que deja un solo viaje después de su
+  guarda, se publican las columnas visibles. En SQLite el esquema se
+  sigue leyendo entero: el tipo declarado no dice si una columna guarda
+  texto, y leer la tabla sin saberlo publicaba con tope bajo una media
+  que contaba ese texto como cero.
+
+- Con el presupuesto agotado, el perfil de
+  [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+  conserva todas sus columnas y sus campos: lo que no se leyó sale en
+  `NA` o declarado con el motivo del presupuesto, en lugar de
+  desaparecer. En la lectura por bloques, `resumen_tabla$columnas`
+  mantiene `n_nan`, `n_infinito_positivo`, `n_infinito_negativo` y las
+  longitudes; `meta$familias` publica cada familia como no disponible,
+  con los campos de su resultado; `meta$clave`, `meta$catalogo`,
+  `meta$fuente_bloques$clave` y las pruebas de capacidad de la moda y la
+  mediana salen declaradas (garantía `"desconocida"`); y un registro
+  `sql` sin columnas leídas conserva sus columnas.
+
+- Con un tope bajo,
+  [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+  no aborta por lo que no pudo comprobar. Un `DBI::Id(...)` también lee
+  el esquema en un viaje, como un nombre de texto, y ya no gasta el
+  último viaje en `dbExistsTable()`. Un nombre de texto con un punto
+  (`"base.tabla"`) va por la comprobación del literal y después de la
+  forma calificada; si el tope no deja terminarla, el perfil sale sin
+  columnas leídas en lugar de decir que la tabla no existe: eso sólo se
+  dice cuando se comprobó. Una credencial con permiso sobre algunas
+  columnas, a la que el motor le rechaza la consulta de cero filas,
+  sigue con las columnas que el catálogo dice que puede leer, con el
+  saldo que quede. Si el catálogo no lista ninguna (la credencial no
+  tiene permiso sobre la tabla, o la tabla no existe o no se ve), es el
+  error del motor, como con un tope alto; si el saldo no dejó
+  consultarlo, el perfil lo declara.
+
+- Un perfil de
+  [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+  sin columnas porque el tope no dejó leer sus nombres ya no lo calla:
+  lo dice un aviso, una fila de `resumen_tabla$cobertura` y
+  `meta$nombres_columnas`. Una sola regla vale para todo argumento que
+  nombra columnas (`clave`, `orden_muestra`, `columnas_codigo`,
+  `columnas_opcionales`, `aplicabilidad`, `cadenas_ausencia` y
+  `sentinelas_numericos` por columna, `periodos`, `dominios`,
+  `columnas_sin_ceros`, `columnas_no_negativas`, `columnas_personales`),
+  en la corrida y en
+  [`plan_perfilado_dbi()`](https://sebollin.github.io/lupa/reference/plan_perfilado_dbi.md):
+  sin los nombres leídos o confirmados, lo que nombra una columna
+  desconocida no se aplica y se declara, en lugar de abortar diciendo
+  que una columna que existe no existe. La forma de esos argumentos se
+  valida siempre, antes de leer, igual en el plan y en la corrida.
+
+- En MySQL y MariaDB, una columna es legible sólo si la credencial tiene
+  `SELECT` sobre ella: `information_schema.columns` lista también las
+  que sólo tienen `INSERT`, `UPDATE` o `REFERENCES`, y `PRIVILEGES` dice
+  cuáles. Esas columnas ya no entran en la lectura del esquema (que el
+  motor rechazaba, y con un tope bajo la corrida abortaba) y se declaran
+  ilegibles; sin ninguna legible es el error, también con un tope bajo,
+  en lugar de un perfil con columnas que no se leen. Con el saldo
+  agotado después del catálogo, lo que el catálogo dijo que no se lee se
+  declara igual (también en PostgreSQL); si el motor rechaza la lectura
+  conjunta del esquema y no queda saldo para probar las columnas una por
+  una, el perfil lo declara en lugar de abortar. Sin recorrido por
+  bloques, `meta$filas` es `NA` y no 0.
+
+- En MySQL, una tabla temporal que tapa a una permanente sobre la que la
+  credencial tiene permiso por columnas ya no pierde columnas:
+  `SHOW COLUMNS` lista sólo las que ese permiso nombra, y las que la
+  consulta de cero filas sobre la temporal ve se suman. Las columnas
+  `INVISIBLE`, que `SELECT *` no trae y `SHOW COLUMNS` sí, se nombran
+  aparte en esa consulta. Si el tope no deja hacerla, o si el esquema se
+  leyó en un viaje con `SELECT *` (en MySQL y MariaDB), el perfil
+  declara que puede haber columnas que no se publican.
+
+- El error de una tabla que la credencial no puede ver ya no afirma que
+  la tabla existe cuando el motor no lo dijo: MySQL y MariaDB contestan
+  «command denied» también para una tabla que no existe, y PostgreSQL
+  rechaza el esquema sin buscar la tabla. `meta$corroboracion_bloques`
+  declarada sin muestra trae `no_corroboradas` y el motivo de la tabla.
+
+- Con `universo = "muestra_motor"` y un `max_consultas` finito,
+  [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+  ya no pasa el tope. El plan que la corrida publica en `meta$plan` se
+  arma preparando la tabla otra vez, y esas consultas se contaban
+  después, por encima del tope (con `max_consultas = 5` viajaban diez).
+  Ahora esa preparación sólo usa el saldo que la corrida dejó.
+
+- En MySQL, la verificación de estabilidad de una tabla temporal con
+  clave primaria ya no falla con «Can’t reopen table»: el conteo y el
+  máximo de la clave se leen en una sola referencia a la tabla.
+
+- Si `dbListFields()` falla (PostgreSQL 9.3, o `RMySQL` con una comilla
+  invertida en el nombre), un tope bajo conserva las columnas que da la
+  consulta de cero filas, y en MariaDB una temporal con su propia
+  `PRIMARY KEY` publica esa clave.
+  [`medir_dbi()`](https://sebollin.github.io/lupa/reference/medir_dbi.md)
+  ya no pierde una regla que no pudo medir: sale `no_medible` con su
+  motivo y su vía; y cuando el saldo no alcanza para la consulta de
+  datos y las dos lecturas de un contador de estabilidad optativo, gana
+  la consulta de datos.
 
 - La traza de `faltantes_disfrazados` publica `marcadores_contados` y
   `centinelas_fecha_contados` en un orden fijo (por bytes). Antes salían
@@ -125,6 +251,59 @@
   `1e+20`): una guarda cuenta esas filas y, con alguna, la regla se
   declara, o se compara en R si se pidió
   `estrategia_no_sql = "bloques"`.
+
+- [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+  en MySQL y MariaDB ya no avisa una falla del desvío cuando el motor
+  aceptó `STDDEV_SAMP`: el aviso queda sólo cuando ninguna forma fue
+  aceptada, con el motivo que dio el motor.
+
+- En MySQL y MariaDB,
+  [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+  reconoce una tabla temporal que tapa a una permanente del mismo nombre
+  y publica las columnas de la temporal, no las de la permanente. El
+  plan anuncia la consulta de más que hace falta para saberlo
+  (`SHOW CREATE TABLE`, salvo que el catálogo marque la tabla como
+  temporal) y la corrida la emite. Si `max_consultas` no alcanza para
+  esa consulta, no se publican columnas ni tipos tomados de la
+  permanente: las métricas quedan sin medir, con ese motivo.
+
+- La misma decisión vale para todo lo que
+  [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+  lee del catálogo de esa tabla. Una temporal que tapa a una permanente
+  con `PRIMARY KEY` o `UNIQUE` ya no hereda su clave: antes se publicaba
+  la clave como garantizada, los distintos de la permanente y cero
+  duplicados exactos sin contarlos. Ahora la garantía queda desconocida
+  y los duplicados se cuentan. En MariaDB, si la versión no marca las
+  temporales en el catálogo, se pregunta con `SHOW CREATE TABLE`; los
+  nombres de tabla con comilla invertida o con un punto se leen enteros;
+  y cuando `max_consultas` corta esa pregunta, se declara el presupuesto
+  agotado en lugar de leer la tabla como permanente.
+
+- La tabla que se pide se identifica una sola vez —base, esquema y
+  nombre, con `DBI::Id(catalog = ...)` o un nombre con un punto literal—
+  y esa misma identificación sirve para las columnas, las garantías, las
+  estadísticas, la lectura por bloques, los contadores de estabilidad y
+  [`medir_dbi()`](https://sebollin.github.io/lupa/reference/medir_dbi.md).
+  Antes un `Id` con otra base o un nombre con un punto podían mezclar
+  las columnas de una tabla con la clave y los distintos de otra,
+  también con `RMySQL`. Los contadores de estabilidad de una temporal no
+  se toman de la permanente: si la temporal no tiene los suyos, la
+  estabilidad se declara. Que una tabla es temporal se acepta sólo
+  cuando el catálogo lo marca; si no lo marca, se pregunta con
+  `SHOW CREATE TABLE`, contado en el plan. `lupa` no escribe en la
+  sesión para averiguarlo, no guarda la conexión entre llamadas y no
+  toca el generador de números aleatorios. Toda consulta de catálogo
+  reserva su lugar en `max_consultas` antes de enviarse: con un tope de
+  1 o 2, MySQL y MariaDB devuelven el perfil con las métricas sin medir,
+  como los demás motores, en vez de abortar. Un `DECIMAL ... UNSIGNED`
+  conserva su precisión y su escala.
+
+- El desvío ya no se calcula con una función `STDEV` en MySQL, MariaDB,
+  DuckDB ni PostgreSQL: ahí ese nombre sólo puede ser una rutina del
+  usuario, y una rutina que devolvía otra cosa daba un desvío falso
+  cuando `STDDEV_SAMP` fallaba. Esos motores sondean sólo `STDDEV_SAMP`
+  (una consulta menos por perfil); SQL Server y SQLite, donde `STDEV` es
+  del motor, siguen probando las dos formas.
 
 - [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
   y

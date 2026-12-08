@@ -273,8 +273,16 @@ perfilar_dbi(
   duckdb 1.1 pregunta su versión y manda `SELECT 1`, una o dos veces por
   corrida. En DuckDB sí cuentan las dos sentencias con que la llamada
   averigua si hay una transacción abierta (ver la sección Dentro de una
-  transacción). La preparación y el recorrido por bloques se cuentan
-  pero no se omiten: sin ellos no hay perfil. Con
+  transacción). La preparación y el recorrido por bloques también
+  reservan su lugar antes de mandarse: si no queda saldo no se mandan, y
+  las métricas quedan `no_disponible`. En PostgreSQL, MySQL, MariaDB y
+  SQL Server, si el tope no alcanza para el esquema completo
+  (existencia, nombres, catálogo y proyección), la consulta de cero
+  filas comprueba la tabla y da sus nombres y sus tipos en un solo
+  viaje. Si el tope no deja leer ni los nombres, el perfil sale sin
+  columnas y lo declara (un aviso de clase `lupa_aviso_esquema_dbi`, una
+  fila de `resumen_tabla$cobertura` y `meta$nombres_columnas`), con los
+  argumentos que nombran columnas sin aplicar. Con
   `max_consultas = attr(plan, "total_maximo")` ninguna métrica queda
   afuera por el presupuesto.
 
@@ -702,13 +710,13 @@ están.
 
 ## Details
 
-La función no escribe en la conexión ni crea objetos temporales del
-motor; `muestra_motor` puede crear un spool externo temporal de sesión,
-con bytes, checksum, presupuesto y estado. `DBI` es una dependencia
-opcional. Cada agregado no disponible queda en `NA` y su consulta,
-estado y motivo se conservan en `resumen_tabla$sql`. Las expresiones se
-ejecutan como capacidades a comprobar, no como un dialecto SQL
-universal.
+La función no escribe en tablas del usuario ni crea objetos temporales
+para decidir capacidades; `muestra_motor` puede crear un spool externo
+temporal de sesión, con bytes, checksum, presupuesto y estado. `DBI` es
+una dependencia opcional. Cada agregado no disponible queda en `NA` y su
+consulta, estado y motivo se conservan en `resumen_tabla$sql`. Las
+expresiones se ejecutan como capacidades a comprobar, no como un
+dialecto SQL universal.
 
 En `muestra_motor`, `max_celdas_muestra` y `max_bytes_muestra` se
 aplican antes de armar la selección y se publican como filas pedidas y
@@ -1891,9 +1899,13 @@ no reconoce: en DuckDB, MariaDB y SQL Server el SQL cuenta ese centinela
 y la memoria no. Un `BIGINT` que el controlador lee como doble (DuckDB
 por omisión, MySQL) se compara exacto en el motor, mientras la memoria
 compara los dobles redondeados, donde valores distintos desde 2^53
-coinciden con el centinela. La lectura por bloques (`bloque_filas`) y el
-universo `"muestra_motor"` lo publican sólo cuando se declaró una
-política de ausencia. `n_aplicables`, `n_no_aplica` y
+coinciden con el centinela. En SQLite, una columna numérica que el
+controlador lee como `integer64` (porque sus primeras filas traen
+enteros de valor absoluto desde 2^53) convierte un `Inf` posterior en el
+máximo de `integer64` y un `-Inf` en `NA`: el SQL cuenta esos infinitos
+guardados y la memoria ya no los ve. La lectura por bloques
+(`bloque_filas`) y el universo `"muestra_motor"` lo publican sólo cuando
+se declaró una política de ausencia. `n_aplicables`, `n_no_aplica` y
 `n_aplicabilidad_indeterminada` aparecen sólo cuando se declaró
 `columnas_opcionales` o `aplicabilidad`. Son conteos: se calculan cuando
 `metricas` incluye `"validos"` —y `n_valores_excluidos_resumen`, además,
