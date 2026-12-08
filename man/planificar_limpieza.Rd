@@ -337,7 +337,16 @@ sistema o si la lectura propia tampoco las tiene. El sistema y las
 extensiones de escritura salen de la base de datos de
 Unicode 16.0.0 (licencia de Unicode v3, ver \code{inst/COPYRIGHTS}). Tampoco sale
 \code{reparado} la
-reparación que arma un punto sin asignar que la celda no traía. Si no,
+reparación que arma un punto sin asignar que la celda no traía, ni la que
+arma en una segunda pasada un ideograma o los puntos suspensivos mongoles a
+partir de una vocal acentuada, un espacio duro y una ligadura OE o un
+control C1: ese carácter sólo existe en la lectura de la reparación y la
+celda no trae esa escritura en ningún otro lado. Una letra o un carácter de
+uso privado que forma una secuencia UTF-8 válida junto al control C1 que la
+celda trae como dato —una A con anillo y un NEL, que también son la letra
+lituana con cedilla— dejan dos lecturas, y con MacRoman, cp437 o KOI8-R como
+tabla del paso tampoco es única la unidad que el detector no acusa sola y
+trae un separador o una puntuación. Si no,
 sale \code{reparado_parcialmente}: no se aplica sola y la reparación entera queda
 como propuesta. Se aplica con \code{aplicar_parciales = TRUE}, después de mirarla
 en la evidencia: puede acertar (\code{MILOŠ}) o cambiar una letra bien escrita

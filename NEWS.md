@@ -1241,6 +1241,17 @@
 
 ## Limpieza
 
+- La reparación de texto ya no da por `reparado` lo que sólo existe en la
+  lectura que arma la propia reparación: una vocal acentuada, un espacio duro y
+  una ligadura OE, o un control C1, ya no se convierten en un ideograma o en
+  los puntos suspensivos mongoles, sino que quedan como propuesta
+  (`reparado_parcialmente`). Tampoco se da por reparada una celda con MacRoman,
+  cp437 o KOI8-R como tabla del paso cuando una letra bien escrita pegada forma
+  una unidad con el mojibake, ni una `A` con anillo seguida de un NEL que
+  también se lee como la letra lituana con cedilla, ni un tramo de cuatro bytes
+  empezado con `F4` que arma un carácter del plano 16. En todos esos casos la
+  celda queda como propuesta y no se aplica sola.
+
 - `planificar_limpieza()` convierte en `convertir_ausencias_textuales`
   exactamente los textos que `perfilar()` decidió como faltantes disfrazados,
   también las fechas centinela escritas (`0000-00-00`, `00000000`). El perfil
