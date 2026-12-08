@@ -43,8 +43,8 @@ test_that("un caracter que solo existe en la segunda pasada no sostiene el repar
 })
 
 test_that("MacRoman como tabla del paso no vuelve unico lo que no lo es", {
-  # `a` + enie de MacRoman + espacio duro + `ño`: la enie bien escrita tambien
-  # forma una unidad en la tabla del paso.
+  # `a` + enie de MacRoman + espacio duro + enie y o: la enie bien escrita
+  # tambien forma una unidad en la tabla del paso.
   roto <- .armado_u(0x61, 0x221A, 0xB1, 0xA0, 0xF1, 0x6F)
   .armado_parcial(roto)
 })
