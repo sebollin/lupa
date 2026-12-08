@@ -561,3 +561,175 @@ test_that("MariaDB: la marca del catalogo decide la temporal sin la consulta de 
   expect_true(isTRUE(attr(temporal$salida, "es_temporal")))
   expect_false("deteccion_temporal" %in% temporal$etapas)
 })
+
+# La consulta que nombra las `INVISIBLE` solo nombra las que la credencial
+# lee: con `INSERT` sobre una y sin `SELECT`, la regla sobre una columna
+# visible se mide, y la de la invisible dice por que no, sin afirmar que no
+# existe.
+test_that("MySQL: medir_dbi() mide aunque una INVISIBLE no tenga SELECT", {
+  tabla <- "lupa_pct_inv_sin_select"
+  .pct_con_usuario(
+    FALSE, "lupa_pct_inv_sin_select",
+    crear = function(duenio, base) {
+      DBI::dbExecute(duenio, paste0(
+        "CREATE TABLE ", tabla, " (id INT, a INT, inv INT INVISIBLE)"
+      ))
+      DBI::dbExecute(duenio, paste0(
+        "INSERT INTO ", tabla, " (id, a, inv) VALUES (1, 1, 1), (2, NULL, 2), (3, 3, NULL)"
+      ))
+    },
+    borrar = function(duenio, base) {
+      DBI::dbExecute(duenio, paste0("DROP TABLE IF EXISTS ", tabla))
+    },
+    permisos = paste0(
+      "GRANT SELECT (id, a), INSERT (inv) ON `%b`.`", tabla, "` TO '%u'@'%'"
+    ),
+    cuerpo = function(lector, motor) {
+      nuc <- metricas_nucleo()
+      m <- modelo(
+        instanciar(especializar(nuc$NoNulo, "N_a"), "E", "a"),
+        instanciar(especializar(nuc$NoNulo, "N_inv"), "E", "inv")
+      )
+      for (tope in c(Inf, 6)) {
+        avisos <- character()
+        r <- withCallingHandlers(
+          medir_dbi(m, lector, tablas = list(E = tabla), id_medicion = "s",
+                    max_consultas = tope,
+                    fecha = as.POSIXct("2026-12-08", tz = "UTC")),
+          warning = function(w) {
+            avisos <<- c(avisos, conditionMessage(w))
+            invokeRestart("muffleWarning")
+          }
+        )
+        v <- as.data.frame(r)
+        info <- paste(motor, "tope", tope)
+        expect_equal(as.numeric(v$resultado[v$metrica_especifica == "N_a"]),
+                     2 / 3, info = info)
+        expect_false(any(grepl("atributo ligado", avisos)), info = info)
+        expect_true(any(grepl("SELECT", avisos)), info = info)
+      }
+    }
+  )
+})
+
+# Con `ANSI_QUOTES` (o `sql_quote_show_create = OFF`) la consulta de creacion
+# cita distinto: la temporal tapada conserva su `INVISIBLE`. Y en ningun tope
+# se publica menos sin decirlo: si falta la invisible, los nombres quedan sin
+# confirmar.
+test_that("MySQL y MariaDB: la INVISIBLE de la temporal tapada no depende del citado ni del tope", {
+  tabla <- "lupa_pct_tapada_ansi"
+  for (maria in c(FALSE, TRUE)) .pct_con_usuario(
+    maria, "lupa_pct_tapada_ansi",
+    crear = function(duenio, base) DBI::dbExecute(duenio, paste0(
+      "CREATE TABLE ", tabla, " (id INT, a INT, b INT)"
+    )),
+    borrar = function(duenio, base) {
+      DBI::dbExecute(duenio, paste0("DROP TABLE IF EXISTS ", tabla))
+    },
+    permisos = c(
+      paste0("GRANT SELECT (id, a) ON `%b`.`", tabla, "` TO '%u'@'%'"),
+      "GRANT CREATE TEMPORARY TABLES ON `%b`.* TO '%u'@'%'"
+    ),
+    cuerpo = function(lector, motor) {
+      base <- as.character(DBI::dbGetQuery(lector, "SELECT DATABASE() AS b")$b)
+      DBI::dbExecute(lector, paste0(
+        "CREATE TEMPORARY TABLE ", tabla,
+        " (id INT, a INT, inv INT INVISIBLE, extra INT)"
+      ))
+      DBI::dbExecute(lector, paste0(
+        "INSERT INTO ", tabla, " (id, a, inv, extra) VALUES (1, 1, 7, 0), (2, 2, NULL, 1), (3, 3, 9, 1)"
+      ))
+      modos <- c(
+        ansi = "SET SESSION sql_mode = CONCAT(@@sql_mode, ',ANSI_QUOTES')",
+        sin_citar = "SET SESSION sql_quote_show_create = 0"
+      )
+      nuc <- metricas_nucleo()
+      m <- modelo(instanciar(especializar(nuc$NoNulo, "N_inv"), "E", "inv"))
+      for (modo in names(modos)) {
+        DBI::dbExecute(lector, modos[[modo]])
+        nombres <- list(tabla, paste0(base, ".", tabla))
+        for (nombre in nombres) for (tope in c(1:8, Inf)) {
+          rt <- suppressWarnings(suppressMessages(perfilar_dbi(
+            lector, nombre, max_consultas = tope,
+            proteger_datos_personales = FALSE
+          )))$resumen_tabla
+          info <- paste(motor, modo, nombre, "tope", tope)
+          publicadas <- as.character(rt$columnas$columna)
+          expect_true(all(publicadas %in% c("id", "a", "inv", "extra")),
+                      info = info)
+          if (!"inv" %in% publicadas && length(publicadas)) {
+            expect_identical(rt$meta$nombres_columnas$confirmados, FALSE,
+                             info = info)
+          }
+          if (is.infinite(tope)) {
+            expect_setequal(publicadas, c("id", "a", "inv", "extra"))
+          }
+        }
+        r <- suppressWarnings(medir_dbi(
+          m, lector, tablas = list(E = tabla), id_medicion = "s",
+          fecha = as.POSIXct("2026-12-08", tz = "UTC")
+        ))
+        expect_equal(as.numeric(as.data.frame(r)$resultado[[1L]]), 2 / 3,
+                     info = paste(motor, modo, "medir_dbi"))
+        DBI::dbExecute(lector, "SET SESSION sql_mode = DEFAULT")
+        DBI::dbExecute(lector, "SET SESSION sql_quote_show_create = 1")
+      }
+    }
+  )
+})
+
+# Ningun rechazo del motor se pierde por otra salida: con RMySQL y tope 2, la
+# identidad de la temporal queda sin decidir, y el rechazo de la consulta de
+# cero filas (una vista cuyo definidor no existe) se declara.
+test_that("MySQL: el rechazo de una vista no se pierde con la identidad sin decidir", {
+  vista <- "lupa_pct_vista_huerfana"
+  base_t <- "lupa_pct_vista_base"
+  .pct_con_usuario(
+    FALSE, "lupa_pct_vista_lector",
+    crear = function(duenio, base) {
+      DBI::dbExecute(duenio, paste0("CREATE TABLE ", base_t, " (a INT, b INT)"))
+      DBI::dbExecute(duenio, paste0("INSERT INTO ", base_t, " VALUES (1, 2)"))
+      DBI::dbExecute(duenio, paste0(
+        "CREATE DEFINER = 'lupa_pct_no_existe'@'%' SQL SECURITY DEFINER VIEW ",
+        vista, " AS SELECT a, b FROM ", base_t
+      ))
+    },
+    borrar = function(duenio, base) {
+      DBI::dbExecute(duenio, paste0("DROP VIEW IF EXISTS ", vista))
+      DBI::dbExecute(duenio, paste0("DROP TABLE IF EXISTS ", base_t))
+    },
+    permisos = paste0("GRANT SELECT ON `%b`.`", vista, "` TO '%u'@'%'"),
+    cuerpo = function(lector, motor) {
+      for (tope in c(1:4, Inf)) {
+        perfil <- tryCatch(suppressWarnings(suppressMessages(perfilar_dbi(
+          lector, vista, max_consultas = tope, proteger_datos_personales = FALSE
+        ))), error = function(e) e)
+        info <- paste(motor, "tope", tope)
+        if (inherits(perfil, "error")) {
+          expect_s3_class(perfil, "lupa_error_dbi")
+          next
+        }
+        rt <- perfil$resumen_tabla
+        # Lo publicado no se leyo: el perfil dice el rechazo del motor.
+        expect_true(any(grepl("1045|1356|denied|definer", rt$cobertura$motivo,
+                              ignore.case = TRUE)), info = info)
+        expect_true(is.na(rt$meta$filas), info = info)
+      }
+    }
+  )
+})
+
+# Un nombre de una base que no existe es un error con tope bajo: el motor lo
+# dijo sin ambiguedad.
+test_that("MySQL: una base inexistente es el error tambien con tope bajo", {
+  duenio <- .pct_conectar(FALSE)
+  skip_if(is.null(duenio), "motor local no disponible")
+  on.exit(DBI::dbDisconnect(duenio), add = TRUE)
+  for (tope in c(1, 2, 4, Inf)) {
+    perfil <- tryCatch(suppressWarnings(suppressMessages(perfilar_dbi(
+      duenio, DBI::Id(schema = "lupa_pct_no_existe_base", table = "t"),
+      max_consultas = tope, proteger_datos_personales = FALSE
+    ))), error = function(e) e)
+    expect_s3_class(perfil, "lupa_error_dbi")
+  }
+})

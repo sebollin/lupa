@@ -354,3 +354,64 @@ test_that("biseccion, tamano_lote, max_consultas, tabla vacia, NOCASE, guarda UT
   expect_identical(nrow(du), 0L)
   expect_identical(attr(du, "cobertura_metricas")$estado, "no_medible")
 })
+
+# Lo que `medir_dbi()` y `plan_medicion_dbi()` rechazan, lo rechazan antes de
+# leer, y las formas de `tablas` que aceptan para un modelo de una entidad
+# miden lo mismo que la lista con nombre.
+test_that("medir_dbi() valida sus argumentos antes de leer y acepta las formas de tablas", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  con <- .conectar_prueba_medir_dbi("sqlite")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "d", data.frame(n = c(1, 2, NA), g = c("a", "b", "b")))
+  nuc <- metricas_nucleo()
+  mod <- modelo(instanciar(especializar(nuc$NoNulo, "NN"), "E", "n"))
+  fecha <- as.POSIXct("2026-12-08", tz = "UTC")
+  emitidas <- 0L
+  base <- suppressWarnings(medir_dbi(mod, con, tablas = list(E = "d"),
+                                     id_medicion = "m", fecha = fecha))
+  valor <- as.numeric(as.data.frame(base)$resultado[[1L]])
+  expect_equal(valor, 2 / 3)
+  malos <- list(
+    list(modelo = list(), msj = "modelo()"),
+    list(conexion = "no es una conexion", msj = "conexi\u00f3n DBI"),
+    list(max_valores_in = 0, msj = "max_valores_in"),
+    list(max_consultas = 0, msj = "max_consultas"),
+    list(tamano_lote = -1, msj = "tamano_lote"),
+    list(tablas = 5, msj = "`tablas` debe ser NULL")
+  )
+  for (malo in malos) {
+    args <- list(modelo = mod, conexion = con, tablas = list(E = "d"),
+                 id_medicion = "m", fecha = fecha)
+    msj <- malo$msj
+    malo$msj <- NULL
+    args[names(malo)] <- malo
+    err <- tryCatch(suppressWarnings(do.call(medir_dbi, args)),
+                    error = function(e) e)
+    expect_s3_class(err, "error")
+    expect_match(conditionMessage(err), msj, fixed = TRUE,
+                 info = paste(names(malo), collapse = ","))
+  }
+  # Un texto suelto, una lista sin nombre de un elemento y un `DBI::Id` son
+  # la tabla de la unica entidad: la misma cifra.
+  for (tablas in list("d", list("d"), DBI::Id(table = "d"))) {
+    r <- suppressWarnings(medir_dbi(mod, con, tablas = tablas, id_medicion = "m",
+                                    fecha = fecha))
+    expect_equal(as.numeric(as.data.frame(r)$resultado[[1L]]), valor)
+  }
+  # Con dos entidades, un nombre suelto no dice de cual es.
+  mod2 <- modelo(
+    instanciar(especializar(nuc$NoNulo, "NN"), "E", "n"),
+    instanciar(especializar(nuc$NoNulo, "NG"), "F", "g")
+  )
+  expect_error(suppressWarnings(medir_dbi(mod2, con, tablas = DBI::Id(table = "d"),
+                                          id_medicion = "m", fecha = fecha)),
+               "varias entidades", fixed = TRUE)
+  expect_error(suppressWarnings(medir_dbi(mod2, con, tablas = "d",
+                                          id_medicion = "m", fecha = fecha)),
+               "con nombre por entidad", fixed = TRUE)
+  expect_error(suppressWarnings(medir_dbi(mod2, con, tablas = list("d", "d"),
+                                          id_medicion = "m", fecha = fecha)),
+               "con nombre por entidad", fixed = TRUE)
+  expect_error(plan_medicion_dbi(mod, con, compilar = NA), "compilar", fixed = TRUE)
+})

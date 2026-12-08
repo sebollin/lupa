@@ -842,6 +842,11 @@
   mascara_sin_comprobar <- FALSE
   crear <- NA_character_
   es_temporal <- NA
+  # MySQL y MariaDB: las columnas `INVISIBLE` que no se leen (sin `SELECT`, o
+  # porque la consulta que las nombra fallo), con su motivo, y si no se pudo
+  # saber cuales tiene una temporal.
+  no_leidas <- stats::setNames(character(), character())
+  invisibles_sin_saber <- FALSE
   # En los servidores, los controladores citan `DBI::Id(catalog = "b", table =
   # "t")` como dos partes, `b.t`, y el motor lee `t` del esquema `b` (en MySQL y
   # MariaDB, de la base `b`): el catalogo de esa tabla es el de ese esquema. Con
@@ -1125,6 +1130,7 @@
       paste0(
         "SELECT ", servidor_my, "c.table_schema AS lupa_esquema, c.table_name AS lupa_tabla, ",
         "c.column_name, c.data_type, c.column_type, c.extra AS lupa_extra, ",
+        "c.privileges AS lupa_privilegios, ",
         "c.collation_name, co.pad_attribute ",
         "FROM information_schema.columns c ",
         "LEFT JOIN information_schema.collations co ",
@@ -1138,6 +1144,7 @@
         "SELECT ", servidor_my, temporal_my,
         "c.table_schema AS lupa_esquema, c.table_name AS lupa_tabla, ",
         "c.column_name, c.data_type, c.column_type, c.extra AS lupa_extra, ",
+        "c.privileges AS lupa_privilegios, ",
         "c.collation_name ",
         "FROM information_schema.columns c ",
         "WHERE ", filtro_esq, " AND c.table_name = ",
@@ -1153,6 +1160,7 @@
         consultar(paste0(
           "SELECT ", servidor_my, "c.table_schema AS lupa_esquema, c.table_name AS lupa_tabla, ",
           "c.column_name, c.data_type, c.column_type, c.extra AS lupa_extra, ",
+          "c.privileges AS lupa_privilegios, ",
           "c.collation_name ",
           "FROM information_schema.columns c ",
           "WHERE ", filtro_esq, " AND c.table_name = ",
@@ -1185,13 +1193,34 @@
       if (!(any(marcas %in% "si") || (length(marcas) && all(marcas %in% "no")))) {
         n_consultas <- n_consultas + 1L
       }
-      # Las columnas `INVISIBLE` de la permanente: las dice el catalogo.
-      invisibles_my <- if (!isTRUE(es_temporal) && "lupa_extra" %in% names(info)) {
-        as.character(info$column_name)[grepl(
+      # Las columnas `INVISIBLE` de la permanente: las dice el catalogo. Solo
+      # se nombran las que la credencial puede leer (`SELECT` en
+      # `PRIVILEGES`; MySQL lista tambien las que solo tienen `INSERT` o
+      # `UPDATE`); las demas se declaran.
+      if (!isTRUE(es_temporal) && "lupa_extra" %in% names(info)) {
+        es_invisible <- grepl(
           "invisible", .minusculas_ascii(as.character(info$lupa_extra)),
           fixed = TRUE, useBytes = TRUE
-        )]
-      } else character()
+        )
+        privilegios <- if ("lupa_privilegios" %in% names(info)) {
+          .minusculas_ascii(gsub(" ", "", as.character(info$lupa_privilegios),
+                                 fixed = TRUE))
+        } else rep(NA_character_, nrow(info))
+        con_select <- is.na(privilegios) | vapply(
+          strsplit(ifelse(is.na(privilegios), "", privilegios), ",",
+                   fixed = TRUE),
+          function(x) "select" %in% x, logical(1L)
+        )
+        invisibles_my <- as.character(info$column_name)[es_invisible & con_select]
+        sin_select <- as.character(info$column_name)[es_invisible & !con_select]
+        if (length(sin_select)) {
+          no_leidas[sin_select] <- paste(
+            "La columna es `INVISIBLE` y la credencial no tiene permiso SELECT",
+            "sobre ella (lo dice el cat\u00e1logo del motor): no se envi\u00f3 ninguna",
+            "consulta que la nombre."
+          )
+        }
+      }
       if (isTRUE(es_temporal)) {
         info <- info[0L, , drop = FALSE]
       }
@@ -1206,8 +1235,8 @@
     # la marca del catalogo (MariaDB), la consulta no viajo: se pregunta, porque
     # `SELECT *` no dice si la temporal tiene alguna `INVISIBLE`.
     if (isTRUE(es_temporal)) {
-      invisibles_my <- attr(es_temporal, "invisibles")
-      if (is.null(invisibles_my)) {
+      invisibles_my <- attr(es_temporal, "invisibles", exact = TRUE)
+      if (is.null(attr(es_temporal, "crear_reconocida", exact = TRUE))) {
         crear_my <- tryCatch(
           consultar(paste0("SHOW CREATE TABLE ", q)),
           lupa_presupuesto_medicion_dbi = function(e) .detener(e),
@@ -1216,8 +1245,13 @@
         n_consultas <- n_consultas + 1L
         invisibles_my <- if (is.data.frame(crear_my) && ncol(crear_my) >= 2L) {
           .columnas_invisibles_crear_mysql_dbi(as.character(crear_my[[2L]])[[1L]])
-        } else character()
+        }
       }
+      # `NULL`: la consulta de creacion no contesto o tiene una forma que el
+      # analizador no reconoce. No se sabe si la temporal tiene alguna
+      # `INVISIBLE`, y una regla sobre una columna que `SELECT *` no trajo no
+      # se declara inexistente.
+      invisibles_sin_saber <- is.null(invisibles_my)
       invisibles_my <- as.character(invisibles_my)
     }
     attributes(es_temporal) <- NULL
@@ -1225,14 +1259,26 @@
     # nombra una no se mide y avisa como si no existiera. Se leen nombrandolas,
     # en una consulta de cero filas mas, solo si la tabla tiene alguna.
     faltan_my <- invisibles_my[is.na(.indice_nombre(invisibles_my, campos))]
+    proto_inv <- NULL
     if (length(faltan_my)) {
-      proto <- consultar(paste0(
+      # Si esa consulta falla, el esquema no cae: las invisibles quedan
+      # declaradas como no medidas y lo demas se mide con `SELECT *`.
+      proto_inv <- tryCatch(consultar(paste0(
         "SELECT *, ", paste(vapply(faltan_my, function(campo) {
           as.character(DBI::dbQuoteIdentifier(conexion, campo))
         }, character(1L)), collapse = ", "),
         " FROM ", q, " WHERE 1 = 0"
-      ))
+      )), lupa_catalogo_medicion_dbi = function(e) {
+        no_leidas[faltan_my] <<- paste0(
+          "La columna es `INVISIBLE` (`SELECT *` no la trae) y la consulta de ",
+          "cero filas que la nombra fall\u00f3: ", conditionMessage(e)
+        )
+        NULL
+      })
       n_consultas <- n_consultas + 1L
+    }
+    if (!is.null(proto_inv)) {
+      proto <- proto_inv
       campos <- names(proto)
       clases <- vapply(proto, .clase_r_columna_dbi, character(1L))
       vacio_chr <- stats::setNames(rep(NA_character_, length(campos)), campos)
@@ -1440,7 +1486,9 @@
     n_consultas_esquema = max(n_consultas, length(consultas)),
     consultas_esquema = consultas,
     identidad = identidad,
-    es_temporal = es_temporal
+    es_temporal = es_temporal,
+    no_leidas = no_leidas,
+    invisibles_sin_saber = isTRUE(invisibles_sin_saber)
   )
 }
 
@@ -2567,6 +2615,53 @@
 # esquema de `conformidad_dbi()`, que compila contra un marcador sin columnas.
 # Lo que la traduccion le pediria a los datos -los valores crudos de NoNulo
 # sobre texto- se devuelve como consulta anunciada en `consultas_crudos`.
+# Una columna que la regla nombra y el esquema no trae porque es una
+# `INVISIBLE` que no se leyo (sin `SELECT`, o la consulta que la nombra fallo),
+# o porque no se pudo saber que invisibles tiene una temporal (MySQL y MariaDB,
+# `.esquema_medicion_dbi()`): no es una columna inexistente. Se dice por que no
+# se mide, sin mandarla a otra via (`final`: la lectura por bloques tampoco la
+# lee). `NULL` si no es el caso.
+.columna_no_leida_medicion_dbi <- function(spec, instancia, esquemas) {
+  ent_esq <- if (identical(spec$nodo, "cobertura_referencial")) {
+    spec$entidad_dep
+  } else spec$entidad
+  esq <- esquemas[[ent_esq]]
+  if (is.null(esq)) return(NULL)
+  columnas <- switch(
+    spec$nodo,
+    duplicado = spec$columnas,
+    predicado_fila = instancia$atributos,
+    cobertura_referencial = spec$fk,
+    spec$columna
+  )
+  faltan <- setdiff(columnas, esq$campos)
+  if (!length(faltan)) return(NULL)
+  no_leidas <- esq$no_leidas
+  no_leida <- faltan[faltan %in% names(no_leidas)]
+  if (length(no_leida)) {
+    return(list(via = "no_medible", final = TRUE, motivo = paste0(
+      "No se midi\u00f3 ", ent_esq, "$", no_leida[[1L]], ": ",
+      no_leidas[[no_leida[[1L]]]]
+    ), como_resolverlo = paste(
+      "Para medirla, la credencial tiene que poder leer la columna (`GRANT",
+      "SELECT` sobre ella); las dem\u00e1s reglas se midieron. Una m\u00e9trica que",
+      "no se midi\u00f3 no se interpreta como cero."
+    )))
+  }
+  if (isTRUE(esq$invisibles_sin_saber)) {
+    return(list(via = "no_medible", final = TRUE, motivo = paste0(
+      "La columna ", ent_esq, "$", faltan[[1L]], " no est\u00e1 entre las que trae ",
+      "`SELECT *`, y la tabla es una temporal de MySQL o MariaDB de la que no ",
+      "se pudo saber si tiene columnas `INVISIBLE` (que `SELECT *` no trae): ",
+      "puede ser una de ellas."
+    ), como_resolverlo = paste(
+      "Si la columna es `INVISIBLE`, volverla visible para medirla. Una",
+      "m\u00e9trica que no se midi\u00f3 no se interpreta como cero."
+    )))
+  }
+  NULL
+}
+
 .compilar_especificacion_dbi <- function(spec, instancia, esquemas, motor,
                                          conexion, universos, max_valores_in,
                                          contador = NULL, leer_datos = TRUE,
@@ -3722,6 +3817,8 @@
         }
         return(a_bloques(motivo))
       }
+      no_leida <- .columna_no_leida_medicion_dbi(spec, instancia, esquemas)
+      if (!is.null(no_leida)) return(c(base, no_leida))
       verif <- .verificar_esquema_dbi(spec, instancia, prototipos)
       if (!is.null(verif$error) && identical(spec$nodo, "predicado_fila") &&
           startsWith(verif$error, "El validador de ReglaIntegridadIntraEntidad")) {

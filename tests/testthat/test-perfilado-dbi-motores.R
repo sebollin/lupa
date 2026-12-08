@@ -1099,11 +1099,41 @@ test_that("las columnas INVISIBLE salen de la consulta de creacion", {
     sep = "\n"
   )
   expect_identical(.columnas_invisibles_crear_mysql_dbi(sql), c("inv", "q`r"))
-  expect_identical(.columnas_invisibles_crear_mysql_dbi(NA_character_),
-                   character())
+  # Con `ANSI_QUOTES` los nombres van entre comillas dobles, y con
+  # `sql_quote_show_create = OFF` sin citar; un nombre puede llevar un salto
+  # de linea.
+  ansi <- paste(
+    "CREATE TEMPORARY TABLE \"t\" (", "  \"a\" int DEFAULT NULL,",
+    "  \"inv\" int DEFAULT NULL /*!80023 INVISIBLE */", ")", sep = "\n"
+  )
+  expect_identical(.columnas_invisibles_crear_mysql_dbi(ansi), "inv")
+  sin_citar <- paste(
+    "CREATE TEMPORARY TABLE t (", "  a int DEFAULT NULL,",
+    "  inv int(11) DEFAULT NULL INVISIBLE,", "  `select` int", ")", sep = "\n"
+  )
+  expect_identical(.columnas_invisibles_crear_mysql_dbi(sin_citar), "inv")
+  salto <- paste0(
+    "CREATE TEMPORARY TABLE `t` (\n  `a` int,\n  `col\ninv` int ",
+    "DEFAULT NULL /*!80023 INVISIBLE */\n)"
+  )
+  expect_identical(.columnas_invisibles_crear_mysql_dbi(salto), "col\ninv")
+  # `INVISIBLE` dentro de una expresion (columna generada, `CHECK`) o como
+  # nombre citado no hace invisible a la columna.
+  expresion <- paste(
+    "CREATE TEMPORARY TABLE `t` (", "  `INVISIBLE` int DEFAULT NULL,",
+    "  `b` int GENERATED ALWAYS AS ((`INVISIBLE` + 1)) STORED,",
+    "  `c` int(11) DEFAULT NULL CHECK (`INVISIBLE` > 0)", ")", sep = "\n"
+  )
+  expect_identical(.columnas_invisibles_crear_mysql_dbi(expresion), character())
+  # Lo que no tiene la forma esperada no se confirma: `NULL`.
+  expect_null(.columnas_invisibles_crear_mysql_dbi(NA_character_))
+  expect_null(.columnas_invisibles_crear_mysql_dbi(
+    "CREATE TEMPORARY TABLE `t` (\n  `a` int COMMENT 'sin cerrar\n)"
+  ))
+  expect_null(.columnas_invisibles_crear_mysql_dbi("algo que no es SQL"))
 })
 
-test_that("PostgreSQL: una vista que el lector no puede leer da el error, no un perfil por presupuesto", {
+test_that("PostgreSQL: una vista que el lector no puede leer da el error despues de probar cada columna", {
   skip_on_cran()
   skip_if_not_installed("RPostgres")
   duenio <- tryCatch(DBI::dbConnect(
@@ -1150,16 +1180,25 @@ test_that("PostgreSQL: una vista que el lector no puede leer da el error, no un 
       proteger_datos_personales = FALSE
     ))), error = function(e) e)
     info <- paste("tope", tope)
-    if (tope >= 3) {
-      expect_s3_class(perfil, "lupa_error_dbi")
-    } else if (!inherits(perfil, "error")) {
-      # Sin saldo para leer las columnas, el perfil dice el rechazo por
-      # permiso, no solo el presupuesto.
+    # El catalogo dice que el lector lee las tres columnas y el motor rechaza
+    # la lectura: eso prueba que el catalogo es inexacto para la vista, no que
+    # no se lea ninguna. El error llega solo despues de probarlas una por una;
+    # antes, el perfil declara el rechazo por permiso, no solo el presupuesto,
+    # y no publica cifras de lo que no leyo.
+    if (inherits(perfil, "error")) {
+      expect_s3_class(perfil, "lupa_error_esquema_dbi")
+      expect_match(conditionMessage(perfil), "columna por columna", info = info)
+    } else {
       rt <- perfil$resumen_tabla
       expect_true(any(grepl("permission denied|permiso", rt$cobertura$motivo)),
                   info = info)
+      expect_true(is.na(rt$meta$filas), info = info)
     }
   }
+  perfil <- tryCatch(suppressWarnings(suppressMessages(lupa::perfilar_dbi(
+    lector, "lupa_pdm_vista", proteger_datos_personales = FALSE
+  ))), error = function(e) e)
+  expect_s3_class(perfil, "lupa_error_esquema_dbi")
 })
 
 test_that("sin nombres leidos, las tres salidas declaran y no aplican lo que nombra columnas", {
@@ -1356,4 +1395,104 @@ test_that("con el esquema de un viaje de MySQL los nombres quedan sin confirmar"
   expect_error(suppressWarnings(lupa::perfilar_dbi(
     duck, "t", max_consultas = 3L, columnas_codigo = "inv"
   )), class = "lupa_error_argumento_dbi")
+})
+
+# El catalogo de SQL Server dice que la credencial lee las tres columnas de la
+# vista (tiene `SELECT` sobre ella), pero la cadena de propiedad esta rota y en
+# la tabla de base solo lee `a` y `c`. Que el motor rechace la lectura conjunta
+# prueba que el catalogo es inexacto para la vista, no que no se lea nada: se
+# prueba columna por columna, y el perfil publica `a` y `c` y declara `b`.
+test_that("SQL Server: una vista con la cadena de propiedad rota se perfila columna por columna", {
+  skip_on_cran()
+  skip_if_not_installed("odbc")
+  clave <- Sys.getenv("LUPA_MSSQL_PWD", unset = "")
+  skip_if(!nzchar(clave), "Sin LUPA_MSSQL_PWD")
+  con <- tryCatch(DBI::dbConnect(
+    odbc::odbc(), Driver = "FreeTDS",
+    Server = Sys.getenv("LUPA_MSSQL_HOST", "127.0.0.1"),
+    Port = as.integer(Sys.getenv("LUPA_MSSQL_PORT", "1433")),
+    UID = Sys.getenv("LUPA_MSSQL_USER", "sa"), PWD = clave,
+    Database = Sys.getenv("LUPA_MSSQL_NAME", "lupa_pruebas"),
+    TDS_Version = "8.0", TrustServerCertificate = "yes", timeout = 5
+  ), error = function(e) NULL)
+  skip_if(is.null(con), "SQL Server no disponible.")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  limpiar <- function() {
+    for (sql in c(
+      "REVERT", "DROP VIEW IF EXISTS lupa_pdm_ss1.v_parcial",
+      "DROP TABLE IF EXISTS lupa_pdm_ss2.base",
+      "DROP SCHEMA IF EXISTS lupa_pdm_ss1", "DROP SCHEMA IF EXISTS lupa_pdm_ss2",
+      "DROP USER IF EXISTS lupa_pdm_ssu1", "DROP USER IF EXISTS lupa_pdm_ssu2",
+      "DROP USER IF EXISTS lupa_pdm_ssu3"
+    )) try(DBI::dbExecute(con, sql), silent = TRUE)
+  }
+  limpiar()
+  on.exit(limpiar(), add = TRUE, after = FALSE)
+  creado <- tryCatch({
+    for (sql in c(
+      "CREATE USER lupa_pdm_ssu1 WITHOUT LOGIN",
+      "CREATE USER lupa_pdm_ssu2 WITHOUT LOGIN",
+      "CREATE USER lupa_pdm_ssu3 WITHOUT LOGIN",
+      "CREATE SCHEMA lupa_pdm_ss1 AUTHORIZATION lupa_pdm_ssu1",
+      "CREATE SCHEMA lupa_pdm_ss2 AUTHORIZATION lupa_pdm_ssu2",
+      "CREATE TABLE lupa_pdm_ss2.base (a INT, b INT, c VARCHAR(20))",
+      "INSERT INTO lupa_pdm_ss2.base VALUES (1, 10, 'uno'), (2, 20, 'dos'), (3, 30, NULL)",
+      "CREATE VIEW lupa_pdm_ss1.v_parcial AS SELECT a, b, c FROM lupa_pdm_ss2.base",
+      "GRANT SELECT ON lupa_pdm_ss1.v_parcial TO lupa_pdm_ssu3",
+      "GRANT SELECT (a, c) ON lupa_pdm_ss2.base TO lupa_pdm_ssu3"
+    )) DBI::dbExecute(con, sql)
+    TRUE
+  }, error = function(e) FALSE)
+  skip_if(!creado, "La credencial no puede crear los usuarios y esquemas.")
+  DBI::dbExecute(con, "EXECUTE AS USER = 'lupa_pdm_ssu3'")
+  vista <- DBI::Id(schema = "lupa_pdm_ss1", table = "v_parcial")
+  perfil <- suppressWarnings(suppressMessages(lupa::perfilar_dbi(
+    con, vista, proteger_datos_personales = FALSE
+  )))
+  rt <- perfil$resumen_tabla
+  # `a` y `c` con sus cifras; `b` publicada sin cifras y declarada.
+  expect_equal(as.numeric(rt$meta$filas), 3)
+  cols <- rt$columnas
+  expect_equal(as.numeric(cols$n_validos[cols$columna == "a"]), 3)
+  expect_equal(as.numeric(cols$n_validos[cols$columna == "c"]), 2)
+  expect_true(all(is.na(cols$n_validos[cols$columna == "b"])))
+  expect_true(any(rt$cobertura$elemento == "b"))
+  # Sin saldo para probar las columnas, se declara; nunca el error.
+  for (tope in 1:8) {
+    perfil <- tryCatch(suppressWarnings(suppressMessages(lupa::perfilar_dbi(
+      con, vista, max_consultas = tope, proteger_datos_personales = FALSE
+    ))), error = function(e) e)
+    expect_false(inherits(perfil, "lupa_error_esquema_dbi"),
+                 info = paste("tope", tope))
+  }
+  DBI::dbExecute(con, "REVERT")
+})
+
+# Un error de columna no es una tabla inexistente: una vista de DuckDB cuya
+# tabla de base perdio una columna existe, y no se lee.
+test_that("una vista que no se puede leer no se publica como tabla inexistente", {
+  skip_on_cran()
+  skip_if_not_installed("duckdb")
+  duck <- DBI::dbConnect(duckdb::duckdb(), ":memory:")
+  on.exit(DBI::dbDisconnect(duck, shutdown = TRUE), add = TRUE)
+  DBI::dbExecute(duck, "CREATE TABLE t (a INTEGER, b INTEGER)")
+  DBI::dbExecute(duck, "CREATE VIEW v AS SELECT a, b FROM t")
+  rota <- tryCatch({
+    DBI::dbExecute(duck, "ALTER TABLE t DROP COLUMN b")
+    DBI::dbGetQuery(duck, "SELECT * FROM v")
+    FALSE
+  }, error = function(e) TRUE)
+  skip_if(!rota, "Esta version de DuckDB no deja una vista rota.")
+  for (tope in c(1:6, Inf)) {
+    perfil <- tryCatch(suppressWarnings(suppressMessages(lupa::perfilar_dbi(
+      duck, "v", max_consultas = tope, proteger_datos_personales = FALSE
+    ))), error = function(e) e)
+    info <- paste("tope", tope)
+    texto <- if (inherits(perfil, "error")) conditionMessage(perfil) else
+      paste(perfil$resumen_tabla$cobertura$motivo, collapse = " ")
+    expect_false(grepl("no existe en la conexi", texto, fixed = TRUE),
+                 info = info)
+    expect_false(grepl("no porque la tabla no las tenga", texto, fixed = TRUE),
+                 info = info)
+  }
 })

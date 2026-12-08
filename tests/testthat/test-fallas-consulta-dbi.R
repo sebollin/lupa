@@ -435,17 +435,24 @@ test_that("un permiso negado se reconoce por lo que el motor dijo", {
     expect_true(.error_permiso_clave(motivo), info = motivo)
   }
   # Un inicio de sesion fallido y un objeto que no existe no son un permiso.
+  # Solo el segundo dice que el objeto no existe.
   for (motivo in c(
     "Access denied for user 'lupa'@'localhost' (using password: YES)",
     "ORA-00942: table or view does not exist"
   )) {
-    expect_match(
-      .mensaje_tabla_inaccesible_dbi(motivo),
-      paste0("no existe en la conexi", .CP_O, "n DBI, o la credencial"),
-      fixed = TRUE, info = motivo
-    )
     expect_false(.error_permiso_clave(motivo), info = motivo)
   }
+  expect_match(
+    .mensaje_tabla_inaccesible_dbi("ORA-00942: table or view does not exist"),
+    paste0("no existe en la conexi", .CP_O, "n DBI, o la credencial"),
+    fixed = TRUE
+  )
+  expect_match(
+    .mensaje_tabla_inaccesible_dbi(
+      "Access denied for user 'lupa'@'localhost' (using password: YES)"
+    ),
+    "No se pudo leer la tabla", fixed = TRUE
+  )
   # Lo que dijo el reconocedor vale aunque el texto no se entienda.
   expect_match(
     .mensaje_tabla_inaccesible_dbi("texto en otro idioma", "permiso"),

@@ -29,10 +29,18 @@ test_that("cuando el motor dijo que es permiso, el mensaje no repite la disyunci
   }
 })
 
-test_that("sin evidencia del motor, la disyuncion se mantiene", {
-  for (motivo in c(NA_character_, "connection timed out", "syntax error")) {
+test_that("sin evidencia del motor no se afirma que la tabla no exista", {
+  # Sin texto del motor (`dbExistsTable()` dijo que no), la disyuncion.
+  mensaje <- .mensaje_tabla_inaccesible_dbi(NA_character_)
+  expect_match(mensaje, "no existe en la conexi\u00f3n DBI, o la credencial")
+  # Un error del motor que no dice que la tabla no exista ni es un permiso: se
+  # dice que no se leyo, con el texto del motor, y no que no existe.
+  for (motivo in c("connection timed out", "syntax error",
+                   "Binder Error: Referenced column \"b\" not found")) {
     mensaje <- .mensaje_tabla_inaccesible_dbi(motivo)
-    expect_match(mensaje, "no existe en la conexi\u00f3n DBI, o la credencial")
+    expect_false(grepl("no existe en la conexi\u00f3n DBI", mensaje, fixed = TRUE))
+    expect_match(mensaje, "No se pudo leer la tabla", fixed = TRUE)
+    expect_true(grepl(motivo, mensaje, fixed = TRUE))
     expect_false(grepl("lo dijo explicitamente", mensaje, fixed = TRUE))
   }
 })
