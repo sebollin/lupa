@@ -1617,6 +1617,17 @@
     tipos_motor = preparacion$esquema$tipos_motor,
     senas = .senas_conexion_dbi(conexion)
   )
+  # Las columnas de los periodos, en la clase de fecha con que las lee el
+  # resumen; sin esto `perfilar()` aborta y se pierde la muestra entera.
+  fechas_muestra <- .fechas_periodos_muestra_dbi(
+    datos_completos, campos, preparacion$prototipo, preparacion$tipos,
+    argumentos$periodos
+  )
+  datos_completos <- fechas_muestra$datos
+  periodos_sin_fecha <- fechas_muestra$faltan
+  if (length(periodos_sin_fecha) && length(argumentos$periodos)) {
+    argumentos$periodos <- NULL
+  }
   datos <- datos_completos
   if (!is.null(datos) && is.finite(preparacion$muestra) &&
       nrow(datos) > preparacion$muestra) {
@@ -1659,6 +1670,21 @@
     NA_real_
   } else publico$fraccion
   cobertura <- cobertura_aislada
+  if (length(periodos_sin_fecha)) {
+    cobertura <- rbind(cobertura, .registro_cobertura_dbi(
+      "perfil_muestra", .texto_tabla_dbi(tabla), "degradado",
+      paste0(
+        "Las columnas de `periodos` ", paste0("`", periodos_sin_fecha, "`",
+                                              collapse = ", "),
+        " no se leen como fecha en la muestra: el periodo no se publica."
+      ),
+      paste(
+        "Revisar el tipo de esas columnas o declarar los formatos en el",
+        "origen; el resto del perfil de la muestra se calcula igual."
+      ),
+      sql_muestra
+    ))
+  }
   if (isTRUE(spool$ok) && length(spool$fecha_cero_texto)) {
     cobertura <- rbind(cobertura, .cobertura_fecha_cero_dbi(
       tabla, spool$fecha_cero_texto, sql_muestra

@@ -495,6 +495,10 @@
   )
   list(
     ok = TRUE, decision = decision, sql = sql,
+    # Los pares (valor, cuenta) quedan disponibles para reconstruir la columna
+    # sin otra consulta: el resumen SQL los usa para decidir las magnitudes de
+    # un texto numerico con la misma maquinaria de la memoria.
+    crudos = list(valores = raw_todos, cuentas = pesos_todos),
     metadatos = list(
       n_distintos_crudos = length(raw), cota = cota, motor = motor,
       n_faltantes_r = cuenta
@@ -553,6 +557,194 @@
   consulta$datos <- NULL
   salida$medicion <- consulta
   salida
+}
+
+# Deja una metrica del resumen SQL en el estado pedido, sin tocar las demas.
+.estado_metrica_texto_dbi <- function(sql, campo, metrica, estado, motivo) {
+  if (!is.data.frame(sql) || !nrow(sql) ||
+      !all(c("columna", "metrica", "estado", "motivo") %in% names(sql))) {
+    return(sql)
+  }
+  filas <- as.character(sql$columna) == campo &
+    as.character(sql$metrica) == metrica
+  if (any(filas)) {
+    sql$estado[filas] <- estado
+    sql$motivo[filas] <- motivo
+    if ("metodo" %in% names(sql)) sql$metodo[filas] <- "texto_numerico"
+  }
+  sql
+}
+
+# Declara todas las magnitudes de una columna de texto con el mismo motivo y
+# las deja en `NA`: no se publica una cifra que no se pudo calcular igual que la
+# memoria.
+.declarar_magnitudes_texto_dbi <- function(resultado, campo, metricas, motivo) {
+  if (!is.list(resultado)) return(resultado)
+  for (nombre in metricas) {
+    if (is.list(resultado$fila) && nombre %in% names(resultado$fila)) {
+      resultado$fila[[nombre]] <- NA_real_
+    }
+    resultado$sql <- .estado_metrica_texto_dbi(
+      resultado$sql, campo, nombre, "no_disponible", motivo
+    )
+  }
+  resultado
+}
+
+# Las magnitudes de una columna que el motor entrega como texto y que declara
+# `cadenas_ausencia`. La regla de ausencia ya mando la consulta de crudos
+# (valor, cuenta) de la misma columna: con esos pares se reconstruye la columna
+# y se resume con `.contexto_decisiones_columna()`, la maquinaria de
+# `perfilar()`; asi las cifras son las de la memoria tambien con decimales, la
+# convencion decimal de la columna, notacion cientifica o espacios. No se emite
+# ninguna consulta nueva. Si la memoria no lee la columna como numero, queda
+# como estaba (`no_aplica`); si no se puede reproducir su inferencia -por filas
+# o por cardinalidad- o no publica una cifra, se declara con el motivo.
+.magnitudes_texto_numerico_dbi <- function(
+    campos, resultados, agregados, politicas,
+    sentinelas_numericos, cadenas_ausencia, motivo_de, incluir_valores) {
+  excluidos <- stats::setNames(rep(NA_real_, length(campos)), campos)
+  metricas <- c(
+    "minimo", "maximo", "media", "mediana", "desvio", "n_ceros", "n_negativos"
+  )
+  limite <- .filas_regla_columna_ausencia_dbi(length(campos))
+  motivo_privacidad <- paste(
+    "El valor no se informa por `incluir_valores = FALSE`;",
+    "la consulta no se emitio."
+  )
+  for (campo in names(agregados$faltantes)) {
+    i <- .indice_nombre(campo, campos)
+    if (is.na(i)) next
+    base <- agregados$faltantes[[campo]]
+    if (!is.list(base) || !isTRUE(base$desde_r_distintos)) next
+    policy <- if (is.list(politicas)) politicas[[campo]] else NULL
+    if (!is.list(policy) || !identical(policy$clase, "textual")) next
+    # Solo las columnas con una cadena de ausencia declarada por el usuario:
+    # las que `perfilar()` ya excluiria de su resumen numerico. Con las cadenas
+    # por omision, la via directa conserva su alcance anterior.
+    if (!length(.cadenas_de_columna(cadenas_ausencia, campo))) next
+    if (!is.na(motivo_de(campo))) next
+    resultado <- resultados[[i]]
+    if (!is.list(resultado)) next
+    # Sin una lectura exacta de la regla de ausencia -cota de cardinalidad,
+    # limite de filas o un fallo de la consulta- no se puede reconstruir la
+    # columna: se declara con el motivo de la regla, no se adivina.
+    if (!isTRUE(base$ok)) {
+      motivo_regla <- if (is.list(base$decision)) {
+        base$decision$motivo
+      } else NULL
+      resultados[[i]] <- .declarar_magnitudes_texto_dbi(
+        resultado, campo, metricas,
+        motivo_regla %||% base$motivo %||% paste(
+          "La consulta de valores crudos no es exacta:",
+          "las magnitudes no se publican."
+        )
+      )
+      next
+    }
+    crudos <- base$crudos
+    if (is.null(crudos) || !length(crudos$valores)) next
+    valores <- as.character(crudos$valores)
+    cuentas <- suppressWarnings(as.numeric(crudos$cuentas))
+    if (length(valores) != length(cuentas) || anyNA(cuentas) ||
+        any(!is.finite(cuentas)) || any(cuentas < 0)) {
+      next
+    }
+    filas <- sum(cuentas)
+    if (!is.finite(filas)) next
+    if (filas > limite) {
+      resultados[[i]] <- .declarar_magnitudes_texto_dbi(
+        resultado, campo, metricas, paste0(
+          "La columna tiene ", format(filas, scientific = FALSE, trim = TRUE),
+          " filas: `perfilar()` infiere el tipo de una columna de texto sobre ",
+          "hasta ", format(limite, scientific = FALSE, trim = TRUE),
+          " filas con ", format(length(campos), scientific = FALSE, trim = TRUE),
+          " columnas (`muestra` y `max_celdas_muestra`), y por encima ",
+          "muestrea; las magnitudes no se publican."
+        )
+      )
+      next
+    }
+    columna <- rep(valores, cuentas)
+    contexto <- tryCatch(
+      .contexto_decisiones_columna(
+        columna,
+        .sentinelas_de_columna(sentinelas_numericos, campo),
+        muestra = 1e5,
+        cadenas_ausencia = .cadenas_de_columna(cadenas_ausencia, campo)
+      ),
+      error = function(e) NULL
+    )
+    cuantitativo <- if (is.list(contexto)) contexto$cuantitativo else NULL
+    tipo <- if (is.list(contexto) && is.list(contexto$fila)) {
+      as.character(contexto$fila$tipo_inferido)
+    } else NA_character_
+    if (!is.list(cuantitativo) || !tipo %in% c("entero", "doble")) {
+      # La memoria no lee la columna como numero: queda `no_aplica`, como una
+      # columna de texto sin valores numericos.
+      next
+    }
+    estado <- as.character(
+      cuantitativo$estado_resumen_cuantitativo %||% NA_character_
+    )
+    n_resumidos <- suppressWarnings(as.numeric(cuantitativo$n_resumidos))
+    if (length(n_resumidos) != 1L || !is.finite(n_resumidos)) {
+      n_resumidos <- NA_real_
+    }
+    excluidos[[campo]] <- suppressWarnings(as.numeric(
+      cuantitativo$n_valores_excluidos_resumen
+    ))
+    if (length(excluidos[[campo]]) != 1L ||
+        !is.finite(excluidos[[campo]])) {
+      excluidos[[campo]] <- NA_real_
+    }
+    valores_m <- list(
+      minimo = cuantitativo$minimo, maximo = cuantitativo$maximo,
+      media = cuantitativo$media, mediana = cuantitativo$mediana,
+      desvio = cuantitativo$desvio, n_ceros = cuantitativo$n_ceros,
+      n_negativos = cuantitativo$n_negativos
+    )
+    privadas <- if (isTRUE(incluir_valores)) {
+      character()
+    } else c("minimo", "maximo", "mediana")
+    for (nombre in metricas) {
+      if (nombre %in% privadas) {
+        if (nombre %in% names(resultado$fila)) {
+          resultado$fila[[nombre]] <- NA_real_
+        }
+        resultado$sql <- .estado_metrica_texto_dbi(
+          resultado$sql, campo, nombre, "omitido_por_privacidad",
+          motivo_privacidad
+        )
+        next
+      }
+      valor <- valores_m[[nombre]]
+      finito <- !is.null(valor) && length(valor) == 1L && !is.na(valor) &&
+        is.finite(suppressWarnings(as.numeric(valor)))
+      if (finito) {
+        if (nombre %in% names(resultado$fila)) {
+          resultado$fila[[nombre]] <- as.numeric(valor)
+        }
+        resultado$sql <- .estado_metrica_texto_dbi(
+          resultado$sql, campo, nombre, "calculado", NA_character_
+        )
+      } else {
+        if (nombre %in% names(resultado$fila)) {
+          resultado$fila[[nombre]] <- NA_real_
+        }
+        resultado$sql <- .estado_metrica_texto_dbi(
+          resultado$sql, campo, nombre, "no_disponible", paste0(
+            "La memoria no publica `", nombre, "` para esta columna (estado `",
+            estado, "`); no se publica una cifra distinta."
+          )
+        )
+      }
+    }
+    resultado$n_finitos <- n_resumidos
+    resultado$n_medibles <- n_resumidos
+    resultados[[i]] <- resultado
+  }
+  list(resultados = resultados, excluidos = excluidos)
 }
 
 .politicas_faltantes_dbi <- function(

@@ -18499,6 +18499,9 @@
         ok = isTRUE(crudos$ok),
         desde_r_distintos = TRUE,
         decision = crudos$decision,
+        # Los pares ya leidos por la regla de ausencia: el resumen los reusa
+        # para las magnitudes del texto numerico sin otra consulta.
+        crudos = crudos$crudos,
         total = .adjuntar_medicion_dbi(list(
           ok = isTRUE(crudos$ok),
           valor = crudos$decision$n %||% NA_real_,
@@ -21821,6 +21824,19 @@
       ausencia$columnas_medibles[[campo]]
     )
   })
+  # Las magnitudes de un texto numerico salen de la consulta de crudos que ya
+  # mando la regla de ausencia: no hay una consulta nueva ni cambia el plan.
+  excluidos_texto_numerico <- stats::setNames(
+    rep(NA_real_, length(campos)), campos
+  )
+  if (any(.METRICAS_NUMERICAS_DBI %in% metricas)) {
+    texto_numerico <- .magnitudes_texto_numerico_dbi(
+      campos, resultados, agregados, politicas_faltantes,
+      sentinelas_numericos, cadenas_ausencia, motivo_de, incluir_valores
+    )
+    resultados <- texto_numerico$resultados
+    excluidos_texto_numerico <- texto_numerico$excluidos
+  }
   if (identical(universo, "tabla_completa") ||
       (identical(universo, "muestra_motor") && !is.null(agregados$exactos))) {
     resultados <- .decimales_exactos_tabla_dbi(
@@ -21887,6 +21903,17 @@
   columnas <- .columnas_ausencia_resumen_dbi(
     columnas, resultados, agregados, ausencia, es_numerico_resumen
   )
+  conocidos <- !is.na(excluidos_texto_numerico)
+  if (any(conocidos)) {
+    if (!"n_valores_excluidos_resumen" %in% names(columnas)) {
+      columnas$n_valores_excluidos_resumen <- NA_real_
+    }
+    posiciones <- match(names(excluidos_texto_numerico)[conocidos],
+                        as.character(columnas$columna))
+    ok <- !is.na(posiciones)
+    columnas$n_valores_excluidos_resumen[posiciones[ok]] <-
+      unname(excluidos_texto_numerico[conocidos][ok])
+  }
   numericas <- intersect(
     c("prop_faltantes", "tasa_distintos", "minimo", "maximo", "media",
       "mediana", "desvio"), names(columnas)
@@ -28882,6 +28909,31 @@ print.plan_perfilado_dbi <- function(x, ...) {
   datos_muestra <- .marcar_blob_vacio_dbi(
     conversion_muestra$datos, tipos_declarados, tipos_motor
   )
+  # Las columnas de los periodos, en la clase de fecha con que las lee el
+  # resumen: si no se convierten, `perfilar()` aborta y se pierde toda la
+  # muestra. La clase se decide con `.clase_fecha_columna_dbi()`, la misma del
+  # resumen de fechas y de `.periodos_dbi()`; lo que queda fuera de ese alcance
+  # se declara y el periodo se omite solo en la muestra, sin inventar valores.
+  fechas_muestra <- .fechas_periodos_muestra_dbi(
+    datos_muestra, campos, prototipo, tipos_declarados, argumentos$periodos
+  )
+  datos_muestra <- fechas_muestra$datos
+  if (length(fechas_muestra$faltan) && length(argumentos$periodos)) {
+    cobertura <- rbind(cobertura, .registro_cobertura_dbi(
+      "perfil_muestra", .texto_tabla_dbi(tabla), "degradado",
+      paste0(
+        "Las columnas de `periodos` ", paste0("`", fechas_muestra$faltan,
+                                               "`", collapse = ", "),
+        " no se leen como fecha en la muestra: el periodo no se publica."
+      ),
+      paste(
+        "Revisar el tipo de esas columnas o declarar los formatos en el",
+        "origen; el resto del perfil de la muestra se calcula igual."
+      ),
+      sql_muestra
+    ))
+    argumentos$periodos <- NULL
+  }
   n_obtenidas <- nrow(datos_muestra)
   alcance$filas_efectivas <- as.numeric(n_obtenidas)
   alcance$celdas_efectivas <- alcance$filas_efectivas * length(campos_sql)
@@ -32198,7 +32250,10 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #' magnitudes: los centinelas declarados, los `NaN` y los infinitos. Publica
 #' `NA`, nunca un cero por omisión, cuando el SQL no puede establecer esa
 #' cuenta: la columna no tiene magnitudes SQL (un texto con números, por
-#' ejemplo); no se pidieron magnitudes; sin centinelas declarados, una magnitud
+#' ejemplo, salvo que tenga `cadenas_ausencia` declaradas y la regla de
+#' ausencia haya leído sus valores crudos: entonces las magnitudes y esta
+#' cuenta salen de esos valores con la regla de [perfilar()]); no se pidieron
+#' magnitudes; sin centinelas declarados, una magnitud
 #' no pedida o que quedó sin calcular —porque el motor no pudo, o porque queda
 #' `no_aplica`, como el desvío cuando una `aplicabilidad` deja un solo valor
 #' finito—, salvo que el motor haya contado aparte los valores finitos (lo hace

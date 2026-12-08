@@ -79,10 +79,56 @@
 # misma unidad que RSQLite aplica al leer la columna.
 .segundos_fecha_dbi <- function(valor, clase) {
   if (is.null(valor) || !length(valor)) return(NA_real_)
-  if (inherits(valor, "Date")) return(as.numeric(valor[[1L]]) * 86400)
-  if (inherits(valor, "POSIXct")) return(as.numeric(valor[[1L]]))
-  numero <- .numero_dbi(valor)
+  if (inherits(valor, "Date")) return(as.numeric(valor) * 86400)
+  if (inherits(valor, "POSIXct")) return(as.numeric(valor))
+  numero <- suppressWarnings(as.numeric(valor))
   if (identical(clase, "fecha")) numero * 86400 else numero
+}
+
+# Las columnas de `periodos` de la muestra, en la clase con que el resumen de
+# fechas las lee. La clase es una sola decision, `.clase_fecha_columna_dbi()`,
+# la misma que usan `.periodos_dbi()` y `.resumen_fechas_dbi()`: una columna
+# `REAL` de SQLite sin clase declarada no es fecha para el resumen, y la muestra
+# tampoco la adivina por el tamano del valor. Lo que el resumen declara fuera de
+# su alcance se declara aca y el periodo se omite solo de la muestra; asi
+# `perfilar()` no aborta y el resto del `perfil_muestra` se conserva.
+# Una columna de texto se deja como esta cuando `perfilar()` ya la infiere como
+# fecha; si no, se informa para no inventar una conversion que la memoria no
+# hace.
+.fechas_periodos_muestra_dbi <- function(datos, campos, prototipo, tipos,
+                                         periodos) {
+  if (!is.data.frame(datos) || is.null(periodos)) {
+    return(list(datos = datos, faltan = character()))
+  }
+  periodos <- .normalizar_periodos(periodos, campos)
+  columnas <- unique(vapply(periodos, function(p) p$inicio, character(1L)))
+  columnas <- unique(c(columnas, vapply(periodos, function(p) p$fin,
+                                        character(1L))))
+  faltan <- character()
+  for (columna in columnas) {
+    indice <- .indice_nombre(columna, names(datos))
+    if (is.na(indice)) next
+    x <- datos[[indice]]
+    if (inherits(x, c("Date", "POSIXct"))) next
+    clase <- .clase_fecha_columna_dbi(campo = columna, preparacion = list(
+      prototipo = prototipo, tipos = tipos
+    ))
+    if (!is.na(clase) && is.numeric(x)) {
+      segundos <- .segundos_fecha_dbi(x, clase)
+      datos[[indice]] <- if (identical(clase, "fecha")) {
+        as.Date(segundos / 86400, origin = "1970-01-01")
+      } else {
+        as.POSIXct(segundos, origin = "1970-01-01", tz = "UTC")
+      }
+      next
+    }
+    if (is.character(x) || is.factor(x)) {
+      inferencia <- .inferir_tipo_interno(as.character(x))
+      if (as.character(inferencia$tipo) %in% c("fecha", "fecha-hora")) next
+    }
+    faltan <- c(faltan, columna)
+  }
+  list(datos = datos, faltan = faltan)
 }
 
 # El literal de un instante (en segundos) para una columna de la clase dada.

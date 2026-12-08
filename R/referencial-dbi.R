@@ -551,6 +551,21 @@
   entidad <- instancia$entidad[[1L]]
   atributos <- instancia$atributos
   salida <- list(fila = NULL, cobertura = NULL, alcance = NULL)
+  # Una entidad sin filas no es un referencial sin claves. El metodo devuelve
+  # cero medidas y sin `alcance`, asi que el denominador no llega; `medir()`
+  # declara el alcance vacio de la entidad con su motivo (no un cero), y esta
+  # via sigue ese precedente antes de mirar `universo`.
+  if (length(conteos$n_filas) == 1L && is.finite(conteos$n_filas) &&
+      as.numeric(conteos$n_filas) == 0) {
+    salida$cobertura <- .cobertura_metrica_desde_conteos(
+      instancia, id_medicion, fecha, list(
+        entidad_dependiente_vacia = NULL, entidad_presente = TRUE,
+        n_recortada = 0, n_original = 0, aplicable_vacio = FALSE,
+        sin_valores_atributos = FALSE
+      )
+    )
+    return(salida)
+  }
   if (identical(x$metrica_referencial, "RatioCobertura")) {
     if (!conteos$universo) {
       referencia <- instancia$referencial

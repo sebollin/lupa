@@ -1665,7 +1665,10 @@ con la regla de \code{\link[=perfilar]{perfilar()}}, los valores presentes que n
 magnitudes: los centinelas declarados, los \code{NaN} y los infinitos. Publica
 \code{NA}, nunca un cero por omisión, cuando el SQL no puede establecer esa
 cuenta: la columna no tiene magnitudes SQL (un texto con números, por
-ejemplo); no se pidieron magnitudes; sin centinelas declarados, una magnitud
+ejemplo, salvo que tenga \code{cadenas_ausencia} declaradas y la regla de
+ausencia haya leído sus valores crudos: entonces las magnitudes y esta
+cuenta salen de esos valores con la regla de \code{\link[=perfilar]{perfilar()}}); no se pidieron
+magnitudes; sin centinelas declarados, una magnitud
 no pedida o que quedó sin calcular —porque el motor no pudo, o porque queda
 \code{no_aplica}, como el desvío cuando una \code{aplicabilidad} deja un solo valor
 finito—, salvo que el motor haya contado aparte los valores finitos (lo hace

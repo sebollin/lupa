@@ -2,6 +2,20 @@
 
 ## Perfilado
 
+- `perfilar_dbi()` publica las magnitudes de una columna de texto con números
+  y `cadenas_ausencia` declaradas (mínimo, máximo, media, mediana, desvío,
+  ceros, negativos y excluidos) cuando la regla de ausencia ya leyó sus
+  valores crudos: se calculan con la regla de `perfilar()` sobre esos valores,
+  así que coinciden con la memoria también con decimales, coma decimal,
+  notación científica o espacios, sin consultas nuevas. Por encima de las
+  filas que `perfilar()` lee enteras para inferir el tipo, o con más valores
+  distintos que la cota de la regla, se declaran. Una columna categórica con
+  `cadenas_ausencia` sigue sin magnitudes (`no_aplica`).
+- `perfilar_dbi()` ya no pierde el perfil de la muestra entero cuando las
+  columnas de `periodos` no se leen como fecha en ella (una fecha guardada
+  como número en SQLite, un texto que no es fecha): la muestra se perfila sin
+  el periodo, con la misma regla de fecha que el resumen, y la cobertura lo
+  declara. No se adivina una fecha por el tamaño de un número.
 - `print()` de un plan de `plan_perfilado_dbi()` con `bloque_filas` ya no
   aborta: el plan por bloques no guardaba cuántas columnas perfila ni el
   dialecto, que el encabezado lee. Ahora los guarda, como el plan SQL.
@@ -10,7 +24,8 @@
   cada columna, aun sin una ausencia declarada. Cuenta con la regla de
   `perfilar()` los centinelas declarados, `NaN` e infinitos (SQLite guarda
   `NaN` como `NULL`: en su base no hay `NaN` que contar), y queda en `NA` donde
-  el SQL no la puede establecer con esa regla —un texto con números, `metricas`
+  el SQL no la puede establecer con esa regla —un texto con números sin la
+  lectura de valores crudos de la regla de ausencia, `metricas`
   sin magnitudes, una `aplicabilidad` que no se traduce, magnitudes que el
   motor no pudo calcular o una columna con centinelas declarados cuyos
   extremos no leyó—, en vez de un cero que no se midió o, con centinelas
@@ -835,6 +850,10 @@
   decide; `plan_medicion_dbi()` anuncia esa consulta (`crudos`) sin mandarla.
 
 ## Medir la calidad
+
+- `medir_dbi()` ya no aborta cuando `RatioCobertura` va por la vía de valores
+  distintos y la tabla de entidad está vacía: la métrica queda `sin_valores`
+  con el mismo motivo que da `medir()` y el resto de la medición sigue.
 
 - `Formato` y `DesactualizacionPorFormato` con `expresion_regular` ven un doble
   que vale un entero con sus dígitos: `3e9` se evalúa como `3000000000` y no como
