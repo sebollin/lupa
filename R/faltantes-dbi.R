@@ -3138,6 +3138,89 @@
   if (!length(condicion)) NULL else condicion[[1L]]
 }
 
+# El predicado de una regla de `aplicabilidad`, traducido al SQL del motor, con
+# las columnas que lee sin su ausencia declarada: `perfilar()` evalua la regla
+# sobre la tabla con esas celdas en `NA`, y `~ edad >= 18` con `edad = -999`
+# declarado deja la fila indeterminada, no fuera del universo. Cada columna
+# numerica que el predicado nombra y que tiene centinelas declarados se lee
+# como `CASE WHEN <es centinela declarado> THEN NULL ELSE columna END`, con la
+# misma condicion que excluye esos centinelas de las magnitudes. Lo que no se
+# puede reproducir asi -una columna de texto con cadenas o centinelas
+# declarados, una comparacion que el motor no hace exacta- no se aplica en el
+# resumen y se declara con el motivo; los bloques y la muestra lo cuentan en R.
+.regla_sin_ausencia_declarada_dbi <- function(
+    conexion, regla, formula, campos, prototipo, politicas,
+    sentinelas_numericos, cadenas_ausencia, sql_de, es_numerico_resumen) {
+  nombres <- if (inherits(formula, "formula")) all.vars(formula) else character()
+  nombres <- campos[.nombres_presentes(campos, nombres)]
+  for (nombre in nombres) {
+    declarados <- tryCatch(
+      .sentinelas_numericos_declarados(
+        .sentinelas_de_columna(sentinelas_numericos, nombre)
+      ),
+      error = function(e) numeric()
+    )
+    cadenas <- tryCatch(
+      .cadenas_de_columna(cadenas_ausencia, nombre),
+      error = function(e) NULL
+    )
+    prototipo_campo <- .atributo_columna_dbi(
+      prototipo, nombre, .indice_nombre(nombre, campos)
+    )
+    if (inherits(prototipo_campo, c("Date", "POSIXt")) ||
+        is.logical(prototipo_campo)) next
+    texto <- is.character(prototipo_campo) || is.factor(prototipo_campo)
+    identificador <- as.character(DBI::dbQuoteIdentifier(conexion, nombre))
+    if (texto && length(cadenas)) {
+      return(list(sql = NULL, motivo = paste0(
+        "la regla lee `", nombre, "`, que tiene cadenas de ausencia ",
+        "declaradas, y el resumen no las lee como NA dentro de la regla"
+      )))
+    }
+    if (texto && length(declarados)) {
+      # Un centinela numerico en una columna de texto se reconoce por su
+      # escritura canonica (`-999`, `9999`), con los blancos de los bordes. Es
+      # la forma en que se escribe casi siempre; otras escrituras del mismo
+      # numero (`9999.0`) no se leen como NA dentro de la regla en el motor.
+      if (!grepl(identificador, regla, fixed = TRUE, useBytes = TRUE)) {
+        return(list(sql = NULL, motivo = paste0(
+          "la regla lee `", nombre, "`, que tiene centinelas declarados, y el ",
+          "resumen no los puede leer como NA dentro de la regla"
+        )))
+      }
+      formas <- paste(vapply(.texto_identidad(declarados), function(forma) {
+        as.character(DBI::dbQuoteString(conexion, forma))
+      }, character(1L)), collapse = ", ")
+      regla <- gsub(
+        identificador,
+        paste0("CASE WHEN TRIM(", identificador, ") IN (", formas,
+               ") THEN NULL ELSE ", identificador, " END"),
+        regla, fixed = TRUE, useBytes = TRUE
+      )
+      next
+    }
+    if (!length(declarados)) next
+    policy <- politicas[[nombre]]
+    columna <- sql_de(nombre)
+    condicion <- if (is.list(policy) && !is.na(columna)) {
+      .condicion_centinelas_declarados_dbi(conexion, policy, columna)
+    }
+    if (is.null(condicion) || is.na(columna) ||
+        !grepl(identificador, regla, fixed = TRUE, useBytes = TRUE)) {
+      if (is.list(policy) && isTRUE(policy$exacta) && is.null(condicion)) next
+      return(list(sql = NULL, motivo = paste0(
+        "la regla lee `", nombre, "`, que tiene centinelas declarados, y el ",
+        "resumen no los puede leer como NA dentro de la regla"
+      )))
+    }
+    regla <- gsub(
+      identificador, .columna_medible_dbi(identificador, condicion), regla,
+      fixed = TRUE, useBytes = TRUE
+    )
+  }
+  list(sql = regla)
+}
+
 # La columna como entra a las magnitudes: lo declarado ausente se vuelve `NULL`,
 # que es como todos los agregados ya tratan a un faltante. Es la misma idea que
 # `.excluir_nan_sql_dbi()`.
@@ -3200,6 +3283,13 @@
   salida$publica_excluidos <- publica_excluidos
   salida$opcionales <- opcionales
   salida$con_universo <- length(opcionales) > 0L || con_regla
+  politicas <- if (declara_sentinelas) {
+    .politicas_faltantes_dbi(
+      conexion, campos, prototipo, tipos_declarados, tipos_motor,
+      es_numerico, sentinelas_numericos, cadenas_ausencia,
+      para_exclusion = TRUE
+    )
+  } else list()
   if (con_regla) {
     # La regla se aplica donde llego traducida (`aplicabilidad_sql`, ver
     # `.aplicabilidad_sql_resumen_dbi()`): ahi la expresion de la columna ya es
@@ -3211,6 +3301,17 @@
     for (campo in con_nombre) {
       traducida <- aplicabilidad_sql[[campo]]
       regla <- if (is.list(traducida)) traducida$sql else NULL
+      # El predicado lee las columnas sin su ausencia declarada, como en
+      # `perfilar()`: ver `.regla_sin_ausencia_declarada_dbi()`.
+      if (length(regla) == 1L && !is.na(regla)) {
+        traducida <- .regla_sin_ausencia_declarada_dbi(
+          conexion, regla,
+          aplicabilidad[[.indice_nombre(campo, names(aplicabilidad))]],
+          campos, prototipo, politicas, sentinelas_numericos,
+          cadenas_ausencia, sql_de, es_numerico_resumen
+        )
+        regla <- traducida$sql
+      }
       if (length(regla) == 1L && !is.na(regla) && !is.na(sql_de(campo))) {
         salida$aplicadas <- c(salida$aplicadas, campo)
         salida$agregados_extra[[campo]] <- c(
@@ -3236,11 +3337,6 @@
     }
   }
   if (declara_sentinelas) {
-    politicas <- .politicas_faltantes_dbi(
-      conexion, campos, prototipo, tipos_declarados, tipos_motor,
-      es_numerico, sentinelas_numericos, cadenas_ausencia,
-      para_exclusion = TRUE
-    )
     for (i in seq_along(campos)) {
       campo <- campos[[i]]
       # Sin magnitudes en el resumen no hay de donde excluir.

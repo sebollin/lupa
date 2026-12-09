@@ -3319,10 +3319,17 @@
     valor_concentrado = if (!is.null(resultado$valor_concentrado)) {
       as.numeric(resultado$valor_concentrado$frecuencia_moda)
     } else NA_real_,
-    faltantes = as.numeric(fila$n_faltantes + fila$n_faltantes_disfrazados),
+    # Cuentas de ausencia: de la fila publicada, la de la columna guardada (ver
+    # `.perfilar_columna_con_ausencia()`).
+    faltantes = {
+      publicada <- resultado$fila_publicada %||% fila
+      as.numeric(publicada$n_faltantes + publicada$n_faltantes_disfrazados)
+    },
     valor_fuera_de_aplicabilidad =
       as.numeric(fila$n_presentes_fuera_de_aplicabilidad),
-    faltantes_disfrazados = as.numeric(fila$n_faltantes_disfrazados),
+    faltantes_disfrazados = as.numeric(
+      (resultado$fila_publicada %||% fila)$n_faltantes_disfrazados
+    ),
     espacios_sobrantes = as.numeric(fila$n_espacios_borde),
     controles_invisibles = as.numeric(fila$n_controles_invisibles),
     entidades_html = as.numeric(fila$n_entidades_html),
@@ -5544,6 +5551,12 @@
     decision_identificador, datos, i,
     umbral_faltantes_sospechoso, umbral_faltantes_error,
     agregar, agregar_cobertura) {
+    # Los faltantes son cuentas de ausencia: se leen de la fila publicada, la de
+    # la columna guardada, donde una celda declarada es un faltante disfrazado y
+    # no un ausente real (ver `.perfilar_columna_con_ausencia()`). El resto de
+    # esta funcion lee la fila de la verdad.
+    fila_verdad <- fila
+    fila <- resultado$fila_publicada %||% fila
     if (is.finite(fila$prop_faltantes_totales) &&
         fila$prop_faltantes_totales > umbral_faltantes_sospechoso) {
       severidad <- if (fila$prop_faltantes_totales > umbral_faltantes_error) {
@@ -5600,6 +5613,7 @@
         }
       ))
     }
+    fila <- fila_verdad
 
     candidatos_fecha <- .formatos_fecha_ambiguos(resultado$formatos)
     if (nrow(candidatos_fecha) &&
@@ -5667,8 +5681,11 @@
     # sea la causa, vive en `n_valores_excluidos_resumen` para numeros y para
     # fechas por igual, asi que la bifurcacion por tipo sobra y ademas dejaba la
     # cobertura muda justo en el caso muestreado.
-    n_excluidas_resumen <- if ("n_valores_excluidos_resumen" %in% names(fila)) {
-      suppressWarnings(as.numeric(fila$n_valores_excluidos_resumen[[1L]]))
+    # Lo que el resumen dejo afuera es una cuenta de ausencia: la de la fila
+    # publicada, con las celdas declaradas (ver `.perfilar_columna_con_ausencia()`).
+    fila_cuentas <- resultado$fila_publicada %||% fila
+    n_excluidas_resumen <- if ("n_valores_excluidos_resumen" %in% names(fila_cuentas)) {
+      suppressWarnings(as.numeric(fila_cuentas$n_valores_excluidos_resumen[[1L]]))
     } else {
       0
     }
@@ -5682,7 +5699,7 @@
     # silencio se lee como conformidad.
     # `omitidos_codigo` tambien: la columna declarada como codigo calcula su
     # `minimo` y su `maximo` sobre lo que pudo leer.
-    estado_parcial <- fila$estado_resumen_cuantitativo[[1L]] %in% c(
+    estado_parcial <- fila_cuentas$estado_resumen_cuantitativo[[1L]] %in% c(
       "calculados_sobre_dias", "calculados_sobre_valores", "omitidos_codigo"
     )
     if (is.finite(n_excluidas_resumen) && n_excluidas_resumen > 0) {

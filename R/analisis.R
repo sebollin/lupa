@@ -467,12 +467,28 @@ analizar <- function(datos, nombre = .nombre_de_los_datos(substitute(datos)),
     perfil$meta$fecha_declarada <- fecha_declarada
   }
   datos <- .tabla_base(datos_originales)
+  # Las distribuciones, las asociaciones y el analisis temporal leen la tabla
+  # con la ausencia declarada en `NA`, como el perfil del mismo objeto: los
+  # cuantiles publicaban el centinela declarado como `p00` y la serie temporal
+  # arrancaba en la fecha declarada, al lado de un `minimo_fecha` que ya no la
+  # tenia. Ver `.mascara_ausencia_declarada_entrada()`.
+  datos_sin_ausencia <- .datos_sin_ausencia_declarada(datos, tryCatch(
+    .ausencias_declaradas_tabla(
+      datos, names(datos),
+      .declaracion_desde_meta(perfil$meta, "sentinelas_numericos"),
+      .declaracion_desde_meta(perfil$meta, "cadenas_ausencia")
+    ),
+    error = function(e) NULL
+  ))
   # El universo declarado en `argumentos_perfil` gobierna tambien las
   # distribuciones. Ver `.universo_declarado_analisis()`.
   distribuciones <- distribucion_valores(
-    datos, perfil, max_valores, probabilidades, muestra_para_perfilar,
+    datos_sin_ausencia, perfil, max_valores, probabilidades,
+    muestra_para_perfilar,
     proteger_datos_personales,
-    .universo = .universo_declarado_analisis(datos, argumentos_perfil)
+    .universo = .universo_declarado_analisis(
+      datos_sin_ausencia, argumentos_perfil
+    )
   )
   variables <- clasificar_variables(
     datos, perfil, metadatos_variables,
@@ -486,7 +502,7 @@ analizar <- function(datos, nombre = .nombre_de_los_datos(substitute(datos)),
   # `asociaciones`. Se convierte una copia; los datos del
   # usuario no se tocan.
   datos_asociaciones <- .codigos_como_categoria(
-    datos, perfil$meta[["columnas_codigo"]]
+    datos_sin_ausencia, perfil$meta[["columnas_codigo"]]
   )
   asociaciones <- detectar_asociaciones(
     datos_asociaciones, perfil$dependencias, umbral_asociacion,
@@ -507,7 +523,8 @@ analizar <- function(datos, nombre = .nombre_de_los_datos(substitute(datos)),
     )
   }
   temporal <- analizar_tiempo(
-    datos, perfil, calendario = calendario, frecuencia_dias = frecuencia_dias,
+    datos_sin_ausencia, perfil, calendario = calendario,
+    frecuencia_dias = frecuencia_dias,
     max_huecos = max_huecos, max_columnas = max_columnas_temporales
   )
   propuesta <- proponer_modelo(perfil, datos)

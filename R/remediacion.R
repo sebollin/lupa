@@ -2824,6 +2824,22 @@ planificar_limpieza <- function(perfil, datos = NULL,
     .detener("`soporte_minimo_dependencia` debe ser un entero positivo.",
          call. = FALSE)
   }
+  # Las conversiones (tipo, fecha, numero regional) se comprueban sobre la tabla
+  # sin la ausencia declarada del perfil: el plan convierte esas celdas a `NA`
+  # antes (`convertir_ausencias_textuales`, `convertir_sentinelas_numericos`) y
+  # una celda declarada no es un valor que la conversion tenga que leer. Con la
+  # celda adentro, un `"01/01/1900"` declarado en una columna de fechas ISO
+  # dejaba bloqueada la conversion a fecha que la misma columna sin el admite.
+  datos_conversion <- if (!is.null(datos)) {
+    .datos_sin_ausencia_declarada(datos, tryCatch(
+      .ausencias_declaradas_tabla(
+        datos, names(datos),
+        .declaracion_desde_meta(perfil$meta, "sentinelas_numericos"),
+        .declaracion_desde_meta(perfil$meta, "cadenas_ausencia")
+      ),
+      error = function(e) NULL
+    ))
+  }
   acciones <- list()
   hallazgos <- perfil$hallazgos
   nombres_tabla <- if (!is.null(datos)) {
@@ -3368,7 +3384,7 @@ planificar_limpieza <- function(perfil, datos = NULL,
         punto_sin_coma = NA_character_, coma_sin_punto = NA_character_
       )
       comprobacion_numero <- .comprobar_reversibilidad_accion(
-        datos, columna, "convertir_numero_regional", parametros_numero
+        datos_conversion, columna, "convertir_numero_regional", parametros_numero
       )
       # Una columna que el perfil infiere `identificador` (`101a`, `102a`) se
       # lee tambien como un numero con la unidad `a`, y por ser una sola unidad
@@ -3495,7 +3511,7 @@ planificar_limpieza <- function(perfil, datos = NULL,
       # `lista`: se configura y se ejecuta. La pregunta es una, y se le hace
       # al conversor: ver `.regional_no_ejecutable_plan()`.
       estado_numero <- if (.regional_no_ejecutable_plan(
-        datos, columna, parametros_numero, comprobacion_numero
+        datos_conversion, columna, parametros_numero, comprobacion_numero
       )) {
         "bloqueada"
       } else if (seguro && comprobacion_numero$verificable) {
@@ -3613,7 +3629,7 @@ planificar_limpieza <- function(perfil, datos = NULL,
       }
       parametros_fecha <- list(formatos = confirmados, tipo = destino)
       comprobacion_fecha <- .comprobar_reversibilidad_accion(
-        datos, columna, "convertir_fecha_confirmada", parametros_fecha
+        datos_conversion, columna, "convertir_fecha_confirmada", parametros_fecha
       )
       conversion_fecha_segura <- seguro &&
         isTRUE(comprobacion_fecha$reversible)
@@ -3661,7 +3677,7 @@ planificar_limpieza <- function(perfil, datos = NULL,
         (length(confirmados) > 0L && !any(formatos$estado != "confirmado"))
       parametros_tipo <- list(tipo = destino, formatos = confirmados)
       comprobacion_tipo <- .comprobar_reversibilidad_accion(
-        datos, columna, "convertir_tipo", parametros_tipo
+        datos_conversion, columna, "convertir_tipo", parametros_tipo
       )
       base_tipo_seguro <- soportado && compatible && fecha_segura &&
         !.accion_columna_ambigua(perfil, columna)

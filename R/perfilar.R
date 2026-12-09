@@ -2106,7 +2106,10 @@
 #'   `list(marca_auto = ~ tiene_auto == "Si")`. Las filas donde el predicado no
 #'   se cumple salen del universo de esa columna: no cuentan como ausencia. Las
 #'   filas donde el predicado no se puede determinar se declaran aparte, sin
-#'   contarse ni como aplicables ni como no aplicables. Un valor presente fuera
+#'   contarse ni como aplicables ni como no aplicables. El predicado lee las
+#'   columnas sin su ausencia declarada (`sentinelas_numericos`,
+#'   `cadenas_ausencia`): con `edad = -999` declarado, `~ edad >= 18` no se
+#'   puede determinar en esa fila. Un valor presente fuera
 #'   del universo produce el hallazgo `valor_fuera_de_aplicabilidad`, que es el
 #'   error simétrico y no tiene otra forma de aparecer. Las filas fuera del
 #'   universo —y las indeterminadas— salen también de la ley de Benford y de las
@@ -2432,10 +2435,11 @@
 #'   locale. En las columnas de texto (también un número o una fecha escritos
 #'   como texto) una celda declarada sale de las cifras y de los hallazgos como
 #'   un centinela declarado (ver `sentinelas_numericos`): un `"-1"`, un
-#'   `"9999-12-31"`, un `"Inf"` o un entero de cuatrocientas cifras declarados
-#'   no entran en el resumen, en las reglas de fecha, en los no finitos, en las
-#'   relaciones de orden ni en las dependencias. Una columna numérica o de
-#'   fecha nativa no tiene cadenas: la declaración no la toca.
+#'   `"9999-12-31"`, un `"01/01/1900"`, un `"Inf"` o un entero de cuatrocientas
+#'   cifras declarados no entran en el resumen, en las reglas ni en los formatos
+#'   de fecha, en los no finitos, en los patrones ni en las relaciones entre
+#'   columnas. Una columna numérica o de fecha nativa no tiene cadenas: la
+#'   declaración no la toca.
 #'
 #'   También acepta una **lista por columna**, `list(<columna> = cadenas)`: la
 #'   entrada de una columna se suma a la lista incorporada en esa columna, y
@@ -2460,14 +2464,21 @@
 #'   heurística más ancha—, se cuentan todos, incluida la aparición única. Ésa
 #'   es también la forma de recuperar el caso que la reserva calla: declarar el
 #'   valor lo vuelve a contar y además lo saca de toda otra cifra y de todo
-#'   otro hallazgo del perfil: los estadísticos del resumen y la secuencia
-#'   entera, los atípicos, la concentración de valores, los dominios, la ley de
-#'   Benford, las relaciones de orden y aritméticas, las dependencias
-#'   funcionales y las asociaciones que se calculen con [analizar()], también
-#'   en un `integer64` o en un `units`. En las relaciones entre columnas la
-#'   fila que contiene el valor declarado no se evalúa. Lo declarado se cuenta
-#'   una sola vez, como faltante disfrazado, y lo que sale del resumen queda en
-#'   `n_valores_excluidos_resumen`.
+#'   otro hallazgo del perfil: el perfil se calcula sobre la tabla con las
+#'   celdas declaradas en `NA`, y solo unas pocas cuentas ven la celda tal como
+#'   está guardada. Son las de ausencia (`n_faltantes`, los faltantes
+#'   disfrazados, `n_valores_excluidos_resumen` y su estado: lo declarado se
+#'   cuenta una sola vez, como faltante disfrazado), las de presencia
+#'   (`n_distintos`, `tasa_distintos`, la moda) y el tipo inferido. Todo lo
+#'   demás la lee como ausente: el resumen y la secuencia entera, los atípicos,
+#'   la concentración, los dominios y las reglas de fecha, los formatos de
+#'   fecha, los textos y números escritos, los patrones, los datos personales,
+#'   la ley de Benford, las relaciones de orden, aritméticas y funcionales, la
+#'   clave declarada, las reglas de `aplicabilidad` y, en [analizar()], las
+#'   distribuciones, las asociaciones y el análisis temporal. En las relaciones
+#'   entre columnas la fila que contiene el valor declarado no se evalúa. Un
+#'   centinela declarado como `integer64` se compara con sus cifras exactas,
+#'   también por encima de 2^53.
 #'
 #'   En una columna de texto, una celda es el centinela si el número que
 #'   escribe, leído con la convención de la columna (signo, ceros a la
@@ -3631,11 +3642,6 @@ perfilar <- function(datos,
     # indexan la tabla por su nombre. Resolverla una sola vez evita que el
     # `unknown` que trae un CSV deje de coincidir bajo `LC_CTYPE = "C"`.
     clave <- names(datos)[indices_clave]
-    evaluacion_clave <- .evaluar_clave_declarada(datos, clave)
-    # Una clave que no identifica una fila o que tiene ausentes sirve igual
-    # para localizar, pero no queda garantizada: cada eje se informa por
-    # separado y se sigue sin romper el perfil.
-    .advertir_clave_declarada(evaluacion_clave)
   }
   .validar_sentinelas_numericos(sentinelas_numericos)
   # Las celdas que repiten una cadena declarada con bytes que no son UTF-8 valido
@@ -3858,9 +3864,6 @@ perfilar <- function(datos,
   centinelas_fecha <- .normalizar_centinelas_fecha(centinelas_fecha)
   resumen_fechas <- .validar_resumen_fechas(resumen_fechas)
   periodos_resueltos <- .normalizar_periodos(periodos, nombres)
-  aplicabilidad_resuelta <- .resolver_aplicabilidad(
-    datos, nombres, columnas_opcionales, aplicabilidad
-  )
   columnas_codigo <- .normalizar_columnas_codigo(columnas_codigo, nombres)
   es_codigo <- .nombres_para_operar(nombres) %in%
     .nombres_para_operar(columnas_codigo)
@@ -3880,6 +3883,32 @@ perfilar <- function(datos,
       cadenas_ausencia, nombres, "cadenas_ausencia"
     )
   }
+  # La ausencia declarada se resuelve una vez, en la entrada, y desde aca el
+  # perfil lee la tabla con esas celdas en `NA`: toda familia y toda cifra, las
+  # que existen y las que se agreguen, respetan la declaracion sin tener que
+  # recordarla. Ver `.mascara_ausencia_declarada_entrada()`. La tabla tal como
+  # llego (`datos_almacenados`) la leen solo las cuentas que tienen que ver la
+  # celda guardada: las de ausencia y las de presencia que aprueba la tabla de
+  # efectos (`.perfilar_columna_con_ausencia()`), las filas completas, el peso
+  # en memoria, el vocabulario y la proteccion de datos personales.
+  datos_almacenados <- datos
+  ausencias <- .ausencias_declaradas_tabla(
+    datos, nombres, sentinelas_numericos, cadenas_ausencia
+  )
+  datos <- .datos_sin_ausencia_declarada(datos, ausencias)
+  # El predicado de una regla de aplicabilidad tambien lee la columna sin la
+  # celda declarada: `~ edad >= 18` con `edad = -999` declarado no dice que la
+  # fila no aplica, dice que no se sabe.
+  aplicabilidad_resuelta <- .resolver_aplicabilidad(
+    datos, nombres, columnas_opcionales, aplicabilidad
+  )
+  if (!is.null(clave)) {
+    evaluacion_clave <- .evaluar_clave_declarada(datos, clave)
+    # Una clave que no identifica una fila o que tiene ausentes sirve igual
+    # para localizar, pero no queda garantizada: cada eje se informa por
+    # separado y se sigue sin romper el perfil.
+    .advertir_clave_declarada(evaluacion_clave)
+  }
   resultados <- .medir_etapa_dbi(
     trazador_tiempos, "perfilado_columnas",
     lapply(seq_len(ncol(datos)), function(i) {
@@ -3890,7 +3919,9 @@ perfilar <- function(datos,
         aplicable = aplicabilidad_resuelta$mascaras[[i]],
         cadenas_ausencia = .cadenas_de_columna(cadenas_ausencia, nombres[[i]]),
         codigo = es_codigo[[i]],
-        max_largo_valor_vocabulario = max_largo_valor_vocabulario
+        max_largo_valor_vocabulario = max_largo_valor_vocabulario,
+        ausencia = ausencias[[i]],
+        original = if (!is.null(ausencias[[i]])) datos_almacenados[[i]]
       )
     })
   )
@@ -3916,15 +3947,15 @@ perfilar <- function(datos,
   # Las dependencias y las lecturas baratas necesitan los valores enteros.
   # Solo las operaciones textuales costosas reciben la copia con largos fuera.
   datos_texto_caro <- .datos_sin_textos_largos(datos, resultados)
-  # La tabla con la ausencia declarada en `NA` -la mascara que decidio el
-  # resumen de cada columna, puesta una vez- para las familias que leen varias
-  # columnas a la vez: las dependencias, Benford y la aritmetica. Ver
-  # `.datos_sin_ausencia_declarada()`.
-  datos_ausencia <- .datos_sin_ausencia_declarada(datos, resultados)
 
   # Los nombres de fila se descartan abajo: ver `.apilar_filas()`.
+  # La fila publicada de una columna con ausencia declarada lleva las cuentas
+  # de la columna guardada; la que leen los hallazgos, las de la verdad. Ver
+  # `.perfilar_columna_con_ausencia()`.
   columnas <- if (length(resultados)) {
-    .apilar_filas(lapply(resultados, `[[`, "fila"))
+    .apilar_filas(lapply(resultados, function(resultado) {
+      resultado$fila_publicada %||% resultado$fila
+    }))
   } else {
       .perfilar_columna(
       character(), "", muestra_diagnosticos, max_patrones,
@@ -3945,16 +3976,15 @@ perfilar <- function(datos,
     trazador_tiempos, "dependencias",
     if (analizar_dependencias) {
       .detectar_dependencias_interno(
-        datos_ausencia, umbral = umbral_dependencia,
+        datos, umbral = umbral_dependencia,
         muestra = muestra_diagnosticos,
         max_columnas = max_columnas_dependencias,
         umbral_casi_clave = umbral_casi_clave_dependencia,
         max_comparaciones = max_comparaciones_dependencias,
         max_trabajo = max_trabajo_dependencias,
-        # La ausencia declarada ya esta en `NA` en `datos_ausencia`, con la
-        # mascara del resumen: volver a pasar los centinelas la recalculaba con
-        # otra regla (solo numeros, con su propia inferencia) y las cadenas
-        # declaradas no salian nunca.
+        # La ausencia declarada ya esta en `NA` en `datos`: volver a pasar los
+        # centinelas la recalculaba con otra regla (solo numeros, con su propia
+        # inferencia) y las cadenas declaradas no salian nunca.
         sentinelas_numericos = NULL,
         # El perfil se protege entero despues, con la declaracion del usuario.
         proteger_datos_personales = FALSE,
@@ -3988,8 +4018,10 @@ perfilar <- function(datos,
   n_filas_duplicadas <- conteos_duplicados$filas_duplicadas
   n_filas_en_grupos_duplicados <-
     conteos_duplicados$filas_en_grupos_duplicados
+  # Una celda declarada no es un `NA`: la fila sigue completa, como cuenta
+  # `n_faltantes`.
   filas_completas <- tryCatch(
-    sum(.filas_completas(datos)),
+    sum(.filas_completas(datos_almacenados)),
     error = function(e) NA_integer_
   )
   duplicadas <- .columnas_duplicadas(datos, nombres)
@@ -4026,7 +4058,7 @@ perfilar <- function(datos,
   # Lo declarado fuera del universo -centinelas y aplicabilidad- sale de Benford
   # y de la aritmetica como sale del resumen: ver `.universo_del_resumen()`.
   datos_magnitudes <- .universo_del_resumen(
-    datos_ausencia, NULL, aplicabilidad_resuelta$mascaras
+    datos, NULL, aplicabilidad_resuelta$mascaras
   )
   relaciones_aritmeticas <- .detectar_aritmetica_columnas(
     datos_magnitudes, umbral = umbral_aritmetica,
@@ -4049,7 +4081,7 @@ perfilar <- function(datos,
     filas = nrow(datos),
     columnas = ncol(datos),
     celdas = as.numeric(nrow(datos)) * as.numeric(ncol(datos)),
-    memoria_bytes = as.numeric(utils::object.size(datos)),
+    memoria_bytes = as.numeric(utils::object.size(datos_almacenados)),
     filas_completas = filas_completas,
     filas_duplicadas = n_filas_duplicadas,
     filas_en_grupos_duplicados = n_filas_en_grupos_duplicados,
@@ -4597,7 +4629,7 @@ perfilar <- function(datos,
     ]
   }
   general$vocabulario <- .vocabulario_perfil(
-    datos, nombres, columnas, aplicabilidad_resuelta$mascaras,
+    datos_almacenados, nombres, columnas, aplicabilidad_resuelta$mascaras,
     umbral_alta_cardinalidad,
     disfrazados = lapply(resultados, function(resultado) {
       resultado$faltantes_disfrazados$mascara
@@ -4625,7 +4657,9 @@ perfilar <- function(datos,
   class(estructura) <- "perfil"
   estructura <- .medir_etapa_dbi(
     trazador_tiempos, "proteccion_datos_personales",
-    if (proteger_datos_personales) .proteger_perfil(estructura, datos) else estructura,
+    if (proteger_datos_personales) {
+      .proteger_perfil(estructura, datos_almacenados)
+    } else estructura,
     activa = proteger_datos_personales
   )
   # Despues de la proteccion, que puede rehacer las tablas.

@@ -81,9 +81,23 @@ sentinelas_naniar <- c(-9, -99, -999, -9999, 9999, 66, 77, 88)
 .normalizar_sentinelas_numericos <- function(valores) {
   .rechazar_ausencias_sin_resolver(valores, "sentinelas_numericos")
   if (is.null(valores) || !length(valores)) return(numeric())
+  # Un centinela declarado como `integer64` conserva sus cifras exactas en el
+  # atributo `exactos`, paralelo al vector: el doble redondea por encima de 2^53
+  # (`99999999999999999` es `1e17`) y la comparacion con una columna
+  # `integer64` confirma con ese texto (`.centinela_ausencia()`). Un vector ya
+  # normalizado trae el atributo y lo conserva.
+  exactos <- if (inherits(valores, "integer64") && .bit64_disponible()) {
+    bit64::as.character.integer64(valores)
+  } else attr(valores, "exactos", exact = TRUE)
   numericos <- suppressWarnings(as.numeric(valores))
-  numericos <- numericos[!is.na(numericos)]
-  .sort_por_bytes(unique(numericos))
+  presentes <- !is.na(numericos)
+  salida <- .sort_por_bytes(unique(numericos[presentes]))
+  if (length(exactos) == length(numericos) && length(salida)) {
+    attr(salida, "exactos") <- exactos[presentes][
+      match(salida, numericos[presentes])
+    ]
+  }
+  salida
 }
 
 # El vocabulario de ausencia que vale para UNA columna, ya normalizada. Una sola

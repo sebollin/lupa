@@ -296,13 +296,25 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
       "ausencia_dependiente", "filas_vacias"
     )
   ),
+  # La ausencia declarada se lee como `NA` en todo el perfil, tambien en los
+  # hallazgos de la tabla entera: una fila cuyas celdas son todas declaradas es
+  # una fila vacia, y dos filas que solo difieren en una celda declarada son la
+  # misma.
   sentinelas_numericos = list(
     clase = "politica", fila = "configuracion_sentinelas_numericos",
-    condiciona = "todos", alcance = "sentinelas"
+    condiciona = "todos", alcance = "sentinelas",
+    condiciona_en_la_tabla = c(
+      "filas_vacias", "faltantes_conjuntos", "filas_duplicadas"
+    ),
+    en_la_tabla_con_disfrazados = TRUE
   ),
   cadenas_ausencia = list(
     clase = "politica", fila = "configuracion_cadenas_ausencia",
-    condiciona = "todos", alcance = "cadenas"
+    condiciona = "todos", alcance = "cadenas",
+    condiciona_en_la_tabla = c(
+      "filas_vacias", "faltantes_conjuntos", "filas_duplicadas"
+    ),
+    en_la_tabla_con_disfrazados = TRUE
   ),
   # Las fechas declaradas como centinela cambian que se acusa: su propia fila.
   # Los periodos y el resumen de fechas viven en sus tablas, no en `hallazgos`.
@@ -5829,6 +5841,29 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     en_la_tabla <- unique(unlist(lapply(registro[argumentos], function(r) {
       r$condiciona_en_la_tabla
     })))
+    # La ausencia declarada frena los hallazgos de la tabla solo si alguna
+    # columna que alcanza tiene celdas que se cuentan como faltantes
+    # disfrazados en alguno de los dos perfiles: si la declaracion no encuentra
+    # nada, no cambia ninguna fila de la tabla.
+    if (length(en_la_tabla) && all(vapply(registro[argumentos], function(r) {
+      isTRUE(r$en_la_tabla_con_disfrazados)
+    }, logical(1L)))) {
+      con_disfrazados <- function(perfil) {
+        tabla <- perfil$columnas
+        if (!is.data.frame(tabla) ||
+            !"n_faltantes_disfrazados" %in% names(tabla)) return(TRUE)
+        filas <- if (is.null(columnas)) {
+          rep(TRUE, nrow(tabla))
+        } else {
+          .nombres_para_operar(as.character(tabla$columna)) %in% columnas
+        }
+        any(suppressWarnings(as.numeric(tabla$n_faltantes_disfrazados[filas])) > 0,
+            na.rm = TRUE)
+      }
+      if (!con_disfrazados(anterior) && !con_disfrazados(actual)) {
+        en_la_tabla <- character()
+      }
+    }
     if (length(en_la_tabla)) {
       salida[[length(salida) + 1L]] <- list(
         argumentos = argumentos, fila = aspecto, tipos = en_la_tabla,
@@ -6558,10 +6593,18 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
 .politica_que_condiciona_deriva <- function(tipo, columna, politicas) {
   tipo <- as.character(tipo)
   columna <- as.character(columna)
-  if (!length(columna) || is.na(columna[[1L]])) return(NULL)
+  # Un hallazgo de la tabla entera (sin columna) lo frena solo una politica que
+  # lo nombra para la tabla (`condiciona_en_la_tabla`).
+  sin_columna <- !length(columna) || is.na(columna[[1L]])
   for (politica in politicas) {
     if (!identical(politica$tipos, "todos") && !tipo %in% politica$tipos) next
     if (tipo %in% politica$excepto) next
+    if (sin_columna) {
+      if (is.null(politica$columnas) && !identical(politica$tipos, "todos")) {
+        return(politica)
+      }
+      next
+    }
     if (is.null(politica$columnas) ||
         .columna_entre_deriva(columna, politica$columnas)) {
       return(politica)

@@ -99,26 +99,42 @@
   dialecto, que el encabezado lee. Ahora los guarda, como el plan SQL.
 
 - Una celda declarada ausencia (`cadenas_ausencia`, global o por columna, y
-  `sentinelas_numericos`) no es un valor en ninguna familia de `perfilar()`:
-  todas leen la misma máscara que decide el resumen, y el perfil es el de la
-  tabla con esas celdas en `NA` salvo las cuentas de ausencia. Antes, un
-  `"-1"` declarado en la columna de fin publicaba `relacion_orden_columnas`
-  sobre esa fila, o bajaba el cumplimiento y callaba una violación real; las
-  dependencias y `relacion_funcional_columnas` ignoraban las cadenas
-  declaradas (y callaban una dependencia exacta); `valor_concentrado` acusaba
-  el centinela declarado en `integer64` y `units`; una fecha escrita y
-  declarada (`"1850-01-01"`, `"9999-12-31"`) entraba en `minimo_fecha`, los
-  atípicos, `fecha_nacimiento_fuera_rango`, `fecha_futura` y
-  `fecha_centinela`; `"Inf"` y `"NaN"` declarados disparaban
-  `valores_no_finitos`; un entero declarado de 309 cifras o más no se excluía;
-  y la secuencia entera contaba las posiciones del centinela declarado
-  (`n_posiciones_secuencia_entera` de 5.595 en `1:40` con un `-5555`). Lo que
-  sale de un resumen de fechas también se cuenta en
-  `n_valores_excluidos_resumen` y en `n_fechas_resumidas`. `perfilar_por()` y
-  el plan de `planificar_limpieza()` siguen al perfil, y `detectar_claves()`
-  con un perfil decide la guarda de la numeración con la misma máscara. Lo que
-  no se declara no cambia: una cadena no toca una columna numérica ni de fecha
-  nativa, y la lista de centinelas por omisión sigue sin excluir nada.
+  `sentinelas_numericos`) no es un valor en ninguna familia de `perfilar()`: el
+  perfil se calcula sobre la tabla con esas celdas en `NA` y solo una lista
+  corta ve la celda guardada: las cuentas de ausencia (`n_faltantes`, los
+  faltantes disfrazados, `n_valores_excluidos_resumen` y su estado), las de
+  presencia (`n_distintos`, `tasa_distintos`, la moda) y el tipo inferido. Una
+  familia nueva respeta la declaración sin tener que recordarla. Antes, cada
+  familia la aplicaba por su cuenta y muchas no la conocían: un `"-1"`
+  declarado en la columna de fin publicaba `relacion_orden_columnas` sobre esa
+  fila (o callaba una violación real); las dependencias ignoraban las cadenas
+  declaradas; `valor_concentrado` acusaba el centinela en `integer64` y
+  `units`; una fecha escrita y declarada entraba en `minimo_fecha`, los
+  atípicos, las reglas de fecha y `n_fechas_excluidas_granularidad`, y un
+  `"01/01/1900"` declarado en una columna ISO publicaba `formatos_fecha_mixtos`
+  y bloqueaba la conversión a fecha del plan; `"Inf"` y `"NaN"` disparaban
+  `valores_no_finitos`; un entero de 309 cifras o más no se excluía; la
+  secuencia entera contaba las posiciones del centinela; la marca declarada
+  cambiaba la clasificación de datos personales, `unidades_mixtas`,
+  `monedas_mixtas`, la convención de los números escritos,
+  `largo_codigo_inconsistente`, `digito_verificador_invalido`, los patrones y
+  los textos (caja, espacios, invisibles, separadores); una clave declarada
+  con un centinela repetido salía `clave_no_unica` en vez de
+  `clave_con_ausentes`; y el predicado de `aplicabilidad` evaluaba la celda
+  declarada (`~ edad >= 18` con `edad = -999` daba fila no aplicable, y no
+  indeterminada). `perfilar_dbi()` traduce ese predicado leyendo el centinela
+  declarado como `NULL` (o lo declara sin aplicar cuando no puede), y sus
+  lecturas por bloques de fechas y períodos llevan la declaración, como
+  `perfil_muestra`. `perfilar_por()` pone en el grupo `"(ausente)"` las celdas
+  declaradas de `por`; `analizar()` calcula distribuciones, asociaciones y el
+  análisis temporal sin ellas; `comparar_perfiles()` no afirma un cambio de
+  `filas_vacias`, `faltantes_conjuntos` o `filas_duplicadas` entre dos perfiles
+  con distinta declaración de ausencia que alcanza celdas de la tabla. Un
+  centinela declarado como `integer64` se
+  compara con sus cifras exactas también por encima de 2^53. Lo que no se
+  declara no cambia: una cadena no toca una columna numérica ni de fecha
+  nativa, la lista de centinelas por omisión sigue sin excluir nada, y sin
+  declaraciones el perfil es el mismo.
 
 - El resumen SQL de `perfilar_dbi()` publica `n_valores_excluidos_resumen` en
   cada columna, aun sin una ausencia declarada. Cuenta con la regla de

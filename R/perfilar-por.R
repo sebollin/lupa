@@ -44,7 +44,9 @@
 #'   perfilaría una en lugar de la otra. Si los hay, la función se detiene;
 #'   renómbrelas, por ejemplo con `names(datos) <- make.unique(names(datos))`.
 #' @param por Nombre de una columna atómica cuyos valores definen los grupos.
-#'   Los ausentes forman un grupo propio, con la etiqueta `"(ausente)"`. Si la
+#'   Los ausentes forman un grupo propio, con la etiqueta `"(ausente)"`; una
+#'   celda declarada ausencia en `...` (`cadenas_ausencia`,
+#'   `sentinelas_numericos`) es un ausente más. Si la
 #'   columna trae ese mismo texto como valor real **y además hay ausentes**, los
 #'   dos caen en un solo grupo —no se pierde ninguna fila— y la colisión se
 #'   declara en `cobertura_grupos`, con cuántas filas aporta cada una. Sin
@@ -259,6 +261,21 @@ perfilar_por <- function(datos, por, clave = NULL, min_filas = 30L, ...) {
   # FALSE en esas filas y `as.character()` NA: la etiqueta quedaba NA y
   # `perfilar_por()` abortaba con un error interno de nombres. Son ausentes.
   ausentes <- is.na(datos[[por]]) | is.na(etiquetas)
+  # Una celda de `por` declarada ausencia (`cadenas_ausencia`,
+  # `sentinelas_numericos`) es un ausente mas, como en `perfilar()`: no arma un
+  # grupo con la marca como etiqueta. Una declaracion invalida no se decide aca:
+  # la rechaza `perfilar()` en cada grupo, con su error.
+  declaradas_por <- tryCatch({
+    pedidos <- list(...)
+    .mascara_ausencia_declarada_entrada(
+      datos[[por]],
+      .sentinelas_de_columna(pedidos[["sentinelas_numericos", exact = TRUE]], por),
+      .cadenas_de_columna(pedidos[["cadenas_ausencia", exact = TRUE]], por)
+    )
+  }, error = function(e) rep(FALSE, length(ausentes)))
+  if (length(declaradas_por) == length(ausentes)) {
+    ausentes <- ausentes | declaradas_por
+  }
   # Los ausentes forman un grupo propio con esta etiqueta. Si la columna trae el
   # literal `"(ausente)"` como valor real, los dos caen en el mismo grupo: no se
   # pierde ninguna fila, pero se publica un grupo que junta dos cosas distintas

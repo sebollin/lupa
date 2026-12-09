@@ -198,39 +198,102 @@
 }
 
 # Los centinelas declarados en un `integer64`, con la comparacion del resumen
-# (`.resumen_integer64()`): el texto exacto del entero contra el del centinela,
-# que no redondea por encima de 2^53.
+# (`.resumen_integer64()`): el texto exacto del entero contra el del centinela.
+# Un centinela declarado como `integer64` conserva sus cifras exactas en el
+# atributo `exactos` (`.normalizar_sentinelas_numericos()`): por encima de 2^53
+# el doble lo redondea -`99999999999999999` es `1e17`- y comparar contra el
+# doble no reconocia la celda que el usuario declaro.
 .mascara_sentinelas_integer64 <- function(x, declarados) {
   if (!length(declarados)) return(rep(FALSE, length(x)))
-  !is.na(x) & .texto_identidad(x) %in% .texto_identidad(declarados)
+  exactos <- attr(declarados, "exactos", exact = TRUE)
+  identidades <- .texto_identidad(declarados)
+  if (length(exactos) == length(declarados)) {
+    identidades[!is.na(exactos)] <- exactos[!is.na(exactos)]
+  }
+  !is.na(x) & .texto_identidad(x) %in% identidades
 }
 
-# La mascara de la ausencia DECLARADA de una columna: las celdas que el usuario
-# declaro ausencia y que la regla de la columna reconoce. Es la que decide el
-# resumen -`.resumen_cuantitativo()` la recibe-, la calcula una sola vez
-# `.perfilar_columna()` y viaja en el resultado (`ausencia_declarada`) a toda
-# familia que lea los valores: el orden entre columnas, las dependencias,
-# Benford y la aritmetica, la concentracion, los dominios y las reglas de fecha,
-# y las trazas de los hallazgos numericos.
+# La mascara de la ausencia DECLARADA de una columna, en la entrada de
+# `perfilar()`: las celdas que el usuario declaro ausencia con
+# `sentinelas_numericos` o `cadenas_ausencia`. Se calcula una vez por columna,
+# antes que cualquier otra cosa, y de ella sale la tabla con esas celdas en `NA`
+# (`.datos_sin_ausencia_declarada()`) que leen todas las familias y cifras del
+# perfil. Solo una lista corta y explicita ve la celda tal como esta guardada:
+# las cuentas de ausencia mismas y las de presencia que aprueba la tabla de
+# efectos (ver `.perfilar_columna_con_ausencia()`).
 #
-# Cada familia tenia su copia de la regla, y las copias no coincidian: el orden
-# leia la columna sin mascara, las dependencias solo miraban
-# `sentinelas_numericos` (y volvian a inferir el tipo para hacerlo), la
-# concentracion solo los numeros sin clase y las fechas ninguna. La misma celda
-# era ausencia en el resumen y valor en el orden: con `cadenas_ausencia = "-1"`,
-# un `"-1"` en la columna de fin publicaba `relacion_orden_columnas` acusando
-# justo esa fila, y una violacion real quedaba callada porque la celda declarada
-# bajaba el cumplimiento por debajo del umbral.
+# La regla es la del detector de faltantes disfrazados para lo declarado, que
+# lo cuenta siempre: en una columna de texto (sea un texto, un numero o una
+# fecha escritos) una celda es declarada si su texto plegado es una de las
+# cadenas declaradas o si escribe uno de los centinelas declarados, con la
+# convencion decimal de la columna; en una columna numerica, si es uno de los
+# centinelas declarados. Asi la celda que sale de las cifras es exactamente la
+# que se cuenta como faltante disfrazado.
 #
 # Lo que no esta declarado no entra: la lista de centinelas por omision es una
 # sospecha y no saca nada, igual que en el resumen, y las cadenas solo valen en
-# las clases de texto (una cadena `"-1"` no toca un `integer` ni una fecha).
-# `centinelas_fecha` tampoco: su promesa es acusar la fecha en
-# `fecha_centinela`, no ausentarla.
-#
-# `cuantitativos` es la lectura de la columna como numero, si quien llama ya la
-# hizo: en un numero escrito como texto, su mascara de centinelas es la que uso
-# el resumen y se reusa tal cual.
+# las columnas de texto (una cadena `"-1"` no toca un `integer` ni una fecha).
+# `centinelas_fecha` tampoco: su promesa hoy es acusar la fecha en
+# `fecha_centinela`.
+.mascara_ausencia_declarada_entrada <- function(x, sentinelas_numericos = NULL,
+                                                cadenas_ausencia = NULL) {
+  n <- NROW(x)
+  vacia <- rep(FALSE, n)
+  if (!n || .es_columna_compuesta(x) || (is.list(x) && !is.factor(x)) ||
+      is.raw(x) || is.logical(x) || inherits(x, c("Date", "POSIXt"))) {
+    return(vacia)
+  }
+  declarados <- .sentinelas_numericos_declarados(sentinelas_numericos)
+  if (inherits(x, "integer64")) {
+    if (!length(declarados) || !.bit64_disponible()) return(vacia)
+    return(.mascara_sentinelas_integer64(x, declarados))
+  }
+  if (is.numeric(x) || inherits(x, c("difftime", "units"))) {
+    if (!length(declarados)) return(vacia)
+    return(.mascara_sentinelas_resumen(suppressWarnings(as.numeric(x)), declarados))
+  }
+  if (!(is.character(x) || is.factor(x))) return(vacia)
+  cadenas <- if (length(cadenas_ausencia)) {
+    .minusculas_para_comparar(cadenas_ausencia)
+  } else character()
+  if (!length(cadenas) && !length(declarados)) return(vacia)
+  textos <- .texto_analizable(x)$valores
+  normalizados <- .minusculas_para_comparar(textos)
+  mascara <- if (length(cadenas)) {
+    !is.na(normalizados) & normalizados %in% cadenas
+  } else vacia
+  if (length(declarados)) {
+    convencion <- .analizar_numeros_texto(textos)$convencion
+    leidos <- .leer_numeros_texto_centinela(normalizados, convencion)
+    mascara <- mascara | (!is.na(normalizados) & !is.na(leidos) &
+      !is.na(.identidades_sentinelas_texto(
+        normalizados, declarados, convencion, valores_leidos = leidos
+      )))
+  }
+  mascara
+}
+
+# Las mascaras de toda la tabla: una por columna, o `NULL` donde la columna no
+# tiene ninguna celda declarada.
+.ausencias_declaradas_tabla <- function(datos, nombres, sentinelas_numericos,
+                                        cadenas_ausencia) {
+  if (is.null(sentinelas_numericos) && is.null(cadenas_ausencia)) {
+    return(vector("list", length(datos)))
+  }
+  lapply(seq_along(datos), function(i) {
+    mascara <- .mascara_ausencia_declarada_entrada(
+      datos[[i]], .sentinelas_de_columna(sentinelas_numericos, nombres[[i]]),
+      .cadenas_de_columna(cadenas_ausencia, nombres[[i]])
+    )
+    if (any(mascara)) mascara else NULL
+  })
+}
+
+# La mascara de la ausencia declarada con la regla de una columna ya perfilada,
+# para quien la necesita fuera de la entrada de `perfilar()`: un resultado sin
+# `ausencia_declarada` (la via DBI, un perfil de otra version) o una familia que
+# se llama suelta. Para un numero escrito como texto reusa la mascara de
+# centinelas de la lectura del resumen (`cuantitativos`).
 .mascara_ausencia_declarada <- function(x, regla, cuantitativos = NULL) {
   n <- length(x)
   vacia <- rep(FALSE, n)
@@ -260,9 +323,6 @@
     regla[["cadenas"]][["declaradas"]]
   } else NULL
   if (!length(cadenas) && !length(declarados)) return(vacia)
-  # El mismo pliegue que el detector de faltantes disfrazados: una cadena
-  # declarada se cuenta siempre, asi que estas son exactamente las celdas que
-  # `n_faltantes_disfrazados` cuenta por la declaracion.
   normalizados <- .minusculas_para_comparar(.texto_analizable(x)$valores)
   mascara <- if (length(cadenas)) {
     !is.na(normalizados) & normalizados %in% cadenas
@@ -285,8 +345,7 @@
 }
 
 # La mascara que el resultado de una columna ya trae, o la misma calculada aca
-# para quien llega sin ella (un perfil de otra version, la via DBI): una sola
-# funcion decide, se llame desde donde se llame.
+# para quien llega sin ella.
 .ausencia_declarada_de <- function(x, resultado, cuantitativos = NULL) {
   mascara <- if (is.list(resultado)) resultado[["ausencia_declarada"]] else NULL
   if (is.logical(mascara) && length(mascara) == length(x)) return(mascara)
@@ -296,26 +355,46 @@
   )
 }
 
-# La tabla con la ausencia declarada de cada columna en `NA`. Es la verdad que
-# la propiedad promete -una celda declarada no es un valor en ninguna familia-
-# escrita una vez: cada columna con su mascara, la del resumen. Solo se copian
-# las columnas que tienen alguna celda declarada. Un `integer64` sin `bit64`
-# no se toca: sin el metodo registrado, `[<-` escribiria los bits de un `NA`
-# doble.
-.datos_sin_ausencia_declarada <- function(datos, resultados) {
-  for (i in seq_along(resultados)) {
-    if (i > length(datos)) break
-    mascara <- resultados[[i]][["ausencia_declarada"]]
+# La tabla con la ausencia declarada de cada columna en `NA`: la verdad que la
+# propiedad promete, escrita una vez. Solo se tocan las columnas que tienen
+# alguna celda declarada; las demas siguen siendo los mismos vectores (no se
+# copia la tabla). Un `integer64` sin `bit64` no se toca: sin el metodo
+# registrado, `[<-` escribiria los bits de un `NA` doble.
+.datos_sin_ausencia_declarada <- function(datos, ausencias) {
+  if (!length(ausencias) || !any(vapply(ausencias, length, 0L) > 0L)) {
+    return(datos)
+  }
+  for (i in seq_along(ausencias)) {
+    mascara <- ausencias[[i]]
+    if (i > length(datos) || !is.logical(mascara) || !any(mascara)) next
     x <- datos[[i]]
-    if (!is.logical(mascara) || length(mascara) != NROW(x) ||
-        !any(mascara)) {
-      next
-    }
+    if (length(mascara) != NROW(x)) next
     if (inherits(x, "integer64") && !.bit64_disponible()) next
     x[mascara] <- NA
     datos[[i]] <- x
   }
   datos
+}
+
+# La declaracion de ausencia de una llamada (`sentinelas_numericos`,
+# `cadenas_ausencia`) recortada a las columnas que se van a perfilar aparte: un
+# vector vale tal cual y una lista por columna solo con las columnas presentes
+# (`perfilar()` rechaza un nombre que la tabla no tiene). Lo que no se declaro
+# no se pasa, y rige lo de `perfilar()` por omision.
+.ausencias_para_columnas <- function(argumentos, columnas) {
+  salida <- list()
+  if (!is.list(argumentos)) return(salida)
+  for (nombre in c("sentinelas_numericos", "cadenas_ausencia")) {
+    valor <- argumentos[[nombre]]
+    if (is.null(valor)) next
+    if (.es_ausencias_por_columna(valor)) {
+      presentes <- valor[!is.na(.indice_nombre(names(valor), columnas))]
+      if (length(presentes)) salida[[nombre]] <- presentes
+    } else {
+      salida[[nombre]] <- valor
+    }
+  }
+  salida
 }
 
 #' Regla interna que describe una declaracion de ausencia por columna.
@@ -463,10 +542,19 @@
     if (length(candidatas)) {
       exactos <- bit64::as.character.integer64(x[candidatas])
       referencias <- numeros_na[identidad[candidatas]]
-      iguales <- referencias == trunc(referencias) & exactos ==
-        bit64::as.character.integer64(
-          suppressWarnings(bit64::as.integer64(referencias))
-        )
+      textos_referencia <- bit64::as.character.integer64(
+        suppressWarnings(bit64::as.integer64(referencias))
+      )
+      # Un centinela declarado como `integer64` confirma con sus cifras
+      # exactas, no con las del doble que lo redondea.
+      declarados_exactos <- attr(numeros_na, "exactos", exact = TRUE)
+      if (length(declarados_exactos) == length(numeros_na)) {
+        propios <- declarados_exactos[identidad[candidatas]]
+        textos_referencia[!is.na(propios)] <- propios[!is.na(propios)]
+        referencias[!is.na(propios)] <- trunc(referencias[!is.na(propios)])
+      }
+      iguales <- referencias == trunc(referencias) &
+        exactos == textos_referencia
       identidad[candidatas[!(iguales %in% TRUE)]] <- NA_integer_
     }
   }

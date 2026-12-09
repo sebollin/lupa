@@ -236,3 +236,206 @@ test_that("perfilar_por() lee la misma ausencia declarada en cada grupo", {
   ))
   expect_false("relacion_orden_columnas" %in% as.character(por$tipo_hallazgo))
 })
+
+# Toda familia lee la tabla con la ausencia declarada en `NA`, tambien las que
+# no se pensaron para ella: la verdad de cada caso es el perfil de la tabla con
+# esas celdas en `NA`.
+verdad_familias <- function(datos, columna, filas, ...) {
+  datos[[columna]][filas] <- NA
+  perfil_familias(datos, ...)
+}
+
+test_that("una fecha declarada no abre formatos de fecha mixtos ni ambiguos", {
+  skip_on_cran()
+  fechas <- c(format(as.Date("2020-01-01") + seq(0, 280, by = 10)), "01/01/1900")
+  datos <- data.frame(fecha_evento = fechas, stringsAsFactors = FALSE)
+  perfil <- perfil_familias(datos, cadenas_ausencia = "01/01/1900")
+  expect_false(any(c("formatos_fecha_mixtos", "formato_fecha_ambiguo",
+                     "anio_de_dos_digitos") %in% tipos_de(perfil)))
+  expect_identical(perfil$columnas$estado_tipo_inferido, "confirmado")
+  plan <- planificar_limpieza(perfil, datos)
+  expect_false(any(c("desambiguar_fecha_en_origen", "convertir_fecha_confirmada") %in%
+                     plan$estrategia))
+  # La conversion a fecha no queda bloqueada por la celda declarada: el plan la
+  # convierte a `NA` antes.
+  aplicado <- aplicar(plan, datos)
+  expect_s3_class(aplicado$datos$fecha_evento, "Date")
+})
+
+test_that("el predicado de aplicabilidad lee la celda declarada como indeterminada", {
+  skip_on_cran()
+  datos <- data.frame(
+    edad = c(rep(30L, 15), rep(10L, 10), rep(-999L, 5)),
+    licencia = c(paste0("L", 1:15), rep(NA, 10), paste0("L", 26:30)),
+    stringsAsFactors = FALSE
+  )
+  perfil <- perfil_familias(
+    datos, aplicabilidad = list(licencia = ~ edad >= 18),
+    sentinelas_numericos = -999
+  )
+  fila <- perfil$columnas[perfil$columnas$columna == "licencia", ]
+  expect_equal(fila$n_aplicabilidad_indeterminada, 5)
+  expect_equal(fila$n_presentes_fuera_de_aplicabilidad, 0)
+  expect_false("valor_fuera_de_aplicabilidad" %in% tipos_de(perfil))
+})
+
+test_that("una clave declarada con celdas declaradas tiene ausentes, no duplicados", {
+  skip_on_cran()
+  datos <- data.frame(id = c(1:28, -999L, -999L), v = 1:30)
+  perfil <- perfil_familias(datos, clave = "id", sentinelas_numericos = -999)
+  expect_true("clave_con_ausentes" %in% tipos_de(perfil))
+  expect_false("clave_no_unica" %in% tipos_de(perfil))
+})
+
+test_that("las familias de texto, codigo y datos personales no leen la marca declarada", {
+  skip_on_cran()
+  correos <- paste0("persona", 1:15, "@ejemplo.org")
+  datos <- data.frame(contacto = c(correos, rep("sin_correo", 15)),
+                      stringsAsFactors = FALSE)
+  perfil <- perfil_familias(datos, cadenas_ausencia = "sin_correo")
+  esperado <- verdad_familias(datos, "contacto", 16:30,
+                              cadenas_ausencia = "sin_correo")
+  expect_identical(perfil$columnas$tipo_dato_personal,
+                   esperado$columnas$tipo_dato_personal)
+  expect_identical(perfil$columnas$poder_discriminante_dato_personal,
+                   esperado$columnas$poder_discriminante_dato_personal)
+
+  set.seed(7)
+  codigos <- sprintf("%05d", sample(10000:99999, 300, TRUE))
+  codigos[c(10L, 50L, 120L)] <- "999"
+  perfil <- perfil_familias(
+    data.frame(cod = codigos, stringsAsFactors = FALSE),
+    cadenas_ausencia = "999", analizar_dependencias = FALSE
+  )
+  expect_false("largo_codigo_inconsistente" %in% tipos_de(perfil))
+
+  peso <- c(paste0(seq(10, 290, by = 10), " kg"), "0 cm", "0 cm")
+  perfil <- perfil_familias(
+    data.frame(peso = peso, stringsAsFactors = FALSE),
+    cadenas_ausencia = "0 cm", analizar_dependencias = FALSE
+  )
+  expect_false("unidades_mixtas" %in% tipos_de(perfil))
+  expect_identical(perfil$columnas$numero_texto_unidad, "kg")
+})
+
+test_that("un centinela integer64 por encima de 2^53 se reconoce con sus cifras", {
+  skip_on_cran()
+  skip_if_not_installed("bit64")
+  enorme <- bit64::as.integer64("99999999999999999")
+  x <- bit64::as.integer64(100:129)
+  x[29:30] <- enorme
+  perfil <- perfil_familias(
+    data.frame(id_big = x), sentinelas_numericos = enorme,
+    analizar_dependencias = FALSE
+  )
+  fila <- perfil$columnas
+  expect_equal(fila$n_faltantes_disfrazados, 2L)
+  expect_equal(fila$maximo, 127)
+  expect_false("integer64_fuera_precision_double" %in% tipos_de(perfil))
+  # El doble que lo redondea (`1e17`) no se confunde con el declarado.
+  vecino <- bit64::as.integer64(100:129)
+  vecino[30] <- bit64::as.integer64("100000000000000000")
+  perfil <- perfil_familias(
+    data.frame(id_big = vecino), sentinelas_numericos = enorme,
+    analizar_dependencias = FALSE
+  )
+  expect_equal(perfil$columnas$n_faltantes_disfrazados, 0L)
+})
+
+test_that("una columna casi toda declarada no pasa por identificador", {
+  skip_on_cran()
+  datos <- data.frame(nro_sanciones = c(1L, 2L, 3L, 4L, rep(-9L, 500)))
+  perfil <- perfil_familias(datos, sentinelas_numericos = -9,
+                            analizar_dependencias = FALSE)
+  esperado <- verdad_familias(datos, "nro_sanciones", 5:504,
+                              sentinelas_numericos = -9,
+                              analizar_dependencias = FALSE)
+  expect_identical("posible_identificador" %in% tipos_de(perfil),
+                   "posible_identificador" %in% tipos_de(esperado))
+  expect_false("posible_identificador" %in% tipos_de(perfil))
+})
+
+test_that("una fecha de mes declarada no cuenta como excluida por granularidad", {
+  skip_on_cran()
+  meses <- c(format(seq(as.Date("2015-01-01"), by = "month", length.out = 24),
+                    "%Y-%m"), "1850-01")
+  datos <- data.frame(x = meses, stringsAsFactors = FALSE)
+  perfil <- perfil_familias(datos, cadenas_ausencia = "1850-01",
+                            analizar_dependencias = FALSE)
+  esperado <- verdad_familias(datos, "x", 25L, cadenas_ausencia = "1850-01",
+                              analizar_dependencias = FALSE)
+  expect_identical(perfil$columnas$n_fechas_excluidas_granularidad,
+                   esperado$columnas$n_fechas_excluidas_granularidad)
+})
+
+test_that("perfilar_por() no arma un grupo con la marca declarada", {
+  skip_on_cran()
+  datos <- data.frame(
+    grp = c(rep("G1", 20), rep("G2", 20), rep("zz_sin", 15)),
+    v = seq_len(55), stringsAsFactors = FALSE
+  )
+  por <- suppressWarnings(perfilar_por(
+    datos, por = "grp", min_filas = 10L, cadenas_ausencia = "zz_sin",
+    fecha = fecha_fija_familias
+  ))
+  grupos <- unique(c(as.character(por$grupo),
+                     as.character(attr(por, "cobertura_grupos")$grupo)))
+  expect_false("zz_sin" %in% grupos)
+})
+
+test_that("perfilar_dbi() lee la ausencia declarada igual en los bloques y en la muestra", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  fechas <- format(as.Date("2015-01-01") + (1:36) * 30)
+  datos <- data.frame(
+    fec_ini = c(fechas, fechas[1:4]),
+    fec_fin = c(format(as.Date(fechas) + 10), "1850-01-01", "1850-01-01",
+                "9999-12-31", "9999-12-31"),
+    stringsAsFactors = FALSE
+  )
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "t", datos)
+  r <- suppressWarnings(perfilar_dbi(
+    con, "t", estrategia_no_sql = "bloques", resumen_fechas = TRUE,
+    cadenas_ausencia = c("1850-01-01", "9999-12-31"),
+    periodos = c(inicio = "fec_ini", fin = "fec_fin"),
+    analizar_dependencias = FALSE, fecha = fecha_fija_familias
+  ))
+  bloques <- r$resumen_tabla$columnas
+  muestra <- r$perfil_muestra$columnas
+  fila_b <- bloques[bloques$columna == "fec_fin", ]
+  fila_m <- muestra[muestra$columna == "fec_fin", ]
+  expect_equal(fila_b$n_fechas_centinela, fila_m$n_fechas_centinela)
+  expect_equal(fila_b$n_fechas_futuras, fila_m$n_fechas_futuras)
+  expect_equal(fila_b$n_fechas_futuras, 0)
+  per_b <- r$resumen_tabla$meta$periodos
+  per_m <- r$perfil_muestra$general$periodos
+  expect_equal(per_b$n_fin_antes_inicio, per_m$n_fin_antes_inicio)
+  expect_equal(per_b$n_fin_antes_inicio, 0)
+})
+
+test_that("el resumen SQL lee el predicado de aplicabilidad sin la celda declarada", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  datos <- data.frame(
+    edad = c(rep(30L, 15), rep(10L, 10), rep(-999L, 5)),
+    monto = c(seq(100, 1500, by = 100), rep(NA, 10), seq(2600, 3000, by = 100))
+  )
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "t", datos)
+  argumentos <- list(
+    aplicabilidad = list(monto = ~ edad >= 18), sentinelas_numericos = -999,
+    analizar_dependencias = FALSE, fecha = fecha_fija_familias
+  )
+  r <- suppressWarnings(do.call(perfilar_dbi, c(list(con, "t"), argumentos)))
+  memoria <- suppressWarnings(do.call(perfilar, c(list(datos), argumentos)))
+  sql <- r$resumen_tabla$columnas
+  fila_sql <- sql[sql$columna == "monto", ]
+  fila_mem <- memoria$columnas[memoria$columnas$columna == "monto", ]
+  expect_equal(fila_mem$n_aplicabilidad_indeterminada, 5)
+  expect_equal(fila_sql$n_aplicables, fila_mem$n_aplicables)
+  expect_equal(fila_sql$n_aplicabilidad_indeterminada,
+               fila_mem$n_aplicabilidad_indeterminada)
+})

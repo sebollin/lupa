@@ -867,6 +867,12 @@
   )
   if (!is.null(dominio_columna)) argumentos_perfil$dominios <- dominio_columna
   if (inherits(argumentos$fecha, "Date")) argumentos_perfil$fecha <- argumentos$fecha
+  # La ausencia declarada viaja con la columna: sin ella esta lectura contaba
+  # como fecha futura o centinela la celda que `perfil_muestra` y la memoria
+  # ya leian como ausente, en el mismo objeto.
+  argumentos_perfil <- c(
+    argumentos_perfil, .ausencias_para_columnas(argumentos, columna)
+  )
   perfil <- tryCatch(
     suppressWarnings(suppressMessages(do.call(perfilar, argumentos_perfil))),
     error = function(e) e
@@ -1631,6 +1637,10 @@
   if (length(universo$opcionales)) {
     argumentos_perfil$columnas_opcionales <- universo$opcionales
   }
+  # La ausencia declarada de las columnas leidas, como en `perfil_muestra`.
+  argumentos_perfil <- c(
+    argumentos_perfil, .ausencias_para_columnas(argumentos, names(datos))
+  )
   perfil <- tryCatch(
     suppressWarnings(suppressMessages(
       do.call(perfilar, c(list(datos = datos), argumentos_perfil))

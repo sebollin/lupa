@@ -13,7 +13,9 @@ perfilaría una en lugar de la otra. Si los hay, la función se detiene;
 renómbrelas, por ejemplo con \code{names(datos) <- make.unique(names(datos))}.}
 
 \item{por}{Nombre de una columna atómica cuyos valores definen los grupos.
-Los ausentes forman un grupo propio, con la etiqueta \code{"(ausente)"}. Si la
+Los ausentes forman un grupo propio, con la etiqueta \code{"(ausente)"}; una
+celda declarada ausencia en \code{...} (\code{cadenas_ausencia},
+\code{sentinelas_numericos}) es un ausente más. Si la
 columna trae ese mismo texto como valor real \strong{y además hay ausentes}, los
 dos caen en un solo grupo —no se pierde ninguna fila— y la colisión se
 declara en \code{cobertura_grupos}, con cuántas filas aporta cada una. Sin

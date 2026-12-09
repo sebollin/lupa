@@ -4330,7 +4330,8 @@
                                            nombre = NULL,
                                            cuantitativos = NULL,
                                            regla = NULL,
-                                           ausencia = NULL) {
+                                           ausencia = NULL,
+                                           declaradas_en_na = FALSE) {
   if (is.list(regla) && is.list(regla[["numeros"]])) {
     sentinelas_numericos <- regla[["numeros"]][["lista"]]
     sentinelas_declarados <- regla[["numeros"]][["declarados"]]
@@ -4437,7 +4438,9 @@
   # Sin centinelas declarados no hay ninguna celda que coincida con uno: el
   # conteo es cero sin volver a leer la columna. La segunda deteccion repetia
   # entera la primera -declarar, plegar, leer cada numero- para contestar eso.
-  if (!length(declarados)) {
+  # Lo mismo en la columna de la verdad, donde las celdas declaradas ya son
+  # `NA` (`declaradas_en_na`, ver `.perfilar_columna_con_ausencia()`).
+  if (!length(declarados) || isTRUE(declaradas_en_na)) {
     faltantes_disfrazados$n_numericos_declarados <- 0L
     return(faltantes_disfrazados)
   }
@@ -4457,6 +4460,139 @@
   faltantes_disfrazados
 }
 
+# Los faltantes disfrazados de la columna guardada sin las celdas que la
+# verdad ya tiene en `NA`: lo que la deteccion sobre la columna de la verdad
+# encontraria, sin volver a detectar. Las cuentas y las mascaras se recortan; la
+# evidencia y los marcadores contados quedan los de la columna guardada, que son
+# los que se publican.
+.disfrazados_sin_celdas <- function(disfrazados, quitar, aplicable = NULL) {
+  if (!is.list(disfrazados) || !is.logical(quitar) ||
+      length(quitar) != length(disfrazados$mascara)) {
+    return(disfrazados)
+  }
+  for (campo in c("mascara", "mascara_textual", "mascara_fecha",
+                  "mascara_numerica", "mascara_grupo")) {
+    m <- disfrazados[[campo]]
+    if (is.logical(m) && length(m) == length(quitar)) {
+      disfrazados[[campo]] <- m & !quitar
+    }
+  }
+  disfrazados$n <- sum(disfrazados$mascara)
+  if (!is.null(disfrazados$mascara_textual)) {
+    disfrazados$n_textuales <- sum(disfrazados$mascara_textual)
+  }
+  if (!is.null(disfrazados$mascara_numerica)) {
+    disfrazados$n_numericos <- sum(disfrazados$mascara_numerica)
+  }
+  disfrazados$n_numericos_declarados <- 0L
+  universo <- if (is.logical(aplicable) && length(aplicable) == length(quitar)) {
+    sum(aplicable)
+  } else length(quitar)
+  disfrazados$proporcion <- if (universo) disfrazados$n / universo else NA_real_
+  disfrazados
+}
+
+# Una columna con ausencia declarada se perfila dos veces, y no en partes:
+#
+# - `x`, la columna con las celdas declaradas en `NA`, da TODO el perfil: las
+#   magnitudes, la secuencia, la concentracion, los textos (caja, espacios,
+#   invisibles, patrones, largos), los numeros escritos, los formatos de fecha,
+#   y la fila que leen todos los hallazgos. Una familia que se agregue manana
+#   respeta la declaracion sin saber que existe.
+# - `original`, la columna tal como se guardo, da solo lo que tiene que ver la
+#   celda declarada, y es una lista corta: las cuentas de ausencia
+#   (`n_faltantes`, los faltantes disfrazados y sus proporciones, lo que el
+#   resumen dejo afuera y su estado: la celda declarada se cuenta una vez, como
+#   disfrazada, y queda en `n_valores_excluidos_resumen`) y las de presencia que
+#   aprueba la tabla de efectos (`n_distintos`, la moda: la celda guardada es un
+#   valor distinto y puede ser la moda). El tipo inferido tambien sale de la
+#   columna guardada: lo que las cadenas declaradas votan en la inferencia se
+#   decide aparte, con el resto de la regla de ausencia.
+#
+# La fila publicada (`fila_publicada`) es la de la verdad con esas cuentas; los
+# hallazgos de faltantes la leen a ella y el resto de los hallazgos la fila de
+# la verdad (`fila`). Antes cada familia aplicaba la declaracion por su cuenta, y
+# las que no la conocian -los formatos de fecha, los numeros escritos, los datos
+# personales, el largo de los codigos, la casi clave- seguian leyendo la celda:
+# un `"01/01/1900"` declarado en una columna de fechas ISO publicaba
+# `formatos_fecha_mixtos` como error.
+.perfilar_columna_con_ausencia <- function(
+    x, original, ausencia, nombre, muestra, max_patrones,
+    distinguir_mayusculas, expandir, umbral_patron_raro,
+    sentinelas_numericos, aplicable = NULL, cadenas_ausencia = NULL,
+    codigo = FALSE,
+    max_largo_valor_vocabulario = .MAX_LARGO_VALOR_CASI_DUPLICADOS) {
+  cuentas <- .perfilar_columna(
+    original, nombre, muestra, max_patrones, distinguir_mayusculas, expandir,
+    umbral_patron_raro, sentinelas_numericos, aplicable = aplicable,
+    cadenas_ausencia = cadenas_ausencia, codigo = codigo,
+    max_largo_valor_vocabulario = max_largo_valor_vocabulario,
+    ausencia = ausencia, solo_cuentas = TRUE
+  )
+  verdad <- .perfilar_columna(
+    x, nombre, muestra, max_patrones, distinguir_mayusculas, expandir,
+    umbral_patron_raro, sentinelas_numericos, aplicable = aplicable,
+    cadenas_ausencia = cadenas_ausencia, codigo = codigo,
+    max_largo_valor_vocabulario = max_largo_valor_vocabulario,
+    inferencia_dada = cuentas$inferencia,
+    disfrazados_dados = .disfrazados_sin_celdas(
+      cuentas$faltantes_disfrazados, ausencia, aplicable
+    )
+  )
+  fila <- verdad$fila
+  publicada <- fila
+  n_aplicables <- fila$n_aplicables
+  n_faltantes <- cuentas$n_faltantes
+  disfrazados <- cuentas$faltantes_disfrazados
+  publicada$n_faltantes <- n_faltantes
+  publicada$prop_faltantes <- if (n_aplicables) {
+    n_faltantes / n_aplicables
+  } else NA_real_
+  publicada$n_faltantes_disfrazados <- disfrazados$n
+  publicada$n_faltantes_disfrazados_textuales <- disfrazados$n_textuales
+  publicada$n_faltantes_disfrazados_numericos <- disfrazados$n_numericos
+  publicada$prop_faltantes_disfrazados <- if (n_aplicables) {
+    disfrazados$n / n_aplicables
+  } else NA_real_
+  publicada$n_faltantes_totales <- n_faltantes + disfrazados$n
+  publicada$prop_faltantes_totales <- if (n_aplicables) {
+    (n_faltantes + disfrazados$n) / n_aplicables
+  } else NA_real_
+  n_validos <- n_aplicables - n_faltantes
+  publicada$n_distintos <- cuentas$n_distintos
+  publicada$tasa_distintos <- if (n_validos && !is.na(cuentas$n_distintos)) {
+    cuentas$n_distintos / n_validos
+  } else NA_real_
+  publicada$moda <- cuentas$moda$valor
+  publicada$frecuencia_moda <- cuentas$moda$frecuencia
+  # Toda celda declarada presente en el universo del resumen quedo afuera de el:
+  # las que se leian como valor y las que no (un `"nada"` declarado en una
+  # columna de numeros escritos). Se suman a lo que la verdad ya excluyo.
+  excluidas <- fila$n_valores_excluidos_resumen
+  if (length(excluidas) == 1L && !is.na(excluidas) &&
+      cuentas$n_declaradas_presentes > 0L) {
+    publicada$n_valores_excluidos_resumen <- as.integer(
+      excluidas + cuentas$n_declaradas_presentes
+    )
+    estado <- as.character(fila$estado_resumen_cuantitativo)
+    estado <- if (identical(estado, "calculados")) {
+      "calculados_sobre_valores"
+    } else if (identical(estado, "sin_valores")) {
+      "sin_valores_utilizables"
+    } else estado
+    if (!identical(estado, as.character(fila$estado_resumen_cuantitativo))) {
+      publicada$estado_resumen_cuantitativo <- estado
+      publicada$unidad <- if (estado %in% .ESTADOS_SIN_RESUMEN_CUANTITATIVO) {
+        NA_character_
+      } else .unidad_del_resumen(original)
+    }
+  }
+  verdad$fila_publicada <- publicada
+  verdad$faltantes_disfrazados <- disfrazados
+  verdad$ausencia_declarada <- ausencia
+  verdad
+}
+
 .perfilar_columna <- function(x, nombre, muestra, max_patrones,
                               distinguir_mayusculas, expandir,
                               umbral_patron_raro,
@@ -4465,12 +4601,28 @@
                               cadenas_ausencia = NULL,
                               codigo = FALSE,
                               max_largo_valor_vocabulario =
-                                .MAX_LARGO_VALOR_CASI_DUPLICADOS) {
+                                .MAX_LARGO_VALOR_CASI_DUPLICADOS,
+                              ausencia = NULL, original = NULL,
+                              inferencia_dada = NULL,
+                              solo_cuentas = FALSE,
+                              disfrazados_dados = NULL) {
   if (.es_columna_compuesta(x)) {
     return(.perfilar_columna_matriz(
       x, nombre, muestra, max_patrones, distinguir_mayusculas, expandir,
       umbral_patron_raro, sentinelas_numericos,
       max_largo_valor_vocabulario
+    ))
+  }
+  # `x` llega con la ausencia declarada en `NA` y `original` es la columna tal
+  # como se guardo: ver `.perfilar_columna_con_ausencia()`.
+  if (!is.null(original) && is.logical(ausencia) &&
+      length(ausencia) == NROW(x) && any(ausencia)) {
+    return(.perfilar_columna_con_ausencia(
+      x, original, ausencia, nombre, muestra, max_patrones,
+      distinguir_mayusculas, expandir, umbral_patron_raro,
+      sentinelas_numericos, aplicable = aplicable,
+      cadenas_ausencia = cadenas_ausencia, codigo = codigo,
+      max_largo_valor_vocabulario = max_largo_valor_vocabulario
     ))
   }
   # El universo aplicable se resuelve primero porque gobierna todos los conteos
@@ -4617,21 +4769,31 @@
   # convencion es la de la columna entera.
   # El perfilado conserva el resultado intermedio sólo durante esta llamada;
   # la función exportada `inferir_tipo()` nunca devuelve ese caché.
-  inferencia <- .inferir_tipo_interno(
-    if (!.es_columna_blob(x) &&
-        .tipo_se_infiere_de_los_valores(x_analisis_diagnostico)) {
-      x_analisis_diagnostico
-    } else {
-      x_identidad
-    }, muestra = muestra, conservar_cache = TRUE,
-    convencion_numero_texto = numeros_texto$convencion
-  )
-  formatos <- inferencia$formatos_fecha
+  # Con `inferencia_dada` el tipo viene de la columna guardada (la que voto con
+  # sus celdas declaradas, como hasta ahora: ver `.perfilar_columna_con_ausencia()`)
+  # y los formatos de fecha se detectan en esta, sin ellas.
+  inferencia <- if (is.null(inferencia_dada)) {
+    .inferir_tipo_interno(
+      if (!.es_columna_blob(x) &&
+          .tipo_se_infiere_de_los_valores(x_analisis_diagnostico)) {
+        x_analisis_diagnostico
+      } else {
+        x_identidad
+      }, muestra = muestra, conservar_cache = TRUE,
+      convencion_numero_texto = numeros_texto$convencion
+    )
+  } else inferencia_dada
+  formatos <- if (is.null(inferencia_dada)) {
+    inferencia$formatos_fecha
+  } else {
+    .detectar_formatos_fecha_interno(x_analisis_diagnostico, muestra = muestra)
+  }
   if (is.null(formatos)) {
     formatos <- detectar_formatos_fecha(
       x_analisis_diagnostico, muestra = muestra
     )
   }
+  if (!is.null(inferencia_dada)) inferencia$formatos_fecha <- formatos
   # El tipo y su estado deben salir de la misma tabla de formatos. En texto,
   # esta es la tabla que ya uso `.inferir_tipo_interno` para calcular
   # `compatibles`; para fechas nativas es la deteccion que acaba de completar
@@ -4653,7 +4815,8 @@
   # vez se reusa aca la deteccion para las filas de un hallazgo, la tabla que
   # se publica sigue sin llevarla.
   attr(formatos, "asignacion") <- NULL
-  patrones <- if (is.character(x_analisis) || is.factor(x_analisis)) {
+  patrones <- if (!solo_cuentas &&
+                   (is.character(x_analisis) || is.factor(x_analisis))) {
     # `proteger_datos_personales = FALSE` no es un descuido: `perfilar()` protege
     # el perfil ENTERO despues, y ahi respeta la declaracion del usuario. Si se
     # enmascarara tambien aca, `proteger_datos_personales = FALSE` dejaria de
@@ -4761,12 +4924,17 @@
   # filas, y una celda declarada no es un valor en ninguna. La mascara de
   # centinelas que ya armo la lectura como numero se reusa cuando cubre la
   # columna entera.
-  ausencia_declarada <- .mascara_ausencia_declarada(
-    x, regla, if (all(aplicable)) cuantitativos_columna
-  )
-  valor_concentrado <- .estadisticos_valor_concentrado(
-    x_identidad, ausencia_declarada
-  )
+  ausencia_declarada <- if (is.logical(ausencia) &&
+                            length(ausencia) == NROW(x)) {
+    ausencia
+  } else {
+    .mascara_ausencia_declarada(
+      x, regla, if (all(aplicable)) cuantitativos_columna
+    )
+  }
+  valor_concentrado <- if (!solo_cuentas) {
+    .estadisticos_valor_concentrado(x_identidad, ausencia_declarada)
+  }
   secuencia_entera <- .resumen_secuencia_entera(
     x_analisis_diagnostico, inferencia, formatos,
     cuantitativos = cuantitativos_columna,
@@ -4776,16 +4944,24 @@
   # Los desvios de `patron_raro` se deciden cuando la fila ya esta armada, mas
   # abajo: la numeracion se lee de ella.
   # La mascara se calcula en UNA funcion, que tambien usa `detectar_claves()`.
-  faltantes_disfrazados <- .faltantes_disfrazados_columna(
-    x_analisis_diagnostico, inferencia, formatos, secuencia_entera,
-    sentinelas_numericos,
-    sentinelas_declarados, cadenas_ausencia, aplicable, nombre = nombre,
-    cuantitativos = cuantitativos_columna, regla = regla,
-    ausencia = ausencia_declarada
-  )
+  # En la columna de la verdad los faltantes disfrazados son los de la columna
+  # guardada sin las celdas declaradas (`disfrazados_dados`): no se detectan otra
+  # vez. Ver `.perfilar_columna_con_ausencia()`.
+  faltantes_disfrazados <- if (!is.null(disfrazados_dados)) {
+    disfrazados_dados
+  } else {
+    .faltantes_disfrazados_columna(
+      x_analisis_diagnostico, inferencia, formatos, secuencia_entera,
+      sentinelas_numericos,
+      sentinelas_declarados, cadenas_ausencia, aplicable, nombre = nombre,
+      cuantitativos = cuantitativos_columna, regla = regla,
+      ausencia = ausencia_declarada,
+      declaradas_en_na = !is.null(inferencia_dada)
+    )
+  }
   secuencia_entera$estadisticos_guarda <- NULL
   rol_propuesto <- .propuesta_escala(x, inferencia$tipo)$rol
-  casi_clave <- .resumen_casi_clave(
+  casi_clave <- if (!solo_cuentas) .resumen_casi_clave(
     x_analisis_diagnostico, rol = rol_propuesto, tipo_implicito = inferencia$tipo,
     # Dentro de `perfilar_por()`, la que el grupo decide solo: ver
     # `.disfrazados_con_la_columna_entera()`. Fuera, la misma mascara.
@@ -4793,6 +4969,7 @@
       faltantes_disfrazados$mascara
   )
   vocabulario_fecha <- if (
+    !solo_cuentas &&
     (is.character(x_analisis_diagnostico) ||
        is.factor(x_analisis_diagnostico)) &&
       inferencia$tipo %in% c("fecha", "fecha-hora")
@@ -4814,13 +4991,27 @@
   moda <- .moda_columna(
     x_identidad, claves = claves_identidad, sobre = sobre_identidad
   )
+  # Las cuentas de la columna guardada: ver `.perfilar_columna_con_ausencia()`.
+  if (solo_cuentas) {
+    return(list(
+      inferencia = inferencia, regla_ausencia = regla,
+      n_faltantes = n_faltantes, n_distintos = n_distintos, moda = moda,
+      faltantes_disfrazados = faltantes_disfrazados,
+      n_declaradas_presentes = as.integer(sum(
+        ausencia_declarada & !is.na(x_analisis_diagnostico)
+      ))
+    ))
+  }
   longitudes <- .resumen_longitud(x_analisis)
   cuantitativo <- .resumen_cuantitativo(
     x_analisis_diagnostico, inferencia, formatos, meses_texto = meses_texto,
     sentinelas_numericos = sentinelas_numericos,
     vocabulario = vocabulario_fecha,
     valores_preparados = x_analisis_diagnostico,
-    cuantitativos = if (!length(sentinelas_declarados)) cuantitativos_columna,
+    # En la columna de la verdad (`inferencia_dada`) las celdas declaradas ya
+    # son `NA`: la lectura de la secuencia sirve tal cual y no se lee otra vez.
+    cuantitativos = if (!length(sentinelas_declarados) ||
+                        !is.null(inferencia_dada)) cuantitativos_columna,
     regla = regla, ausencia = ausencia_declarada
   )
   # Declarada en `columnas_codigo`: ver `.resumen_codigo_declarado()`.

@@ -213,7 +213,10 @@ una fórmula de un solo lado evaluada sobre \code{datos} — por ejemplo
 \code{list(marca_auto = ~ tiene_auto == "Si")}. Las filas donde el predicado no
 se cumple salen del universo de esa columna: no cuentan como ausencia. Las
 filas donde el predicado no se puede determinar se declaran aparte, sin
-contarse ni como aplicables ni como no aplicables. Un valor presente fuera
+contarse ni como aplicables ni como no aplicables. El predicado lee las
+columnas sin su ausencia declarada (\code{sentinelas_numericos},
+\code{cadenas_ausencia}): con \code{edad = -999} declarado, \code{~ edad >= 18} no se
+puede determinar en esa fila. Un valor presente fuera
 del universo produce el hallazgo \code{valor_fuera_de_aplicabilidad}, que es el
 error simétrico y no tiene otra forma de aparecer. Las filas fuera del
 universo —y las indeterminadas— salen también de la ley de Benford y de las
@@ -335,14 +338,21 @@ propios valores —o pide \link{sentinelas_naniar}, que es optar por una
 heurística más ancha—, se cuentan todos, incluida la aparición única. Ésa
 es también la forma de recuperar el caso que la reserva calla: declarar el
 valor lo vuelve a contar y además lo saca de toda otra cifra y de todo
-otro hallazgo del perfil: los estadísticos del resumen y la secuencia
-entera, los atípicos, la concentración de valores, los dominios, la ley de
-Benford, las relaciones de orden y aritméticas, las dependencias
-funcionales y las asociaciones que se calculen con \code{\link[=analizar]{analizar()}}, también
-en un \code{integer64} o en un \code{units}. En las relaciones entre columnas la
-fila que contiene el valor declarado no se evalúa. Lo declarado se cuenta
-una sola vez, como faltante disfrazado, y lo que sale del resumen queda en
-\code{n_valores_excluidos_resumen}.
+otro hallazgo del perfil: el perfil se calcula sobre la tabla con las
+celdas declaradas en \code{NA}, y solo unas pocas cuentas ven la celda tal como
+está guardada. Son las de ausencia (\code{n_faltantes}, los faltantes
+disfrazados, \code{n_valores_excluidos_resumen} y su estado: lo declarado se
+cuenta una sola vez, como faltante disfrazado), las de presencia
+(\code{n_distintos}, \code{tasa_distintos}, la moda) y el tipo inferido. Todo lo
+demás la lee como ausente: el resumen y la secuencia entera, los atípicos,
+la concentración, los dominios y las reglas de fecha, los formatos de
+fecha, los textos y números escritos, los patrones, los datos personales,
+la ley de Benford, las relaciones de orden, aritméticas y funcionales, la
+clave declarada, las reglas de \code{aplicabilidad} y, en \code{\link[=analizar]{analizar()}}, las
+distribuciones, las asociaciones y el análisis temporal. En las relaciones
+entre columnas la fila que contiene el valor declarado no se evalúa. Un
+centinela declarado como \code{integer64} se compara con sus cifras exactas,
+también por encima de 2^53.
 
 En una columna de texto, una celda es el centinela si el número que
 escribe, leído con la convención de la columna (signo, ceros a la
@@ -385,10 +395,11 @@ de \code{\link[=normalizacion]{normalizacion()}}: \verb{SIN INFORMACIÓN} es \ve
 locale. En las columnas de texto (también un número o una fecha escritos
 como texto) una celda declarada sale de las cifras y de los hallazgos como
 un centinela declarado (ver \code{sentinelas_numericos}): un \code{"-1"}, un
-\code{"9999-12-31"}, un \code{"Inf"} o un entero de cuatrocientas cifras declarados
-no entran en el resumen, en las reglas de fecha, en los no finitos, en las
-relaciones de orden ni en las dependencias. Una columna numérica o de
-fecha nativa no tiene cadenas: la declaración no la toca.
+\code{"9999-12-31"}, un \code{"01/01/1900"}, un \code{"Inf"} o un entero de cuatrocientas
+cifras declarados no entran en el resumen, en las reglas ni en los formatos
+de fecha, en los no finitos, en los patrones ni en las relaciones entre
+columnas. Una columna numérica o de fecha nativa no tiene cadenas: la
+declaración no la toca.
 
 También acepta una \strong{lista por columna}, \verb{list(<columna> = cadenas)}: la
 entrada de una columna se suma a la lista incorporada en esa columna, y
