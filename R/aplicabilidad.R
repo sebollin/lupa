@@ -434,9 +434,18 @@
   if (!is.null(aplicabilidad) && length(aplicabilidad)) {
     if (is.null(ausencias) &&
         (!is.null(sentinelas_numericos) || !is.null(cadenas_ausencia))) {
-      ausencias <- .ausencias_declaradas_tabla(
-        datos, nombres, sentinelas_numericos, cadenas_ausencia
-      )
+      # Solo las columnas que nombra alguna regla: las demas no se leen.
+      leidas <- unique(unlist(lapply(aplicabilidad, function(f) {
+        if (inherits(f, "formula")) all.vars(f) else character()
+      })))
+      ausencias <- vector("list", length(nombres))
+      for (i in which(.nombres_presentes(nombres, leidas))) {
+        mascara <- .mascara_ausencia_declarada_entrada(
+          datos[[i]], .sentinelas_de_columna(sentinelas_numericos, nombres[[i]]),
+          .cadenas_de_columna(cadenas_ausencia, nombres[[i]])
+        )
+        if (any(mascara)) ausencias[[i]] <- mascara
+      }
     }
     datos_predicado <- .datos_sin_ausencia_declarada(datos, ausencias)
   }

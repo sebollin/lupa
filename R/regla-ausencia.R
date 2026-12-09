@@ -258,17 +258,29 @@
   } else character()
   if (!length(cadenas) && !length(declarados)) return(vacia)
   textos <- .texto_analizable(x)$valores
-  normalizados <- .minusculas_para_comparar(textos)
+  # El pliegue y la lectura de una celda dependen solo de la celda: se hacen
+  # una vez por valor distinto (`.vocabulario_texto()`, con el umbral de
+  # cardinalidad del resto del perfil). La convencion decimal depende de
+  # cuantas celdas escriben cada forma y se decide sobre la columna entera.
+  vocabulario <- .vocabulario_texto(textos, .umbral_vocabulario_barato)
+  valores <- vocabulario$valores
+  normalizados <- .minusculas_para_comparar(valores)
   mascara <- if (length(cadenas)) {
     !is.na(normalizados) & normalizados %in% cadenas
-  } else vacia
+  } else rep(FALSE, length(valores))
   if (length(declarados)) {
-    convencion <- .analizar_numeros_texto(textos)$convencion
+    convencion <- .analizar_numeros_texto(
+      textos, vocabulario = if (isTRUE(vocabulario$usar)) valores
+    )$convencion
     leidos <- .leer_numeros_texto_centinela(normalizados, convencion)
     mascara <- mascara | (!is.na(normalizados) & !is.na(leidos) &
       !is.na(.identidades_sentinelas_texto(
         normalizados, declarados, convencion, valores_leidos = leidos
       )))
+  }
+  if (isTRUE(vocabulario$usar)) {
+    mascara <- mascara[vocabulario$indices]
+    mascara[is.na(mascara)] <- FALSE
   }
   mascara
 }
