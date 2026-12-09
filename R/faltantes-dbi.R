@@ -478,6 +478,11 @@
       )
       return(list(
         ok = FALSE, decision = decision, sql = sql,
+        # El `GROUP BY` ya devolvio todos los pares (valor, cuenta): la regla
+        # de ausencia no se pudo reproducir entera, pero las magnitudes de un
+        # texto numerico si pueden decidir con ellos. Se adjuntan para que la
+        # evidencia se use sin otra consulta.
+        crudos = list(valores = raw_todos, cuentas = pesos_todos),
         metadatos = list(
           n_distintos_crudos = length(raw), cota = cota, motor = motor
         )
@@ -622,22 +627,36 @@
   resultado
 }
 
-# Declara todas las magnitudes pedidas de una columna de texto con el mismo
-# motivo y las deja en `NA`: no se publica una cifra que no se pudo calcular
-# igual que la memoria. Solo toca las metricas pedidas: las no pedidas
-# conservan la fila `no_solicitado` que dejo el resumen.
-.declarar_magnitudes_texto_dbi <- function(resultado, campo, metricas, motivo,
-                                           metadatos = NULL, base = NULL) {
-  if (!is.list(resultado)) return(resultado)
-  for (nombre in metricas) {
-    if (is.list(resultado$fila) && nombre %in% names(resultado$fila)) {
-      resultado$fila[[nombre]] <- NA_real_
-    }
-    resultado <- .fila_magnitud_texto_dbi(
-      resultado, campo, nombre, "no_disponible", motivo, metadatos, base
-    )
+# Una muestra acotada de una columna agrupada en pares (valor, cuenta), sin
+# reconstruir todas sus filas. Cada valor distinto entra al menos una vez -un
+# centinela raro sigue a la vista- y el resto se reparte por las cuentas. Si los
+# valores distintos ya no entran en el limite, se toma una rejilla uniforme
+# sobre las filas. Se usa para decidir la evidencia de numero por encima del
+# limite de filas que `perfilar()` infiere enteras.
+.muestra_distintos_texto_dbi <- function(valores, cuentas, limite) {
+  d <- length(valores)
+  limite <- suppressWarnings(as.integer(limite))
+  if (d < 1L || is.na(limite) || limite < 1L) return(character())
+  total <- sum(cuentas)
+  if (!is.finite(total) || total <= 0) return(character())
+  if (d >= limite) {
+    puntos <- (seq_len(limite) - 0.5) * total / limite
+    indices <- findInterval(puntos, cumsum(cuentas)) + 1L
+    indices[indices > d] <- d
+    return(valores[indices])
   }
-  resultado
+  restante <- limite - d
+  if (restante <= 0L) return(valores)
+  pesos <- pmax(cuentas - 1, 0)
+  total_pesos <- sum(pesos)
+  if (!is.finite(total_pesos) || total_pesos <= 0) return(valores)
+  cuotas <- pesos / total_pesos * restante
+  # Reparto por cuotas acumuladas: cada forma recibe la diferencia de la parte
+  # entera acumulada. No ordena: el resultado no depende del locale.
+  extra <- diff(c(0, floor(cumsum(cuotas))))
+  faltan <- restante - sum(extra)
+  if (faltan > 0) extra[[d]] <- extra[[d]] + faltan
+  rep(valores, 1L + extra)
 }
 
 # Las magnitudes de una columna que el motor entrega como texto y que declara
@@ -703,10 +722,13 @@
     if (!is.na(motivo_de(campo))) next
     resultado <- resultados[[i]]
     if (!is.list(resultado)) next
-    # Sin una lectura exacta de los crudos no hay evidencia para cambiar el
-    # estado: la columna queda como la dejo el resumen, como en la base.
-    if (!isTRUE(base$ok)) next
+    # Sin crudos no hay evidencia para cambiar el estado: la columna queda como
+    # la dejo el resumen, como en la base. La regla de ausencia puede no haber
+    # podido reproducir su cuenta entera (por encima de su limite de filas) y
+    # aun asi haber leido todos los pares (valor, cuenta): esos crudos alcanzan
+    # para decidir la evidencia de numero.
     crudos <- base$crudos
+    if (!isTRUE(base$ok) && is.null(crudos)) next
     if (is.null(crudos) || !length(crudos$valores)) next
     valores <- as.character(crudos$valores)
     cuentas <- suppressWarnings(as.numeric(crudos$cuentas))
@@ -719,7 +741,17 @@
     if (length(base$metadatos$consulta_id)) {
       metadatos$id_consulta <- base$metadatos$consulta_id
     }
-    columna <- rep(valores, cuentas)
+    # La evidencia de numero se decide sin reconstruir la columna entera: por
+    # encima del limite de filas se resume una muestra acotada de los valores
+    # distintos con sus cuentas, y decide la misma maquinaria de `perfilar()`.
+    # Asi una columna de 10^7 filas no se materializa para publicar
+    # `no_disponible`.
+    columna <- if (filas > limite) {
+      .muestra_distintos_texto_dbi(valores, cuentas, limite)
+    } else {
+      rep(valores, cuentas)
+    }
+    if (!length(columna)) next
     contexto <- tryCatch(
       .contexto_decisiones_columna(
         columna,
@@ -738,17 +770,34 @@
     # `no_aplica` (o el `muestra_vacia:*`) de la base.
     if (!is.list(cuantitativo) || !tipo %in% c("entero", "doble")) next
     if (filas > limite) {
-      resultados[[i]] <- .declarar_magnitudes_texto_dbi(
-        resultado, campo, pedidas, paste0(
-          "La columna tiene ", format(filas, scientific = FALSE, trim = TRUE),
-          " filas: `perfilar()` infiere el tipo de una columna de texto sobre ",
-          "hasta ", format(limite, scientific = FALSE, trim = TRUE),
-          " filas con ", format(length(campos), scientific = FALSE, trim = TRUE),
-          " columnas (`muestra` y `max_celdas_muestra`), y por encima ",
-          "muestrea; las magnitudes no se publican."
-        ),
-        metadatos = metadatos, base = base
+      motivo_limite <- paste0(
+        "La columna tiene ", format(filas, scientific = FALSE, trim = TRUE),
+        " filas: `perfilar()` infiere el tipo de una columna de texto sobre ",
+        "hasta ", format(limite, scientific = FALSE, trim = TRUE),
+        " filas con ", format(length(campos), scientific = FALSE, trim = TRUE),
+        " columnas (`muestra` y `max_celdas_muestra`), y por encima ",
+        "muestrea; las magnitudes no se publican."
       )
+      for (nombre in pedidas) {
+        if (nombre %in% names(resultado$fila)) {
+          resultado$fila[[nombre]] <- NA_real_
+        }
+        if (nombre %in% privadas) {
+          # La privacidad no publica valores ni una sentencia que los lea. El
+          # estado es el de la columna hermana y no lleva `sql` ni
+          # `consulta_id`.
+          resultado <- .fila_magnitud_texto_dbi(
+            resultado, campo, nombre, "omitido_por_privacidad",
+            motivo_privacidad, metadatos, base = NULL
+          )
+          next
+        }
+        resultado <- .fila_magnitud_texto_dbi(
+          resultado, campo, nombre, "no_disponible", motivo_limite,
+          metadatos, base = base
+        )
+      }
+      resultados[[i]] <- resultado
       next
     }
     estado_memoria <- as.character(
@@ -762,27 +811,24 @@
         "sin_valores", "sin_valores_utilizables"
       )) 0 else NA_real_
     }
-    excluidos[[campo]] <- suppressWarnings(as.numeric(
-      cuantitativo$n_valores_excluidos_resumen
-    ))
-    if (length(excluidos[[campo]]) != 1L ||
-        !is.finite(excluidos[[campo]])) {
-      excluidos[[campo]] <- NA_real_
-    }
     valores_m <- list(
       minimo = cuantitativo$minimo, maximo = cuantitativo$maximo,
       media = cuantitativo$media, mediana = cuantitativo$mediana,
       desvio = cuantitativo$desvio, n_ceros = cuantitativo$n_ceros,
       n_negativos = cuantitativo$n_negativos
     )
+    # `n_valores_excluidos_resumen` solo se publica si alguna magnitud se
+    # calculo: la columna hermana publica `NA` cuando todas quedaron en `NA`.
+    calculo <- FALSE
     for (nombre in pedidas) {
       if (!nombre %in% names(resultado$fila)) next
       if (nombre %in% privadas) {
         resultado$fila[[nombre]] <- NA_real_
-        resultado <- .estado_magnitud_texto_dbi(
+        # La consulta de la magnitud privada no se emitio: `sql` y
+        # `consulta_id` van vacios, como en la columna numerica hermana.
+        resultado <- .fila_magnitud_texto_dbi(
           resultado, campo, nombre, "omitido_por_privacidad",
-          motivo_privacidad, metadatos, base, n_resumidos, es_muestreado,
-          n_total
+          motivo_privacidad, metadatos, base = NULL
         )
         next
       }
@@ -791,6 +837,7 @@
         is.finite(suppressWarnings(as.numeric(valor)))
       if (finito) {
         resultado$fila[[nombre]] <- as.numeric(valor)
+        calculo <- TRUE
         resultado <- .estado_magnitud_texto_dbi(
           resultado, campo, nombre, "calculado", NA_character_,
           metadatos, base, n_resumidos, es_muestreado, n_total
@@ -804,6 +851,15 @@
           ),
           metadatos, base, n_resumidos, es_muestreado, n_total
         )
+      }
+    }
+    if (calculo) {
+      excluidos[[campo]] <- suppressWarnings(as.numeric(
+        cuantitativo$n_valores_excluidos_resumen
+      ))
+      if (length(excluidos[[campo]]) != 1L ||
+          !is.finite(excluidos[[campo]])) {
+        excluidos[[campo]] <- NA_real_
       }
     }
     resultado$n_finitos <- n_resumidos

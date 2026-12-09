@@ -3491,6 +3491,13 @@ perfilar <- function(datos,
   trazador_tiempos <- attr(
     datos, "lupa_trazador_tiempos_dbi", exact = TRUE
   )
+  # Instruccion interna de la via DBI: un periodo cuyas columnas no se leen
+  # como fecha se omite, en vez de abortar el perfil entero. Se lee como el
+  # trazador, por atributo, para no cambiar la firma ni la ayuda publica; sin
+  # el atributo `perfilar()` conserva el error de siempre.
+  omitir_periodos_ilegibles <- isTRUE(
+    attr(datos, "lupa_omitir_periodos_ilegibles_dbi", exact = TRUE)
+  )
 
 
   # la conversion afuera. Se acepta y se convierte, y la conversion queda
@@ -3876,7 +3883,8 @@ perfilar <- function(datos,
   )
   periodos_evaluados <- .evaluar_periodos(
     datos, nombres, resultados, periodos_resueltos, dominios_evaluados$reglas,
-    aplicabilidad_resuelta$mascaras
+    aplicabilidad_resuelta$mascaras,
+    omitir_ilegibles = omitir_periodos_ilegibles
   )
   resultados <- dominios_evaluados$resultados
   cobertura_texto_largo <- .cobertura_texto_largo_perfil(
@@ -4595,7 +4603,16 @@ perfilar <- function(datos,
     activa = proteger_datos_personales
   )
   # Despues de la proteccion, que puede rehacer las tablas.
-  .publicar_tablas_perfil(estructura)
+  estructura <- .publicar_tablas_perfil(estructura)
+  # La via DBI publica en su cobertura los periodos que se omitieron. El
+  # atributo no viaja en el objeto publico sin la instruccion interna.
+  if (isTRUE(omitir_periodos_ilegibles) &&
+      is.data.frame(periodos_evaluados$omitidos) &&
+      nrow(periodos_evaluados$omitidos)) {
+    attr(estructura, "lupa_periodos_omitidos_dbi") <-
+      periodos_evaluados$omitidos
+  }
+  estructura
 }
 
 # ---- Vocabulario de las columnas categoricas -----------------------------

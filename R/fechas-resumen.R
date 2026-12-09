@@ -290,21 +290,54 @@
   )
 }
 
+# La tabla de los periodos que no se pudieron leer, en la forma en que la
+# cobertura los nombra. `periodo` es la etiqueta de `.normalizar_periodos()`.
+.periodos_omitidos_resumen <- function(omitidos) {
+  if (!length(omitidos)) {
+    return(data.frame(
+      periodo = character(), inicio = character(), fin = character(),
+      columnas = character(), stringsAsFactors = FALSE
+    ))
+  }
+  do.call(rbind, lapply(omitidos, function(p) {
+    data.frame(
+      periodo = p$periodo, inicio = p$inicio, fin = p$fin,
+      columnas = paste(p$malas, collapse = ", "), stringsAsFactors = FALSE
+    )
+  }))
+}
+
 .evaluar_periodos <- function(datos, nombres, resultados, periodos, reglas,
-                              aplicables) {
-  if (is.null(periodos)) return(list(tabla = NULL, hallazgos = list()))
+                              aplicables, omitir_ilegibles = FALSE) {
+  if (is.null(periodos)) {
+    return(list(
+      tabla = NULL, hallazgos = list(),
+      omitidos = .periodos_omitidos_resumen(list())
+    ))
+  }
   conocidas_base <- .dominio_fecha_numero(.CENTINELAS_FECHA_DOMINIO, "periodos")
-  filas <- lapply(periodos, function(p) {
+  filas <- list()
+  omitidos <- list()
+  for (p in periodos) {
     i <- .indice_nombre(p$inicio, nombres)
     j <- .indice_nombre(p$fin, nombres)
     tipos <- vapply(c(i, j), function(k) {
       as.character(resultados[[k]]$inferencia$tipo)[[1L]]
     }, character(1L))
     if (!all(tipos %in% c("fecha", "fecha-hora"))) {
-      .detener(
-        "Las columnas de un periodo deben ser fechas; `", p$inicio, "` es `",
-        tipos[[1L]], "` y `", p$fin, "` es `", tipos[[2L]], "`.", call. = FALSE
+      if (!isTRUE(omitir_ilegibles)) {
+        .detener(
+          "Las columnas de un periodo deben ser fechas; `", p$inicio, "` es `",
+          tipos[[1L]], "` y `", p$fin, "` es `", tipos[[2L]], "`.", call. = FALSE
+        )
+      }
+      omitidos[[length(omitidos) + 1L]] <- list(
+        periodo = p$periodo, inicio = p$inicio, fin = p$fin,
+        malas = unique(c(p$inicio, p$fin)[
+          !(tipos %in% c("fecha", "fecha-hora"))
+        ])
       )
+      next
     }
     universo <- .dominio_universo(datos, resultados, aplicables, i) &
       .dominio_universo(datos, resultados, aplicables, j)
@@ -327,9 +360,12 @@
     particion$conocidas_observadas <- vapply(
       particion$conocidas_observadas, .fecha_resumida, character(1L), clase = "fecha"
     )
-    .fila_periodo(p, particion)
-  })
-  tabla <- .apilar_filas(filas)
-  rownames(tabla) <- NULL
-  list(tabla = tabla, hallazgos = list())
+    filas[[length(filas) + 1L]] <- .fila_periodo(p, particion)
+  }
+  tabla <- if (length(filas)) .apilar_filas(filas) else NULL
+  if (!is.null(tabla)) rownames(tabla) <- NULL
+  list(
+    tabla = tabla, hallazgos = list(),
+    omitidos = .periodos_omitidos_resumen(omitidos)
+  )
 }

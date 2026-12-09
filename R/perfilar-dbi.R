@@ -10989,6 +10989,15 @@
   unname(.REGISTRO_MEMORIA_TRABAJO_DBI[[metodo]])
 }
 
+# Los estados que afirman una cifra medida. Los usa el clasificador de
+# muestreo al registrar una metrica y la declaracion de `columnas_codigo` al
+# decidir que estado puede pasar a `no_aplica`: el resto de los estados no
+# afirma un valor y no se pisa.
+.ESTADOS_MEDIDOS_DBI <- c(
+  "calculado", "estimado", "estimado_motor", "estimado_catalogo",
+  "observado", "observado_muestra", "garantizado"
+)
+
 .registro_sql_dbi <- function(columna, metricas, estado, motivo, sql,
                               metadatos = NULL, medicion = NULL,
                               etapa = NULL) {
@@ -11015,10 +11024,7 @@
         clasificaciones, `[[`, character(1L), "error_esperado"
       )
       estado_registro <- rep_len(as.character(estado), length(metricas))
-      estados_medidos <- estado_registro %in% c(
-        "calculado", "estimado", "estimado_motor", "estimado_catalogo",
-        "observado", "observado_muestra", "garantizado"
-      )
+      estados_medidos <- estado_registro %in% .ESTADOS_MEDIDOS_DBI
       estados_muestra <- vapply(
         clasificaciones, `[[`, character(1L), "estado"
       )
@@ -11457,18 +11463,41 @@
     "una magnitud, as\u00ed que `media`, `mediana` y `desvio` no se",
     "publican. `minimo`, `maximo` y los conteos describen sus valores."
   )
-  # El estado de esas tres cifras tambien se declara: un estado que afirma un
-  # valor nunca queda junto a un valor ausente. Vale para la columna numerica y
-  # para la de texto numerico por igual.
+  # El estado de esas tres cifras tambien se declara, pero solo donde afirmaba
+  # un valor: `no_solicitado`, `omitido_por_privacidad`, `sin_valores`,
+  # `no_disponible` y el `no_aplica` de una columna no numerica dicen otra cosa
+  # y se conservan. Un estado que afirma un valor nunca queda junto a un valor
+  # ausente. Vale para la columna numerica y para la de texto numerico por
+  # igual.
   sql <- resumen$sql
   if (is.data.frame(sql) && nrow(sql) &&
       all(c("columna", "metrica", "estado", "motivo") %in% names(sql))) {
     filas <- as.character(sql$columna) %in% as.character(columnas$columna[declaradas]) &
-      as.character(sql$metrica) %in% campos
+      as.character(sql$metrica) %in% campos &
+      as.character(sql$estado) %in% .ESTADOS_MEDIDOS_DBI
     if (any(filas)) {
       sql$estado[filas] <- "no_aplica"
       sql$motivo[filas] <- motivo_codigo
       resumen$sql <- sql
+    }
+    # La cuenta de excluidos sigue a las magnitudes que quedan publicadas: si
+    # despues de callar `media`, `mediana` y `desvio` no queda ninguna con un
+    # estado medido, no hay magnitud sobre la que informar y va `NA`, como en
+    # la columna numerica hermana.
+    if ("n_valores_excluidos_resumen" %in% names(columnas)) {
+      campos_magnitud <- unlist(
+        .CAMPOS_METRICA_DBI[.METRICAS_NUMERICAS_DBI], use.names = FALSE
+      )
+      for (i in which(declaradas)) {
+        columna <- as.character(columnas$columna[[i]])
+        de_columna <- as.character(sql$columna) == columna &
+          as.character(sql$metrica) %in% campos_magnitud
+        if (!any(de_columna) ||
+            !any(as.character(sql$estado[de_columna]) %in% .ESTADOS_MEDIDOS_DBI)) {
+          columnas$n_valores_excluidos_resumen[[i]] <- NA_real_
+        }
+      }
+      resumen$columnas <- columnas
     }
   }
   if (any(con_cifras)) {
@@ -28926,30 +28955,14 @@ print.plan_perfilado_dbi <- function(x, ...) {
     conversion_muestra$datos, tipos_declarados, tipos_motor
   )
   # Las columnas de los periodos, en la clase de fecha con que las lee el
-  # resumen: si no se convierten, `perfilar()` aborta y se pierde toda la
-  # muestra. La clase se decide con `.clase_fecha_columna_dbi()`, la misma del
-  # resumen de fechas y de `.periodos_dbi()`; lo que queda fuera de ese alcance
-  # se declara y el periodo se omite solo en la muestra, sin inventar valores.
-  fechas_muestra <- .fechas_periodos_muestra_dbi(
-    datos_muestra, campos, prototipo, tipos_declarados, argumentos$periodos,
-    aplicabilidad = argumentos[["aplicabilidad"]],
-    columnas_opcionales = argumentos[["columnas_opcionales"]] %||% character()
+  # resumen. Solo convierte las numericas que el resumen declara fecha; la
+  # legitimidad del texto y el periodo que no se puede leer los decide
+  # `perfilar()` sobre estas mismas filas y con la `aplicabilidad` ya resuelta
+  # (ver `.convertir_periodos_muestra_dbi()` y `.evaluar_periodos()`). Asi la
+  # muestra no se pierde y la cobertura nombra el periodo que se omite.
+  datos_muestra <- .convertir_periodos_muestra_dbi(
+    datos_muestra, campos, prototipo, tipos_declarados, argumentos$periodos
   )
-  datos_muestra <- fechas_muestra$datos
-  if (nrow(fechas_muestra$faltan) && length(argumentos$periodos)) {
-    cobertura <- rbind(cobertura, .registro_cobertura_dbi(
-      "perfil_muestra", .texto_tabla_dbi(tabla), "degradado",
-      .motivo_periodos_muestra_dbi(fechas_muestra$faltan),
-      paste(
-        "Revisar el tipo de esas columnas o declarar los formatos en el",
-        "origen; el resto del perfil de la muestra se calcula igual."
-      ),
-      sql_muestra
-    ))
-    argumentos$periodos <- .periodos_muestra_validos_dbi(
-      argumentos$periodos, fechas_muestra$faltan
-    )
-  }
   n_obtenidas <- nrow(datos_muestra)
   alcance$filas_efectivas <- as.numeric(n_obtenidas)
   alcance$celdas_efectivas <- alcance$filas_efectivas * length(campos_sql)
@@ -29011,6 +29024,9 @@ print.plan_perfilado_dbi <- function(x, ...) {
     )
     .avisar_muestra_motor_dbi(.aviso_aplicabilidad_no_logica_dbi(resuelto$reglas))
   }
+  # `perfilar()` decide los periodos sobre estas filas y con esta
+  # `aplicabilidad`; el periodo ilegible se omite y vuelve para la cobertura.
+  attr(datos_muestra, "lupa_omitir_periodos_ilegibles_dbi") <- TRUE
   perfil <- tryCatch(
     .medir_etapa_dbi(
       trazador, "perfilado_muestra",
@@ -29033,6 +29049,18 @@ print.plan_perfilado_dbi <- function(x, ...) {
     ))
     return(list(perfil = NULL, cobertura = cobertura, muestreo = muestreo_meta,
                 aplicabilidad_no_logica = resuelto$reglas))
+  }
+  periodos_omitidos <- attr(perfil, "lupa_periodos_omitidos_dbi", exact = TRUE)
+  if (is.data.frame(periodos_omitidos) && nrow(periodos_omitidos)) {
+    cobertura <- rbind(cobertura, .registro_cobertura_dbi(
+      "perfil_muestra", .texto_tabla_dbi(tabla), "degradado",
+      .motivo_periodos_muestra_dbi(periodos_omitidos),
+      paste(
+        "Revisar el tipo de esas columnas o declarar los formatos en el",
+        "origen; el resto del perfil de la muestra se calcula igual."
+      ),
+      sql_muestra
+    ))
   }
   perfil <- .ajustar_longitudes_binarias_dbi(
     perfil, datos_muestra, proyeccion_muestra$columnas_binarias,

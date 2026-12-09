@@ -1618,20 +1618,15 @@
     senas = .senas_conexion_dbi(conexion)
   )
   # Las columnas de los periodos, en la clase de fecha con que las lee el
-  # resumen; sin esto `perfilar()` aborta y se pierde la muestra entera.
-  fechas_muestra <- .fechas_periodos_muestra_dbi(
+  # resumen. Solo convierte las numericas que el resumen declara fecha; el
+  # texto y el periodo ilegible los decide `perfilar()` sobre las filas de
+  # cada llamada (la muestra recortada y la materializacion completa), con su
+  # `aplicabilidad` ya resuelta. Asi el recorte no hereda la decision de otras
+  # filas.
+  datos_completos <- .convertir_periodos_muestra_dbi(
     datos_completos, campos, preparacion$prototipo, preparacion$tipos,
-    argumentos$periodos,
-    aplicabilidad = argumentos[["aplicabilidad"]],
-    columnas_opcionales = argumentos[["columnas_opcionales"]] %||% character()
+    argumentos$periodos
   )
-  datos_completos <- fechas_muestra$datos
-  periodos_sin_fecha <- fechas_muestra$faltan
-  if (nrow(periodos_sin_fecha) && length(argumentos$periodos)) {
-    argumentos$periodos <- .periodos_muestra_validos_dbi(
-      argumentos$periodos, periodos_sin_fecha
-    )
-  }
   datos <- datos_completos
   if (!is.null(datos) && is.finite(preparacion$muestra) &&
       nrow(datos) > preparacion$muestra) {
@@ -1674,17 +1669,6 @@
     NA_real_
   } else publico$fraccion
   cobertura <- cobertura_aislada
-  if (nrow(periodos_sin_fecha)) {
-    cobertura <- rbind(cobertura, .registro_cobertura_dbi(
-      "perfil_muestra", .texto_tabla_dbi(tabla), "degradado",
-      .motivo_periodos_muestra_dbi(periodos_sin_fecha),
-      paste(
-        "Revisar el tipo de esas columnas o declarar los formatos en el",
-        "origen; el resto del perfil de la muestra se calcula igual."
-      ),
-      sql_muestra
-    ))
-  }
   if (isTRUE(spool$ok) && length(spool$fecha_cero_texto)) {
     cobertura <- rbind(cobertura, .cobertura_fecha_cero_dbi(
       tabla, spool$fecha_cero_texto, sql_muestra
@@ -1759,6 +1743,10 @@
         )
         .avisar_muestra_motor_dbi(.aviso_aplicabilidad_no_logica_dbi(resuelto$reglas))
       }
+      # `perfilar()` decide los periodos sobre estas filas y esta
+      # `aplicabilidad`: el periodo ilegible se omite y vuelve para la
+      # cobertura de la muestra, sin heredar la decision de otras filas.
+      attr(datos, "lupa_omitir_periodos_ilegibles_dbi") <- TRUE
       perfil <- tryCatch(
         .medir_etapa_dbi(
           trazador, "perfilado_muestra",
@@ -1773,6 +1761,20 @@
         )
         perfil <- NULL
       }
+      periodos_omitidos <- if (is.null(perfil)) NULL else {
+        attr(perfil, "lupa_periodos_omitidos_dbi", exact = TRUE)
+      }
+      if (is.data.frame(periodos_omitidos) && nrow(periodos_omitidos)) {
+        cobertura <- rbind(cobertura, .registro_cobertura_dbi(
+          "perfil_muestra", .texto_tabla_dbi(tabla), "degradado",
+          .motivo_periodos_muestra_dbi(periodos_omitidos),
+          paste(
+            "Revisar el tipo de esas columnas o declarar los formatos en el",
+            "origen; el resto del perfil de la muestra se calcula igual."
+          ),
+          sql_muestra
+        ))
+      }
       if (!is.null(perfil)) {
         perfil <- .ajustar_longitudes_binarias_dbi(
           perfil, datos, proyeccion_muestra$columnas_binarias,
@@ -1780,6 +1782,7 @@
         )
       }
       if (!is.null(datos_completos) && nrow(datos_completos) != nrow(datos)) {
+        attr(datos_completos, "lupa_omitir_periodos_ilegibles_dbi") <- TRUE
         perfil_resumen <- tryCatch(
           do.call(perfilar, c(list(datos = datos_completos), args)),
           error = function(e) NULL

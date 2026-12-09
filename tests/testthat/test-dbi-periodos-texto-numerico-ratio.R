@@ -612,3 +612,227 @@ test_that("medir_dbi sigue la precedencia de medir() sin abortar", {
   expect_false(grepl("cero filas", cobertura_de(motor)$motivo[[1L]],
                      fixed = TRUE))
 })
+
+test_that("perfilar() omite un periodo ilegible solo con la instruccion interna", {
+  skip_on_cran()
+  fecha <- as.POSIXct("2026-06-01 12:00:00", tz = "UTC")
+  periodo <- c(inicio = "ini", fin = "fin")
+  ilegible <- data.frame(
+    ini = rep("2020-01-01", 10L),
+    fin = c(rep("2020-01-10", 7L), rep("no_fecha", 3L)),
+    stringsAsFactors = FALSE
+  )
+  # Sin la instruccion, el error publico de siempre.
+  expect_error(
+    perfilar(ilegible, fecha = fecha, periodos = periodo,
+             analizar_dependencias = FALSE),
+    "Las columnas de un periodo deben ser fechas", fixed = TRUE
+  )
+  attr(ilegible, "lupa_omitir_periodos_ilegibles_dbi") <- TRUE
+  perfil <- perfilar(ilegible, fecha = fecha, periodos = periodo,
+                     analizar_dependencias = FALSE)
+  expect_true(is.null(perfil$general$periodos))
+  omitidos <- attr(perfil, "lupa_periodos_omitidos_dbi", exact = TRUE)
+  expect_true(is.data.frame(omitidos) && nrow(omitidos) == 1L)
+  expect_identical(as.character(omitidos$periodo), "periodo")
+  expect_match(omitidos$columnas, "fin", fixed = TRUE)
+
+  # La misma instruccion con filas legibles calcula el periodo.
+  legible <- data.frame(
+    ini = rep("2020-01-01", 10L),
+    fin = rep("2020-01-10", 10L),
+    stringsAsFactors = FALSE
+  )
+  attr(legible, "lupa_omitir_periodos_ilegibles_dbi") <- TRUE
+  perfil <- perfilar(legible, fecha = fecha, periodos = periodo,
+                     analizar_dependencias = FALSE)
+  expect_identical(perfil$general$periodos$n_cerrados_validos, 10)
+})
+
+test_that("el spool no decide los periodos sobre la muestra del motor", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  fecha <- as.POSIXct("2026-06-01 12:00:00", tz = "UTC")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  n <- 100L
+  datos <- data.frame(
+    id = seq_len(n),
+    ini = rep("2020-01-01", n),
+    fin = c(rep("2020-01-10", 81L), rep("no_fecha", 19L)),
+    stringsAsFactors = FALSE
+  )
+  DBI::dbWriteTable(con, "t_spool", datos)
+  periodo <- c(inicio = "ini", fin = "fin")
+  # La muestra recortada cambia con el muestreo del motor: en ninguna de las
+  # corridas puede perderse `perfil_muestra` por un periodo ilegible.
+  for (k in seq_len(30L)) {
+    perfil <- suppressWarnings(perfilar_dbi(
+      con, "t_spool", fecha = fecha, periodos = periodo, resumen_fechas = TRUE,
+      universo = "muestra_motor", muestra_motor = n, muestra = 4L,
+      bloque_muestra = "con_muestra", max_consultas = 1000
+    ))
+    expect_false(is.null(perfil$perfil_muestra), label = paste("corrida", k))
+  }
+})
+
+test_that("la aplicabilidad resuelta antes de decidir los periodos", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  fecha <- as.POSIXct("2026-06-01 12:00:00", tz = "UTC")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  datos <- data.frame(
+    estado = c(rep("cerrado", 3L), rep("abierto", 7L)),
+    otro = seq_len(10L),
+    ini = sprintf("2024-01-%02d", seq_len(10L)),
+    fin = c("2024-02-01", "2024-02-02", "2024-02-03", rep("EN_CURSO", 7L)),
+    stringsAsFactors = FALSE
+  )
+  DBI::dbWriteTable(con, "t_apl_orden", datos)
+  periodo <- list(inicio = "ini", fin = "fin")
+  reglas <- list(
+    otro = ~ ifelse(estado == "cerrado", 1L, 0L),
+    fin = ~ estado == "cerrado"
+  )
+  vias <- list(
+    normal = list(muestra = 50L),
+    spool = list(
+      universo = "muestra_motor", bloque_muestra = "con_muestra",
+      muestra_motor = 10L, muestra = 10L
+    )
+  )
+  for (via in names(vias)) {
+    perfil <- suppressWarnings(do.call(perfilar_dbi, c(
+      list(con, "t_apl_orden", periodos = periodo,
+           aplicabilidad = reglas, fecha = fecha, max_consultas = 1000),
+      vias[[via]]
+    )))
+    expect_false(is.null(perfil$perfil_muestra), label = via)
+    periodos <- perfil$perfil_muestra$general$periodos
+    expect_identical(as.character(periodos$estado), "calculado", label = via)
+    expect_identical(periodos$n_cerrados_validos, 3, label = via)
+    cobertura <- perfil$resumen_tabla$cobertura
+    if (is.data.frame(cobertura) && nrow(cobertura)) {
+      expect_false(any(grepl(
+        "no se lee como fecha en la muestra", cobertura$motivo, fixed = TRUE
+      )), label = via)
+    }
+  }
+})
+
+test_that("columnas_codigo no pisa un estado que no afirma una cifra", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  fecha <- as.POSIXct("2026-06-01 12:00:00", tz = "UTC")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  datos <- data.frame(
+    cod = seq_len(10L),
+    txt = as.character(c(rep(5L, 9L), 999L)),
+    stringsAsFactors = FALSE
+  )
+  DBI::dbWriteTable(con, "t_cod", datos)
+
+  basicos <- suppressWarnings(perfilar_dbi(
+    con, "t_cod", fecha = fecha, columnas_codigo = c("cod", "txt"),
+    metricas = "basicos", muestra = 10L, max_consultas = 1000
+  ))
+  estados <- .estados_texto_dbi(basicos, "cod")
+  expect_identical(unname(estados[["mediana"]]), "no_solicitado")
+  expect_identical(unname(estados[["desvio"]]), "no_solicitado")
+
+  privado <- suppressWarnings(perfilar_dbi(
+    con, "t_cod", fecha = fecha, columnas_codigo = c("cod", "txt"),
+    incluir_valores = FALSE, muestra = 10L, max_consultas = 1000
+  ))
+  sql <- privado$resumen_tabla$sql
+  fila <- sql[as.character(sql$columna) == "txt" &
+                as.character(sql$metrica) == "mediana", , drop = FALSE]
+  expect_identical(as.character(fila$estado), "omitido_por_privacidad")
+})
+
+test_that("sin magnitudes calculadas no se publica la cuenta de excluidos", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  fecha <- as.POSIXct("2026-06-01 12:00:00", tz = "UTC")
+  datos <- data.frame(
+    num = c(0, 1, 2, 3, 4, 5, 6),
+    txt = c("0", "1", "2", "3", "4", "5", "6"),
+    stringsAsFactors = FALSE
+  )
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "t_priv", datos)
+  perfil <- suppressWarnings(perfilar_dbi(
+    con, "t_priv", fecha = fecha, incluir_valores = FALSE,
+    metricas = "mediana", cadenas_ausencia = "999",
+    sentinelas_numericos = 999, muestra = 7L, max_consultas = 1000
+  ))
+  columnas <- perfil$resumen_tabla$columnas
+  fila <- columnas[as.character(columnas$columna) == "txt", , drop = FALSE]
+  expect_true(is.na(fila$n_valores_excluidos_resumen[[1L]]))
+  sql <- perfil$resumen_tabla$sql
+  privadas <- sql[as.character(sql$columna) == "txt" &
+                    as.character(sql$estado) == "omitido_por_privacidad", ,
+                  drop = FALSE]
+  expect_true(nrow(privadas) >= 1L)
+  expect_true(all(is.na(privadas$sql)))
+  expect_true(all(is.na(privadas$consulta_id)))
+})
+
+test_that("un centinela por encima del limite no vuelve categorica la columna", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  fecha <- as.POSIXct("2026-06-01 12:00:00", tz = "UTC")
+  n <- 100001L
+  datos <- data.frame(
+    t_sin_sent = c(rep("10", n %/% 2L), rep("20", n - n %/% 2L - 1L), "SIN"),
+    t_con_def = c(rep("10", n %/% 2L), rep("20", n - n %/% 2L - 2L),
+                  "-999", "SIN"),
+    stringsAsFactors = FALSE
+  )
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "t_big_sent", datos)
+  perfil <- suppressWarnings(perfilar_dbi(
+    con, "t_big_sent", fecha = fecha, cadenas_ausencia = "SIN",
+    universo = "tabla_completa", muestra = 1000L, max_consultas = 1000
+  ))
+  expect_identical(unique(.estados_texto_dbi(perfil, "t_sin_sent")),
+                   "no_disponible")
+  expect_identical(unique(.estados_texto_dbi(perfil, "t_con_def")),
+                   "no_disponible")
+})
+
+test_that("por encima del limite no se reconstruye la columna entera", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  fecha <- as.POSIXct("2026-06-01 12:00:00", tz = "UTC")
+  n <- 100001L
+  datos <- data.frame(
+    t = rep(c("5", "6", "7", "8", "9", "S/D"), length.out = n),
+    y = rep(c(5, 6, 7, 8, 9), length.out = n),
+    stringsAsFactors = FALSE
+  )
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "t_memoria", datos)
+  largos <- integer()
+  original <- .contexto_decisiones_columna
+  local_mocked_bindings(
+    .contexto_decisiones_columna = function(x, ...) {
+      largos <<- c(largos, length(x))
+      original(x, ...)
+    },
+    .package = "lupa"
+  )
+  perfil <- suppressWarnings(perfilar_dbi(
+    con, "t_memoria", fecha = fecha, cadenas_ausencia = "S/D",
+    universo = "tabla_completa", muestra = 1000L, max_consultas = 1000
+  ))
+  limite <- .filas_regla_columna_ausencia_dbi(2L)
+  expect_true(length(largos) >= 1L)
+  expect_true(all(largos <= limite))
+  expect_identical(unique(.estados_texto_dbi(perfil, "t")), "no_disponible")
+})
