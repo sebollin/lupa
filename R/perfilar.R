@@ -3898,9 +3898,11 @@ perfilar <- function(datos,
   datos <- .datos_sin_ausencia_declarada(datos, ausencias)
   # El predicado de una regla de aplicabilidad tambien lee la columna sin la
   # celda declarada: `~ edad >= 18` con `edad = -999` declarado no dice que la
-  # fila no aplica, dice que no se sabe.
+  # fila no aplica, dice que no se sabe. Una columna opcional aplica donde la
+  # celda esta guardada (ver `.resolver_aplicabilidad()`).
   aplicabilidad_resuelta <- .resolver_aplicabilidad(
-    datos, nombres, columnas_opcionales, aplicabilidad
+    datos_almacenados, nombres, columnas_opcionales, aplicabilidad,
+    ausencias = ausencias
   )
   if (!is.null(clave)) {
     evaluacion_clave <- .evaluar_clave_declarada(datos, clave)

@@ -3150,7 +3150,7 @@
 # resumen y se declara con el motivo; los bloques y la muestra lo cuentan en R.
 .regla_sin_ausencia_declarada_dbi <- function(
     conexion, regla, formula, campos, prototipo, politicas,
-    sentinelas_numericos, cadenas_ausencia, sql_de, es_numerico_resumen) {
+    sentinelas_numericos, cadenas_ausencia, sql_de) {
   nombres <- if (inherits(formula, "formula")) all.vars(formula) else character()
   nombres <- campos[.nombres_presentes(campos, nombres)]
   for (nombre in nombres) {
@@ -3219,6 +3219,49 @@
     )
   }
   list(sql = regla)
+}
+
+# Las reglas traducidas de `aplicabilidad` (`.aplicabilidad_sql_resumen_dbi()`)
+# con las columnas que leen sin su ausencia declarada
+# (`.regla_sin_ausencia_declarada_dbi()`). Se resuelve antes de que la regla
+# entre en la expresion de su columna (`.columnas_con_regla_dbi()`): la
+# expresion y las cuentas del universo leen el mismo predicado, y la regla que
+# no se puede leer asi no entra en ninguna de las dos -la columna cuenta todas
+# las filas y la regla queda declarada sin aplicar, con el motivo-. `sql_de`
+# da la expresion de la columna sin la regla.
+.reglas_sin_ausencia_declarada_dbi <- function(
+    conexion, aplicabilidad_sql, aplicabilidad, campos, prototipo,
+    tipos_declarados, tipos_motor, es_numerico, sentinelas_numericos,
+    cadenas_ausencia, sql_de) {
+  if (!length(aplicabilidad_sql) || !is.list(aplicabilidad) ||
+      is.null(names(aplicabilidad))) {
+    return(aplicabilidad_sql)
+  }
+  politicas <- if (.hay_sentinelas_declarados(sentinelas_numericos)) {
+    .politicas_faltantes_dbi(
+      conexion, campos, prototipo, tipos_declarados, tipos_motor,
+      es_numerico, sentinelas_numericos, cadenas_ausencia,
+      para_exclusion = TRUE
+    )
+  } else list()
+  for (campo in names(aplicabilidad_sql)) {
+    traducida <- aplicabilidad_sql[[campo]]
+    regla <- if (is.list(traducida)) traducida$sql else NULL
+    if (length(regla) != 1L || is.na(regla)) next
+    indice <- .indice_nombre(campo, names(aplicabilidad))
+    if (is.na(indice)) next
+    ajustada <- .regla_sin_ausencia_declarada_dbi(
+      conexion, regla, aplicabilidad[[indice]], campos, prototipo, politicas,
+      sentinelas_numericos, cadenas_ausencia, sql_de
+    )
+    aplicabilidad_sql[[campo]] <- if (length(ajustada$sql) == 1L &&
+                                      !is.na(ajustada$sql)) {
+      list(sql = as.character(ajustada$sql))
+    } else {
+      list(motivo = as.character(ajustada$motivo))
+    }
+  }
+  aplicabilidad_sql
 }
 
 # La columna como entra a las magnitudes: lo declarado ausente se vuelve `NULL`,
@@ -3299,19 +3342,10 @@
     # motivo; los bloques y la muestra la evaluan en R.
     con_nombre <- campos[.nombres_presentes(campos, names(aplicabilidad))]
     for (campo in con_nombre) {
+      # La regla ya lee sus columnas sin la ausencia declarada, como en
+      # `perfilar()`: ver `.reglas_sin_ausencia_declarada_dbi()`.
       traducida <- aplicabilidad_sql[[campo]]
       regla <- if (is.list(traducida)) traducida$sql else NULL
-      # El predicado lee las columnas sin su ausencia declarada, como en
-      # `perfilar()`: ver `.regla_sin_ausencia_declarada_dbi()`.
-      if (length(regla) == 1L && !is.na(regla)) {
-        traducida <- .regla_sin_ausencia_declarada_dbi(
-          conexion, regla,
-          aplicabilidad[[.indice_nombre(campo, names(aplicabilidad))]],
-          campos, prototipo, politicas, sentinelas_numericos,
-          cadenas_ausencia, sql_de, es_numerico_resumen
-        )
-        regla <- traducida$sql
-      }
       if (length(regla) == 1L && !is.na(regla) && !is.na(sql_de(campo))) {
         salida$aplicadas <- c(salida$aplicadas, campo)
         salida$agregados_extra[[campo]] <- c(
@@ -3979,7 +4013,8 @@
     tryCatch(
       .resolver_aplicabilidad(
         datos, names(datos), columnas_opcionales = opcionales,
-        aplicabilidad = aplicabilidad
+        aplicabilidad = aplicabilidad, sentinelas_numericos = sentinelas,
+        cadenas_ausencia = politica[["cadenas_ausencia"]]
       )$mascaras,
       error = function(e) NULL
     )
@@ -4107,23 +4142,32 @@
       }
     }
     estado$filas_leidas <- estado$filas_leidas + NROW(datos)
+    # Un tipo de 4 bytes guarda el `float32` del centinela: se alinea como en
+    # la muestra antes de buscarlo (`.ajustar_sentinelas_real_dbi()`).
+    alineados <- if (is.function(alinear)) {
+      tryCatch(alinear(datos), error = function(e) datos)
+    } else datos
     universo <- if (length(con_universo) && is.null(estado$error)) {
-      tryCatch(
+      tryCatch({
+        # El predicado lee el bloque sin la ausencia declarada, como en
+        # `perfilar()`: la fila con el centinela queda indeterminada.
+        ausencias <- if (length(estado$aplicabilidad)) {
+          .ausencias_declaradas_tabla(
+            alineados, names(alineados), sentinelas,
+            argumentos[["cadenas_ausencia"]]
+          )
+        }
         .resolver_aplicabilidad(
           datos, names(datos), columnas_opcionales = opcionales,
-          aplicabilidad = estado$aplicabilidad
-        )$mascaras,
+          aplicabilidad = estado$aplicabilidad, ausencias = ausencias
+        )$mascaras
+      },
         error = function(e) {
           estado$error <- conditionMessage(e)
           NULL
         }
       )
     }
-    # Un tipo de 4 bytes guarda el `float32` del centinela: se alinea como en
-    # la muestra antes de buscarlo (`.ajustar_sentinelas_real_dbi()`).
-    alineados <- if (is.function(alinear)) {
-      tryCatch(alinear(datos), error = function(e) datos)
-    } else datos
     for (campo in campos) {
       posicion <- .indice_nombre(campo, names(datos))
       if (is.na(posicion)) next

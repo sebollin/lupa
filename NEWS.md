@@ -122,10 +122,13 @@
   con un centinela repetido salía `clave_no_unica` en vez de
   `clave_con_ausentes`; y el predicado de `aplicabilidad` evaluaba la celda
   declarada (`~ edad >= 18` con `edad = -999` daba fila no aplicable, y no
-  indeterminada). `perfilar_dbi()` traduce ese predicado leyendo el centinela
-  declarado como `NULL` (o lo declara sin aplicar cuando no puede), y sus
-  lecturas por bloques de fechas y períodos llevan la declaración, como
-  `perfil_muestra`. `perfilar_por()` pone en el grupo `"(ausente)"` las celdas
+  indeterminada), también en el universo que arman `analizar()`,
+  `perfilar_por()` y las lecturas por muestra y por bloques de
+  `perfilar_dbi()`. Una columna de `columnas_opcionales` sigue aplicando
+  donde la celda está guardada: su celda declarada es un faltante disfrazado.
+  `perfilar_dbi()` traduce ese predicado leyendo el centinela declarado como
+  `NULL` (o lo declara sin aplicar cuando no puede), y sus lecturas por
+  bloques de fechas y períodos llevan la declaración, como `perfil_muestra`. `perfilar_por()` pone en el grupo `"(ausente)"` las celdas
   declaradas de `por`; `analizar()` calcula distribuciones, asociaciones y el
   análisis temporal sin ellas; `comparar_perfiles()` no afirma un cambio de
   `filas_vacias`, `faltantes_conjuntos` o `filas_duplicadas` entre dos perfiles

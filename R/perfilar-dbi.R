@@ -22302,6 +22302,31 @@
       .citar_identificador_dbi(conexion, campo)
     }, character(1L), USE.NAMES = FALSE)
   }
+  es_numerico_faltantes <- vapply(seq_along(campos), function(i) {
+    tipo <- .atributo_columna_dbi(tipos_declarados, campos[[i]], i) %||%
+      .atributo_columna_dbi(tipos_motor, campos[[i]], i) %||% NA_character_
+    .es_numerico_dbi(
+      .atributo_columna_dbi(prototipo, campos[[i]], i) %||% NA,
+      tipo
+    )
+  }, logical(1L))
+  names(es_numerico_faltantes) <- campos
+  # La regla lee antes sus columnas sin la ausencia declarada, como en
+  # `perfilar()`; la que no se puede leer asi no se aplica y se declara.
+  campos_sql_crudos <- campos_sql_consolidados
+  aplicabilidad_sql <- .reglas_sin_ausencia_declarada_dbi(
+    conexion, aplicabilidad_sql, aplicabilidad, campos, prototipo,
+    tipos_declarados, tipos_motor, es_numerico_faltantes,
+    sentinelas_numericos, cadenas_ausencia,
+    sql_de = function(campo) {
+      if (!.nombre_representable_dbi(conexion, campo)) return(NA_character_)
+      indice <- .indice_nombre(campo, campos_consolidados)
+      if (is.na(indice) || indice > length(campos_sql_crudos)) {
+        return(NA_character_)
+      }
+      as.character(campos_sql_crudos[[indice]])
+    }
+  )
   # Una regla de `aplicabilidad` que llego traducida entra en la expresion de
   # su columna, y de ahi a todas las consultas del resumen sin cambiar ninguna.
   campos_sql_consolidados <- .columnas_con_regla_dbi(
@@ -22383,15 +22408,6 @@
   tipos_declarados_consolidados <- .alinear_atributos_columnas_dbi(
     campos_consolidados, tipos = tipos_declarados
   )$tipos
-  es_numerico_faltantes <- vapply(seq_along(campos), function(i) {
-    tipo <- .atributo_columna_dbi(tipos_declarados, campos[[i]], i) %||%
-      .atributo_columna_dbi(tipos_motor, campos[[i]], i) %||% NA_character_
-    .es_numerico_dbi(
-      .atributo_columna_dbi(prototipo, campos[[i]], i) %||% NA,
-      tipo
-    )
-  }, logical(1L))
-  names(es_numerico_faltantes) <- campos
   politicas_faltantes <- if (isTRUE(contar_faltantes)) {
     .politicas_faltantes_dbi(
       conexion, campos, prototipo, tipos_declarados, tipos_motor,

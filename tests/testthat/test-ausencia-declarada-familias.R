@@ -439,3 +439,105 @@ test_that("el resumen SQL lee el predicado de aplicabilidad sin la celda declara
   expect_equal(fila_sql$n_aplicabilidad_indeterminada,
                fila_mem$n_aplicabilidad_indeterminada)
 })
+
+test_that("una columna opcional cuenta su celda declarada como faltante disfrazado", {
+  datos <- data.frame(x = c(1, NaN, -9, NA, 3, -9, 4))
+  fila <- perfilar(
+    datos, columnas_opcionales = "x", sentinelas_numericos = -9,
+    analizar_dependencias = FALSE, fecha = fecha_fija_familias
+  )$columnas
+  expect_equal(fila$n_aplicables, 5)
+  expect_equal(fila$n_no_aplica, 2)
+  expect_equal(fila$n_faltantes_disfrazados, 2)
+  expect_equal(fila$n_valores_excluidos_resumen, 2)
+})
+
+test_that("analizar(), perfilar_por() y los bloques arman el universo de perfilar()", {
+  datos <- data.frame(
+    edad = c(30, -999, 15, 40, NA, 22, -999, 50, 33),
+    ingreso = c(100, 200, NA, 300, 400, 999999, 50, 60, 70)
+  )
+  argumentos <- list(
+    aplicabilidad = list(ingreso = ~ edad >= 18),
+    sentinelas_numericos = list(edad = -999)
+  )
+  fila <- suppressWarnings(do.call(perfilar, c(
+    list(datos, analizar_dependencias = FALSE, fecha = fecha_fija_familias),
+    argumentos
+  )))$columnas
+  fila <- fila[fila$columna == "ingreso", ]
+  expect_equal(fila$n_aplicabilidad_indeterminada, 3)
+  # El universo de las distribuciones de analizar() y el de perfilar_por().
+  universo <- .universo_declarado_analisis(datos, argumentos)$mascaras[[2]]
+  expect_equal(sum(attr(universo, "indeterminados_por_fila")), 3)
+  por <- .resolver_aplicabilidad(
+    datos, names(datos), character(), argumentos$aplicabilidad,
+    sentinelas_numericos = argumentos$sentinelas_numericos
+  )$mascaras[[2]]
+  expect_equal(sum(attr(por, "indeterminados_por_fila")), 3)
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "t", datos)
+  r <- suppressWarnings(do.call(perfilar_dbi, c(
+    list(con, "t", bloque_filas = 3L, analizar_dependencias = FALSE,
+         fecha = fecha_fija_familias),
+    argumentos
+  )))
+  bloques <- r$resumen_tabla$columnas
+  bloques <- bloques[bloques$columna == "ingreso", ]
+  expect_equal(bloques$n_aplicables, fila$n_aplicables)
+  expect_equal(bloques$n_no_aplica, fila$n_no_aplica)
+  expect_equal(bloques$n_aplicabilidad_indeterminada, 3)
+})
+
+test_that("el resumen SQL cuenta con el mismo predicado el universo y las cifras", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  # El centinela 9999 cumple `edad >= 18`: con el predicado sin leerlo como NA
+  # en la expresion de la columna, el minimo y los faltantes salian de otras
+  # filas que las del universo.
+  datos <- data.frame(
+    edad = c(30, 9999, 15, 40, NA, 22, 9999, 50, 33),
+    ingreso = c(100, NA, NA, 300, 400, 999999, 50, NA, 70)
+  )
+  argumentos <- list(
+    aplicabilidad = list(ingreso = ~ edad >= 18),
+    sentinelas_numericos = list(edad = 9999),
+    analizar_dependencias = FALSE, fecha = fecha_fija_familias
+  )
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "t", datos)
+  memoria <- suppressWarnings(do.call(perfilar, c(list(datos), argumentos)))
+  r <- suppressWarnings(do.call(
+    perfilar_dbi, c(list(con, "t", muestra = 1e6), argumentos)
+  ))
+  fila_mem <- memoria$columnas[memoria$columnas$columna == "ingreso", ]
+  fila_sql <- r$resumen_tabla$columnas
+  fila_sql <- fila_sql[fila_sql$columna == "ingreso", ]
+  for (campo in c("n_aplicables", "n_no_aplica", "n_aplicabilidad_indeterminada",
+                  "n_faltantes", "minimo", "maximo", "n_distintos")) {
+    expect_equal(fila_sql[[campo]], fila_mem[[campo]], info = campo)
+  }
+  expect_equal(fila_mem$minimo, 70)
+  # Una regla que lee cadenas declaradas no se aplica en el resumen: se declara
+  # y la columna cuenta todas las filas, no las de la regla sin la ausencia.
+  texto <- data.frame(
+    g = c("a", "NS", "b", "a", NA, "NS", "a", "b", "a"),
+    x = c(1, 2, NA, 4, 5, 6, NA, 8, 9)
+  )
+  DBI::dbWriteTable(con, "u", texto)
+  r <- suppressWarnings(perfilar_dbi(
+    con, "u", muestra = 1e6, aplicabilidad = list(x = ~ g == "a"),
+    cadenas_ausencia = "NS", analizar_dependencias = FALSE,
+    fecha = fecha_fija_familias
+  ))
+  sin_aplicar <- r$resumen_tabla$meta$politica_ausencia$sin_aplicar
+  expect_true("x" %in% sin_aplicar$columna[sin_aplicar$politica == "aplicabilidad"])
+  fila_x <- r$resumen_tabla$columnas
+  fila_x <- fila_x[fila_x$columna == "x", ]
+  expect_equal(fila_x$n_aplicables, 9)
+  expect_equal(fila_x$n_faltantes, 2)
+})

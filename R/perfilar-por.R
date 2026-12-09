@@ -651,7 +651,9 @@ perfilar_por <- function(datos, por, clave = NULL, min_filas = 30L, ...) {
   mascaras_universo <- tryCatch(
     .resolver_aplicabilidad(
       datos, names(datos), extras$columnas_opcionales %||% character(),
-      extras$aplicabilidad
+      extras$aplicabilidad,
+      sentinelas_numericos = extras$sentinelas_numericos,
+      cadenas_ausencia = extras$cadenas_ausencia
     )$mascaras,
     error = function(e) NULL
   )
@@ -1443,7 +1445,9 @@ perfilar_por <- function(datos, por, clave = NULL, min_filas = 30L, ...) {
   }
   opcionales <- arg("columnas_opcionales")
   aplicabilidad_resuelta <- .resolver_aplicabilidad(
-    rebanada, nombres, opcionales, if (length(reglas)) reglas else NULL
+    rebanada, nombres, opcionales, if (length(reglas)) reglas else NULL,
+    sentinelas_numericos = arg("sentinelas_numericos"),
+    cadenas_ausencia = arg("cadenas_ausencia")
   )
   codigo <- .normalizar_columnas_codigo(arg("columnas_codigo"), nombres)
   es_codigo <- .nombres_para_operar(nombres) %in% .nombres_para_operar(codigo)

@@ -176,7 +176,9 @@
       (!is.null(aplicabilidad) || length(opcionales))) {
     entrada <- .normalizar_columnas_entrada(.marcar_utf8_tabla(datos))
     mascaras <- .resolver_aplicabilidad(
-      entrada, names(entrada), opcionales, aplicabilidad
+      entrada, names(entrada), opcionales, aplicabilidad,
+      sentinelas_numericos = argumentos[["sentinelas_numericos"]],
+      cadenas_ausencia = argumentos[["cadenas_ausencia"]]
     )$mascaras
   }
   list(

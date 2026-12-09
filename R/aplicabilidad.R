@@ -413,13 +413,32 @@
   salida
 }
 
+# `datos` es la tabla tal como llego. La ausencia declarada (`ausencias`, las
+# mascaras de `.ausencias_declaradas_tabla()`, o la declaracion misma en
+# `sentinelas_numericos` y `cadenas_ausencia`) la lee solo el predicado de una
+# regla: `~ edad >= 18` con `edad = -999` declarado no dice que la fila no
+# aplica, dice que no se sabe, y la fila queda indeterminada. Una columna
+# declarada opcional, en cambio, aplica donde la celda esta guardada: su celda
+# declarada es un faltante disfrazado del universo, no una fila fuera de el.
 .resolver_aplicabilidad <- function(datos, nombres, columnas_opcionales = character(),
-                                    aplicabilidad = NULL) {
+                                    aplicabilidad = NULL, ausencias = NULL,
+                                    sentinelas_numericos = NULL,
+                                    cadenas_ausencia = NULL) {
   .validar_aplicabilidad(nombres, columnas_opcionales, aplicabilidad)
   columnas_opcionales <- .nombres_resueltos(columnas_opcionales, nombres)
   if (!is.null(aplicabilidad)) {
     indices <- .indice_nombre(names(aplicabilidad), nombres)
     names(aplicabilidad) <- nombres[indices]
+  }
+  datos_predicado <- datos
+  if (!is.null(aplicabilidad) && length(aplicabilidad)) {
+    if (is.null(ausencias) &&
+        (!is.null(sentinelas_numericos) || !is.null(cadenas_ausencia))) {
+      ausencias <- .ausencias_declaradas_tabla(
+        datos, nombres, sentinelas_numericos, cadenas_ausencia
+      )
+    }
+    datos_predicado <- .datos_sin_ausencia_declarada(datos, ausencias)
   }
   n_columnas <- length(nombres)
   mascaras <- vector("list", n_columnas)
@@ -438,7 +457,7 @@
                !is.na(.indice_nombre(columna, names(aplicabilidad)))) {
       indice_aplicabilidad <- .indice_nombre(columna, names(aplicabilidad))
       crudo <- .evaluar_predicado_aplicabilidad(
-        datos, columna, aplicabilidad[[indice_aplicabilidad]]
+        datos_predicado, columna, aplicabilidad[[indice_aplicabilidad]]
       )
       indeterminados <- sum(is.na(crudo))
       mascara <- !is.na(crudo) & crudo
