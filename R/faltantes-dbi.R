@@ -417,6 +417,9 @@
     )
     return(list(
       ok = FALSE, decision = decision, sql = sql,
+      # Los pares leidos alcanzan para reconocer evidencia de numero y
+      # declarar el estado con el motivo de la cota, sin otra consulta.
+      crudos = list(valores = raw_todos, cuentas = pesos_todos),
       metadatos = list(
         n_distintos_crudos = length(raw), cota = cota, motor = motor
       )
@@ -627,11 +630,11 @@
   resultado
 }
 
-# Una muestra acotada de una columna agrupada en pares (valor, cuenta), sin
-# reconstruir todas sus filas. Cada valor distinto entra al menos una vez -un
-# centinela raro sigue a la vista- y el resto se reparte por las cuentas. Si los
-# valores distintos ya no entran en el limite, se toma una rejilla uniforme
-# sobre las filas. Se usa para decidir la evidencia de numero por encima del
+# Una muestra proporcional de una columna agrupada en pares (valor, cuenta),
+# sin reconstruir todas sus filas. Se toma una rejilla uniforme sobre las filas:
+# cada valor distinto entra tantas veces como su cuenta aporta a la rejilla, sin
+# un lugar reservado. Es la muestra de filas que usaria `perfilar()`, no una
+# muestra de formas. Se usa para decidir la evidencia de numero por encima del
 # limite de filas que `perfilar()` infiere enteras.
 .muestra_distintos_texto_dbi <- function(valores, cuentas, limite) {
   d <- length(valores)
@@ -639,24 +642,130 @@
   if (d < 1L || is.na(limite) || limite < 1L) return(character())
   total <- sum(cuentas)
   if (!is.finite(total) || total <= 0) return(character())
-  if (d >= limite) {
-    puntos <- (seq_len(limite) - 0.5) * total / limite
-    indices <- findInterval(puntos, cumsum(cuentas)) + 1L
-    indices[indices > d] <- d
-    return(valores[indices])
+  puntos <- (seq_len(limite) - 0.5) * total / limite
+  indices <- findInterval(puntos, cumsum(cuentas)) + 1L
+  indices[indices > d] <- d
+  valores[indices]
+}
+
+# La proporcion de valores presentes que la inferencia de `perfilar()` cuenta
+# como numero: las mismas formas que cuentan `enteros` y `dobles` en
+# `.inferir_tipo_interno()`, ponderadas por la cuenta de cada valor. `NULL` y
+# blancos quedan afuera del denominador, como en la inferencia.
+.proporcion_numerica_texto_dbi <- function(valores, cuentas, convencion) {
+  texto <- trimws(as.character(valores))
+  presentes <- !is.na(valores) & nzchar(texto)
+  if (!any(presentes)) return(NA_real_)
+  formas <- texto[presentes]
+  pesos <- suppressWarnings(as.numeric(cuentas))[presentes]
+  enteros <- grepl("^[+-]?[0-9]+$", formas, perl = TRUE)
+  dobles <- is.finite(.leer_numeros_texto(formas, convencion))
+  proporcion <- sum(pesos[enteros | dobles]) / sum(pesos)
+  if (length(proporcion) != 1L || !is.finite(proporcion)) NA_real_ else {
+    proporcion
   }
-  restante <- limite - d
-  if (restante <= 0L) return(valores)
-  pesos <- pmax(cuentas - 1, 0)
-  total_pesos <- sum(pesos)
-  if (!is.finite(total_pesos) || total_pesos <= 0) return(valores)
-  cuotas <- pesos / total_pesos * restante
-  # Reparto por cuotas acumuladas: cada forma recibe la diferencia de la parte
-  # entera acumulada. No ordena: el resultado no depende del locale.
-  extra <- diff(c(0, floor(cumsum(cuotas))))
-  faltan <- restante - sum(extra)
-  if (faltan > 0) extra[[d]] <- extra[[d]] + faltan
-  rep(valores, 1L + extra)
+}
+
+# Las magnitudes de una columna de texto numerico calculadas EXACTAS sobre los
+# pares (valor, cuenta), sin reconstruir la columna. La regla de exclusion es la
+# de `.resumen_cuantitativo()`: `NULL` no se cuenta, los blancos y los textos
+# que no se leen quedan en `n_valores_excluidos_resumen`, y los centinelas
+# declarados y las cadenas numericas declaradas se excluyen antes de resumir.
+# La media y el desvio se ponderan por la cuenta; la mediana sale de las dos
+# centrales del orden ponderado, que es lo que promedia `median()`.
+.resumen_ponderado_texto_dbi <- function(valores, cuentas, tipo, convencion,
+                                         sentinelas, cadenas) {
+  texto <- trimws(as.character(valores))
+  presentes <- !is.na(valores)
+  leidos <- .leer_numeros_texto(texto, convencion)
+  identidades <- .identidades_sentinelas_texto(
+    texto, sentinelas, convencion, valores_leidos = leidos, recortado = TRUE
+  )
+  numeros <- .centinelas_enteros_por_texto(
+    texto, leidos, sentinelas, convencion, identidades
+  )
+  regla <- .regla_ausencia(
+    columna = "", clase = "numero_texto", cadenas_ausencia = cadenas,
+    sentinelas_numericos = sentinelas, fecha_texto = FALSE,
+    numero_texto = TRUE, convencion = convencion
+  )
+  mascara <- !is.na(identidades) |
+    .mascara_cadenas_numericas_declaradas(
+      texto, list(tipo = tipo), regla
+    )
+  if (!.efecto_ausencia(
+    regla, "centinela_declarado", "n_valores_excluidos_resumen"
+  )) {
+    mascara[] <- FALSE
+  }
+  pesos <- suppressWarnings(as.numeric(cuentas))
+  n_sentinelas <- sum(pesos[mascara])
+  n_ilegibles <- sum(pesos[presentes & is.na(numeros) & !is.nan(numeros)])
+  n_presentes_resumen <- sum(pesos[!is.na(numeros)])
+  numeros <- numeros[!mascara]
+  pesos <- pesos[!mascara]
+  n_nan <- sum(pesos[is.nan(numeros)])
+  n_infinito_positivo <- sum(
+    pesos[is.infinite(numeros) & numeros > 0]
+  )
+  n_infinito_negativo <- sum(
+    pesos[is.infinite(numeros) & numeros < 0]
+  )
+  n_no_finitos <- n_nan + n_infinito_positivo + n_infinito_negativo
+  n_excluidos <- as.integer(round(
+    n_sentinelas + n_ilegibles + n_no_finitos
+  ))
+  finitos <- is.finite(numeros)
+  valores_finitos <- numeros[finitos]
+  pesos_finitos <- pesos[finitos]
+  n_resumidos <- sum(pesos_finitos)
+  salida <- list(
+    minimo = NA_real_, maximo = NA_real_, media = NA_real_,
+    mediana = NA_real_, desvio = NA_real_,
+    n_ceros = NA_integer_, n_negativos = NA_integer_,
+    n_valores_excluidos_resumen = n_excluidos,
+    n_resumidos = n_resumidos,
+    estado_resumen_cuantitativo = if (n_presentes_resumen > 0L) {
+      "sin_valores_utilizables"
+    } else "sin_valores"
+  )
+  if (!length(valores_finitos) || n_resumidos < 1) return(salida)
+  minimo <- min(valores_finitos)
+  maximo <- max(valores_finitos)
+  media <- sum(valores_finitos * pesos_finitos) / n_resumidos
+  if (!is.finite(media)) media <- NA_real_
+  desvio <- if (n_resumidos >= 2 && is.finite(media)) {
+    raiz <- sum(pesos_finitos * (valores_finitos - media)^2) /
+      (n_resumidos - 1)
+    if (is.finite(raiz) && raiz >= 0) sqrt(raiz) else NA_real_
+  } else NA_real_
+  orden <- .orden_por_bytes(valores_finitos)
+  ordenados <- valores_finitos[orden]
+  acumuladas <- cumsum(pesos_finitos[orden])
+  posicion <- function(k) {
+    indice <- which(acumuladas >= k)
+    if (length(indice)) indice[[1L]] else length(ordenados)
+  }
+  i <- posicion((n_resumidos + 1) %/% 2)
+  j <- posicion((n_resumidos + 2) %/% 2)
+  mediana <- if (i == j) ordenados[[i]] else {
+    (ordenados[[i]] + ordenados[[j]]) / 2
+  }
+  salida$minimo <- minimo
+  salida$maximo <- maximo
+  salida$media <- media
+  salida$mediana <- mediana
+  salida$desvio <- desvio
+  salida$n_ceros <- as.integer(round(sum(
+    pesos_finitos[valores_finitos == 0]
+  )))
+  salida$n_negativos <- as.integer(round(sum(
+    pesos_finitos[valores_finitos < 0]
+  )))
+  salida$estado_resumen_cuantitativo <- if (n_excluidos > 0L) {
+    "calculados_sobre_valores"
+  } else "calculados"
+  salida
 }
 
 # Las magnitudes de una columna que el motor entrega como texto y que declara
@@ -738,14 +847,23 @@
     }
     filas <- sum(cuentas)
     if (!is.finite(filas)) next
-    if (length(base$metadatos$consulta_id)) {
-      metadatos$id_consulta <- base$metadatos$consulta_id
-    }
-    # La evidencia de numero se decide sin reconstruir la columna entera: por
-    # encima del limite de filas se resume una muestra acotada de los valores
-    # distintos con sus cuentas, y decide la misma maquinaria de `perfilar()`.
-    # Asi una columna de 10^7 filas no se materializa para publicar
-    # `no_disponible`.
+    # Cada columna lleva sus propios metadatos: el `id_consulta` de la consulta
+    # de crudos no se muta fuera del bucle, y las filas privadas no lo heredan.
+    metadatos_campo <- metadatos
+    metadatos_campo$id_consulta <- if (length(base$metadatos$consulta_id)) {
+      as.integer(base$metadatos$consulta_id)
+    } else NA_integer_
+    metadatos_privados <- metadatos_campo
+    metadatos_privados$id_consulta <- NA_integer_
+    convencion <- tryCatch(
+      .analizar_numeros_texto_directo(trimws(valores), pesos = cuentas)$convencion,
+      error = function(e) ""
+    )
+    if (length(convencion) != 1L || is.na(convencion)) convencion <- ""
+    proporcion <- .proporcion_numerica_texto_dbi(valores, cuentas, convencion)
+    # La evidencia de numero se decide sin reconstruir la columna entera. Por
+    # encima del limite de filas se usa una muestra proporcional de filas para
+    # la inferencia de tipo; las magnitudes salen de los pares (valor, cuenta).
     columna <- if (filas > limite) {
       .muestra_distintos_texto_dbi(valores, cuentas, limite)
     } else {
@@ -769,36 +887,83 @@
     # Una categorica, una tabla vacia o una columna toda `NULL` conservan el
     # `no_aplica` (o el `muestra_vacia:*`) de la base.
     if (!is.list(cuantitativo) || !tipo %in% c("entero", "doble")) next
-    if (filas > limite) {
-      motivo_limite <- paste0(
-        "La columna tiene ", format(filas, scientific = FALSE, trim = TRUE),
-        " filas: `perfilar()` infiere el tipo de una columna de texto sobre ",
-        "hasta ", format(limite, scientific = FALSE, trim = TRUE),
-        " filas con ", format(length(campos), scientific = FALSE, trim = TRUE),
-        " columnas (`muestra` y `max_celdas_muestra`), y por encima ",
-        "muestrea; las magnitudes no se publican."
-      )
-      for (nombre in pedidas) {
-        if (nombre %in% names(resultado$fila)) {
-          resultado$fila[[nombre]] <- NA_real_
-        }
-        if (nombre %in% privadas) {
-          # La privacidad no publica valores ni una sentencia que los lea. El
-          # estado es el de la columna hermana y no lleva `sql` ni
-          # `consulta_id`.
+    # La cota de cardinalidad cort\u00f3 la lectura de pares: no hay universo
+    # completo, pero los pares le\u00eddos alcanzan para reconocer evidencia de
+    # n\u00famero. En ese caso el estado es `no_disponible` con el motivo de la cota,
+    # coherente con `n_faltantes_disfrazados`.
+    cota <- isTRUE(base$metadatos$n_distintos_crudos > base$metadatos$cota) ||
+      (!isTRUE(base$ok) && length(base$decision$motivo) == 1L &&
+         grepl(
+           "La cardinalidad de valores crudos supera la cota",
+           as.character(base$decision$motivo), fixed = TRUE, useBytes = TRUE
+         ))
+    if (cota) {
+      if (is.finite(proporcion) && proporcion >= 0.8) {
+        motivo_cota <- as.character(base$decision$motivo)
+        for (nombre in pedidas) {
+          if (nombre %in% names(resultado$fila)) {
+            resultado$fila[[nombre]] <- NA_real_
+          }
+          if (nombre %in% privadas) {
+            resultado <- .fila_magnitud_texto_dbi(
+              resultado, campo, nombre, "omitido_por_privacidad",
+              motivo_privacidad, metadatos_privados, base = NULL
+            )
+            next
+          }
           resultado <- .fila_magnitud_texto_dbi(
-            resultado, campo, nombre, "omitido_por_privacidad",
-            motivo_privacidad, metadatos, base = NULL
+            resultado, campo, nombre, "no_disponible", motivo_cota,
+            metadatos_campo, base = base
           )
-          next
         }
-        resultado <- .fila_magnitud_texto_dbi(
-          resultado, campo, nombre, "no_disponible", motivo_limite,
-          metadatos, base = base
-        )
+        resultados[[i]] <- resultado
       }
-      resultados[[i]] <- resultado
       next
+    }
+    if (filas > limite) {
+      # Por encima del l\u00edmite, la inferencia de `perfilar()` mira una muestra.
+      # Se publica s\u00f3lo donde la decisi\u00f3n no depende de qu\u00e9 filas caen: todos
+      # los valores en el mismo sentido o una proporci\u00f3n lejos del umbral del
+      # 80 %. En la franja intermedia se declara `no_disponible`.
+      if (!is.finite(proporcion) || proporcion < 0.7) next
+      if (proporcion < 0.9) {
+        motivo_umbral <- paste0(
+          "La columna tiene ",
+          format(filas, scientific = FALSE, trim = TRUE),
+          " filas y el ", format(round(100 * proporcion, 2), nsmall = 2),
+          " % de los valores presentes se lee como n\u00famero: la proporci\u00f3n est\u00e1 ",
+          "cerca del umbral de inferencia y `perfilar()` decide el tipo sobre ",
+          "una muestra; las magnitudes no se publican."
+        )
+        for (nombre in pedidas) {
+          if (nombre %in% names(resultado$fila)) {
+            resultado$fila[[nombre]] <- NA_real_
+          }
+          if (nombre %in% privadas) {
+            resultado <- .fila_magnitud_texto_dbi(
+              resultado, campo, nombre, "omitido_por_privacidad",
+              motivo_privacidad, metadatos_privados, base = NULL
+            )
+            next
+          }
+          resultado <- .fila_magnitud_texto_dbi(
+            resultado, campo, nombre, "no_disponible", motivo_umbral,
+            metadatos_campo, base = base
+          )
+        }
+        resultados[[i]] <- resultado
+        next
+      }
+      # La proporci\u00f3n es concluyente: las magnitudes salen exactas de los pares
+      # (valor, cuenta), sin reconstruir la columna.
+      sentinelas_campo <- .sentinelas_numericos_declarados(
+        .sentinelas_de_columna(sentinelas_numericos, campo)
+      )
+      ponderado <- .resumen_ponderado_texto_dbi(
+        valores, cuentas, tipo, convencion, sentinelas_campo,
+        .cadenas_de_columna(cadenas_ausencia, campo)
+      )
+      cuantitativo <- ponderado
     }
     estado_memoria <- as.character(
       cuantitativo$estado_resumen_cuantitativo %||% NA_character_
@@ -817,9 +982,21 @@
       desvio = cuantitativo$desvio, n_ceros = cuantitativo$n_ceros,
       n_negativos = cuantitativo$n_negativos
     )
-    # `n_valores_excluidos_resumen` solo se publica si alguna magnitud se
-    # calculo: la columna hermana publica `NA` cuando todas quedaron en `NA`.
-    calculo <- FALSE
+    # `n_valores_excluidos_resumen` sigue a la columna num\u00e9rica hermana: se
+    # publica siempre que el resumen num\u00e9rico de la columna exista y la corrida
+    # haya pedido `validos` (es la m\u00e9trica que trae la cuenta de nulos con la
+    # que el resumen arma ese campo), aunque ninguna magnitud haya quedado
+    # medida (por ejemplo, cuando los centinelas declarados se llevaron todos
+    # los valores).
+    if ("validos" %in% metricas) {
+      excluidos[[campo]] <- suppressWarnings(as.numeric(
+        cuantitativo$n_valores_excluidos_resumen
+      ))
+      if (length(excluidos[[campo]]) != 1L ||
+          !is.finite(excluidos[[campo]])) {
+        excluidos[[campo]] <- NA_real_
+      }
+    }
     for (nombre in pedidas) {
       if (!nombre %in% names(resultado$fila)) next
       if (nombre %in% privadas) {
@@ -828,7 +1005,7 @@
         # `consulta_id` van vacios, como en la columna numerica hermana.
         resultado <- .fila_magnitud_texto_dbi(
           resultado, campo, nombre, "omitido_por_privacidad",
-          motivo_privacidad, metadatos, base = NULL
+          motivo_privacidad, metadatos_privados, base = NULL
         )
         next
       }
@@ -837,10 +1014,9 @@
         is.finite(suppressWarnings(as.numeric(valor)))
       if (finito) {
         resultado$fila[[nombre]] <- as.numeric(valor)
-        calculo <- TRUE
         resultado <- .estado_magnitud_texto_dbi(
           resultado, campo, nombre, "calculado", NA_character_,
-          metadatos, base, n_resumidos, es_muestreado, n_total
+          metadatos_campo, base, n_resumidos, es_muestreado, n_total
         )
       } else {
         resultado$fila[[nombre]] <- NA_real_
@@ -849,17 +1025,8 @@
             "La memoria no publica `", nombre, "` para esta columna (estado `",
             estado_memoria, "`); no se publica una cifra distinta."
           ),
-          metadatos, base, n_resumidos, es_muestreado, n_total
+          metadatos_campo, base, n_resumidos, es_muestreado, n_total
         )
-      }
-    }
-    if (calculo) {
-      excluidos[[campo]] <- suppressWarnings(as.numeric(
-        cuantitativo$n_valores_excluidos_resumen
-      ))
-      if (length(excluidos[[campo]]) != 1L ||
-          !is.finite(excluidos[[campo]])) {
-        excluidos[[campo]] <- NA_real_
       }
     }
     resultado$n_finitos <- n_resumidos

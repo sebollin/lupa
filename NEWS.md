@@ -13,17 +13,30 @@
   `sin_valores`, `no_aplica` para el desvío con un solo valor) y el `sql` de
   la consulta que las respalda. Una columna categórica, toda `NULL` o de una
   tabla vacía sigue en `no_aplica`; se declara `no_disponible` sólo cuando los
-  valores muestran que es numérica y la cifra no se puede reproducir.
+  valores muestran que es numérica y la cifra no se puede reproducir. En una
+  tabla con más filas que las que `perfilar()` usa para inferir el tipo, la
+  decisión sale de los pares (valor, cuenta) ponderados y las magnitudes se
+  calculan exactas con esos pares, sin reconstruir la columna; cuando la
+  proporción de números queda cerca del 80 % que exige la inferencia, o hay
+  más de 100.000 valores distintos, se declaran `no_disponible` con la causa.
+  `n_valores_excluidos_resumen` sigue a la columna numérica hermana, también
+  cuando todos los valores son centinelas declarados, y las filas privadas no
+  llevan sentencia ni identificador de consulta.
 - `perfilar_dbi()` ya no pierde el perfil de la muestra entero cuando una
   columna de `periodos` no se lee como fecha en ella (una fecha guardada como
   número en SQLite, un texto que no es fecha): cada periodo se decide por
   separado, con la lectura de `perfilar()` (`aplicabilidad` y
   `columnas_opcionales` incluidas) y la misma clase de fecha que el resumen;
   sólo se quita el periodo que no se lee, y la cobertura lo nombra. No se
-  adivina una fecha por el tamaño de un número.
+  adivina una fecha por el tamaño de un número. Por la vía de la muestra del
+  motor, una tabla vacía conserva la clase de cada columna (una fecha sigue
+  siendo fecha y su periodo da cero filas), y una regla de `aplicabilidad`
+  que no da un valor lógico sobre la tabla materializada se declara en vez de
+  dejar el resumen sin cifras.
 - En el resumen SQL, las magnitudes de una columna de `columnas_codigo` que
-  no se publican (media, mediana, desvío) quedan `no_aplica` en vez de un
-  `calculado` con el valor ausente.
+  no se publican (media, mediana, desvío) quedan `no_aplica` con el motivo del
+  código en vez de un `calculado` con el valor ausente, también por la vía de
+  la muestra del motor; los demás estados se conservan.
 - `print()` de un plan de `plan_perfilado_dbi()` con `bloque_filas` ya no
   aborta: el plan por bloques no guardaba cuántas columnas perfila ni el
   dialecto, que el encabezado lee. Ahora los guarda, como el plan SQL.

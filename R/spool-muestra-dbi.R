@@ -1592,8 +1592,21 @@
   publico$bytes_por_fila_medido <- bytes_por_fila_medido
   datos_materializados <- if (isTRUE(leido$ok)) {
     if (length(leido$chunks)) do.call(rbind, leido$chunks) else {
-      as.data.frame(stats::setNames(replicate(length(campos), logical(), simplify = FALSE),
-                             campos), stringsAsFactors = FALSE)
+      # Una tabla vacia conserva la clase de cada columna con el prototipo que
+      # ya armo la preparacion: una `DATE` sigue siendo fecha y el periodo se
+      # calcula igual que en la via normal y en la memoria.
+      prototipo <- preparacion$prototipo
+      if (is.data.frame(prototipo)) {
+        for (campo in setdiff(campos, names(prototipo))) {
+          prototipo[[campo]] <- logical()
+        }
+        prototipo[0L, campos, drop = FALSE]
+      } else {
+        as.data.frame(stats::setNames(lapply(seq_along(campos), function(i) {
+          columna <- .atributo_columna_dbi(prototipo, campos[[i]], i)
+          if (is.null(columna)) logical() else columna[0L]
+        }), campos), stringsAsFactors = FALSE)
+      }
     }
   } else NULL
   conversion_muestra <- .convertir_enteros_ancho_muestra_dbi(
@@ -1762,7 +1775,9 @@
         perfil <- NULL
       }
       periodos_omitidos <- if (is.null(perfil)) NULL else {
-        attr(perfil, "lupa_periodos_omitidos_dbi", exact = TRUE)
+        omitidos <- attr(perfil, "lupa_periodos_omitidos_dbi", exact = TRUE)
+        attr(perfil, "lupa_periodos_omitidos_dbi") <- NULL
+        omitidos
       }
       if (is.data.frame(periodos_omitidos) && nrow(periodos_omitidos)) {
         cobertura <- rbind(cobertura, .registro_cobertura_dbi(
@@ -1783,8 +1798,26 @@
       }
       if (!is.null(datos_completos) && nrow(datos_completos) != nrow(datos)) {
         attr(datos_completos, "lupa_omitir_periodos_ilegibles_dbi") <- TRUE
+        # La regla de `aplicabilidad` se resuelve tambien sobre la
+        # materializacion completa: la muestra recortada puede no tener las
+        # filas que hacen que la regla deje de ser logica.
+        resuelto_completo <- .aplicabilidad_sobre_datos_dbi(
+          datos_completos, argumentos
+        )
+        args_completos <- args
+        args_completos["aplicabilidad"] <-
+          resuelto_completo$argumentos["aplicabilidad"]
+        if (nrow(resuelto_completo$reglas)) {
+          cobertura <- rbind(
+            cobertura,
+            .cobertura_aplicabilidad_no_logica_dbi(resuelto_completo$reglas)
+          )
+          .avisar_muestra_motor_dbi(.aviso_aplicabilidad_no_logica_dbi(
+            resuelto_completo$reglas
+          ))
+        }
         perfil_resumen <- tryCatch(
-          do.call(perfilar, c(list(datos = datos_completos), args)),
+          do.call(perfilar, c(list(datos = datos_completos), args_completos)),
           error = function(e) NULL
         )
         perfil_completo_fallido <- is.null(perfil_resumen)

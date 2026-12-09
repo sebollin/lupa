@@ -11470,6 +11470,7 @@
   # ausente. Vale para la columna numerica y para la de texto numerico por
   # igual.
   sql <- resumen$sql
+  estado_previo <- if (is.data.frame(sql)) as.character(sql$estado) else character()
   if (is.data.frame(sql) && nrow(sql) &&
       all(c("columna", "metrica", "estado", "motivo") %in% names(sql))) {
     filas <- as.character(sql$columna) %in% as.character(columnas$columna[declaradas]) &
@@ -11480,10 +11481,12 @@
       sql$motivo[filas] <- motivo_codigo
       resumen$sql <- sql
     }
-    # La cuenta de excluidos sigue a las magnitudes que quedan publicadas: si
-    # despues de callar `media`, `mediana` y `desvio` no queda ninguna con un
-    # estado medido, no hay magnitud sobre la que informar y va `NA`, como en
-    # la columna numerica hermana.
+    # La cuenta de excluidos sigue a las magnitudes que quedan publicadas. Si
+    # la declaracion de codigo calla la ultima magnitud medida, no hay magnitud
+    # sobre la que informar y va `NA`, como en la columna numerica hermana. Si
+    # ya no habia ninguna medida antes de aplicar el codigo (por ejemplo, todos
+    # los valores eran centinelas declarados), la cuenta no la produjo el
+    # codigo y se conserva.
     if ("n_valores_excluidos_resumen" %in% names(columnas)) {
       campos_magnitud <- unlist(
         .CAMPOS_METRICA_DBI[.METRICAS_NUMERICAS_DBI], use.names = FALSE
@@ -11492,8 +11495,14 @@
         columna <- as.character(columnas$columna[[i]])
         de_columna <- as.character(sql$columna) == columna &
           as.character(sql$metrica) %in% campos_magnitud
-        if (!any(de_columna) ||
-            !any(as.character(sql$estado[de_columna]) %in% .ESTADOS_MEDIDOS_DBI)) {
+        habia_medida <- any(
+          as.character(sql$estado[de_columna]) %in% .ESTADOS_MEDIDOS_DBI
+        ) || any(
+          as.character(estado_previo[de_columna]) %in% .ESTADOS_MEDIDOS_DBI
+        )
+        if (habia_medida &&
+            (!any(de_columna) ||
+             !any(as.character(sql$estado[de_columna]) %in% .ESTADOS_MEDIDOS_DBI))) {
           columnas$n_valores_excluidos_resumen[[i]] <- NA_real_
         }
       }
@@ -29051,6 +29060,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
                 aplicabilidad_no_logica = resuelto$reglas))
   }
   periodos_omitidos <- attr(perfil, "lupa_periodos_omitidos_dbi", exact = TRUE)
+  attr(perfil, "lupa_periodos_omitidos_dbi") <- NULL
   if (is.data.frame(periodos_omitidos) && nrow(periodos_omitidos)) {
     cobertura <- rbind(cobertura, .registro_cobertura_dbi(
       "perfil_muestra", .texto_tabla_dbi(tabla), "degradado",
@@ -34484,6 +34494,9 @@ perfilar_dbi <- function(conexion, tabla,
       .atributos_conciliacion_dbi(conciliacion_corrida, plan_corrida)
   }
   resultado <- .declarar_nombres_sin_leer_dbi(resultado, preparacion)
+  resultado$resumen_tabla <- .aplicar_columnas_codigo_dbi(
+    resultado$resumen_tabla, columnas_codigo
+  )
   resultado <- .declarar_afirmados_sin_valor_dbi(resultado, preparacion)
   resultado <- .declarar_entero_minimo_duckdb_dbi(
     resultado, preparacion, conexion
@@ -34607,6 +34620,9 @@ perfilar_dbi <- function(conexion, tabla,
       conciliacion_corrida
   }
   resultado <- .declarar_nombres_sin_leer_dbi(resultado, preparacion)
+  resultado$resumen_tabla <- .aplicar_columnas_codigo_dbi(
+    resultado$resumen_tabla, columnas_codigo
+  )
   if (isTRUE(attr(resultado, "epilogo_aplicado_dbi", exact = TRUE))) {
     attr(resultado, "epilogo_aplicado_dbi") <- NULL
     return(resultado)
@@ -36337,6 +36353,9 @@ perfilar_dbi <- function(conexion, tabla,
   )
   estructura <- list(resumen_tabla = resumen, perfil_muestra = bloque$perfil)
   estructura <- .declarar_nombres_sin_leer_dbi(estructura, preparacion)
+  estructura$resumen_tabla <- .aplicar_columnas_codigo_dbi(
+    estructura$resumen_tabla, columnas_codigo
+  )
   estructura <- .declarar_afirmados_sin_valor_dbi(estructura, preparacion)
   estructura <- .declarar_entero_minimo_duckdb_dbi(
     estructura, preparacion, conexion
