@@ -378,7 +378,9 @@ test_that("medir_dbi() valida sus argumentos antes de leer y acepta las formas d
     list(max_valores_in = 0, msj = "max_valores_in"),
     list(max_consultas = 0, msj = "max_consultas"),
     list(tamano_lote = -1, msj = "tamano_lote"),
-    list(tablas = 5, msj = "`tablas` debe ser NULL")
+    list(tablas = 5, msj = "`tablas` debe ser NULL"),
+    list(instrumentar = NA, msj = "instrumentar"),
+    list(id_medicion = "", msj = "id_medicion")
   )
   for (malo in malos) {
     args <- list(modelo = mod, conexion = con, tablas = list(E = "d"),
@@ -414,4 +416,18 @@ test_that("medir_dbi() valida sus argumentos antes de leer y acepta las formas d
                                           id_medicion = "m", fecha = fecha)),
                "con nombre por entidad", fixed = TRUE)
   expect_error(plan_medicion_dbi(mod, con, compilar = NA), "compilar", fixed = TRUE)
+  # Una regla con un metodo propio de R no se traduce: el plan lo dice y la
+  # corrida no la mide en la base.
+  propia <- metrica(
+    "Propia", "Mide algo en R", "instanciaAtributo", "booleano",
+    dimension = "Otra", factor = "No declarado",
+    metodo = function(tablas, instancia) data.frame(
+      resultado = 1, entidad = instancia$entidad,
+      atributo = instancia$atributos, fila = 1L, objeto = "d$n[1]"
+    )
+  )
+  mod3 <- modelo(propia()("E", "n"))
+  p3 <- plan_medicion_dbi(mod3, con, tablas = list(E = "d"))
+  expect_match(p3$motivo[[1L]], "m\u00e9todo propio de R", fixed = TRUE)
+  expect_false(p3$via[[1L]] %in% c("sql_consolidado", "sql_dedicado"))
 })

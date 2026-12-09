@@ -1131,6 +1131,30 @@ test_that("las columnas INVISIBLE salen de la consulta de creacion", {
     "CREATE TEMPORARY TABLE `t` (\n  `a` int COMMENT 'sin cerrar\n)"
   ))
   expect_null(.columnas_invisibles_crear_mysql_dbi("algo que no es SQL"))
+  # Textos con comillas dobladas y escapadas, y comentarios comunes: no
+  # cuentan. Lo que no cierra o no tiene la forma de una tabla, `NULL`.
+  textos <- paste(
+    "CREATE TEMPORARY TABLE `t` (",
+    "  `a` int COMMENT 'it''s \\' INVISIBLE' /* INVISIBLE */,",
+    "  `inv` int /*!80023 INVISIBLE */", ")", sep = "\n"
+  )
+  expect_identical(.columnas_invisibles_crear_mysql_dbi(textos), "inv")
+  formas_rotas <- c(
+    "CREATE TEMPORARY TABLE `t` (\n  `a` int /* sin cerrar\n)",
+    "CREATE TEMPORARY TABLE `t` (\n  `a` int\n))",
+    "CREATE TEMPORARY TABLE `t` (\n  `a int\n)",
+    "CREATE TEMPORARY TABLE `t` (\n  `a` int /*!80023 INVISIBLE\n)",
+    "CREATE VIEW `v` (\n  `a` int\n)",
+    "CREATE TEMPORARY TABLE `t` ()",
+    "CREATE TEMPORARY TABLE `t` (\n  `a` int,\n  ,\n  `b` int\n)",
+    "CREATE TEMPORARY TABLE `t` (\n  `a` int,\n  = 1\n)",
+    "CREATE TEMPORARY TABLE `t` (\n  PRIMARY KEY (`a`)\n)",
+    "CREATE TEMPORARY TABLE `t`",
+    ""
+  )
+  for (forma in formas_rotas) {
+    expect_null(.columnas_invisibles_crear_mysql_dbi(forma), info = forma)
+  }
 })
 
 test_that("PostgreSQL: una vista que el lector no puede leer da el error despues de probar cada columna", {

@@ -540,3 +540,32 @@ test_that("la clave entera que R no lee como la escribe el motor no se publica c
   expect_identical(.tg_valor(.tg_medir(fk, con), "M@r.d.k.k"),
                    .tg_valor(ref, "M@r.d.k.k"))
 })
+
+# Lo que imprime el plan es lo que el plan guarda: la sentencia de deteccion y
+# las ramas de las reglas que cambian si la columna guarda texto.
+test_that("la impresion del plan dice las ramas condicionales que guarda", {
+  nuc <- metricas_nucleo()
+  mod <- modelo(
+    .tg_inst(nuc$NoNulo, "NT", "q", "x", valores_nulos = c("NA", "na")),
+    .tg_inst(nuc$ValoresPosiblesPorComprension, "R", "q", "x",
+             minimo = 0, maximo = 10)
+  )
+  con <- .tg_con("CREATE TABLE q (x NUMERIC)", c("1", "'NA'", "'alfa'"))
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  plan <- plan_medicion_dbi(mod, con)
+  cond <- attr(plan, "condicional")
+  consultas <- attr(plan, "consultas")
+  expect_true(nrow(cond) > 0L)
+  # cli escribe en los mensajes y la tabla en la salida.
+  mensajes <- utils::capture.output(
+    tabla <- utils::capture.output(print(plan)), type = "message"
+  )
+  salida <- paste(c(mensajes, tabla), collapse = "\n")
+  expect_match(salida, paste0("detecci\u00f3n de texto: ",
+                              consultas[["tipos_mezclados"]]), fixed = TRUE)
+  expect_match(salida, "guarda texto", fixed = TRUE)
+  for (k in seq_len(nrow(cond))) {
+    expect_match(salida, cond$metrica_instanciada[[k]], fixed = TRUE)
+    expect_match(salida, cond$via_si_texto[[k]], fixed = TRUE)
+  }
+})
