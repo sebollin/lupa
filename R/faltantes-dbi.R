@@ -4152,8 +4152,8 @@
         # El predicado lee el bloque sin la ausencia declarada, como en
         # `perfilar()`: la fila con el centinela queda indeterminada.
         ausencias <- if (length(estado$aplicabilidad)) {
-          .ausencias_declaradas_tabla(
-            alineados, names(alineados), sentinelas,
+          .ausencias_declaradas_reglas(
+            alineados, names(alineados), estado$aplicabilidad, sentinelas,
             argumentos[["cadenas_ausencia"]]
           )
         }

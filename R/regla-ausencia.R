@@ -301,6 +301,29 @@
   })
 }
 
+# La ausencia declarada que necesita el predicado de `aplicabilidad`: la de las
+# columnas que nombra alguna regla (`all.vars()`, lo mismo que lee la
+# traduccion al SQL); las demas quedan en `NULL` y no se recorren.
+.ausencias_declaradas_reglas <- function(datos, nombres, reglas,
+                                         sentinelas_numericos,
+                                         cadenas_ausencia) {
+  ausencias <- vector("list", length(nombres))
+  if (is.null(sentinelas_numericos) && is.null(cadenas_ausencia)) {
+    return(ausencias)
+  }
+  leidas <- as.character(unlist(lapply(reglas, function(f) {
+    if (inherits(f, "formula")) all.vars(f) else character()
+  })))
+  for (i in which(.nombres_presentes(nombres, unique(leidas)))) {
+    mascara <- .mascara_ausencia_declarada_entrada(
+      datos[[i]], .sentinelas_de_columna(sentinelas_numericos, nombres[[i]]),
+      .cadenas_de_columna(cadenas_ausencia, nombres[[i]])
+    )
+    if (any(mascara)) ausencias[[i]] <- mascara
+  }
+  ausencias
+}
+
 # La mascara de la ausencia declarada con la regla de una columna ya perfilada,
 # para quien la necesita fuera de la entrada de `perfilar()`: un resultado sin
 # `ausencia_declarada` (la via DBI, un perfil de otra version) o una familia que
