@@ -25903,12 +25903,18 @@ print.plan_perfilado_dbi <- function(x, ...) {
   } else {
     paste0(.miles_dbi(total), if (total == 1L) " consulta" else " consultas")
   }
+  n_columnas <- attr(x, "columnas", exact = TRUE)
+  dialecto <- attr(x, "dialecto", exact = TRUE)
   cli::cli_alert_info(.cli_literal(paste0(
     cuenta, " sobre ",
-    texto_filas, " y ",
-    .miles_dbi(attr(x, "columnas", exact = TRUE)),
-    if (attr(x, "columnas", exact = TRUE) == 1L) " columna (dialecto " else " columnas (dialecto ",
-    attr(x, "dialecto", exact = TRUE), ")"
+    texto_filas,
+    if (length(n_columnas) == 1L && !is.na(n_columnas)) paste0(
+      " y ", .miles_dbi(n_columnas),
+      if (n_columnas == 1L) " columna" else " columnas"
+    ) else "",
+    if (length(dialecto) == 1L && !is.na(dialecto)) paste0(
+      " (dialecto ", dialecto, ")"
+    ) else ""
   )))
   if (anyNA(x$n_consultas)) {
     cli::cli_text(

@@ -1712,11 +1712,16 @@
            "escanea la tabla completa", est_req$max)
     )
   }
-  .plan_bloques_fuente_dbi(
+  plan <- .plan_bloques_fuente_dbi(
     fuente, bloque_filas, preparacion$campos, metricas,
     preparacion$bloque_muestra, preparacion$muestra, orden_muestra,
     previas = previas, posteriores = posteriores
   )
+  # Lo que el encabezado del plan dice de cualquier plan: cuantas columnas y
+  # con que dialecto (`print.plan_perfilado_dbi()`).
+  attr(plan, "columnas") <- length(preparacion$campos)
+  attr(plan, "dialecto") <- preparacion$dialecto$nombre
+  plan
 }
 
 # Las familias de una lectura que el presupuesto no dejo mandar: cada una con la

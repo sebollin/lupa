@@ -2,6 +2,10 @@
 
 ## Perfilado
 
+- `print()` de un plan de `plan_perfilado_dbi()` con `bloque_filas` ya no
+  aborta: el plan por bloques no guardaba cuántas columnas perfila ni el
+  dialecto, que el encabezado lee. Ahora los guarda, como el plan SQL.
+
 - El resumen SQL de `perfilar_dbi()` publica `n_valores_excluidos_resumen` en
   cada columna, aun sin una ausencia declarada. Cuenta con la regla de
   `perfilar()` los centinelas declarados, `NaN` e infinitos (SQLite guarda

@@ -1520,3 +1520,35 @@ test_that("una vista que no se puede leer no se publica como tabla inexistente",
                  info = info)
   }
 })
+
+# El plan por bloques se imprime, y dice lo que guarda: imprimirlo abortaba
+# porque el encabezado leia un atributo que solo tenia el plan SQL.
+test_that("el plan por bloques se imprime con lo que guarda", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "t", data.frame(
+    id = 1:10, x = (1:10) / 3, g = letters[1:10], stringsAsFactors = FALSE
+  ))
+  plan <- lupa::plan_perfilado_dbi(con, "t", bloque_filas = 3)
+  expect_identical(attr(plan, "columnas"), 3L)
+  mensajes <- utils::capture.output(
+    tabla <- utils::capture.output(salida <- print(plan)), type = "message"
+  )
+  expect_identical(salida, plan)
+  texto <- paste(c(mensajes, tabla), collapse = "\n")
+  expect_match(texto, "3 columnas", fixed = TRUE)
+  expect_match(texto, paste0("(dialecto ", attr(plan, "dialecto"), ")"),
+               fixed = TRUE)
+  bloques <- attr(plan, "bloques")
+  expect_match(texto, paste0("Bloques previstos: objetivo ", bloques$objetivo),
+               fixed = TRUE)
+  expect_match(texto, paste0("Pasadas: valor = ", attr(plan, "pasadas")$valor),
+               fixed = TRUE)
+  expect_match(texto, attr(plan, "fuente")$metodo_orden, fixed = TRUE)
+  # El plan SQL de la misma tabla dice las mismas columnas.
+  plan_sql <- lupa::plan_perfilado_dbi(con, "t")
+  expect_identical(attr(plan_sql, "columnas"), attr(plan, "columnas"))
+  expect_identical(attr(plan_sql, "dialecto"), attr(plan, "dialecto"))
+})
