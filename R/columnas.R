@@ -1136,7 +1136,7 @@
   cuantitativo <- if (length(sentinelas_declarados)) tryCatch(
     .valores_cuantitativos(
       x_analisis, inferencia, formatos,
-      sentinelas_numericos = sentinelas_declarados
+      sentinelas_numericos = sentinelas_declarados, regla = regla
     ),
     error = function(e) NULL
   ) else cuantitativos_secuencia

@@ -54,7 +54,7 @@ test_that("perfilar_dbi conserva la muestra con una fecha numerica de SQLite", {
   fila <- cobertura[cobertura$bloque == "perfil_muestra", , drop = FALSE]
   expect_true(nrow(fila) >= 1L)
   expect_identical(as.character(fila$estado[[1L]]), "degradado")
-  expect_match(fila$motivo[[1L]], "no se leen como fecha en la muestra",
+  expect_match(fila$motivo[[1L]], "no se lee como fecha en la muestra",
                fixed = TRUE)
   tipos <- stats::setNames(
     as.character(motor$perfil_muestra$columnas$tipo_inferido),
@@ -299,4 +299,316 @@ test_that("medir_dbi sigue con RatioCobertura y la entidad vacia", {
   expect_identical(as.character(cobertura$estado),
                    as.character(cobertura_memoria$estado))
   expect_identical(cobertura$motivo, cobertura_memoria$motivo)
+})
+
+# Estados de las magnitudes de `campo`; `n_valores_excluidos_resumen` no es
+# una fila de `sql` sino una columna del resumen.
+.metricas_texto_dbi <- setdiff(.cifras_texto_dbi,
+                               "n_valores_excluidos_resumen")
+.estados_texto_dbi <- function(perfil, campo = "t") {
+  sql <- perfil$resumen_tabla$sql
+  if (!is.data.frame(sql)) return(NULL)
+  fila <- sql[as.character(sql$columna) == campo &
+                as.character(sql$metrica) %in% .metricas_texto_dbi, ,
+              drop = FALSE]
+  if (!nrow(fila)) return(NULL)
+  valores <- stats::setNames(as.character(fila$estado),
+                             as.character(fila$metrica))
+  valores[.metricas_texto_dbi]
+}
+
+test_that("el texto numerico publica los estados de una columna numerica", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  fecha <- as.POSIXct("2026-06-01 12:00:00", tz = "UTC")
+  datos <- data.frame(
+    t = rep(c("-1", "5", "6", "7", "8", "9"), length.out = 20L),
+    y = rep(c(-1, 5, 6, 7, 8, 9), length.out = 20L),
+    stringsAsFactors = FALSE
+  )
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "datos", datos)
+  argumentos <- list(
+    con, "datos", cadenas_ausencia = "-1", fecha = fecha,
+    universo = "muestra_motor", muestra_motor = 10L,
+    bloque_muestra = "solo_agregados", max_consultas = 1000
+  )
+  muestra <- suppressWarnings(do.call(perfilar_dbi, argumentos))
+  estados_texto <- .estados_texto_dbi(muestra, "t")
+  estados_numero <- .estados_texto_dbi(muestra, "y")
+  expect_identical(estados_texto, estados_numero)
+  expect_identical(unname(estados_texto[["minimo"]]), "estimado")
+  expect_identical(unname(estados_texto[["n_ceros"]]), "observado_muestra")
+  # La fila que afirma la cifra dice que sentencia la respalda.
+  sql <- muestra$resumen_tabla$sql
+  fila <- sql[as.character(sql$columna) == "t" &
+                as.character(sql$metrica) == "mediana", , drop = FALSE]
+  expect_identical(as.character(fila$metodo), "texto_numerico")
+  expect_false(is.na(fila$consulta_id[[1L]]))
+  expect_false(is.na(fila$sql[[1L]]))
+
+  # Lo no pedido en `metricas` queda como en la columna numerica hermana.
+  pedidas <- suppressWarnings(do.call(perfilar_dbi, c(
+    argumentos, list(metricas = "basicos")
+  )))
+  expect_identical(.estados_texto_dbi(pedidas, "t"),
+                   .estados_texto_dbi(pedidas, "y"))
+  expect_identical(unname(.estados_texto_dbi(pedidas, "t")[["mediana"]]),
+                   "no_solicitado")
+  expect_identical(unname(.estados_texto_dbi(pedidas, "t")[["desvio"]]),
+                   "no_solicitado")
+
+  # El desvio con un solo valor, y la columna sin valores, como la numerica.
+  unico <- data.frame(t = c("-1", "5"), y = c(NA_real_, 5),
+                      stringsAsFactors = FALSE)
+  DBI::dbWriteTable(con, "unico", unico, overwrite = TRUE)
+  p_unico <- suppressWarnings(perfilar_dbi(
+    con, "unico", cadenas_ausencia = "-1", fecha = fecha,
+    universo = "tabla_completa", muestra = 2L, max_consultas = 1000
+  ))
+  expect_identical(unname(.estados_texto_dbi(p_unico, "t")[["desvio"]]),
+                   "no_aplica")
+  expect_identical(.estados_texto_dbi(p_unico, "t")[["desvio"]],
+                   .estados_texto_dbi(p_unico, "y")[["desvio"]])
+
+  vacios <- data.frame(t = c("-1", "-1"), y = c(NA_real_, NA_real_),
+                       stringsAsFactors = FALSE)
+  DBI::dbWriteTable(con, "vacios", vacios, overwrite = TRUE)
+  p_vacios <- suppressWarnings(perfilar_dbi(
+    con, "vacios", cadenas_ausencia = "-1", fecha = fecha,
+    universo = "tabla_completa", muestra = 2L, max_consultas = 1000
+  ))
+  expect_identical(unname(.estados_texto_dbi(p_vacios, "t")[["minimo"]]),
+                   "sin_valores")
+  expect_identical(unname(.estados_texto_dbi(p_vacios, "t")[["desvio"]]),
+                   "sin_valores")
+})
+
+test_that("solo cambia el estado de un texto con evidencia de numero", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  fecha <- as.POSIXct("2026-06-01 12:00:00", tz = "UTC")
+  n <- 100001L
+  grande <- data.frame(
+    cat = rep(c("a", "b", "c", "S/D"), length.out = n),
+    num = c(rep(as.character(1:9), length.out = n - 10001L),
+            rep("S/D", 10001L)),
+    stringsAsFactors = FALSE
+  )
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "grande", grande)
+  perfil <- suppressWarnings(perfilar_dbi(
+    con, "grande", cadenas_ausencia = "S/D", fecha = fecha,
+    universo = "tabla_completa", muestra = 1000L, max_consultas = 1000
+  ))
+  # Sin ningun valor numerico, la columna queda como la dejo la base.
+  expect_identical(unique(.estados_texto_dbi(perfil, "cat")), "no_aplica")
+  # Con evidencia de numero y la cifra fuera del alcance de la memoria, se
+  # declara no disponible en vez de inventarla.
+  expect_identical(unique(.estados_texto_dbi(perfil, "num")), "no_disponible")
+  expect_match(
+    perfil$resumen_tabla$sql$motivo[
+      as.character(perfil$resumen_tabla$sql$columna) == "num" &
+        as.character(perfil$resumen_tabla$sql$metrica) == "minimo"
+    ][[1L]],
+    "60000|100001", fixed = FALSE
+  )
+
+  # Una columna toda NULL y una tabla vacia conservan `no_aplica`.
+  DBI::dbWriteTable(
+    con, "nula", data.frame(t = rep(NA_character_, 5L), y = 1:5),
+    overwrite = TRUE
+  )
+  p_nula <- suppressWarnings(perfilar_dbi(
+    con, "nula", cadenas_ausencia = "S/D", fecha = fecha,
+    universo = "tabla_completa", muestra = 5L, max_consultas = 1000
+  ))
+  expect_identical(unique(.estados_texto_dbi(p_nula, "t")), "no_aplica")
+  DBI::dbExecute(con, "CREATE TABLE vacia (t TEXT)")
+  p_vacia <- suppressWarnings(perfilar_dbi(
+    con, "vacia", cadenas_ausencia = "S/D", fecha = fecha,
+    universo = "tabla_completa", muestra = 10L, max_consultas = 1000
+  ))
+  expect_identical(unique(.estados_texto_dbi(p_vacia, "t")), "no_aplica")
+})
+
+test_that("las magnitudes del texto usan la misma regla de ausencia", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  fecha <- as.POSIXct("2026-06-01 12:00:00", tz = "UTC")
+  datos <- data.frame(
+    edad = c(20, 30, 40, -999, 50, 60),
+    t = c("99999999999999999999", "5", "6", "7", "8", "9"),
+    stringsAsFactors = FALSE
+  )
+  cadena <- "99999999999999999999"
+  memoria <- suppressWarnings(perfilar(
+    datos, fecha = fecha, cadenas_ausencia = cadena,
+    sentinelas_numericos = -999, analizar_dependencias = FALSE
+  ))
+  esperado <- .fila_texto_dbi(memoria)
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "datos", datos)
+  perfil <- suppressWarnings(perfilar_dbi(
+    con, "datos", fecha = fecha, cadenas_ausencia = cadena,
+    sentinelas_numericos = -999, universo = "tabla_completa",
+    muestra = 6L, max_consultas = 1000
+  ))
+  obtenido <- .fila_texto_dbi(perfil)
+  expect_equal(obtenido, esperado, ignore_attr = TRUE)
+  expect_equal(obtenido$mediana, 7)
+  expect_equal(obtenido$n_negativos, 0)
+  expect_equal(obtenido$n_valores_excluidos_resumen, 1)
+})
+
+test_that("cada periodo se decide con la lectura de la memoria", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  fecha <- as.POSIXct("2026-06-01 12:00:00", tz = "UTC")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  # Un fin abierto con texto de relleno bajo `aplicabilidad`: la memoria lo
+  # lee como fecha y el periodo se calcula.
+  aplicable <- data.frame(
+    cerrado = c(1L, 1L, 1L, 1L, 0L, 0L, 0L, 0L, 0L, 0L),
+    fecha_inicio = rep("2020-01-01", 10L),
+    fecha_fin = c(rep("2020-01-10", 4L), rep("pendiente", 6L)),
+    stringsAsFactors = FALSE
+  )
+  DBI::dbWriteTable(con, "aplicable", aplicable)
+  periodo <- c(inicio = "fecha_inicio", fin = "fecha_fin")
+  regla <- list(fecha_fin = ~ cerrado == 1L)
+  motor <- suppressWarnings(perfilar_dbi(
+    con, "aplicable", fecha = fecha, periodos = periodo,
+    resumen_fechas = TRUE, aplicabilidad = regla, muestra = 10L,
+    max_consultas = 1000
+  ))
+  memoria <- suppressWarnings(perfilar(
+    aplicable, fecha = fecha, periodos = periodo, resumen_fechas = TRUE,
+    aplicabilidad = regla, analizar_dependencias = FALSE
+  ))
+  expect_false(is.null(motor$perfil_muestra))
+  expect_identical(
+    motor$perfil_muestra$general$periodos$n_cerrados_validos,
+    memoria$general$periodos$n_cerrados_validos
+  )
+  expect_identical(
+    motor$perfil_muestra$general$periodos$n,
+    memoria$general$periodos$n
+  )
+  cobertura <- motor$resumen_tabla$cobertura
+  if (is.data.frame(cobertura) && nrow(cobertura)) {
+    expect_false(any(
+      grepl("no se lee como fecha en la muestra", cobertura$motivo,
+            fixed = TRUE)
+    ))
+  }
+
+  # Dos periodos, uno ilegible: la muestra conserva el legible y la cobertura
+  # nombra justo el que se quita.
+  dos <- data.frame(
+    ini_ok = rep("2020-01-01", 10L),
+    fin_ok = rep("2020-01-10", 10L),
+    ini_num = rep(45000, 10L),
+    fin_num = rep(45001, 10L),
+    stringsAsFactors = FALSE
+  )
+  DBI::dbWriteTable(con, "dos", dos)
+  periodos <- list(
+    p_ok = c(inicio = "ini_ok", fin = "fin_ok"),
+    p_bad = c(inicio = "ini_num", fin = "fin_num")
+  )
+  motor <- suppressWarnings(perfilar_dbi(
+    con, "dos", fecha = fecha, periodos = periodos, resumen_fechas = TRUE,
+    muestra = 10L, max_consultas = 1000
+  ))
+  expect_false(is.null(motor$perfil_muestra))
+  muestra_periodos <- motor$perfil_muestra$general$periodos
+  expect_identical(as.character(muestra_periodos$periodo), "p_ok")
+  expect_identical(muestra_periodos$n_cerrados_validos, 10)
+  cobertura <- motor$resumen_tabla$cobertura
+  fila <- cobertura[cobertura$bloque == "perfil_muestra", , drop = FALSE]
+  expect_true(nrow(fila) >= 1L)
+  expect_match(fila$motivo[[1L]], "`p_bad`", fixed = TRUE)
+  expect_false(grepl("`p_ok`", fila$motivo[[1L]], fixed = TRUE))
+})
+
+test_that("medir_dbi sigue la precedencia de medir() sin abortar", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  fecha <- as.POSIXct("2026-12-03 12:00:00", tz = "UTC")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  mr <- metricas_referencial()
+  modelo_ratio <- function(entidad, referencial) {
+    modelo(instanciar(
+      especializar(mr$RatioCobertura, "M"), entidad, "k",
+      referencial = referencial
+    ))
+  }
+  ref_memoria <- referencial(
+    data.frame(k = c("c1", "c2"), stringsAsFactors = FALSE),
+    clave = "k", completo = TRUE, alcance = "p"
+  )
+  cobertura_de <- function(medicion) {
+    attr(medicion, "cobertura_metricas")
+  }
+
+  # La clave toda NULL en una entidad no vacia.
+  allna <- data.frame(k = rep(NA_character_, 5L), stringsAsFactors = FALSE)
+  DBI::dbWriteTable(con, "d_allna", allna)
+  mod <- modelo_ratio("d_allna", ref_memoria)
+  motor <- medir_dbi(mod, con, fecha = fecha, estrategia_no_sql = "bloques")
+  memoria <- medir(mod, list(d_allna = allna), fecha = fecha)
+  expect_identical(as.character(cobertura_de(motor)$estado),
+                   as.character(cobertura_de(memoria)$estado))
+  expect_identical(cobertura_de(motor)$motivo, cobertura_de(memoria)$motivo)
+  expect_match(cobertura_de(motor)$motivo[[1L]],
+               "sin valores no nulos", fixed = TRUE)
+
+  # La aplicabilidad deja cero filas.
+  con_apli <- data.frame(
+    k = c("c1", "c2", "c1", "c2", "c1"), activo = rep(0L, 5L),
+    stringsAsFactors = FALSE
+  )
+  DBI::dbWriteTable(con, "d_apli", con_apli)
+  mod <- modelo_ratio("d_apli", ref_memoria)
+  regla <- list(k = ~ activo == 1L)
+  motor <- medir_dbi(mod, con, fecha = fecha, aplicabilidad = regla,
+                     estrategia_no_sql = "bloques")
+  memoria <- medir(mod, list(d_apli = con_apli), fecha = fecha,
+                   aplicabilidad = regla)
+  expect_identical(as.character(cobertura_de(motor)$estado),
+                   as.character(cobertura_de(memoria)$estado))
+  expect_identical(cobertura_de(motor)$motivo, cobertura_de(memoria)$motivo)
+  expect_match(cobertura_de(motor)$motivo[[1L]],
+               "universo aplicable", fixed = TRUE)
+
+  # La entidad y el referencial del motor vacios: primero el referencial sin
+  # claves, como en `medir()`.
+  DBI::dbExecute(con, "CREATE TABLE d_vacia (k TEXT)")
+  DBI::dbExecute(con, "CREATE TABLE ref_vacia (k TEXT)")
+  ref_motor <- referencial(DBI::Id("ref_vacia"), clave = "k",
+                           completo = TRUE, alcance = "p")
+  mod <- modelo_ratio("d_vacia", ref_motor)
+  memoria <- medir(
+    modelo_ratio("d_vacia", referencial(
+      data.frame(k = character(), stringsAsFactors = FALSE),
+      clave = "k", completo = TRUE, alcance = "p"
+    )),
+    list(d_vacia = data.frame(k = character(), stringsAsFactors = FALSE)),
+    fecha = fecha
+  )
+  motor <- medir_dbi(mod, con, fecha = fecha)
+  expect_identical(as.character(cobertura_de(motor)$estado),
+                   as.character(cobertura_de(memoria)$estado))
+  expect_match(cobertura_de(motor)$motivo[[1L]], "no tiene claves",
+               fixed = TRUE)
+  expect_match(cobertura_de(memoria)$motivo[[1L]], "no tiene claves",
+               fixed = TRUE)
+  expect_false(grepl("cero filas", cobertura_de(motor)$motivo[[1L]],
+                     fixed = TRUE))
 })

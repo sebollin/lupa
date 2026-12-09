@@ -92,43 +92,148 @@
 # tampoco la adivina por el tamano del valor. Lo que el resumen declara fuera de
 # su alcance se declara aca y el periodo se omite solo de la muestra; asi
 # `perfilar()` no aborta y el resto del `perfil_muestra` se conserva.
-# Una columna de texto se deja como esta cuando `perfilar()` ya la infiere como
-# fecha; si no, se informa para no inventar una conversion que la memoria no
-# hace.
+# Una columna de texto se decide con la misma lectura que hace `perfilar()`:
+# `.contexto_decisiones_columna()` con la mascara de `aplicabilidad` (y de
+# `columnas_opcionales`) de esa columna, no con una inferencia suelta sobre la
+# columna entera. Si el texto se lee como fecha se deja como esta -`perfilar()`
+# hara su propia conversion-; si no, se informa.
+#
+# La decision es por periodo, no por columna ni por la lista entera: se quita
+# solo el periodo que no se puede leer y la cobertura nombra justo ese. Lo que
+# la base calculaba en la muestra -un fin abierto con texto de relleno bajo
+# `aplicabilidad`, por ejemplo- sigue calculandose igual.
 .fechas_periodos_muestra_dbi <- function(datos, campos, prototipo, tipos,
-                                         periodos) {
+                                         periodos, aplicabilidad = NULL,
+                                         columnas_opcionales = character()) {
   if (!is.data.frame(datos) || is.null(periodos)) {
-    return(list(datos = datos, faltan = character()))
+    return(list(datos = datos, faltan = data.frame(
+      periodo = character(), inicio = character(), fin = character(),
+      columnas = character(), stringsAsFactors = FALSE
+    )))
   }
   periodos <- .normalizar_periodos(periodos, campos)
-  columnas <- unique(vapply(periodos, function(p) p$inicio, character(1L)))
-  columnas <- unique(c(columnas, vapply(periodos, function(p) p$fin,
-                                        character(1L))))
-  faltan <- character()
-  for (columna in columnas) {
-    indice <- .indice_nombre(columna, names(datos))
-    if (is.na(indice)) next
-    x <- datos[[indice]]
-    if (inherits(x, c("Date", "POSIXct"))) next
-    clase <- .clase_fecha_columna_dbi(campo = columna, preparacion = list(
-      prototipo = prototipo, tipos = tipos
-    ))
-    if (!is.na(clase) && is.numeric(x)) {
-      segundos <- .segundos_fecha_dbi(x, clase)
-      datos[[indice]] <- if (identical(clase, "fecha")) {
-        as.Date(segundos / 86400, origin = "1970-01-01")
-      } else {
-        as.POSIXct(segundos, origin = "1970-01-01", tz = "UTC")
+  mascaras <- tryCatch(
+    .resolver_aplicabilidad(
+      datos, names(datos), columnas_opcionales, aplicabilidad
+    )$mascaras,
+    error = function(e) NULL
+  )
+  nombres_datos <- names(datos)
+  decididas <- new.env(parent = emptyenv())
+  legible <- function(columna) {
+    if (exists(columna, envir = decididas, inherits = FALSE)) {
+      return(get(columna, envir = decididas, inherits = FALSE))
+    }
+    indice <- .indice_nombre(columna, nombres_datos)
+    salida <- FALSE
+    if (!is.na(indice)) {
+      x <- datos[[indice]]
+      if (inherits(x, c("Date", "POSIXct"))) {
+        salida <- TRUE
+      } else if (is.numeric(x)) {
+        clase <- .clase_fecha_columna_dbi(campo = columna, preparacion = list(
+          prototipo = prototipo, tipos = tipos
+        ))
+        if (!is.na(clase)) {
+          segundos <- .segundos_fecha_dbi(x, clase)
+          datos[[indice]] <<- if (identical(clase, "fecha")) {
+            as.Date(segundos / 86400, origin = "1970-01-01")
+          } else {
+            as.POSIXct(segundos, origin = "1970-01-01", tz = "UTC")
+          }
+          salida <- TRUE
+        }
+      } else if (is.character(x) || is.factor(x)) {
+        mascara <- if (is.list(mascaras)) mascaras[[indice]] else NULL
+        if (is.null(mascara) || length(mascara) != nrow(datos)) {
+          mascara <- rep(TRUE, nrow(datos))
+        }
+        contexto <- tryCatch(
+          .contexto_decisiones_columna(
+            as.character(x), sentinelas_numericos = NULL,
+            aplicable = mascara, muestra = Inf
+          ),
+          error = function(e) NULL
+        )
+        tipo <- if (is.list(contexto) && is.list(contexto$fila)) {
+          as.character(contexto$fila$tipo_inferido)
+        } else NA_character_
+        salida <- tipo %in% c("fecha", "fecha-hora")
       }
-      next
     }
-    if (is.character(x) || is.factor(x)) {
-      inferencia <- .inferir_tipo_interno(as.character(x))
-      if (as.character(inferencia$tipo) %in% c("fecha", "fecha-hora")) next
-    }
-    faltan <- c(faltan, columna)
+    assign(columna, salida, envir = decididas)
+    salida
+  }
+  faltan <- lapply(periodos, function(p) {
+    columnas <- unique(c(p$inicio, p$fin))
+    malas <- columnas[!vapply(columnas, legible, logical(1L))]
+    if (!length(malas)) return(NULL)
+    data.frame(
+      periodo = p$periodo, inicio = p$inicio, fin = p$fin,
+      columnas = paste(malas, collapse = ", "), stringsAsFactors = FALSE
+    )
+  })
+  faltan <- Filter(Negate(is.null), faltan)
+  faltan <- if (length(faltan)) {
+    do.call(rbind, faltan)
+  } else {
+    data.frame(
+      periodo = character(), inicio = character(), fin = character(),
+      columnas = character(), stringsAsFactors = FALSE
+    )
   }
   list(datos = datos, faltan = faltan)
+}
+
+# El argumento `periodos` sin los periodos que la muestra no puede leer, en la
+# misma forma que lo recibio `perfilar()`: una lista simple o una lista
+# nombrada de periodos. `NULL` si no queda ninguno.
+.periodos_muestra_validos_dbi <- function(periodos, faltan) {
+  if (!length(faltan)) return(periodos)
+  normalizados <- .normalizar_periodos(periodos, NULL)
+  validos <- normalizados[
+    !vapply(normalizados, function(p) {
+      p$periodo %in% as.character(faltan$periodo)
+    }, logical(1L))
+  ]
+  if (!length(validos)) return(NULL)
+  # `periodo` es la etiqueta que agrega `.normalizar_periodos()`: no es un
+  # campo que `perfilar()` acepte en la declaracion.
+  validos <- lapply(validos, function(p) {
+    p$periodo <- NULL
+    p
+  })
+  if (length(normalizados) == 1L) {
+    p <- validos[[1L]]
+    salida <- list(inicio = p$inicio, fin = p$fin)
+    if (length(p$fin_abierto)) salida$fin_abierto <- p$fin_abierto
+    return(salida)
+  }
+  stats::setNames(validos, vapply(normalizados[
+    !vapply(normalizados, function(p) {
+      p$periodo %in% as.character(faltan$periodo)
+    }, logical(1L))
+  ], `[[`, character(1L), "periodo"))
+}
+
+# El motivo de la cobertura de la muestra, con el periodo -o los periodos- que
+# no se pueden leer y sus columnas. La base calculaba el resto, y `perfilar()`
+# no tiene por que perderlo.
+.motivo_periodos_muestra_dbi <- function(faltan) {
+  detalle <- paste0(
+    "`", faltan$periodo, "` (columnas `", faltan$columnas, "`)"
+  )
+  if (nrow(faltan) == 1L) {
+    paste0(
+      "El periodo ", detalle,
+      " no se lee como fecha en la muestra: ese periodo no se publica."
+    )
+  } else {
+    paste0(
+      "Los periodos ", paste(detalle, collapse = ", "),
+      " no se leen como fecha en la muestra: esos periodos no se publican."
+    )
+  }
 }
 
 # El literal de un instante (en segundos) para una columna de la clase dada.

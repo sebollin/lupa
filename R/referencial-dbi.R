@@ -435,6 +435,16 @@
       paste0(", (", paste(paste0("COALESCE(", guarda_sub, ", 0)"), collapse = " + "),
              ") AS guarda")
     } else ""
+    # `aplicables` distingue el universo aplicable vacio de los atributos sin
+    # valores no nulos, como los conteos de `medir()`. Solo cuando hay una regla
+    # de aplicabilidad que traducir: sin ella la cifra seria `n_filas` y la
+    # sentencia no cambia.
+    aplicables <- if (nzchar(U$sql)) {
+      paste0(
+        ", (SELECT ", .sql_suma(U$sql, motor), " FROM ", esq$sql,
+        " lupa_d) AS aplicables"
+      )
+    } else ""
     consulta <- paste0(
       "SELECT ", .sql_conteo_total(motor), " AS universo, ",
       .sql_suma(paste0(
@@ -444,7 +454,7 @@
       "(SELECT ", .sql_suma(evaluable, motor), " FROM ", esq$sql,
       " lupa_d) AS evaluables, (SELECT ", .sql_conteo_total(motor), " FROM ",
       esq$sql, " lupa_d) AS n_filas, (SELECT ", .sql_conteo_total(motor), " FROM ",
-      esq_ref$sql, " lupa_r) AS n_filas_ref", guarda_ratio,
+      esq_ref$sql, " lupa_r) AS n_filas_ref", aplicables, guarda_ratio,
       " FROM (SELECT DISTINCT ", paste0(lados, " AS lupa_k", seq_along(lados), collapse = ", "),
       " FROM ", esq_ref$sql, " lupa_r WHERE ", no_nulos_r, ") lupa_u"
     )
@@ -551,23 +561,18 @@
   entidad <- instancia$entidad[[1L]]
   atributos <- instancia$atributos
   salida <- list(fila = NULL, cobertura = NULL, alcance = NULL)
-  # Una entidad sin filas no es un referencial sin claves. El metodo devuelve
-  # cero medidas y sin `alcance`, asi que el denominador no llega; `medir()`
-  # declara el alcance vacio de la entidad con su motivo (no un cero), y esta
-  # via sigue ese precedente antes de mirar `universo`.
-  if (length(conteos$n_filas) == 1L && is.finite(conteos$n_filas) &&
-      as.numeric(conteos$n_filas) == 0) {
-    salida$cobertura <- .cobertura_metrica_desde_conteos(
-      instancia, id_medicion, fecha, list(
-        entidad_dependiente_vacia = NULL, entidad_presente = TRUE,
-        n_recortada = 0, n_original = 0, aplicable_vacio = FALSE,
-        sin_valores_atributos = FALSE
-      )
-    )
-    return(salida)
+  es_ratio <- identical(x$metrica_referencial, "RatioCobertura")
+  numero <- function(valor) {
+    valor <- suppressWarnings(as.numeric(valor))
+    if (length(valor) == 1L) valor else NA_real_
   }
-  if (identical(x$metrica_referencial, "RatioCobertura")) {
-    if (!conteos$universo) {
+  # La misma precedencia que `medir()`: primero el referencial sin claves -el
+  # metodo se abstiene antes de mirar la entidad-, despues la entidad vacia, el
+  # universo aplicable vacio y los atributos sin valores no nulos. La cobertura
+  # de un universo vacio no es una proporcion y se declara como tal.
+  if (es_ratio) {
+    universo <- numero(conteos$universo)
+    if (is.finite(universo) && universo == 0) {
       referencia <- instancia$referencial
       salida$cobertura <- .cobertura_metrica_abstenida(
         instancia, id_medicion, fecha, list(
@@ -585,12 +590,34 @@
       )
       return(salida)
     }
-    if (!conteos$evaluables) {
+  }
+  n_filas <- numero(conteos$n_filas)
+  if (is.finite(n_filas) && n_filas == 0) {
+    salida$cobertura <- .cobertura_metrica_desde_conteos(
+      instancia, id_medicion, fecha, list(
+        entidad_dependiente_vacia = NULL, entidad_presente = TRUE,
+        n_recortada = 0, n_original = 0, aplicable_vacio = FALSE,
+        sin_valores_atributos = FALSE
+      )
+    )
+    return(salida)
+  }
+  if (es_ratio) {
+    universo <- numero(conteos$universo)
+    evaluables <- numero(conteos$evaluables)
+    if (!is.finite(universo) || !is.finite(evaluables) || evaluables < 1) {
+      # El metodo no devolvio medida ni alcance: la entidad tiene filas, y lo
+      # que falta es el universo aplicable o los valores de los atributos.
+      aplicables <- numero(conteos$aplicables)
+      n_recortada <- if (is.finite(aplicables)) aplicables else n_filas
+      sin_valores_atributos <- is.finite(n_recortada) && n_recortada > 0
       salida$cobertura <- .cobertura_metrica_desde_conteos(
         instancia, id_medicion, fecha, list(
           entidad_dependiente_vacia = NULL, entidad_presente = TRUE,
-          n_recortada = conteos$n_filas, n_original = conteos$n_filas,
-          aplicable_vacio = FALSE, sin_valores_atributos = TRUE
+          n_recortada = if (is.finite(n_recortada)) n_recortada else 0,
+          n_original = if (is.finite(n_filas)) n_filas else 0,
+          aplicable_vacio = FALSE,
+          sin_valores_atributos = sin_valores_atributos
         )
       )
       return(salida)
@@ -598,9 +625,9 @@
     salida$fila <- .fila_resumen(
       instancia, id_medicion, fecha, entidad, paste(atributos, collapse = "+"),
       paste0(entidad, " respecto de ", instancia$referencial$nombre),
-      resultado = conteos$cubiertas / conteos$universo,
+      resultado = numero(conteos$cubiertas) / universo,
       agregacion = "promedio", tipo_resultado = "real",
-      numerador = conteos$cubiertas, denominador = conteos$universo,
+      numerador = numero(conteos$cubiertas), denominador = universo,
       n_universo = NA_real_, n_no_evaluados = NA_real_,
       motivo_no_evaluados = NA_character_,
       entidad_referida = x$entidad_referida_motor %||% NA_character_
@@ -826,7 +853,8 @@
     conteos <- list(
       universo = as.numeric(alcance$n_referencial %||% NA_real_),
       cubiertas = as.numeric(alcance$n_cubiertas %||% NA_real_),
-      evaluables = if (nrow(medida)) 1 else 0, n_filas = n_filas
+      evaluables = if (nrow(medida)) 1 else 0, n_filas = n_filas,
+      aplicables = sum(pesos)
     )
     if (!nrow(medida)) conteos$evaluables <- 0
     salida <- .salida_conteos_referencial_dbi(x, conteos, id_medicion, fecha)

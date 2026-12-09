@@ -1124,6 +1124,15 @@ valores y para la moda cuando ningún valor de la tabla se repite;
 \code{no_disponible} en cualquier otro caso, también la moda de una muestra sin
 repetidos, porque la tabla puede tenerla.
 
+Las magnitudes de una columna de texto numérico con \code{cadenas_ausencia}
+declaradas reusan la lectura de valores crudos de la regla de ausencia y
+publican \code{metodo = "texto_numerico"} con el \code{consulta_id} de esa lectura.
+Sus estados son los de una columna numérica: \code{calculado}, \code{estimado} u
+\code{observado_muestra} según el universo, \code{no_solicitado} para lo no pedido en
+\code{metricas}, \code{sin_valores} sin valores y \code{no_aplica} para el desvío con menos
+de dos valores. Una columna que la memoria no lee como número conserva su
+\code{no_aplica}.
+
 En una muestra, \code{error_esperado} vale \code{no_estimado} para metricas cuyo error
 podria calcularse bajo un plan probabilistico pero no se calculo,
 \code{no_estimable} para la moda, la mediana y la cardinalidad observada, que no

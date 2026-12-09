@@ -11452,16 +11452,30 @@
   ))
   for (campo in campos) columnas[[campo]][declaradas] <- NA
   resumen$columnas <- columnas
+  motivo_codigo <- paste(
+    "La columna se declar\u00f3 en `columnas_codigo`: es un c\u00f3digo y no",
+    "una magnitud, as\u00ed que `media`, `mediana` y `desvio` no se",
+    "publican. `minimo`, `maximo` y los conteos describen sus valores."
+  )
+  # El estado de esas tres cifras tambien se declara: un estado que afirma un
+  # valor nunca queda junto a un valor ausente. Vale para la columna numerica y
+  # para la de texto numerico por igual.
+  sql <- resumen$sql
+  if (is.data.frame(sql) && nrow(sql) &&
+      all(c("columna", "metrica", "estado", "motivo") %in% names(sql))) {
+    filas <- as.character(sql$columna) %in% as.character(columnas$columna[declaradas]) &
+      as.character(sql$metrica) %in% campos
+    if (any(filas)) {
+      sql$estado[filas] <- "no_aplica"
+      sql$motivo[filas] <- motivo_codigo
+      resumen$sql <- sql
+    }
+  }
   if (any(con_cifras)) {
     nuevas <- do.call(rbind, lapply(
       as.character(columnas$columna[con_cifras]), function(columna) {
         .registro_cobertura_dbi(
-          "resumen_tabla", columna, "no_aplica",
-          paste(
-            "La columna se declar\u00f3 en `columnas_codigo`: es un c\u00f3digo y no",
-            "una magnitud, as\u00ed que `media`, `mediana` y `desvio` no se",
-            "publican. `minimo`, `maximo` y los conteos describen sus valores."
-          ),
+          "resumen_tabla", columna, "no_aplica", motivo_codigo,
           paste(
             "Si la columna es una magnitud y no un c\u00f3digo, quitarla de",
             "`columnas_codigo`."
@@ -21832,7 +21846,9 @@
   if (any(.METRICAS_NUMERICAS_DBI %in% metricas)) {
     texto_numerico <- .magnitudes_texto_numerico_dbi(
       campos, resultados, agregados, politicas_faltantes,
-      sentinelas_numericos, cadenas_ausencia, motivo_de, incluir_valores
+      sentinelas_numericos, cadenas_ausencia, motivo_de, incluir_valores,
+      metricas, universo, muestreo, fraccion_muestra, n_total,
+      tamano_muestra, estrategia_distintos
     )
     resultados <- texto_numerico$resultados
     excluidos_texto_numerico <- texto_numerico$excluidos
@@ -28915,24 +28931,24 @@ print.plan_perfilado_dbi <- function(x, ...) {
   # resumen de fechas y de `.periodos_dbi()`; lo que queda fuera de ese alcance
   # se declara y el periodo se omite solo en la muestra, sin inventar valores.
   fechas_muestra <- .fechas_periodos_muestra_dbi(
-    datos_muestra, campos, prototipo, tipos_declarados, argumentos$periodos
+    datos_muestra, campos, prototipo, tipos_declarados, argumentos$periodos,
+    aplicabilidad = argumentos[["aplicabilidad"]],
+    columnas_opcionales = argumentos[["columnas_opcionales"]] %||% character()
   )
   datos_muestra <- fechas_muestra$datos
-  if (length(fechas_muestra$faltan) && length(argumentos$periodos)) {
+  if (nrow(fechas_muestra$faltan) && length(argumentos$periodos)) {
     cobertura <- rbind(cobertura, .registro_cobertura_dbi(
       "perfil_muestra", .texto_tabla_dbi(tabla), "degradado",
-      paste0(
-        "Las columnas de `periodos` ", paste0("`", fechas_muestra$faltan,
-                                               "`", collapse = ", "),
-        " no se leen como fecha en la muestra: el periodo no se publica."
-      ),
+      .motivo_periodos_muestra_dbi(fechas_muestra$faltan),
       paste(
         "Revisar el tipo de esas columnas o declarar los formatos en el",
         "origen; el resto del perfil de la muestra se calcula igual."
       ),
       sql_muestra
     ))
-    argumentos$periodos <- NULL
+    argumentos$periodos <- .periodos_muestra_validos_dbi(
+      argumentos$periodos, fechas_muestra$faltan
+    )
   }
   n_obtenidas <- nrow(datos_muestra)
   alcance$filas_efectivas <- as.numeric(n_obtenidas)
@@ -31717,6 +31733,15 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #' valores y para la moda cuando ningún valor de la tabla se repite;
 #' `no_disponible` en cualquier otro caso, también la moda de una muestra sin
 #' repetidos, porque la tabla puede tenerla.
+#'
+#' Las magnitudes de una columna de texto numérico con `cadenas_ausencia`
+#' declaradas reusan la lectura de valores crudos de la regla de ausencia y
+#' publican `metodo = "texto_numerico"` con el `consulta_id` de esa lectura.
+#' Sus estados son los de una columna numérica: `calculado`, `estimado` u
+#' `observado_muestra` según el universo, `no_solicitado` para lo no pedido en
+#' `metricas`, `sin_valores` sin valores y `no_aplica` para el desvío con menos
+#' de dos valores. Una columna que la memoria no lee como número conserva su
+#' `no_aplica`.
 #'
 #' En una muestra, `error_esperado` vale `no_estimado` para metricas cuyo error
 #' podria calcularse bajo un plan probabilistico pero no se calculo,

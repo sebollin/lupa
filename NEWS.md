@@ -7,15 +7,23 @@
   ceros, negativos y excluidos) cuando la regla de ausencia ya leyó sus
   valores crudos: se calculan con la regla de `perfilar()` sobre esos valores,
   así que coinciden con la memoria también con decimales, coma decimal,
-  notación científica o espacios, sin consultas nuevas. Por encima de las
-  filas que `perfilar()` lee enteras para inferir el tipo, o con más valores
-  distintos que la cota de la regla, se declaran. Una columna categórica con
-  `cadenas_ausencia` sigue sin magnitudes (`no_aplica`).
-- `perfilar_dbi()` ya no pierde el perfil de la muestra entero cuando las
-  columnas de `periodos` no se leen como fecha en ella (una fecha guardada
-  como número en SQLite, un texto que no es fecha): la muestra se perfila sin
-  el periodo, con la misma regla de fecha que el resumen, y la cobertura lo
-  declara. No se adivina una fecha por el tamaño de un número.
+  notación científica o espacios, sin consultas nuevas. Llevan los mismos
+  estados que una columna numérica (`calculado`, `estimado` u
+  `observado_muestra` según el universo, `no_solicitado` según `metricas`,
+  `sin_valores`, `no_aplica` para el desvío con un solo valor) y el `sql` de
+  la consulta que las respalda. Una columna categórica, toda `NULL` o de una
+  tabla vacía sigue en `no_aplica`; se declara `no_disponible` sólo cuando los
+  valores muestran que es numérica y la cifra no se puede reproducir.
+- `perfilar_dbi()` ya no pierde el perfil de la muestra entero cuando una
+  columna de `periodos` no se lee como fecha en ella (una fecha guardada como
+  número en SQLite, un texto que no es fecha): cada periodo se decide por
+  separado, con la lectura de `perfilar()` (`aplicabilidad` y
+  `columnas_opcionales` incluidas) y la misma clase de fecha que el resumen;
+  sólo se quita el periodo que no se lee, y la cobertura lo nombra. No se
+  adivina una fecha por el tamaño de un número.
+- En el resumen SQL, las magnitudes de una columna de `columnas_codigo` que
+  no se publican (media, mediana, desvío) quedan `no_aplica` en vez de un
+  `calculado` con el valor ausente.
 - `print()` de un plan de `plan_perfilado_dbi()` con `bloque_filas` ya no
   aborta: el plan por bloques no guardaba cuántas columnas perfila ni el
   dialecto, que el encabezado lee. Ahora los guarda, como el plan SQL.
@@ -851,9 +859,12 @@
 
 ## Medir la calidad
 
-- `medir_dbi()` ya no aborta cuando `RatioCobertura` va por la vía de valores
-  distintos y la tabla de entidad está vacía: la métrica queda `sin_valores`
-  con el mismo motivo que da `medir()` y el resto de la medición sigue.
+- `medir_dbi()` ya no aborta con `RatioCobertura` cuando la tabla de entidad
+  está vacía, la clave queda toda en `NULL` o la `aplicabilidad` no deja
+  filas: la métrica queda `sin_valores` con el motivo de `medir()`, en el
+  mismo orden en que `medir()` lo decide (referencial sin claves, entidad
+  vacía, universo aplicable vacío, atributos sin valores), y el resto de la
+  medición sigue.
 
 - `Formato` y `DesactualizacionPorFormato` con `expresion_regular` ven un doble
   que vale un entero con sus dígitos: `3e9` se evalúa como `3000000000` y no como
