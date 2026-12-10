@@ -751,7 +751,7 @@ test_that("columnas_codigo no pisa un estado que no afirma una cifra", {
   expect_identical(as.character(fila$estado), "omitido_por_privacidad")
 })
 
-test_that("sin magnitudes calculadas no se publica la cuenta de excluidos", {
+test_that("con las magnitudes privadas el texto publica la cuenta de la memoria", {
   skip_on_cran()
   skip_if_not_installed("RSQLite")
   fecha <- as.POSIXct("2026-06-01 12:00:00", tz = "UTC")
@@ -770,7 +770,8 @@ test_that("sin magnitudes calculadas no se publica la cuenta de excluidos", {
   ))
   columnas <- perfil$resumen_tabla$columnas
   fila <- columnas[as.character(columnas$columna) == "txt", , drop = FALSE]
-  expect_true(is.na(fila$n_valores_excluidos_resumen[[1L]]))
+  # Se leyeron todos los valores: ninguno quedo afuera, como en la memoria.
+  expect_identical(as.numeric(fila$n_valores_excluidos_resumen[[1L]]), 0)
   sql <- perfil$resumen_tabla$sql
   privadas <- sql[as.character(sql$columna) == "txt" &
                     as.character(sql$estado) == "omitido_por_privacidad", ,
@@ -888,8 +889,11 @@ test_that("la cota de cardinalidad se declara con evidencia de numero", {
   skip_on_cran()
   skip_if_not_installed("RSQLite")
   fecha <- as.POSIXct("2026-06-01 12:00:00", tz = "UTC")
+  # Dos textos mas que la cota lee: quedan filas sin leer. (Con todas las
+  # filas leidas se decide con todas: ver la prueba de los pares completos.)
   datos <- data.frame(
-    t = c(as.character(seq_len(100001L)), "S/D"), stringsAsFactors = FALSE
+    t = c(as.character(seq_len(100001L)), "S/D", "x_1", "x_2"),
+    stringsAsFactors = FALSE
   )
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
   on.exit(DBI::dbDisconnect(con), add = TRUE)
@@ -1421,7 +1425,7 @@ test_that("media, desvio y mediana son los de la memoria bit a bit", {
   }
 })
 
-test_that("la cuenta de excluidos del texto sigue a la hermana con metricas parciales", {
+test_that("la cuenta de excluidos del texto es la de la memoria con metricas parciales", {
   skip_on_cran()
   skip_if_not_installed("RSQLite")
   fecha <- as.POSIXct("2026-06-01 12:00:00", tz = "UTC")
@@ -1436,6 +1440,14 @@ test_that("la cuenta de excluidos del texto sigue a la hermana con metricas parc
     c("validos", "mediana"), c("validos", "basicos"),
     c("validos", "basicos", "mediana", "desvio")
   )
+  memoria <- suppressWarnings(perfilar(
+    DBI::dbReadTable(con, "t"), fecha = fecha, cadenas_ausencia = "SIN_DATO",
+    analizar_dependencias = FALSE
+  ))$columnas
+  de_memoria <- stats::setNames(
+    as.numeric(memoria$n_valores_excluidos_resumen),
+    as.character(memoria$columna)
+  )
   for (metricas in combinaciones) {
     for (privado in c(TRUE, FALSE)) {
       perfil <- suppressWarnings(perfilar_dbi(
@@ -1449,8 +1461,12 @@ test_that("la cuenta de excluidos del texto sigue a la hermana con metricas parc
         as.character(columnas$columna)
       )
       etiqueta <- paste(c(metricas, privado), collapse = ",")
-      expect_identical(is.na(excluidos[["t"]]), is.na(excluidos[["n"]]),
-                       label = etiqueta)
+      # El texto leyo todos sus valores; la numerica publica la cifra de la
+      # memoria o `NA` donde el motor no la establece.
+      expect_identical(excluidos[["t"]], de_memoria[["t"]], label = etiqueta)
+      expect_true(is.na(excluidos[["n"]]) ||
+                    identical(excluidos[["n"]], de_memoria[["n"]]),
+                  label = etiqueta)
     }
   }
 })
@@ -1531,7 +1547,7 @@ test_that("las cuentas por encima de 2^31 se cuentan en doble", {
   expect_identical(fuera$n_negativos, 3e9)
 })
 
-test_that("sin magnitudes calculadas el texto no publica excluidos con centinelas", {
+test_that("con las magnitudes privadas el texto publica los excluidos de la memoria", {
   skip_on_cran()
   skip_if_not_installed("RSQLite")
   fecha <- as.POSIXct("2026-06-01 12:00:00", tz = "UTC")
@@ -1553,8 +1569,11 @@ test_that("sin magnitudes calculadas el texto no publica excluidos con centinela
     as.numeric(columnas$n_valores_excluidos_resumen),
     as.character(columnas$columna)
   )
+  # La columna numerica puede guardar infinitos que el resumen no leyo: no
+  # establece la cuenta. El texto leyo todos sus valores: 20 centinelas y 20
+  # cadenas de ausencia, como la memoria.
   expect_true(is.na(excluidos[["n"]]))
-  expect_true(is.na(excluidos[["t"]]))
+  expect_identical(excluidos[["t"]], 40)
 })
 
 test_that("columnas_codigo decide con los valores de la columna y no con lo publicado", {
@@ -1625,4 +1644,175 @@ test_that("una letra suelta cuyo par puede no caer en la muestra se declara", {
   sql <- p$dbi$resumen_tabla$sql
   expect_match(sql$motivo[sql$columna == "t" & sql$metrica == "media"],
                "literal l\u00f3gico", fixed = TRUE)
+})
+
+test_that("los motivos con miles no avisan", {
+  # `format()` con el punto de miles y el punto decimal por omision avisaba en
+  # cada motivo; con `warn = 2` abortaba el perfil.
+  valores <- c("1.500", sprintf("abc_%04d", seq_len(1000L)))
+  pares <- .pares_texto_canonicos_dbi(valores, c(9000, rep(2, 1000L)))
+  expect_no_warning(decision <- .decision_truncada_texto_dbi(
+    pares, n_columna = 11001, limite = 1e5,
+    convencion = .convencion_pares_texto_dbi(pares), cota = 1001L
+  ))
+  expect_match(decision$motivo, "11.001 filas", fixed = TRUE)
+  pares <- .pares_texto_canonicos_dbi(valores, c(2000, rep(9, 1000L)))
+  expect_no_warning(.decision_truncada_texto_dbi(
+    pares, n_columna = 11001, limite = 1e5,
+    convencion = .convencion_pares_texto_dbi(pares), cota = 1001L
+  ))
+  decision <- .decision_tipo_pares_dbi(
+    c("0", "1", "abc"), c(400000, 400000, 200000), 1e5, ""
+  )
+  expect_no_warning(motivo <- .motivo_decision_muestra_texto_dbi(decision))
+  expect_match(motivo, "1.000.000 filas", fixed = TRUE)
+})
+
+test_that("una letra suelta y su par cuentan juntas mayusculas y minusculas", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  .limite_texto_dbi(3000)
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  # Quince filas de cada caja: ninguna sola cae segura en la mitad de la
+  # columna, las treinta de cada letra si. La memoria lee un logico.
+  DBI::dbWriteTable(con, "t", data.frame(t = c(
+    rep("0", 2900L), rep("1", 2900L), rep("2", 140L),
+    rep("S", 15L), rep("s", 15L), rep("N", 15L), rep("n", 15L)
+  ), stringsAsFactors = FALSE))
+  p <- .perfiles_texto_dbi(con, "t", cadenas_ausencia = "S/D")
+  expect_identical(
+    p$memoria$columnas$tipo_inferido[p$memoria$columnas$columna == "t"],
+    "logico"
+  )
+  expect_identical(unique(.estados_texto_dbi(p$dbi, "t")), "no_aplica")
+})
+
+test_that("la proporcion de distintos decide con cotas del muestreo exacto", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  .limite_texto_dbi(9900)
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  # Una forma repetida 987 veces entre 9.013 codigos unicos, muestra de 9.900
+  # filas: aun si caen las 987, los distintos superan el 90 %. Es un
+  # identificador con cualquier muestra.
+  unicos <- c("00000", sprintf("%05d", seq_len(9013L)))
+  DBI::dbWriteTable(con, "t", data.frame(
+    t = c(rep(unicos[[1L]], 987L), unicos[-1L]), stringsAsFactors = FALSE
+  ))
+  p <- .perfiles_texto_dbi(con, "t", cadenas_ausencia = "S/D")
+  expect_identical(
+    p$memoria$columnas$tipo_inferido[p$memoria$columnas$columna == "t"],
+    "identificador"
+  )
+  expect_identical(unique(.estados_texto_dbi(p$dbi, "t")), "no_aplica")
+  # Una forma repetida 80 veces entre 4.244 codigos y 10^7 filas: la
+  # probabilidad exacta de que la muestra la toque seis veces o mas, y vea
+  # menos del 90 % de distintos, es 2,4e-4. No es despreciable.
+  codigos <- sprintf("%06d", seq_len(4245L))
+  decision <- .decision_tipo_pares_dbi(
+    c(codigos, NA), c(80, rep(1, 4244L), 1e7 - 4324), 1e5, ""
+  )
+  expect_true("distintos" %in% decision$causas)
+})
+
+test_that("las fechas se cuentan con mas filas que un integer", {
+  decision <- .decision_tipo_pares_dbi(c("1", "2"), c(1.5e9, 1.5e9), 1e5, "")
+  expect_identical(decision$tipos, "entero")
+  expect_false("fecha" %in% decision$causas)
+  formatos <- .detectar_formatos_fecha_interno(
+    c("2020-01-01", "2020-01-02"), muestra = Inf, pesos_formas = c(1.5e9, 1.5e9)
+  )
+  expect_identical(attr(formatos, "compatibles"), 3e9)
+  expect_identical(formatos$n[[1L]], 3e9)
+})
+
+test_that("con todas las filas leidas los pares no estan truncados", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  # 100.001 enteros distintos: la consulta de la cota los lee todos.
+  DBI::dbWriteTable(con, "t", data.frame(
+    t = as.character(seq_len(100001L)), stringsAsFactors = FALSE
+  ))
+  p <- .perfiles_texto_dbi(con, "t", cadenas_ausencia = "S/D")
+  expect_true(all(.estados_texto_dbi(p$dbi, "t") == "calculado"))
+  .cifras_texto_iguales_dbi(p$dbi, p$memoria)
+})
+
+test_that("el estado de cada magnitud sale de lo que la columna es", {
+  skip_on_cran()
+  skip_if_not_installed("duckdb")
+  fecha <- as.POSIXct("2026-06-01 12:00:00", tz = "UTC")
+  con <- DBI::dbConnect(duckdb::duckdb(), ":memory:")
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  n <- 200L
+  DBI::dbWriteTable(con, "base", data.frame(
+    num_uno = c(10, rep(NA_real_, n - 1L)),
+    txt_uno = c("10", rep(NA_character_, n - 1L)),
+    txt_prec = rep(c("9007199254740993", "9007199254740995"), length.out = n),
+    num_na = rep(NA_real_, n),
+    num_sent_all = rep(-999, n), txt_sent_all = rep("-999", n),
+    fecha_col = as.Date("2020-01-01") + seq_len(n) - 1L,
+    stringsAsFactors = FALSE
+  ))
+  DBI::dbExecute(con, paste(
+    "CREATE TABLE t AS SELECT *, CAST(9007199254740993 AS BIGINT) +",
+    "(row_number() OVER () % 2) * 2 AS big_prec FROM base"
+  ))
+  perfil <- function(...) suppressWarnings(perfilar_dbi(
+    con, "t", fecha = fecha, muestra = 50L, cadenas_ausencia = "S/D",
+    sentinelas_numericos = -999, max_consultas = 1000, ...
+  ))
+  spool <- function(...) perfil(
+    universo = "muestra_motor", bloque_muestra = "con_muestra",
+    muestra_motor = 200L, ...
+  )
+  motivo <- function(p, campo, metrica) {
+    sql <- p$resumen_tabla$sql
+    as.character(sql$motivo[sql$columna == campo & sql$metrica == metrica])
+  }
+  estado <- function(p, campo, metrica) {
+    sql <- p$resumen_tabla$sql
+    as.character(sql$estado[sql$columna == campo & sql$metrica == metrica])
+  }
+  codigos <- c("num_uno", "txt_uno", "txt_prec", "big_prec")
+  # Sin `validos` pedido el codigo va antes que el desvio con un valor y que
+  # la cifra que no llega.
+  p <- perfil(metricas = "desvio", columnas_codigo = codigos)
+  for (campo in codigos) {
+    expect_match(motivo(p, campo, "desvio"), "columnas_codigo", fixed = TRUE,
+                 label = campo)
+  }
+  p <- perfil(metricas = c("basicos", "desvio"), columnas_codigo = "big_prec")
+  expect_match(motivo(p, "big_prec", "media"), "columnas_codigo", fixed = TRUE)
+  # En el spool, una fecha declarada codigo conserva su desvio.
+  p <- spool(columnas_codigo = c("fecha_col", "num_uno"))
+  columnas <- p$resumen_tabla$columnas
+  expect_false(is.na(columnas$desvio[columnas$columna == "fecha_col"]))
+  expect_false(grepl("columnas_codigo", motivo(p, "fecha_col", "desvio"),
+                     fixed = TRUE))
+  cobertura <- p$resumen_tabla$cobertura
+  expect_false(any(as.character(cobertura$elemento) == "fecha_col" &
+    grepl("columnas_codigo", as.character(cobertura$motivo), fixed = TRUE)))
+  # En el spool sin codigo, un texto numerico no es "no numerico".
+  p <- spool()
+  expect_identical(motivo(p, "txt_uno", "desvio"),
+                   .MOTIVO_DESVIO_MENOS_DE_DOS_DBI)
+  expect_match(motivo(p, "txt_prec", "media"), "omitidos_precision",
+               fixed = TRUE)
+  for (campo in c("txt_sent_all", "num_sent_all")) {
+    expect_identical(motivo(p, campo, "media"),
+                     "muestra_inestable:sin_valores_validos", label = campo)
+  }
+  # Sin valores no hay ceros que contar, como en la memoria.
+  p <- perfil()
+  columnas <- p$resumen_tabla$columnas
+  for (campo in c("num_na", "num_sent_all")) {
+    expect_true(is.na(columnas$n_ceros[columnas$columna == campo]),
+                label = campo)
+    expect_identical(estado(p, campo, "n_ceros"), "sin_valores", label = campo)
+  }
 })

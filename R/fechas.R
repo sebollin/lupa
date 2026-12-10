@@ -520,7 +520,8 @@
   if (!is.null(meses$filas)) {
     n <- vapply(meses$filas$formato, function(formato) {
       sum(pesos[meses$validos & meses$formatos == formato])
-    }, integer(1L))
+    }, numeric(1L))
+    if (all(n <= .Machine$integer.max)) n <- as.integer(n)
     expandido$filas$n <- n
     expandido$filas$proporcion <- if (total) n / total else NA_real_
     expandido$filas$n_inequivocos <- n
@@ -532,13 +533,20 @@
                           n_inequivocos = n, n_ambiguos = 0L,
                           grupo_ambiguo = "", anio_dos_digitos = FALSE,
                           granularidad = "dia") {
+  # Con las filas de cada forma (`pesos_formas`) una cuenta puede pasar del
+  # maximo de un `integer`: queda en doble. Sin pesos nunca pasa.
+  cuenta <- function(v) {
+    if (is.double(v) && any(abs(v) > .Machine$integer.max, na.rm = TRUE)) {
+      v
+    } else as.integer(v)
+  }
   .data_frame_simple(
     formato = formato,
-    n = as.integer(n),
+    n = cuenta(n),
     proporcion = if (total) n / total else NA_real_,
     estado = estado,
-    n_inequivocos = as.integer(n_inequivocos),
-    n_ambiguos = as.integer(n_ambiguos),
+    n_inequivocos = cuenta(n_inequivocos),
+    n_ambiguos = cuenta(n_ambiguos),
     grupo_ambiguo = grupo_ambiguo,
     anio_dos_digitos = anio_dos_digitos,
     granularidad = granularidad,
@@ -672,7 +680,7 @@ detectar_formatos_fecha <- function(x, muestra = 1e5) {
   valores <- valores[presentes]
   total <- length(valores)
   if (!is.null(pesos_formas)) {
-    pesos_formas <- as.integer(pesos_formas[presentes])
+    pesos_formas <- as.numeric(pesos_formas[presentes])
     total <- sum(pesos_formas)
     vocabulario <- list(
       valores = valores, indices = seq_along(valores), usar = TRUE,

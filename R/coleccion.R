@@ -2202,7 +2202,7 @@ perfilar_coleccion <- function(coleccion, muestra = Inf,
         return(incompleto(paste0(
           "`", columna, "` tiene m\u00e1s de ",
           format(.MAXIMO_VALORES_PROTEGIDOS_DBI, big.mark = ".",
-                 scientific = FALSE),
+                 decimal.mark = ",", scientific = FALSE),
           if (as.numeric(.MAXIMO_VALORES_PROTEGIDOS_DBI) == 1L) {
             " valor distinto"
           } else " valores distintos"

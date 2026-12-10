@@ -24,14 +24,18 @@
   80 %, unos pocos `sí`/`no` en una bandera 0/1, una letra suelta que sólo es
   un literal lógico si su par cae en la muestra, la proporción de valores
   distintos de un código cerca de la de un identificador), las magnitudes se
-  declaran `no_disponible` con esa causa. Con más de 100.000 valores
-  distintos se leen los más frecuentes, los mismos en todos los motores, y
-  sólo se decide lo que vale para cualquier resto. Una columna categórica,
-  toda `NULL` o de una tabla vacía sigue en `no_aplica`, y un byte que no es
-  UTF-8 válido ya no interrumpe el perfil. `n_valores_excluidos_resumen` se
-  publica o queda en `NA` con la misma regla que la columna numérica hermana
-  (también con `metricas` parciales), y las filas privadas no llevan sentencia
-  ni identificador de consulta.
+  declaran `no_disponible` con esa causa. Cada condición se decide con la
+  probabilidad del muestreo sin reposición, exacta o acotada, y no con una
+  aproximación. Con más de 100.000 valores distintos se leen los más
+  frecuentes, los mismos en todos los motores, y sólo se decide lo que vale
+  para cualquier resto; si la consulta leyó todas las filas, se decide con
+  todas. Una columna categórica, toda `NULL` o de una tabla vacía sigue en
+  `no_aplica`, y un byte que no es UTF-8 válido ya no interrumpe el perfil.
+  `n_valores_excluidos_resumen` es la cifra de la memoria: el texto lee todos
+  sus valores, así que la cuenta se publica con o sin `validos` y aunque las
+  magnitudes pedidas sean privadas (la columna numérica la deja en `NA` donde
+  el motor no la puede establecer). Las filas privadas no llevan sentencia ni
+  identificador de consulta.
 - `perfilar_dbi()` ya no pierde el perfil de la muestra entero cuando una
   columna de `periodos` no se lee como fecha en ella (una fecha guardada como
   número en SQLite, un texto que no es fecha): cada periodo se decide por
@@ -46,12 +50,15 @@
 - En el resumen SQL, el estado de cada magnitud sigue una sola precedencia en
   las tres vías (directa, muestra del motor y por bloques): no pedida,
   privada, columna no numérica, sin valores, `columnas_codigo`, desvío con un
-  solo valor y la cifra. Las magnitudes de una columna de `columnas_codigo`
-  que no se publican (media, mediana, desvío) quedan `no_aplica` con el motivo
-  del código sólo si la columna tiene valores (`n_validos` mayor que cero y
-  no todos excluidos), y un texto cuyos mínimo y máximo se publican como
-  cifras cuenta como numérico para esa regla; la declaración se aplica una
-  vez y su fila de cobertura no se repite.
+  solo valor y la cifra. La decide una sola función con lo que cada vía sabe
+  de la columna —el tipo que infiere para un texto, cuántos valores tiene
+  aunque `validos` no se haya pedido y cuántos quedaron fuera de las
+  magnitudes—, y no con lo que quedó publicado. Las magnitudes de una columna
+  numérica de `columnas_codigo` que no se publican (media, mediana, desvío)
+  quedan `no_aplica` con el motivo del código si la columna tiene valores; una
+  columna de fechas no es un código y conserva sus cifras; una columna sin
+  valores no publica ceros ni negativos, como la memoria; la declaración se
+  aplica una vez y su fila de cobertura no se repite.
 - `print()` de un plan de `plan_perfilado_dbi()` con `bloque_filas` ya no
   aborta: el plan por bloques no guardaba cuántas columnas perfila ni el
   dialecto, que el encabezado lee. Ahora los guarda, como el plan SQL.

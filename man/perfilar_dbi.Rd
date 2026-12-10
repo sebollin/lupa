@@ -1691,7 +1691,9 @@ magnitudes: los centinelas declarados, los \code{NaN} y los infinitos. Publica
 cuenta: la columna no tiene magnitudes SQL (un texto con números, por
 ejemplo, salvo que tenga \code{cadenas_ausencia} declaradas y la regla de
 ausencia haya leído sus valores crudos: entonces las magnitudes y esta
-cuenta salen de esos valores con la regla de \code{\link[=perfilar]{perfilar()}}); no se pidieron
+cuenta salen de esos valores con la regla de \code{\link[=perfilar]{perfilar()}}, y la cuenta se
+publica con o sin \code{"validos"} y aunque las magnitudes pedidas sean
+privadas, porque se leyeron todos los valores); no se pidieron
 magnitudes; sin centinelas declarados, una magnitud
 no pedida o que quedó sin calcular —porque el motor no pudo, o porque queda
 \code{no_aplica}, como el desvío cuando una \code{aplicabilidad} deja un solo valor

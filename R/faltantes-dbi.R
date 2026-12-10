@@ -664,11 +664,10 @@
 #   los exactos (`.momentos_ponderados_bloques()`) y la mediana promedia las dos
 #   centrales con `mean()`, como `median()`.
 
-# Cuantas desviaciones tiene que haber entre una proporcion y su umbral para
-# que la decision no dependa de la muestra, y la probabilidad de la misma cola
-# de la normal (`pnorm(-5)`): un valor que aparece en `k` filas cae seguro en la
-# muestra si la probabilidad de que no caiga ninguna es menor.
-.DESVIOS_DECISION_TIPO_DBI <- 5
+# La probabilidad que se toma por despreciable, la de la cola de una normal a
+# cinco desvios (`pnorm(-5)`): una condicion queda decidida si la otra
+# direccion tiene probabilidad menor, y un valor que aparece en `k` filas cae
+# seguro en la muestra si la de que no caiga ninguna es menor.
 .PROBABILIDAD_DECISION_TIPO_DBI <- 2.866515718791939e-07
 
 # `tamano` posiciones distintas entre 1 y `total`, uniformes y sin reposicion,
@@ -756,11 +755,11 @@
 
 # Las fechas que la deteccion de formatos de la memoria reconoce entre las
 # formas con sus filas (`.detectar_formatos_fecha_interno(pesos_formas =)`),
-# como sobre la columna entera, y si alguna lectura trae hora. `NULL` si no se
-# puede contar (mas filas que un `integer`).
+# como sobre la columna entera, y si alguna lectura trae hora. Las cuentas van
+# en doble: una columna puede tener mas filas que un `integer`. `NULL` si la
+# deteccion falla.
 .fechas_formas_dbi <- function(formas, pesos) {
   if (!length(formas)) return(list(compatibles = 0, tipo = "fecha"))
-  if (sum(pesos) > .Machine$integer.max) return(NULL)
   formatos <- tryCatch(
     .detectar_formatos_fecha_interno(
       formas, muestra = Inf, pesos_formas = pesos
@@ -798,6 +797,170 @@
   alcanza <- stats::phyper(minimo - 1, k, presentes - k, n, lower.tail = FALSE)
   total <- sum(peso)
   c(debajo = sum(peso * debajo) / total, alcanza = sum(peso * alcanza) / total)
+}
+
+# Cotas de la probabilidad de que la proporcion de valores distintos entre
+# los presentes de la muestra quede por debajo del 90 % (`debajo`) y de que lo
+# alcance (`alcanza`), como la compara la inferencia (`distintos / n >= 0,9`,
+# es decir `10 * distintos >= 9 * n`). `pesos`, las filas de cada forma;
+# `n_filas`, las de la columna; `limite`, el tamano de la muestra.
+#
+# Las formas con una fila suman un distinto por fila que cae; las repetidas,
+# uno por forma tocada. `S`, las filas de formas repetidas que caen, es
+# hipergeometrica, y se recorre exacta. Dada `S = s`, las `s` filas son una
+# muestra de las repetidas y el resto una de las demas, independientes: `T`,
+# las unicas que caen, es hipergeometrica, y `U`, las formas repetidas
+# tocadas, una suma de indicadoras negativamente asociadas. La muestra trae
+# `distintos = U + T` sobre `n = s + T`. Para cada `s` vale la menor de dos
+# cotas:
+# - Por reparto: `U` esta entre el menor numero de formas que alcanzan para
+#   `s` filas (las mas grandes primero) y `min(s, formas)`; con eso la
+#   condicion es una cola exacta de `T`.
+# - Por concentracion: la cota de Chernoff de `10 U + T` contra `9 s`, con el
+#   producto de las marginales de las indicadoras (asociacion negativa) y la
+#   binomial que domina a la hipergeometrica de `T` (Hoeffding).
+# Las probabilidades excluyen la muestra sin presentes (es la condicion
+# `presentes`).
+.probabilidad_distintos_dbi <- function(pesos, n_filas, limite) {
+  pesos <- as.numeric(pesos)
+  n_filas <- as.numeric(n_filas)
+  m <- min(as.numeric(limite), n_filas)
+  repetidas <- pesos[pesos >= 2]
+  repetidas <- repetidas[rev(.orden_seguro(repetidas))]
+  n_rep <- length(repetidas)
+  if (!n_rep) return(c(debajo = 0, alcanza = 1))
+  k_rep <- sum(repetidas)
+  k_uni <- sum(pesos == 1)
+  otras <- n_filas - k_rep - k_uni
+  con_presentes <- 1 - stats::dhyper(0, k_rep + k_uni, otras, m)
+  if (!(con_presentes > 0)) return(c(debajo = 1, alcanza = 1))
+  epsilon <- .PROBABILIDAD_DECISION_TIPO_DBI
+  bajo <- stats::qhyper(epsilon / 100, k_rep, n_filas - k_rep, m)
+  alto <- stats::qhyper(epsilon / 100, k_rep, n_filas - k_rep, m,
+                        lower.tail = FALSE)
+  s <- seq.int(bajo, alto)
+  ps <- stats::dhyper(s, k_rep, n_filas - k_rep, m)
+  fuera <- max(0, 1 - sum(ps))
+  quedan <- m - s
+  vacia <- s == 0
+  # Por reparto: con `r` filas repetidas de mas, alcanza si `T >= 10 r - s`.
+  acumuladas <- cumsum(repetidas)
+  u_min <- ifelse(s >= 1, findInterval(s - 1, acumuladas) + 1, 0)
+  t_debajo <- 10 * (s - u_min) - s
+  t_alcanza <- 10 * pmax(0, s - n_rep) - s
+  debajo_reparto <- ifelse(
+    t_debajo <= 0, 0,
+    stats::phyper(t_debajo - 1, k_uni, otras, quedan)
+  )
+  alcanza_reparto <- ifelse(
+    t_alcanza <= 0, 1,
+    stats::phyper(t_alcanza - 1, k_uni, otras, quedan, lower.tail = FALSE)
+  )
+  # Sin filas repetidas en la muestra no hay repeticiones: alcanza con al
+  # menos un presente.
+  debajo_reparto[vacia] <- 0
+  alcanza_reparto[vacia] <- 1
+  # Si el reparto ya decide un lado, el otro no cambia la decision y las cotas
+  # por concentracion no hacen falta: 1 sigue siendo una cota.
+  cerrar <- function(debajo, alcanza) {
+    c(debajo = min(1, debajo / con_presentes),
+      alcanza = min(1, alcanza / con_presentes))
+  }
+  debajo_r <- sum(ps * debajo_reparto) + fuera
+  if (debajo_r / con_presentes < epsilon) return(cerrar(debajo_r, 1))
+  alcanza_vacia <- alcanza_reparto
+  alcanza_vacia[vacia] <- 1 - stats::dhyper(0, k_uni, otras, quedan[vacia])
+  alcanza_r <- sum(ps * alcanza_vacia) + fuera
+  if (alcanza_r / con_presentes < epsilon) return(cerrar(1, alcanza_r))
+  # Por concentracion, sobre una grilla de `lambda` (cualquiera es cota).
+  grupos <- rle(repetidas)
+  c_v <- grupos$values
+  n_c <- as.numeric(grupos$lengths)
+  # `falla`, la probabilidad de que una forma repetida no se toque; se usa
+  # ella y no su complemento, que redondea a 1 en las formas grandes.
+  falla <- outer(c_v, s, function(c, s) {
+    stats::dhyper(0, c, k_rep - c, s)
+  })
+  p_uni <- if (k_uni + otras > 0) k_uni / (k_uni + otras) else 0
+  # log(1 - q + q e^{-x}) = -x + log1p((1 - q) expm1(x)), estable con q = 1.
+  chernoff <- function(lambdas, signo) {
+    mejor <- rep(Inf, length(s))
+    for (l in lambdas) {
+      if (signo < 0) {
+        u <- colSums(n_c * (-10 * l + log1p(falla * expm1(10 * l))))
+        t <- quedan * (-l + log1p((1 - p_uni) * expm1(l)))
+        cota <- l * (9 * s - 1) + u + t
+      } else {
+        u <- colSums(n_c * log1p((1 - falla) * expm1(10 * l)))
+        t <- quedan * log1p(p_uni * expm1(l))
+        cota <- -l * 9 * s + u + t
+      }
+      mejor <- pmin(mejor, cota)
+    }
+    pmin(1, exp(mejor))
+  }
+  debajo_chernoff <- chernoff(10^seq(-6, 1, length.out = 50), -1)
+  alcanza_chernoff <- chernoff(10^seq(-6, log10(3), length.out = 50), 1)
+  # La misma cola por las repeticiones `R = s - U = sum((X_v - 1)^+)`, que con
+  # `s` fija varian mucho menos que `U`: por debajo si `10 R - T >= s + 1`.
+  # Cada `(X_v - 1)^+` es creciente en `X_v` (asociacion negativa). Su funcion
+  # generadora sale exacta de la hipergeometrica en las formas chicas; en las
+  # grandes, de la binomial, que la domina porque la exponencial es convexa.
+  chicas <- c_v <= 100
+  exactas <- lapply(which(chicas), function(g) {
+    x <- 0:c_v[[g]]
+    outer(x, s, function(x, s) {
+      stats::dhyper(x, c_v[[g]], k_rep - c_v[[g]], s, log = TRUE)
+    })
+  })
+  p_v <- outer(c_v, s, function(c, s) 0 * s + c / k_rep)
+  s_v <- matrix(s, nrow = length(c_v), ncol = length(s), byrow = TRUE)
+  log_p0 <- s_v * log1p(-p_v)
+  repeticiones <- rep(Inf, length(s))
+  for (l in 10^seq(-6, 1, length.out = 50)) {
+    log_m <- s_v * log1p(p_v * expm1(10 * l))
+    # log(P0 (1 - e^{-10 l}) + e^{-10 l} M), en escala logaritmica.
+    a <- log_p0 + log(-expm1(-10 * l))
+    b <- log_m - 10 * l
+    mayor <- pmax(a, b)
+    log_y <- mayor + log1p(exp(-abs(a - b)))
+    for (k in seq_along(exactas)) {
+      g <- which(chicas)[[k]]
+      termino <- exactas[[k]] + 10 * l * pmax(0, 0:c_v[[g]] - 1)
+      tope <- termino[cbind(max.col(t(termino), "first"), seq_along(s))]
+      log_y[g, ] <- tope + log(colSums(exp(termino - rep(tope, each = nrow(termino)))))
+    }
+    t <- quedan * (-l + log1p((1 - p_uni) * expm1(l)))
+    cota <- -l * (s + 1) + colSums(n_c * log_y) + t
+    repeticiones <- pmin(repeticiones, cota)
+  }
+  debajo_chernoff <- pmin(debajo_chernoff, pmin(1, exp(repeticiones)))
+  # Y alcanza si `10 R - T <= s`: la cola baja de `R`, con las funciones
+  # generadoras exactas de las formas chicas (las grandes, que solo suman
+  # repeticiones, se acotan por 1).
+  pocas <- rep(Inf, length(s))
+  if (any(chicas)) {
+    for (l in 10^seq(-6, log10(3), length.out = 50)) {
+      log_z <- matrix(0, nrow = length(c_v), ncol = length(s))
+      for (k in seq_along(exactas)) {
+        g <- which(chicas)[[k]]
+        termino <- exactas[[k]] - 10 * l * pmax(0, 0:c_v[[g]] - 1)
+        tope <- termino[cbind(max.col(t(termino), "first"), seq_along(s))]
+        log_z[g, ] <- tope + log(colSums(exp(termino - rep(tope, each = nrow(termino)))))
+      }
+      t <- quedan * log1p(p_uni * expm1(l))
+      pocas <- pmin(pocas, l * s + colSums(n_c * log_z) + t)
+    }
+  }
+  alcanza_chernoff <- pmin(alcanza_chernoff, pmin(1, exp(pocas)))
+  debajo_s <- pmin(debajo_reparto, debajo_chernoff)
+  alcanza_s <- pmin(alcanza_reparto, alcanza_chernoff)
+  debajo_s[vacia] <- 0
+  alcanza_s[vacia] <- 1 - stats::dhyper(0, k_uni, otras, quedan[vacia])
+  c(
+    debajo = min(1, (sum(ps * debajo_s) + fuera) / con_presentes),
+    alcanza = min(1, (sum(ps * alcanza_s) + fuera) / con_presentes)
+  )
 }
 
 # El tipo que la inferencia de `.inferir_tipo_interno()` decide sobre la
@@ -931,27 +1094,18 @@
   largos <- clases$alfabeticos & !sueltas
   sueltas_seguras <- clases$alfabeticos & sueltas & par_seguro
   k_alfabetico <- filas_de(clases$alfabeticos)
+  # La muestra trae un literal alfabetico valido si toca cualquiera de las
+  # formas que lo son: las largas y las letras con su par seguro, todas juntas
+  # (`S` y `s` son la misma letra para la inferencia).
   alfabetico <- if (k_alfabetico <= 0) FALSE else if (
-    ausente(filas_de(largos)) < epsilon ||
-      any(vapply(which(sueltas_seguras), function(i) {
-        ausente(formas$pesos[[i]]) < epsilon
-      }, logical(1L)))
+    ausente(filas_de(largos | sueltas_seguras)) < epsilon
   ) TRUE else NA
-  # Los distintos que veria la muestra contra el 90 % de sus presentes:
-  # `distintos - 0,9 presentes` es una suma por forma de
-  # `1{cae} - 0,9 * filas que caen`, con su esperanza y su varianza.
+  # Los distintos que veria la muestra contra el 90 % de sus presentes, con
+  # cotas de su probabilidad (`.probabilidad_distintos_dbi()`).
   distintos <- if (max(formas$pesos) <= 1) TRUE else {
-    f <- limite / n_filas
-    c_v <- formas$pesos
-    cae <- 1 - stats::dhyper(0, c_v, n_filas - c_v, limite)
-    media_v <- cae - 0.9 * c_v * f
-    varianza_v <- cae * (1 - cae) + 0.81 * c_v * f * (1 - f) -
-      1.8 * c_v * f * (1 - cae)
-    media <- sum(media_v)
-    desvio <- sqrt(max(0, sum(varianza_v)))
-    z <- .DESVIOS_DECISION_TIPO_DBI
-    if (media - z * desvio >= 0) TRUE else
-      if (media + z * desvio < 0) FALSE else NA
+    p <- .probabilidad_distintos_dbi(formas$pesos, n_filas, limite)
+    if (p[["debajo"]] < epsilon) TRUE else
+      if (p[["alcanza"]] < epsilon) FALSE else NA
   }
   fechas <- .fechas_formas_dbi(formas$formas, formas$pesos)
   k_fechas <- if (is.null(fechas)) NA_real_ else fechas$compatibles
@@ -1020,7 +1174,7 @@
 # El motivo de una decision que depende de que filas caen en la muestra, con
 # las condiciones que la cambian.
 .motivo_decision_muestra_texto_dbi <- function(decision, extra = NULL) {
-  miles <- function(x) format(x, big.mark = ".", scientific = FALSE, trim = TRUE)
+  miles <- .miles_trabajo
   detalle <- decision$detalle
   frases <- c(
     if (any(c("entero", "doble") %in% decision$causas)) paste0(
@@ -1080,7 +1234,7 @@
 # muestra del motor no se conoce aca- no se puede acotar el resto.
 .decision_truncada_texto_dbi <- function(pares, n_columna, limite, convencion,
                                          cota) {
-  miles <- function(x) format(x, big.mark = ".", scientific = FALSE, trim = TRUE)
+  miles <- .miles_trabajo
   leidas <- sum(pares$cuentas)
   n_columna <- suppressWarnings(as.numeric(n_columna))
   motivo_base <- paste0(
@@ -1264,6 +1418,10 @@
     metricas, universo, muestreo, fraccion_muestra, n_total, tamano_muestra,
     estrategia_distintos) {
   con_magnitudes <- character()
+  # Lo que la via sabe de cada columna, para la funcion de estados
+  # (`.hechos_columnas_dbi()`): `clase` es `numerica` si las magnitudes se
+  # publican con un tipo decidido, `NA` si el tipo no se pudo decidir.
+  hechos <- list()
   campos_de_metrica <- c(
     minimo = "basicos", maximo = "basicos", media = "basicos",
     n_ceros = "basicos", n_negativos = "basicos", mediana = "mediana",
@@ -1271,7 +1429,8 @@
   )
   pedidas <- names(campos_de_metrica)[campos_de_metrica %in% metricas]
   if (!length(pedidas)) {
-    return(list(resultados = resultados, con_magnitudes = con_magnitudes))
+    return(list(resultados = resultados, con_magnitudes = con_magnitudes,
+                hechos = hechos))
   }
   limite <- .filas_regla_columna_ausencia_dbi(length(campos))
   es_muestreado <- identical(universo, "muestra_motor")
@@ -1340,6 +1499,12 @@
       resultado
     }
     pares <- .pares_texto_canonicos_dbi(valores, cuentas)
+    presentes_campo <- sum(pares$cuentas[!is.na(pares$analizables)])
+    hecho <- function(clase, n_usables = NA_real_) {
+      hechos[[campo]] <<- list(
+        clase = clase, n_validos = presentes_campo, n_usables = n_usables
+      )
+    }
     # La convencion decimal la calculo la regla de ausencia sobre los mismos
     # pares, con la misma funcion; si no la adjunto (cota), se calcula aca.
     convencion <- crudos$convencion
@@ -1354,12 +1519,20 @@
            "La cardinalidad de valores crudos supera la cota",
            as.character(base$decision$motivo), fixed = TRUE, useBytes = TRUE
          ))
+    # Si la consulta leyo todas las filas de la columna, los pares estan
+    # completos aunque sean mas que la cota.
+    n_columna <- suppressWarnings(as.numeric(.numero_dbi(n_total)))
+    if (truncado && identical(universo, "tabla_completa") &&
+        length(n_columna) == 1L && isTRUE(sum(pares$cuentas) == n_columna)) {
+      truncado <- FALSE
+    }
     if (truncado) {
       decision <- .decision_truncada_texto_dbi(
         pares, if (identical(universo, "tabla_completa")) n_total else NA,
         limite, convencion, cota
       )
       if (identical(decision$accion, "base")) next
+      hecho(NA_character_)
       resultados[[i]] <- declarar(resultado, decision$motivo)
       next
     }
@@ -1387,6 +1560,7 @@
       numericos <- intersect(decision$tipos, c("entero", "doble"))
       if (!length(numericos)) next
       if (length(numericos) < length(decision$tipos)) {
+        hecho(NA_character_)
         resultados[[i]] <- declarar(
           resultado, .motivo_decision_muestra_texto_dbi(decision)
         )
@@ -1407,6 +1581,7 @@
         # `entero` y `doble` son los dos posibles y no dan las mismas cifras
         # (la guarda de precision solo vale para `entero`).
         decision$causas <- union(decision$causas, "decimal")
+        hecho(NA_character_)
         resultados[[i]] <- declarar(
           resultado, .motivo_decision_muestra_texto_dbi(decision)
         )
@@ -1478,21 +1653,20 @@
     }
     # Lo que lee la cuenta de excluidos (`.columnas_ausencia_resumen_dbi()`):
     # los valores que entraron en las magnitudes, contados exactos sobre los
-    # pares, y la cifra de la memoria. Como en la columna hermana, la cuenta de
-    # los medibles solo existe si alguna magnitud pedida se calculo: si todas
-    # son privadas no se emite su consulta y no hay de donde contar.
-    calculadas <- setdiff(pedidas, privadas)
-    if (length(calculadas)) {
-      resultado$n_medibles <- n_resumidos
-      resultado$finitud_vista <- TRUE
-    }
+    # pares, y la cifra de la memoria. Se leyeron todos los valores, asi que la
+    # cuenta queda establecida aunque las magnitudes pedidas sean privadas.
+    resultado$n_medibles <- n_resumidos
+    resultado$finitud_vista <- TRUE
     resultado$excluidos_texto <- suppressWarnings(as.numeric(
       cuantitativo$n_valores_excluidos_resumen
     ))
+    hecho("numerica", n_resumidos)
+    hechos[[campo]]$estado_memoria <- estado_memoria
     resultados[[i]] <- resultado
     con_magnitudes <- c(con_magnitudes, campo)
   }
-  list(resultados = resultados, con_magnitudes = con_magnitudes)
+  list(resultados = resultados, con_magnitudes = con_magnitudes,
+       hechos = hechos)
 }
 
 .politicas_faltantes_dbi <- function(
@@ -3083,6 +3257,12 @@
           return(NA_real_)
         }
         resultado <- resultados[[i]]
+        # Un texto con magnitudes leyo todos sus valores: la cuenta es la de
+        # la memoria, establecida, con o sin `validos` pedido.
+        texto <- suppressWarnings(as.numeric(resultado$excluidos_texto))
+        if (length(texto) == 1L) {
+          return(if (is.finite(texto)) texto else NA_real_)
+        }
         validos <- numero(columnas$n_validos[[i]])
         if (is.na(validos)) return(NA_real_)
         # Si el motor respondio un infinito o un `NaN` y la consulta no los
@@ -3142,14 +3322,6 @@
           } else validos
         }
         if (is.na(utilizables)) return(NA_real_)
-        # Un texto numerico con magnitudes decide si publica la cuenta con la
-        # misma regla que la columna numerica hermana -arriba- y publica la
-        # cifra que cuenta la memoria sobre sus pares: el texto que no se lee
-        # como numero tambien quedo afuera de las magnitudes.
-        texto <- suppressWarnings(as.numeric(resultado$excluidos_texto))
-        if (length(texto) == 1L) {
-          return(if (is.finite(texto)) texto else NA_real_)
-        }
         regla <- ausencia$reglas[[campo]]
         nan_excluido <- .efecto_ausencia(
           regla, "nan", "n_valores_excluidos_resumen",

@@ -11439,17 +11439,6 @@
 # declaracion, ya validada por `.normalizar_columnas_codigo()`: esas tres
 # cifras quedan en `NA` y la cobertura lo declara por columna. Ver
 # `.resumen_codigo_declarado()`.
-#
-# Es un paso de `.declarar_afirmados_sin_valor_dbi()`, que decide el estado de
-# cada magnitud con una sola precedencia en las tres vias: `no_solicitado` >
-# privacidad > columna no numerica > sin valores > codigo > desvio con menos de
-# dos valores > la cifra. Por eso el codigo solo pisa una magnitud de una
-# columna que tiene valores (si no los tiene, `minimo` y `maximo` no
-# "describen sus valores"), y no toca lo que no se pidio, lo privado, lo
-# `sin_valores` ni el `no_aplica` de una columna no numerica; si pisa el
-# desvio con menos de dos valores y una cifra que no llego. No cambia la cuenta
-# de excluidos: lo que quedo afuera de las magnitudes no depende de que se
-# publiquen. Se puede llamar mas de una vez: la fila de cobertura no se repite.
 .MOTIVO_CODIGO_DBI <- paste(
   "La columna se declar\u00f3 en `columnas_codigo`: es un c\u00f3digo y no",
   "una magnitud, as\u00ed que `media`, `mediana` y `desvio` no se",
@@ -11461,125 +11450,349 @@
 
 .MOTIVO_NO_NUMERICA_DBI <- "La m\u00e9trica es num\u00e9rica y la columna no lo es."
 
-.aplicar_columnas_codigo_dbi <- function(resumen, columnas_codigo) {
-  if (!length(columnas_codigo) || !is.list(resumen) ||
-      !is.data.frame(resumen$columnas) || !nrow(resumen$columnas)) {
-    return(resumen)
+# La clase de una columna segun el esquema que leyo DBI: `fecha` (una fecha,
+# fecha-hora u hora de R), `numerica` o `no_numerica`. Es lo que la memoria
+# ve al leer la tabla, salvo un texto con numeros, que decide cada via.
+.clase_esquema_dbi <- function(prototipo, tipo = NA_character_) {
+  if (inherits(prototipo, c("Date", "POSIXt", "difftime", "hms"))) {
+    return("fecha")
   }
+  if (isTRUE(.es_numerico_dbi(prototipo, tipo))) "numerica" else "no_numerica"
+}
+
+# Lo que es cada columna del resumen, para decidir el estado de sus
+# magnitudes: `clase` (`numerica`, `fecha`, `no_numerica`, o `NA` si una
+# columna de texto no tiene un tipo decidido), `n_validos`, `n_usables` -los
+# valores que entran en las magnitudes, sin centinelas declarados ni no
+# finitos- y `estado_memoria`, el estado del resumen de la memoria si la via
+# lo calculo. Cada via deja lo que sabe en `resumen_tabla$hechos_columnas`
+# -lo que calculo, aunque no se haya pedido o no se publique- y lo que falte
+# sale del esquema y de las cuentas publicadas.
+.hechos_columnas_dbi <- function(resultado, preparacion = NULL) {
+  resumen <- resultado$resumen_tabla
   columnas <- resumen$columnas
-  declaradas <- .nombres_para_operar(as.character(columnas$columna)) %in%
-    .nombres_para_operar(columnas_codigo)
-  campos <- intersect(c("media", "mediana", "desvio"), names(columnas))
-  if (!any(declaradas) || !length(campos)) return(resumen)
-  presente <- function(campo) {
-    if (!campo %in% names(columnas)) return(rep(FALSE, nrow(columnas)))
-    !is.na(columnas[[campo]])
-  }
-  con_cifras <- declaradas & (presente("minimo") | presente("maximo"))
-  sql <- resumen$sql
-  tiene_sql <- is.data.frame(sql) && nrow(sql) &&
-    all(c("columna", "metrica", "estado", "motivo") %in% names(sql))
-  # Una columna tiene valores si tiene valores no nulos (`n_validos`) y no le
-  # quedaron todos afuera de las magnitudes (`n_valores_excluidos_resumen`),
-  # ni una de sus magnitudes dice que no los tiene. Es lo que decide la
-  # precedencia, y no lo que se publico: sin `basicos`, o en el spool con
-  # `incluir_valores = FALSE`, no hay extremos que lo muestren. Sin la cuenta
-  # de validos (no se pidio), lo dicen `minimo`, `maximo` o una magnitud
-  # medida con su cifra.
+  if (!is.data.frame(columnas) || !nrow(columnas)) return(NULL)
+  nombres <- as.character(columnas$columna)
   numero <- function(campo) {
-    if (!campo %in% names(columnas)) return(rep(NA_real_, nrow(columnas)))
+    if (!campo %in% names(columnas)) return(rep(NA_real_, length(nombres)))
     suppressWarnings(as.numeric(columnas[[campo]]))
   }
+  campos <- if (is.list(preparacion)) preparacion$campos else NULL
+  clase <- vapply(seq_along(nombres), function(j) {
+    i <- if (length(campos)) .indice_nombre(nombres[[j]], campos) else NA
+    if (is.na(i)) return(NA_character_)
+    .clase_esquema_dbi(
+      .atributo_columna_dbi(preparacion$prototipo, campos[[i]], i),
+      .atributo_columna_dbi(preparacion$tipos, campos[[i]], i) %||%
+        NA_character_
+    )
+  }, character(1L))
   validos <- numero("n_validos")
-  excluidos <- numero("n_valores_excluidos_resumen")
-  sin_valores <- (!is.na(validos) & validos <= 0) |
-    (!is.na(validos) & !is.na(excluidos) & validos - excluidos <= 0)
-  publicados <- con_cifras
-  if (tiene_sql) {
-    magnitud <- as.character(sql$metrica) %in% .METRICAS_DE_MAGNITUD_DBI
-    medidas <- as.character(sql$estado) %in% .ESTADOS_MEDIDOS_DBI & magnitud
-    vacias <- magnitud & (as.character(sql$estado) == "sin_valores" | (
-      !is.na(sql$motivo) &
-        as.character(sql$motivo) == "muestra_inestable:sin_valores_validos"
-    ))
-    for (k in which(declaradas)) {
-      columna <- as.character(columnas$columna[[k]])
-      de_columna <- as.character(sql$columna) == columna
-      if (any(vacias & de_columna)) sin_valores[[k]] <- TRUE
-      # Un texto cuyo tipo no se pudo decidir (todas sus magnitudes
-      # `no_disponible` por la via de texto numerico) no se sabe si es una
-      # magnitud: el codigo no la explica.
-      propias <- magnitud & de_columna
-      # (Una magnitud que la memoria no publica, en cambio, es de una columna
-      # cuyo tipo si se decidio.)
-      indecisas <- propias & as.character(sql$estado) == "no_disponible" &
-        !is.na(sql$motivo) &
-        startsWith(as.character(sql$motivo), "La columna tiene ")
-      if (any(indecisas) && "metodo" %in% names(sql) &&
-          any(as.character(sql$metodo[propias]) %in% "texto_numerico") &&
-          !any(as.character(sql$estado[propias]) %in% .ESTADOS_MEDIDOS_DBI)) {
-        sin_valores[[k]] <- TRUE
+  usables <- validos - numero("n_valores_excluidos_resumen")
+  hechos <- data.frame(
+    columna = nombres, clase = clase, n_validos = validos,
+    n_usables = usables, estado_memoria = NA_character_,
+    texto_numerico = FALSE, stringsAsFactors = FALSE
+  )
+  # La clase de la via vale para lo que el esquema lee como no numerico (un
+  # texto con numeros); las cuentas publicadas, cuando estan, son las de la
+  # via.
+  propios <- resumen$hechos_columnas
+  for (nombre in intersect(names(propios), nombres)) {
+    h <- propios[[nombre]]
+    j <- match(nombre, nombres)
+    if ("clase" %in% names(h) &&
+        (is.na(hechos$clase[[j]]) || hechos$clase[[j]] == "no_numerica")) {
+      hechos$clase[[j]] <- as.character(h$clase)
+      hechos$texto_numerico[[j]] <- identical(as.character(h$clase), "numerica")
+    }
+    for (campo in c("n_validos", "n_usables")) {
+      valor <- suppressWarnings(as.numeric(h[[campo]]))
+      if (is.na(hechos[[campo]][[j]]) && length(valor) == 1L &&
+          is.finite(valor)) {
+        hechos[[campo]][[j]] <- valor
       }
-      if (publicados[[k]]) next
-      filas <- medidas & de_columna
-      publicados[[k]] <- any(vapply(
-        as.character(sql$metrica[filas]),
-        function(m) m %in% names(columnas) && !is.na(columnas[[m]][[k]]),
-        logical(1L)
-      ))
+    }
+    if (length(h$estado_memoria) == 1L) {
+      hechos$estado_memoria[[j]] <- as.character(h$estado_memoria)
     }
   }
-  con_valores <- !sin_valores & ((!is.na(validos) & validos > 0) | publicados)
-  actuo <- rep(FALSE, nrow(columnas))
-  for (campo in campos) {
-    actuo <- actuo | (declaradas & !is.na(columnas[[campo]]))
-    columnas[[campo]][declaradas] <- NA
+  hechos
+}
+
+# Lo que la via directa sabe de cada columna: los valores que usan las
+# magnitudes, aunque `validos` no se haya pedido (los cuenta el lote de
+# agregados, o la cuenta de los finitos), y lo que decidio la via de texto
+# numerico (`.magnitudes_texto_numerico_dbi()`).
+.hechos_resumen_directo_dbi <- function(campos, resultados, agregados,
+                                        hechos_texto) {
+  salida <- list()
+  for (i in seq_along(campos)) {
+    campo <- campos[[i]]
+    if (!is.null(hechos_texto[[campo]])) {
+      salida[[campo]] <- hechos_texto[[campo]]
+      next
+    }
+    resultado <- resultados[[i]]
+    if (!is.list(resultado)) next
+    numero <- function(x) {
+      valor <- suppressWarnings(as.numeric(.numero_dbi(x)))
+      if (length(valor) == 1L && is.finite(valor)) valor else NA_real_
+    }
+    n <- numero(resultado$n_finitos)
+    if (is.na(n)) {
+      medibles <- numero(resultado$n_medibles)
+      if (isTRUE(medibles == 0) || isTRUE(resultado$finitud_vista)) {
+        n <- medibles
+      }
+    }
+    # La cuenta del lote es la de los no nulos de la columna medible: son los
+    # valores de las magnitudes si no hay no finitos (o se vio que no los hay,
+    # como en un entero de 64 bits que un doble no representa).
+    if (is.na(n) && (!isTRUE(resultado$cuenta_no_decide) ||
+                     isTRUE(resultado$finitud_vista))) {
+      cuenta <- agregados$cuentas[[campo]]
+      if (is.null(cuenta) && !is.null(agregados$exactos[[campo]])) {
+        cuenta <- list(n = agregados$exactos[[campo]]$finitos)
+      }
+      n <- numero(cuenta$n)
+    }
+    if (!is.na(n)) salida[[campo]] <- list(n_usables = n)
+  }
+  salida
+}
+
+# Lo que la muestra del motor sabe de cada columna, del perfil de `perfilar()`
+# sobre lo que materializo: el tipo que infiere para un texto y los valores
+# que entraron en las magnitudes.
+.hechos_perfil_muestra_dbi <- function(columnas, perfil_columnas) {
+  if (!is.data.frame(perfil_columnas) ||
+      !"columna" %in% names(perfil_columnas)) {
+    return(list())
+  }
+  salida <- list()
+  nombres <- as.character(columnas$columna)
+  posicion <- .indice_nombre(nombres, as.character(perfil_columnas$columna))
+  campo <- function(nombre, j) {
+    if (!nombre %in% names(perfil_columnas) || is.na(posicion[[j]])) return(NA)
+    perfil_columnas[[nombre]][[posicion[[j]]]]
+  }
+  for (j in seq_along(nombres)) {
+    if (is.na(posicion[[j]])) next
+    tipo <- as.character(campo("tipo_inferido", j))
+    estado <- as.character(campo("estado_resumen_cuantitativo", j))
+    validos <- suppressWarnings(as.numeric(columnas$n_validos[[j]]))
+    excluidos <- suppressWarnings(as.numeric(
+      campo("n_valores_excluidos_resumen", j)
+    ))
+    usables <- if (length(estado) == 1L && !is.na(estado) &&
+                   startsWith(estado, "sin_valores")) {
+      0
+    } else validos - excluidos
+    salida[[nombres[[j]]]] <- list(
+      clase = if (tipo %in% c("entero", "doble", "integer64")) {
+        "numerica"
+      } else if (tipo %in% c("fecha", "fecha-hora", "hora")) {
+        "fecha"
+      } else "no_numerica",
+      n_validos = validos, n_usables = usables,
+      estado_memoria = if (length(estado) == 1L) estado else NA_character_
+    )
+  }
+  salida
+}
+
+# El estado de cada magnitud del resumen (`minimo`, `maximo`, `media`,
+# `mediana`, `desvio`, `n_ceros`, `n_negativos`), con una sola precedencia y
+# la misma en las tres vias, decidida por lo que la columna es
+# (`.hechos_columnas_dbi()`) y no por lo que quedo publicado:
+# `no_solicitado` > `omitido_por_privacidad` > columna no numerica > sin
+# valores > `columnas_codigo` > desvio con menos de dos valores > la cifra.
+# Lo no pedido y lo privado ya llegan declarados y no se tocan. Una columna de
+# fechas no es un codigo: conserva sus cifras, como en la memoria. Una columna de texto sin tipo
+# decidido conserva su `no_disponible`. El codigo pisa la media, la mediana y
+# el desvio de una columna numerica con valores, y la cobertura lo declara una
+# vez por columna (se puede llamar mas de una vez). No cambia la cuenta de
+# excluidos: lo que quedo afuera de las magnitudes no depende de que se
+# publiquen.
+.estado_magnitudes_dbi <- function(resumen, hechos, columnas_codigo,
+                                   es_muestra = FALSE,
+                                   conservar = character()) {
+  if (!is.list(resumen) || !is.data.frame(resumen$sql) ||
+      !nrow(resumen$sql) || !is.data.frame(resumen$columnas) ||
+      !nrow(resumen$columnas) || is.null(hechos) ||
+      !all(c("columna", "metrica", "estado") %in% names(resumen$sql))) {
+    return(resumen)
+  }
+  sql <- resumen$sql
+  columnas <- resumen$columnas
+  if (!"motivo" %in% names(sql)) sql$motivo <- NA_character_
+  nombres <- as.character(columnas$columna)
+  h <- match(nombres, hechos$columna)
+  clase <- hechos$clase[h]
+  validos <- hechos$n_validos[h]
+  usables <- hechos$n_usables[h]
+  memoria <- hechos$estado_memoria[h]
+  texto_numerico <- hechos$texto_numerico[h] %in% TRUE
+  valor_presente <- function(metrica, j) {
+    campos <- intersect(
+      if (is.null(.CAMPOS_DEL_VALOR_DBI[[metrica]])) metrica else
+        .CAMPOS_DEL_VALOR_DBI[[metrica]],
+      names(columnas)
+    )
+    any(vapply(campos, function(campo) {
+      valor <- columnas[[campo]][[j]]
+      length(valor) == 1L && !is.na(valor)
+    }, logical(1L)))
+  }
+  fila <- .indice_nombre(as.character(sql$columna), nombres)
+  metrica <- as.character(sql$metrica)
+  estado <- as.character(sql$estado)
+  motivo <- as.character(sql$motivo)
+  magnitud <- metrica %in% .METRICAS_DE_MAGNITUD_DBI & !is.na(fila)
+  # Sin las cuentas de la via, una cifra publicada o medida dice que hay
+  # valores.
+  con_cifra <- vapply(seq_along(nombres), function(j) {
+    propias <- which(magnitud & fila == j)
+    any(vapply(propias, function(k) valor_presente(metrica[[k]], j),
+               logical(1L)))
+  }, logical(1L))
+  sin_valores <- (!is.na(usables) & usables <= 0) |
+    (!is.na(validos) & validos <= 0)
+  con_valores <- !sin_valores & (
+    (!is.na(usables) & usables > 0) |
+      (is.na(usables) & !is.na(validos) & validos > 0) | con_cifra
+  )
+  declaradas <- .nombres_para_operar(nombres) %in%
+    .nombres_para_operar(columnas_codigo)
+  codigo <- declaradas & clase %in% "numerica" & con_valores
+  campos_codigo <- c("media", "mediana", "desvio")
+  afirman <- .ESTADOS_QUE_AFIRMAN_VALOR_DBI
+  poner <- function(k, nuevo_estado, nuevo_motivo) {
+    estado[[k]] <<- nuevo_estado
+    motivo[[k]] <<- nuevo_motivo
+  }
+  actuo <- rep(FALSE, length(nombres))
+  vaciar <- list()
+  for (k in which(magnitud)) {
+    j <- fila[[k]]
+    e <- estado[[k]]
+    if (e %in% c("no_solicitado", "omitido_por_privacidad")) next
+    m <- metrica[[k]]
+    con_valor <- valor_presente(m, j)
+    m_motivo <- motivo[[k]]
+    # Lo que llega sin cifra, en una columna numerica: lo que afirma un valor,
+    # un `no_disponible`, y los `no_aplica` que esta misma cadena decide (la
+    # columna no numerica, el desvio, el codigo). El codigo pisa cualquiera de
+    # esos; sin valores y el desvio, solo los que no traen una causa propia
+    # (una muestra vacia, por ejemplo, conserva la suya).
+    propio <- !is.na(m_motivo) && m_motivo %in% c(
+      .MOTIVO_NO_NUMERICA_DBI, .MOTIVO_DESVIO_MENOS_DE_DOS_DBI,
+      .MOTIVO_CODIGO_DBI
+    )
+    sin_cifra <- !con_valor && (
+      e %in% c(afirman, "no_disponible") || (e == "no_aplica" && propio)
+    )
+    reclasificable <- !con_valor && (
+      e %in% afirman || (e == "no_aplica" && propio) || (
+        e == "no_disponible" &&
+          (is.na(m_motivo) || identical(m_motivo, .MOTIVO_SIN_VALOR_DBI))
+      )
+    )
+    # Una fecha tampoco es una magnitud numerica: sus cifras van en los campos
+    # de fecha, y el codigo no la toca.
+    if (clase[[j]] %in% c("no_numerica", "fecha")) {
+      if (e %in% afirman && !con_valor) {
+        poner(k, "no_aplica", .MOTIVO_NO_NUMERICA_DBI)
+      }
+      next
+    }
+    if (is.na(clase[[j]])) next
+    if (isTRUE(sin_valores[[j]])) {
+      # Sin valores que resumir tampoco hay ceros ni negativos que contar: la
+      # memoria los deja sin cifra.
+      cuenta_vacia <- con_valor && e %in% afirman &&
+        m %in% c("n_ceros", "n_negativos")
+      if ((reclasificable || cuenta_vacia) && e != "sin_valores") {
+        if (es_muestra) {
+          poner(k, "no_disponible", "muestra_inestable:sin_valores_validos")
+        } else {
+          poner(k, "sin_valores", "La columna no contiene valores no nulos.")
+        }
+        if (cuenta_vacia) vaciar[[length(vaciar) + 1L]] <- list(j = j, m = m)
+      }
+      next
+    }
+    if (codigo[[j]] && m %in% campos_codigo) {
+      if (!(e == "no_aplica" && identical(m_motivo, .MOTIVO_CODIGO_DBI))) {
+        actuo[[j]] <- TRUE
+      }
+      if (e != "no_aplica" || sin_cifra || con_valor) {
+        poner(k, "no_aplica", .MOTIVO_CODIGO_DBI)
+      }
+      next
+    }
+    if (identical(m, "desvio") && reclasificable && isTRUE(usables[[j]] < 2)) {
+      poner(k, "no_aplica", .MOTIVO_DESVIO_MENOS_DE_DOS_DBI)
+      next
+    }
+    if (!sin_cifra) next
+    if (e == "no_aplica" && !identical(m_motivo, .MOTIVO_NO_NUMERICA_DBI) &&
+        !identical(m_motivo, .MOTIVO_CODIGO_DBI)) {
+      next
+    }
+    if (e == "no_disponible" && !is.na(m_motivo)) next
+    # Un texto que la via lee como numero y no trae la cifra: la de la memoria
+    # que no se publica, con su estado.
+    nuevo <- if (identical(m_motivo, conservar)) {
+      m_motivo
+    } else if (texto_numerico[[j]] && !is.na(memoria[[j]]) &&
+               !startsWith(memoria[[j]], "calculado")) {
+      paste0(
+        "La memoria no publica `", m, "` para esta columna (estado `",
+        memoria[[j]], "`); no se publica una cifra distinta."
+      )
+    } else .MOTIVO_SIN_VALOR_DBI
+    poner(k, "no_disponible", nuevo)
+  }
+  cambiadas <- estado != as.character(sql$estado) | (
+    is.na(motivo) != is.na(sql$motivo) |
+      (!is.na(motivo) & motivo != ifelse(is.na(sql$motivo), "", sql$motivo))
+  )
+  if (any(cambiadas)) {
+    sql$estado <- estado
+    sql$motivo <- motivo
+    sin_cuenta <- cambiadas & estado %in% c("no_aplica", "sin_valores")
+    if ("error_esperado" %in% names(sql)) {
+      sql$error_esperado[sin_cuenta] <- "no_aplica"
+    }
+    if ("memoria_trabajo" %in% names(sql)) {
+      sql$memoria_trabajo[cambiadas & !estado %in% afirman] <- NA_character_
+    }
+    resumen$sql <- sql
+  }
+  for (celda in vaciar) {
+    if (celda$m %in% names(columnas)) columnas[[celda$m]][[celda$j]] <- NA
+  }
+  for (campo in intersect(campos_codigo, names(columnas))) {
+    actuo <- actuo | (codigo & !is.na(columnas[[campo]]))
+    columnas[[campo]][codigo] <- NA
   }
   resumen$columnas <- columnas
-  if (tiene_sql) {
-    estado <- as.character(sql$estado)
-    motivo <- as.character(sql$motivo)
-    pisa <- !estado %in% c(
-      "no_solicitado", "omitido_por_privacidad", "sin_valores", "no_aplica"
-    ) | (estado == "no_aplica" &
-           !is.na(motivo) & motivo == .MOTIVO_DESVIO_MENOS_DE_DOS_DBI)
-    # Una columna que el esquema declara de texto y cuyo minimo y maximo se
-    # publican como cifras (el texto numerico del spool) no es "no numerica":
-    # sus magnitudes caen en el codigo, como en la via directa.
-    numerica_publicada <- as.character(sql$columna) %in%
-      as.character(columnas$columna[con_cifras]) &
-      estado == "no_aplica" & !is.na(motivo) & motivo == .MOTIVO_NO_NUMERICA_DBI
-    pisa <- pisa | numerica_publicada
-    filas <- as.character(sql$columna) %in%
-      as.character(columnas$columna[declaradas & con_valores]) &
-      as.character(sql$metrica) %in% campos & pisa
-    if (any(filas)) {
-      ya <- estado == "no_aplica" & !is.na(motivo) &
-        motivo == .MOTIVO_CODIGO_DBI
-      actuo <- actuo | as.character(columnas$columna) %in%
-        as.character(sql$columna[filas & !ya])
-      sql$estado[filas] <- "no_aplica"
-      sql$motivo[filas] <- .MOTIVO_CODIGO_DBI
-      if ("error_esperado" %in% names(sql)) {
-        sql$error_esperado[filas] <- "no_aplica"
-      }
-      if ("memoria_trabajo" %in% names(sql)) {
-        sql$memoria_trabajo[filas] <- NA_character_
-      }
-      resumen$sql <- sql
-    }
-  }
-  declarar <- declaradas & (con_cifras | actuo)
+  pedidas <- vapply(seq_along(nombres), function(j) {
+    any(magnitud & fila == j & !estado %in% "no_solicitado")
+  }, logical(1L))
+  declarar <- codigo & (pedidas | actuo)
   if (any(declarar)) {
     cobertura <- resumen$cobertura
-    nombres <- as.character(columnas$columna[declarar])
+    faltan <- nombres[declarar]
     if (is.data.frame(cobertura) && nrow(cobertura)) {
       ya <- as.character(cobertura$bloque) == "resumen_tabla" &
         as.character(cobertura$motivo) == .MOTIVO_CODIGO_DBI
-      nombres <- setdiff(nombres, as.character(cobertura$elemento[ya]))
+      faltan <- setdiff(faltan, as.character(cobertura$elemento[ya]))
     }
-    if (length(nombres)) {
-      nuevas <- do.call(rbind, lapply(nombres, function(columna) {
+    if (length(faltan)) {
+      nuevas <- do.call(rbind, lapply(faltan, function(columna) {
         .registro_cobertura_dbi(
           "resumen_tabla", columna, "no_aplica", .MOTIVO_CODIGO_DBI,
           paste(
@@ -21943,6 +22156,7 @@
   # Las magnitudes de un texto numerico salen de la consulta de crudos que ya
   # mando la regla de ausencia: no hay una consulta nueva ni cambia el plan.
   con_magnitudes_texto <- character()
+  hechos_texto <- list()
   if (any(.METRICAS_NUMERICAS_DBI %in% metricas)) {
     texto_numerico <- .magnitudes_texto_numerico_dbi(
       campos, resultados, agregados, politicas_faltantes,
@@ -21952,6 +22166,7 @@
     )
     resultados <- texto_numerico$resultados
     con_magnitudes_texto <- texto_numerico$con_magnitudes
+    hechos_texto <- texto_numerico$hechos
   }
   if (identical(universo, "tabla_completa") ||
       (identical(universo, "muestra_motor") && !is.null(agregados$exactos))) {
@@ -22257,6 +22472,10 @@
       conteos = agregados$conteos,
       nan = agregados$nan,
       contador_antes = agregados$contador_estabilidad_antes
+    ),
+    # Lo usa y lo quita `.declarar_afirmados_sin_valor_dbi()`.
+    hechos_columnas = .hechos_resumen_directo_dbi(
+      campos, resultados, agregados, hechos_texto
     ),
     meta = meta
   )
@@ -26434,7 +26653,8 @@ print.plan_perfilado_dbi <- function(x, ...) {
     if (length(valores) > .MAXIMO_VALORES_PROTEGIDOS_DBI) {
       return(list(valores = character(), completo = FALSE, motivo = paste0(
         "las columnas protegidas tienen m\u00e1s de ",
-        format(.MAXIMO_VALORES_PROTEGIDOS_DBI, big.mark = ".", scientific = FALSE),
+        format(.MAXIMO_VALORES_PROTEGIDOS_DBI, big.mark = ".",
+               decimal.mark = ",", scientific = FALSE),
         if (.MAXIMO_VALORES_PROTEGIDOS_DBI == 1L) " valor distinto y no se trae" else
           " valores distintos y no se traen"
       )))
@@ -29551,21 +29771,29 @@ print.plan_perfilado_dbi <- function(x, ...) {
   "minimo", "maximo", "media", "mediana", "desvio", "n_ceros", "n_negativos"
 )
 
-# El estado de cada magnitud del resumen, con una sola precedencia y la misma
-# en las tres vias (directa, spool y por bloques): `no_solicitado` >
-# `omitido_por_privacidad` > columna no numerica (`no_aplica`) > sin valores >
-# `columnas_codigo` > desvio con menos de dos valores > la cifra. Lo no pedido
-# y lo privado ya llegan declarados y no se tocan. Una metrica que afirma un
-# valor sin tenerlo se reclasifica por el resto de la cadena, y despues
-# `.aplicar_columnas_codigo_dbi()` aplica el codigo sobre el resultado.
+# Los estados de lo que el resumen afirma, en las tres vias (directa, spool y
+# por bloques): una metrica que afirma un valor sin tenerlo se reclasifica
+# (`.declarar_sin_valor_dbi()`), y el estado de cada magnitud sale de una sola
+# funcion con la precedencia de los estados (`.estado_magnitudes_dbi()`),
+# sobre lo que cada via sabe de la columna (`.hechos_columnas_dbi()`).
 .declarar_afirmados_sin_valor_dbi <- function(resultado, preparacion = NULL,
                                               columnas_codigo = character()) {
+  if (!is.list(resultado$resumen_tabla)) return(resultado)
+  hechos <- .hechos_columnas_dbi(resultado, preparacion)
+  resultado$resumen_tabla$hechos_columnas <- NULL
   resultado <- .declarar_sin_valor_dbi(resultado, preparacion)
-  if (is.list(resultado$resumen_tabla)) {
-    resultado$resumen_tabla <- .aplicar_columnas_codigo_dbi(
-      resultado$resumen_tabla, columnas_codigo
-    )
-  }
+  universo <- if (!is.null(preparacion$universo)) preparacion$universo else
+    resultado$resumen_tabla$meta$universo
+  es_muestra <- identical(as.character(universo), "muestra_motor")
+  conservar <- if (is.list(preparacion) && es_muestra &&
+                   identical(as.character(preparacion$bloque_muestra),
+                             "con_muestra")) {
+    .MOTIVO_DECIMAL_ANCHO_SPOOL_DBI
+  } else character()
+  resultado$resumen_tabla <- .estado_magnitudes_dbi(
+    resultado$resumen_tabla, hechos, columnas_codigo,
+    es_muestra = es_muestra, conservar = conservar
+  )
   resultado
 }
 
@@ -29583,27 +29811,13 @@ print.plan_perfilado_dbi <- function(x, ...) {
   es_muestra <- identical(as.character(universo), "muestra_motor")
   fila <- .indice_nombre(as.character(sql$columna), as.character(columnas$columna))
   metrica <- as.character(sql$metrica)
+  # Las magnitudes las decide `.estado_magnitudes_dbi()`.
   candidatas <- which(
     as.character(sql$estado) %in% .ESTADOS_QUE_AFIRMAN_VALOR_DBI &
-      !is.na(fila) & metrica %in% names(columnas)
+      !is.na(fila) & metrica %in% names(columnas) &
+      !metrica %in% .METRICAS_DE_MAGNITUD_DBI
   )
   if (!length(candidatas)) return(resultado)
-  # Las columnas que el esquema leyo como no numericas. Sin preparacion no se
-  # puede saber, y ninguna metrica se declara `no_aplica` por el tipo.
-  no_numericas <- character()
-  if (!is.null(preparacion$campos) && length(preparacion$campos)) {
-    numerica <- vapply(seq_along(preparacion$campos), function(i) {
-      .es_numerico_dbi(
-        .atributo_columna_dbi(
-          preparacion$prototipo, preparacion$campos[[i]], i
-        ),
-        .atributo_columna_dbi(
-          preparacion$tipos, preparacion$campos[[i]], i
-        ) %||% NA_character_
-      )
-    }, logical(1L))
-    no_numericas <- as.character(preparacion$campos)[!numerica]
-  }
   valor_presente <- function(nombre, j) {
     campos <- intersect(
       if (is.null(.CAMPOS_DEL_VALOR_DBI[[nombre]])) nombre else
@@ -29653,22 +29867,12 @@ print.plan_perfilado_dbi <- function(x, ...) {
     vacia <- (is.finite(n_validos) && n_validos == 0) ||
       (!es_muestra && !is.finite(n_validos) &&
          sin_valor("minimo", j) && sin_valor("maximo", j))
-    columna <- as.character(columnas$columna[[j]])
-    if (nombre %in% .METRICAS_DE_MAGNITUD_DBI &&
-        length(.nombres_presentes(columna, no_numericas)) &&
-        any(.nombres_presentes(columna, no_numericas))) {
-      estado <- "no_aplica"
-      motivo <- .MOTIVO_NO_NUMERICA_DBI
-    } else if (vacia && es_muestra) {
+    if (vacia && es_muestra) {
       estado <- "no_disponible"
       motivo <- "muestra_inestable:sin_valores_validos"
     } else if (vacia) {
       estado <- "sin_valores"
       motivo <- "La columna no contiene valores no nulos."
-    } else if (identical(nombre, "desvio") && is.finite(n_validos) &&
-               n_validos < 2) {
-      estado <- "no_aplica"
-      motivo <- .MOTIVO_DESVIO_MENOS_DE_DOS_DBI
     } else if (identical(nombre, "moda") &&
                isTRUE(numero("frecuencia_moda", j) == 1) &&
                !(is.finite(n_validos) && n_validos == 1)) {
@@ -32406,7 +32610,9 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #' cuenta: la columna no tiene magnitudes SQL (un texto con números, por
 #' ejemplo, salvo que tenga `cadenas_ausencia` declaradas y la regla de
 #' ausencia haya leído sus valores crudos: entonces las magnitudes y esta
-#' cuenta salen de esos valores con la regla de [perfilar()]); no se pidieron
+#' cuenta salen de esos valores con la regla de [perfilar()], y la cuenta se
+#' publica con o sin `"validos"` y aunque las magnitudes pedidas sean
+#' privadas, porque se leyeron todos los valores); no se pidieron
 #' magnitudes; sin centinelas declarados, una magnitud
 #' no pedida o que quedó sin calcular —porque el motor no pudo, o porque queda
 #' `no_aplica`, como el desvío cuando una `aplicabilidad` deja un solo valor

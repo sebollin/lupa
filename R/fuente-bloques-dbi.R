@@ -2739,8 +2739,26 @@
       .aviso_aplicabilidad_no_logica_dbi(reglas_no_logicas)
     )
   }
+  # Los valores que entraron en las magnitudes de cada columna, aunque
+  # `validos` no se haya pedido: los usa y los quita
+  # `.declarar_afirmados_sin_valor_dbi()`.
+  hechos_columnas <- list()
+  for (campo in as.character(preparacion$campos)) {
+    sobre <- recorrido$sobres[[
+      .clave_par_identificador(campo, "cuantitativos", sep = "\u001f")
+    ]]
+    if (inherits(sobre, "acumulador_bloques")) sobre <- sobre$resultado
+    if (!is.list(sobre) || !identical(sobre$estado, "calculado")) next
+    evaluados <- suppressWarnings(as.numeric(
+      .numero_dbi(sobre$resultado$n_evaluados)
+    ))
+    if (length(evaluados) == 1L && is.finite(evaluados)) {
+      hechos_columnas[[campo]] <- list(n_usables = evaluados)
+    }
+  }
   resumen <- list(columnas = columnas, sql = sql, cobertura = cobertura,
-                  meta = meta, tiempos = .resumen_tiempos_dbi(NULL))
+                  meta = meta, tiempos = .resumen_tiempos_dbi(NULL),
+                  hechos_columnas = hechos_columnas)
   if (identical(preparacion$bloque_muestra, "solo_agregados")) {
     perfil_muestra <- NULL
   } else if (!isTRUE(fuente$disponible) || !is.null(recorrido$error)) {
