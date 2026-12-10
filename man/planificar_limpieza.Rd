@@ -321,9 +321,15 @@ la \code{Š} de \code{MILOŠ}, y con los mismos bytes el texto solo no dice cuá
 dos lecturas vale. Que haya mojibake al lado no es evidencia sobre el resto,
 tampoco cuando los pega un espacio duro, un guion blando, un signo o un
 emoji. Una celda también puede mezclar mojibake de dos tablas: \verb{cafÃ©} junto
-a una \code{Ĺ} y un espacio duro, que en Windows-1250 son una \code{Š}. La celda se
-repara entera, pero sale \code{reparado} sólo si esa reparación no cambió nada
-que el detector no acuse, no dejó ninguna secuencia sin decodificar —leída
+a una \code{Ĺ} y un espacio duro, que en Windows-1250 son una \code{Š}. En una
+corrida de mojibake el detector puede reconocer sólo algunas letras (el
+cirílico de Windows-1251, el griego de Windows-1253): la corrida se lee
+entera, y sólo es texto aparte la secuencia pegada que el detector no
+reconoce y que, leída como bytes, da un carácter de uso privado o un
+ideograma detrás de una vocal acentuada y signos de puntuación. La celda
+se repara entera, pero sale \code{reparado} sólo si esa reparación no cambió
+nada que el detector no acuse en la celda entera, no dejó ninguna secuencia
+sin decodificar —leída
 con cualquiera de las tablas de la reparación por subcadenas, salvo que lo
 que lee sea un no carácter—, el detector ya no acusa nada en la celda y los
 mismos bytes no tienen otra lectura que valga tanto: otra tabla que lee la
@@ -345,9 +351,11 @@ escritura en ningún otro lado. Un control C1 que continúa una secuencia
 UTF-8 válida deja dos lecturas sólo si la celda da otra prueba de que trae
 C1 como dato: otro control que ninguna lectura consume. Sin esa prueba, la
 lectura que lo consume es la única. Con MacRoman, cp437 o KOI8-R como tabla
-del paso tampoco es única la unidad que el detector no acusa sola y trae un
-separador o una puntuación, ni el símbolo común que desaparece de la salida
-cuando la escritura que se pierde está en la parte legítima de la celda,
+del paso tampoco es única la unidad que el detector no acusa sola y
+empieza con un separador o una puntuación, o los trae y lee una letra de
+una escritura que la celda no tiene, ni el símbolo común que desaparece de
+la salida cuando la escritura que se pierde está en la parte legítima de la
+celda,
 fuera de las corridas de mojibake. Si no,
 sale \code{reparado_parcialmente}: no se aplica sola y la reparación entera queda
 como propuesta. Se aplica con \code{aplicar_parciales = TRUE}, después de mirarla
