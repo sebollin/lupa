@@ -21009,8 +21009,26 @@
   } else if (!is.null(mediana_consolidada) && !isTRUE(numeric_exact) &&
              !isTRUE(guardia_mediana()$requiere)) {
     mediana <- mediana_consolidada
-    if (isTRUE(mediana$ok)) fila$mediana <- .escalar_finito_dbi(mediana$valor)
-    registros <- registrar(registros, "mediana", mediana)
+    if (isTRUE(mediana$ok)) {
+      valor <- .escalar_finito_dbi(mediana$valor)
+      # Una mediana nula sobre la tabla entera es un dato, como en la forma
+      # escalar y en la CTE de ventanas: la columna no tiene valores. Quedaba
+      # `calculado` sin valor y se declaraba despues `no_disponible`, salvo que
+      # otro grupo pedido -`validos`, `basicos`- trajera la cuenta: el estado de
+      # la mediana dependia de lo que se pidiera al lado.
+      if (is.na(valor) && !es_muestreado) {
+        mediana$estado <- "sin_valores"
+        mediana$motivo <- "La columna no contiene valores no nulos."
+      } else {
+        fila$mediana <- valor
+      }
+    }
+    registros <- registrar(
+      registros, "mediana", mediana,
+      motivo_exito = if (identical(mediana$estado, "sin_valores")) {
+        mediana$motivo
+      } else NA_character_
+    )
   } else if (!is.null(aproximacion_mediana)) {
     sql_mediana <- aproximacion_mediana$construir(
       .expresion_mediana_motor_dbi(conexion, columna_sql, tipo_declarado),
@@ -23834,8 +23852,14 @@
 # las admiten- deciden con la cuenta que el lote de agregados trajo cuando no
 # se pidio `validos` (ver `.agregados_lote_con_biseccion_dbi()`), y un decimal
 # con sumas, con la de ellas. Solo las metricas de esa misma sentencia: los
-# extremos, la media y el desvio. Con `validos` pedido decide
-# `.declarar_afirmados_sin_valor_dbi()` con `n_validos`.
+# extremos, la media, el desvio y los conteos de ceros y negativos. Con
+# `validos` pedido decide `.declarar_afirmados_sin_valor_dbi()` con `n_validos`.
+#
+# Los conteos de ceros y negativos estaban fuera de la lista: sobre una columna
+# sin ningun valor, `SUM(CASE WHEN x = 0 THEN 1 ELSE 0 END)` da 0 y no NULL, y
+# `metricas = "basicos"` publicaba `n_ceros = 0` y `n_negativos = 0`
+# `calculado`, donde el mismo pedido con `"validos"` -y `perfilar()`- da `NA` y
+# `sin_valores`. El valor de una metrica dependia de que otro grupo se pidiera.
 .valores_ausentes_por_cuenta_dbi <- function(campos, resultados, metricas,
                                              agregados,
                                              universo = "tabla_completa") {
@@ -23860,7 +23884,8 @@
     if (isTRUE(resultados[[i]]$cuenta_no_decide)) next
     sql <- resultados[[i]]$sql
     if (!is.data.frame(sql) || !nrow(sql)) next
-    for (metrica in c("minimo", "maximo", "media", "desvio")) {
+    for (metrica in c("minimo", "maximo", "media", "n_ceros", "n_negativos",
+                      "desvio")) {
       pedida <- if (identical(metrica, "desvio")) {
         "desvio" %in% metricas
       } else "basicos" %in% metricas
@@ -30028,6 +30053,14 @@ print.plan_perfilado_dbi <- function(x, ...) {
   # Se decide sobre los estados de entrada: reclasificar el minimo antes que la
   # mediana no puede cambiar lo que la mediana concluye de la columna.
   estado_entrada <- as.character(sql$estado)
+  # Un conteo exacto de distintos en cero: solo lo que el motor conto, no una
+  # estimacion ni el catalogo.
+  distintos_cero <- function(j) {
+    k <- which(fila == j & metrica == "n_distintos")
+    length(k) > 0L &&
+      all(estado_entrada[k] %in% c("calculado", "garantizado")) &&
+      isTRUE(numero("n_distintos", j) == 0)
+  }
   sin_valor <- function(nombre, j) {
     k <- which(fila == j & metrica == nombre)
     length(k) > 0L && (
@@ -30049,10 +30082,14 @@ print.plan_perfilado_dbi <- function(x, ...) {
       identical(motivo_previo, .MOTIVO_DECIMAL_ANCHO_SPOOL_DBI)
     n_validos <- numero("n_validos", j)
     # Sin el conteo, un MIN y un MAX que el motor devolvio nulos sobre la tabla
-    # entera dicen lo mismo: no hay valores no nulos.
+    # entera dicen lo mismo: no hay valores no nulos. Y un `COUNT(DISTINCT)`
+    # exacto que da cero, tambien: sin el, `metricas = "distintos"` dejaba la
+    # tasa de una columna vacia `no_disponible`, y con `"validos"` al lado
+    # `sin_valores`. En una columna de texto no hay MIN ni MAX que lo digan.
     vacia <- (is.finite(n_validos) && n_validos == 0) ||
       (!es_muestra && !is.finite(n_validos) &&
-         sin_valor("minimo", j) && sin_valor("maximo", j))
+         ((sin_valor("minimo", j) && sin_valor("maximo", j)) ||
+            distintos_cero(j)))
     if (vacia && es_muestra) {
       estado <- "no_disponible"
       motivo <- "muestra_inestable:sin_valores_validos"
