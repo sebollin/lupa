@@ -475,6 +475,20 @@
   )
 }
 
+# La declaracion de ausencia de `argumentos_perfil` (de `analizar()`) como la
+# lee `perfilar()`: una lista por columna resuelta contra los nombres de la
+# tabla. Lo que no se declaro es `NULL` (la lista por omision no saca nada).
+.resolver_declaracion_ausencia_analisis <- function(argumentos, argumento,
+                                                     nombres) {
+  if (!is.list(argumentos)) return(NULL)
+  valor <- argumentos[[argumento]]
+  if (is.null(valor) || !.es_ausencias_por_columna(valor)) return(valor)
+  tryCatch(
+    .resolver_ausencias_columnas(valor, nombres, argumento),
+    error = function(e) NULL
+  )
+}
+
 .marcar_sin_ausencia_declarada <- function(datos) {
   attr(datos, "lupa_sin_ausencia_declarada") <- TRUE
   datos

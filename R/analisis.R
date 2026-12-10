@@ -392,10 +392,25 @@ analizar <- function(datos, nombre = .nombre_de_los_datos(substitute(datos)),
   clave_muestra <- if ("clave" %in% names(argumentos_perfil)) {
     argumentos_perfil$clave
   } else NULL
+  # La huella se calcula sobre la tabla sin la ausencia declarada, como en
+  # `perfilar()`: una marca declarada en una columna cambiaba que filas
+  # entraban en la muestra y las cifras de las demas.
   huella_compartida <- if (is.finite(limite_compartido) &&
                             n_muestra > limite_compartido) {
     .indices_huella_tabla(
-      tabla_muestra, limite_compartido, columnas = clave_muestra
+      .datos_sin_ausencia_declarada(tabla_muestra, tryCatch(
+        .ausencias_declaradas_tabla(
+          tabla_muestra, names(tabla_muestra),
+          .resolver_declaracion_ausencia_analisis(
+            argumentos_perfil, "sentinelas_numericos", names(tabla_muestra)
+          ),
+          .resolver_declaracion_ausencia_analisis(
+            argumentos_perfil, "cadenas_ausencia", names(tabla_muestra)
+          )
+        ),
+        error = function(e) NULL
+      )),
+      limite_compartido, columnas = clave_muestra
     )
   } else NULL
   muestra_compartida <- function(limite) {

@@ -5863,17 +5863,25 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
         en_la_tabla <- character()
       }
     }
-    # `"todos"`: todo tipo de hallazgo que el paquete emite (las dos listas de
-    # la compuerta, que una prueba exige completas), en los hallazgos de la
-    # tabla entera (sin columna); y la ausencia conjunta, que reparte sus
-    # grupos entre todas las columnas, en cualquiera.
+    # `"todos"`: los hallazgos de la tabla que la mascara puede haber cambiado
+    # (`.hallazgos_tocados_por_mascara_deriva()`), y la ausencia conjunta, que
+    # reparte sus grupos entre todas las columnas, en cualquiera.
     todos_en_la_tabla <- "todos" %in% en_la_tabla
     if (todos_en_la_tabla) {
-      salida[[length(salida) + 1L]] <- list(
-        argumentos = argumentos, fila = aspecto,
-        tipos = .TIPOS_HALLAZGO_DERIVA(), columnas = NULL,
-        excepto = character(), tabla = TRUE, solo_sin_columna = TRUE
-      )
+      tocados <- .hallazgos_tocados_por_mascara_deriva(anterior, actual, columnas)
+      if (length(tocados$tabla)) {
+        salida[[length(salida) + 1L]] <- list(
+          argumentos = argumentos, fila = aspecto, tipos = tocados$tabla,
+          columnas = NULL, excepto = character(), tabla = TRUE,
+          solo_sin_columna = TRUE
+        )
+      }
+      if (length(tocados$grupos)) {
+        salida[[length(salida) + 1L]] <- list(
+          argumentos = argumentos, fila = aspecto, tipos = tocados$grupos,
+          columnas = NULL, excepto = character()
+        )
+      }
       en_la_tabla <- "faltantes_conjuntos"
     }
     if (length(en_la_tabla)) {
@@ -5897,11 +5905,86 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   salida
 }
 
-# Todo tipo de hallazgo que el paquete emite: cada uno esta en exactamente una
-# de las dos listas de la compuerta (lo exige una prueba).
-.TIPOS_HALLAZGO_DERIVA <- function() {
-  unique(c(.TIPOS_HALLAZGO_SIN_COMPUERTA_DERIVA,
-           .TIPOS_HALLAZGO_CON_COMPUERTA_DERIVA))
+# Los hallazgos de la tabla que la ausencia declarada puede haber cambiado,
+# decidido por lo que cada uno lee: la mascara pone en `NA` celdas de las
+# columnas alcanzadas (`alcanzadas`; `NULL`: todas), en las filas que trazan
+# sus faltantes disfrazados en alguno de los dos perfiles.
+# * Un hallazgo sin columna que traza filas (filas vacias, duplicadas, la
+#   clave) lo cambio si alguna de sus filas es de la mascara; si no traza sus
+#   filas enteras, o las de la mascara no se saben enteras, puede.
+# * Uno sin columna que no traza filas no lee celdas (un nombre de columna).
+# * Un grupo de columnas iguales lo cambio si alguna de sus columnas esta
+#   alcanzada: la celda en `NA` puede hacer iguales dos columnas.
+# Devuelve los tipos de cada clase, para las politicas.
+.hallazgos_tocados_por_mascara_deriva <- function(anterior, actual, alcanzadas) {
+  filas_de <- function(traza) {
+    if (!is.list(traza) || identical(traza$localizador, "ninguno")) {
+      return(list(lee = FALSE, filas = integer()))
+    }
+    filas <- traza$indices_fila
+    enteras <- is.numeric(filas) && !isTRUE(traza$truncado) &&
+      identical(as.character(traza$estado), "disponible")
+    list(lee = TRUE, filas = if (enteras) as.integer(filas) else NULL)
+  }
+  en_alcanzadas <- function(columnas) {
+    if (is.null(alcanzadas)) return(TRUE)
+    any(.nombres_para_operar(as.character(columnas)) %in% alcanzadas)
+  }
+  # Las filas de la mascara: las de los faltantes disfrazados de las columnas
+  # alcanzadas, en los dos perfiles. `NULL` si alguna no se sabe entera.
+  mascara <- integer()
+  for (perfil in list(anterior, actual)) {
+    h <- perfil$hallazgos
+    columnas <- perfil$columnas
+    if (is.data.frame(columnas) && "n_faltantes_disfrazados" %in% names(columnas)) {
+      con <- suppressWarnings(as.numeric(columnas$n_faltantes_disfrazados)) > 0
+      con[is.na(con)] <- TRUE
+      for (nombre in as.character(columnas$columna)[con]) {
+        if (!en_alcanzadas(nombre)) next
+        fila <- if (is.data.frame(h) && nrow(h)) which(
+          as.character(h$tipo_hallazgo) == "faltantes_disfrazados" &
+            .nombres_para_operar(as.character(h$columna)) %in%
+              .nombres_para_operar(nombre)
+        ) else integer()
+        traza <- if (length(fila) == 1L && "trazabilidad" %in% names(h)) {
+          filas_de(h$trazabilidad[[fila]])
+        } else list(filas = NULL)
+        if (is.null(traza$filas) || is.null(mascara)) {
+          mascara <- NULL
+        } else {
+          mascara <- union(mascara, traza$filas)
+        }
+      }
+    }
+  }
+  tabla <- character()
+  grupos <- character()
+  for (perfil in list(anterior, actual)) {
+    h <- perfil$hallazgos
+    if (!is.data.frame(h) || !nrow(h)) next
+    tipos <- as.character(h$tipo_hallazgo)
+    for (i in seq_len(nrow(h))) {
+      if (identical(tipos[[i]], "columnas_duplicadas")) {
+        miembros <- tryCatch(
+          .miembros_columnas_duplicadas(perfil, h[i, , drop = FALSE]),
+          error = function(e) NULL
+        )
+        if (is.null(miembros)) miembros <- as.character(h$columna[[i]])
+        if (en_alcanzadas(miembros)) grupos <- c(grupos, tipos[[i]])
+        next
+      }
+      if (!is.na(h$columna[[i]])) next
+      traza <- if ("trazabilidad" %in% names(h)) {
+        filas_de(h$trazabilidad[[i]])
+      } else list(lee = TRUE, filas = NULL)
+      if (!isTRUE(traza$lee)) next
+      if (is.null(traza$filas) || is.null(mascara) ||
+          length(intersect(traza$filas, mascara))) {
+        tabla <- c(tabla, tipos[[i]])
+      }
+    }
+  }
+  list(tabla = unique(tabla), grupos = unique(grupos))
 }
 
 # Los aspectos por columna que leen los valores de la columna con la ausencia
@@ -6452,7 +6535,9 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
 # Un centinela comun a las dos listas se trata distinto si una lo declara y la
 # otra es la lista por omision: la declarada lo saca del resumen y sube la
 # severidad (ver `.estadisticos_valor_concentrado()`); cuenta si esta. Una
-# cadena incorporada se cuenta con cualquier lista, y no decide nada. Lo que
+# cadena incorporada se cuenta con cualquier lista, pero declararla la pone en
+# `NA` para todo el perfil (`.mascara_ausencia_declarada_entrada()`): decide lo
+# que leen los patrones, el vocabulario y los hallazgos, y cuenta si esta. Lo que
 # esta fuera del universo aplicable no entra en ninguna cifra: medido, ningun
 # campo ni hallazgo cambia con el valor solo en esas filas.
 .valores_alcanzan_columna_deriva <- function(perfil, otro, indice, original,
@@ -6528,9 +6613,7 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     },
     cadenas = {
       ambiguas <- .minusculas_para_comparar(.cadenas_na_ambiguas)
-      incorporadas <- setdiff(.cadenas_na(), ambiguas)
-      difieren <- setdiff(setdiff(union(propia, otra), intersect(propia, otra)),
-                          incorporadas)
+      difieren <- setdiff(union(propia, otra), intersect(propia, otra))
       if (!length(difieren)) return(FALSE)
       disfrazados <- .disfrazados_columna_deriva(perfil, indice, nombre)
       vocabulario <- .vocabulario_plegado_deriva(perfil, indice)

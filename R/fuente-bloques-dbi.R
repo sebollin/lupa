@@ -2215,8 +2215,11 @@
       )
     }
   )
+  # Solo de las columnas de texto: la leen las longitudes.
   declarada <- .declarada_bloques_dbi(
-    argumentos, preparacion$campos,
+    argumentos, preparacion$campos[.tipos_textuales_fuente_dbi(
+      preparacion$campos, preparacion$prototipo, preparacion$tipos
+    ) %in% TRUE],
     alinear = function(datos) {
       .ajustar_sentinelas_real_dbi(
         datos, preparacion$campos, preparacion$tipos,

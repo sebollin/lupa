@@ -371,8 +371,14 @@
 # da sin filas una lista, que no dice que daria con datos: esa regla se decide
 # al leer. Una regla que no se puede evaluar no entra aca: su error lo da
 # quien la aplica.
+# `sentinelas_numericos` y `cadenas_ausencia`: la regla se prueba sobre la
+# tabla con la ausencia declarada de las columnas que lee en `NA`, que es la
+# que va a evaluar (`.resolver_aplicabilidad()`): una regla que solo deja de
+# dar un valor logico sobre la celda declarada no se descarta.
 .reglas_aplicabilidad_no_logicas <- function(datos, aplicabilidad,
-                                             por_tipo = FALSE) {
+                                             por_tipo = FALSE,
+                                             sentinelas_numericos = NULL,
+                                             cadenas_ausencia = NULL) {
   vacia <- data.frame(
     columna = character(), regla = character(), clase = character(),
     ejemplo = character(), stringsAsFactors = FALSE
@@ -380,6 +386,15 @@
   if (!is.data.frame(datos) || !is.list(aplicabilidad) ||
       !length(aplicabilidad) || is.null(names(aplicabilidad))) {
     return(vacia)
+  }
+  if (!is.null(sentinelas_numericos) || !is.null(cadenas_ausencia)) {
+    datos <- tryCatch(
+      .datos_sin_ausencia_declarada(datos, .ausencias_declaradas_reglas(
+        datos, names(datos), aplicabilidad, sentinelas_numericos,
+        cadenas_ausencia
+      )),
+      error = function(e) datos
+    )
   }
   filas <- lapply(seq_along(aplicabilidad), function(k) {
     f <- aplicabilidad[[k]]

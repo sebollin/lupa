@@ -11377,7 +11377,11 @@
 # vista- y solo las filas dicen que llega. Devuelve los argumentos de
 # `perfilar()` sin esas reglas, y las reglas, para declararlas.
 .aplicabilidad_sobre_datos_dbi <- function(datos, argumentos) {
-  reglas <- .reglas_aplicabilidad_no_logicas(datos, argumentos[["aplicabilidad"]])
+  reglas <- .reglas_aplicabilidad_no_logicas(
+    datos, argumentos[["aplicabilidad"]],
+    sentinelas_numericos = argumentos[["sentinelas_numericos"]],
+    cadenas_ausencia = argumentos[["cadenas_ausencia"]]
+  )
   if (nrow(reglas)) {
     argumentos["aplicabilidad"] <- list(.quitar_reglas_aplicabilidad_dbi(
       argumentos[["aplicabilidad"]], reglas

@@ -3583,21 +3583,6 @@ perfilar <- function(datos,
   datos <- .normalizar_columnas_entrada(datos)
   muestra_original <- muestra
   muestra <- .validar_muestra(muestra)
-  alcance_muestra <- .resolver_muestra_perfilado(
-    datos, muestra_original, max_celdas_muestra, max_bytes_muestra, clave = clave
-  )
-  muestra_diagnosticos <- if (nrow(datos)) {
-    if (is.null(alcance_muestra$indices_muestra)) {
-      alcance_muestra$filas_efectivas
-    } else {
-      .muestra_con_indices(
-        alcance_muestra$filas_efectivas, alcance_muestra$indices_muestra,
-        n_total = nrow(datos)
-      )
-    }
-  } else {
-    1
-  }
   normalizacion_resuelta <- .resolver_normalizacion(normalizar)
   fecha_declarada <- !missing(fecha)
   fecha_es_date <- inherits(fecha, "Date")
@@ -3889,13 +3874,31 @@ perfilar <- function(datos,
   # recordarla. Ver `.mascara_ausencia_declarada_entrada()`. La tabla tal como
   # llego (`datos_almacenados`) la leen solo las cuentas que tienen que ver la
   # celda guardada: las de ausencia y las de presencia que aprueba la tabla de
-  # efectos (`.perfilar_columna_con_ausencia()`), las filas completas, el peso
-  # en memoria, el vocabulario y la proteccion de datos personales.
+  # efectos (`.perfilar_columna_con_ausencia()`), el peso en memoria (el de la
+  # tabla guardada), el vocabulario y la proteccion de datos personales.
   datos_almacenados <- datos
   ausencias <- .ausencias_declaradas_tabla(
     datos, nombres, sentinelas_numericos, cadenas_ausencia
   )
   datos <- .datos_sin_ausencia_declarada(datos, ausencias)
+  # La muestra de los diagnosticos se elige sobre la tabla sin la ausencia
+  # declarada: la huella de una fila lee sus valores, y una marca declarada
+  # cambiaba que filas entraban (y las cifras de otras columnas).
+  alcance_muestra <- .resolver_muestra_perfilado(
+    datos, muestra_original, max_celdas_muestra, max_bytes_muestra, clave = clave
+  )
+  muestra_diagnosticos <- if (nrow(datos)) {
+    if (is.null(alcance_muestra$indices_muestra)) {
+      alcance_muestra$filas_efectivas
+    } else {
+      .muestra_con_indices(
+        alcance_muestra$filas_efectivas, alcance_muestra$indices_muestra,
+        n_total = nrow(datos)
+      )
+    }
+  } else {
+    1
+  }
   # El predicado de una regla de aplicabilidad tambien lee la columna sin la
   # celda declarada: `~ edad >= 18` con `edad = -999` declarado no dice que la
   # fila no aplica, dice que no se sabe. Una columna opcional aplica donde la
@@ -4020,10 +4023,10 @@ perfilar <- function(datos,
   n_filas_duplicadas <- conteos_duplicados$filas_duplicadas
   n_filas_en_grupos_duplicados <-
     conteos_duplicados$filas_en_grupos_duplicados
-  # Una celda declarada no es un `NA`: la fila sigue completa, como cuenta
-  # `n_faltantes`.
+  # Una fila con una celda declarada ausencia no esta completa: la cifra lee la
+  # tabla sin la ausencia declarada, como las filas vacias y las duplicadas.
   filas_completas <- tryCatch(
-    sum(.filas_completas(datos_almacenados)),
+    sum(.filas_completas(datos)),
     error = function(e) NA_integer_
   )
   duplicadas <- .columnas_duplicadas(datos, nombres)

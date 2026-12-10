@@ -145,9 +145,15 @@
   y `proponer_modelo()` con `perfil` leen la tabla con la ausencia que el
   perfil declara en `NA` (la propuesta toma de la tabla guardada solo los
   `valores_nulos` de su `NoNulo`), y `analizar()` clasifica, propone y mide
-  sobre esa tabla. `comparar_perfiles()`, cuando la declaración de ausencia
-  cambió y alcanza celdas, no afirma ningún hallazgo de la tabla entera ni las
-  cifras de las columnas alcanzadas que leen sus valores. En `perfilar_dbi()`,
+  sobre esa tabla; las filas completas y la muestra de los diagnósticos
+  (`perfilar(muestra = )`, `analizar(muestra = )`) también se toman de ella.
+  `comparar_perfiles()`, cuando la declaración de ausencia cambió y alcanza
+  celdas, no afirma los hallazgos de la tabla que la declaración puede haber
+  cambiado (los que trazan filas con celdas declaradas, o un grupo de columnas
+  iguales con una columna alcanzada) ni las cifras de las columnas alcanzadas
+  que leen sus valores, también cuando la cadena declarada es una que el
+  paquete ya reconocía; una fila vacía o un nombre de columna que no tocan
+  sigue afirmándose. En `perfilar_dbi()`,
   las longitudes por bloques no cuentan la ausencia declarada; el agrupamiento
   de filas duplicadas del motor la agrupa como `NULL` (con cadenas declaradas
   en un texto no se calcula y lo dice) y la recuenta de la muestra la lee como

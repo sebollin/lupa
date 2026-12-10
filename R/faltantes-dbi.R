@@ -4295,7 +4295,10 @@
   mascaras <- function(datos) {
     salida <- list()
     if (length(estado$aplicabilidad) && is.null(estado$error)) {
-      nuevas <- .reglas_aplicabilidad_no_logicas(datos, estado$aplicabilidad)
+      nuevas <- .reglas_aplicabilidad_no_logicas(
+        datos, estado$aplicabilidad, sentinelas_numericos = sentinelas,
+        cadenas_ausencia = argumentos[["cadenas_ausencia"]]
+      )
       if (nrow(nuevas)) {
         estado$no_logicas <- rbind(estado$no_logicas, nuevas)
         if (estado$filas_leidas > 0) {

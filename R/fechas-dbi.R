@@ -1608,7 +1608,11 @@
   # Lo mismo que antes de leer, ahora con las filas: hay columnas cuyo tipo el
   # motor no declara, y solo lo leido dice que la regla no da un valor logico.
   regla_no_logica <- .regla_no_logica_periodo_dbi(
-    p, .reglas_aplicabilidad_no_logicas(datos, universo$reglas)
+    p, .reglas_aplicabilidad_no_logicas(
+      datos, universo$reglas,
+      sentinelas_numericos = argumentos[["sentinelas_numericos"]],
+      cadenas_ausencia = argumentos[["cadenas_ausencia"]]
+    )
   )
   if (!is.null(regla_no_logica)) {
     return(.fila_periodo_regla_no_logica_dbi(p, regla_no_logica))

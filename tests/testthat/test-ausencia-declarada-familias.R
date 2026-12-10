@@ -825,3 +825,125 @@ test_that("perfilar_por() descarta en un grupo la columna toda declarada", {
   expect_true(any(grepl("x", cp$columnas_descartadas)))
   expect_false(any(p$grupo == "A" & p$columna %in% "x"))
 })
+
+test_that("comparar_perfiles() frena una cadena declarada que el paquete ya reconocia", {
+  datos <- data.frame(
+    id = 1:40,
+    t = c(rep("AB", 30), rep("A+", 8), "sin dato", "sin dato"),
+    stringsAsFactors = FALSE
+  )
+  sin <- suppressWarnings(perfilar(
+    datos, analizar_dependencias = FALSE, fecha = fecha_fija_familias
+  ))
+  for (cadena in c("sin dato", "ZZZ")) {
+    d <- datos
+    d$t[39:40] <- cadena
+    antes <- if (identical(cadena, "sin dato")) sin else suppressWarnings(perfilar(
+      d, analizar_dependencias = FALSE, fecha = fecha_fija_familias
+    ))
+    con <- suppressWarnings(perfilar(
+      d, cadenas_ausencia = cadena, analizar_dependencias = FALSE,
+      fecha = fecha_fija_familias + 86400
+    ))
+    deriva <- as.data.frame(comparar_perfiles(antes, con))
+    filas <- deriva[!startsWith(deriva$aspecto, "configuracion_"), ]
+    expect_true(all(filas$cambio == "no_comparable"), info = cadena)
+  }
+})
+
+test_that("comparar_perfiles() afirma lo que la declaracion no toca y frena lo que hace iguales dos columnas", {
+  datos <- data.frame(x = c(-781L, NA_integer_, seq_len(38)), y = seq_len(40))
+  otros <- datos
+  otros$y[2L] <- NA_integer_
+  names(otros)[2L] <- " y "
+  antes <- suppressWarnings(perfilar(
+    datos, analizar_dependencias = FALSE, fecha = fecha_fija_familias
+  ))
+  despues <- suppressWarnings(perfilar(
+    otros, sentinelas_numericos = list(x = -781),
+    analizar_dependencias = FALSE, fecha = fecha_fija_familias + 86400
+  ))
+  deriva <- as.data.frame(comparar_perfiles(antes, despues))
+  tabla <- deriva[deriva$aspecto == "hallazgo" & is.na(deriva$columna), ]
+  vacias <- tabla[tabla$valor_actual %in% "filas_vacias", ]
+  nombres <- tabla[tabla$valor_actual %in% "nombres_columnas_problematicos", ]
+  expect_equal(vacias$cambio, "aparecido")
+  expect_equal(nombres$cambio, "aparecido")
+  # La celda declarada hace iguales dos columnas: no se afirma.
+  iguales <- data.frame(
+    id = 1:40, a = c(NA, "x", rep(c("m", "n"), 19)),
+    b = c("ZZZ", "x", rep(c("m", "n"), 19)), stringsAsFactors = FALSE
+  )
+  p0 <- suppressWarnings(perfilar(
+    iguales, analizar_dependencias = FALSE, fecha = fecha_fija_familias
+  ))
+  p1 <- suppressWarnings(perfilar(
+    iguales, cadenas_ausencia = "ZZZ", analizar_dependencias = FALSE,
+    fecha = fecha_fija_familias + 86400
+  ))
+  expect_equal(nrow(p1$general$columnas_duplicadas), 1L)
+  d2 <- as.data.frame(comparar_perfiles(p0, p1))
+  dup <- d2[d2$aspecto == "hallazgo" & d2$valor_actual %in% "columnas_duplicadas", ]
+  expect_true(all(dup$cambio == "no_comparable"))
+  afirmadas <- d2[!startsWith(d2$aspecto, "configuracion_") &
+                    d2$cambio != "no_comparable", ]
+  expect_equal(nrow(afirmadas), 0L)
+})
+
+test_that("las filas completas y la muestra leen la tabla sin la ausencia declarada", {
+  datos <- data.frame(a = c(1, -999, 3, 4), b = c("x", "y", "ND", "z"))
+  p <- perfilar(
+    datos, sentinelas_numericos = -999, cadenas_ausencia = "ND",
+    analizar_dependencias = FALSE, fecha = fecha_fija_familias
+  )
+  expect_equal(p$general$filas_completas, 2)
+  set.seed(636897)
+  n <- 120L
+  d <- data.frame(
+    grupo = sample(c("marca", "A", "B", "C"), n, TRUE, prob = c(.5, .15, .2, .15)),
+    importe = round(runif(n, 3, 10000), 2),
+    stringsAsFactors = FALSE
+  )
+  v <- d
+  v$grupo[v$grupo == "marca"] <- NA_character_
+  corre <- function(x) suppressWarnings(suppressMessages(analizar(
+    x, fecha = fecha_fija_familias, muestra = 27L, muestra_asociacion = 27L,
+    medir_propuesta = FALSE,
+    argumentos_perfil = list(cadenas_ausencia = "marca",
+                             analizar_dependencias = FALSE)
+  )))
+  mediana <- function(a) {
+    q <- a$distribuciones$cuantiles
+    q$valor[q$columna == "importe" & q$probabilidad == 0.5]
+  }
+  expect_equal(mediana(corre(d)), mediana(corre(v)))
+})
+
+test_that("la comprobacion del tipo de una regla de aplicabilidad lee la tabla sin la ausencia", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  datos <- data.frame(
+    id = seq_len(24), ctrl = rep(c(-781L, 2L, 0L, NA_integer_), 6),
+    x = seq_len(24)
+  )
+  argumentos <- list(
+    sentinelas_numericos = list(ctrl = -781),
+    aplicabilidad = list(x = ~ sapply(ctrl, function(z) {
+      if (is.na(z)) NA else if (z == -781L) 1L else z > 0L
+    })),
+    analizar_dependencias = FALSE, fecha = fecha_fija_familias
+  )
+  memoria <- suppressWarnings(do.call(perfilar, c(list(datos), argumentos)))
+  fm <- memoria$columnas[memoria$columnas$columna == "x", ]
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "t", datos)
+  bloques <- suppressWarnings(do.call(perfilar_dbi, c(
+    list(con, "t", bloque_filas = 7L), argumentos
+  )))
+  fb <- bloques$resumen_tabla$columnas
+  fb <- fb[fb$columna == "x", ]
+  expect_equal(fm$n_aplicabilidad_indeterminada, 12)
+  expect_equal(fb$n_aplicables, fm$n_aplicables)
+  expect_equal(fb$n_aplicabilidad_indeterminada, fm$n_aplicabilidad_indeterminada)
+})
