@@ -1351,6 +1351,104 @@
   list(valor = candidato, decidido = FALSE)
 }
 
+# La suma exacta de `x * w` como partes, con `w` enteros positivos: la de una
+# columna en la que cada valor de `x` aparece `w` veces. Se parte cada peso en
+# sus bits -`sum(x * w) = sum_k 2^k sum(x[bit k de w])`- para que cada
+# sumando sea uno de los valores de `x`, sumado exacto con
+# `.partes_suma_exacta_bloques()`, y multiplicar por `2^k` solo sube el
+# exponente: no hay productos que puedan perder cifras. `NULL` si no se pudo.
+.suma_ponderada_exacta_bloques <- function(x, w) {
+  partes <- numeric()
+  w <- as.numeric(w)
+  k <- 0
+  while (length(x)) {
+    bit <- w %% 2 == 1
+    if (any(bit)) {
+      parciales <- .partes_suma_exacta_bloques(x[bit])
+      if (is.null(parciales)) return(NULL)
+      partes <- .agregar_partes_suma_bloques(
+        partes, .por_potencia_dos_bloques(parciales, k)
+      )
+      if (is.null(partes)) return(NULL)
+    }
+    w <- (w - bit) / 2
+    vivos <- w > 0
+    x <- x[vivos]
+    w <- w[vivos]
+    k <- k + 1
+  }
+  partes
+}
+
+# La media y el desvio (`n - 1`) que publica `perfilar()` -el doble mas
+# cercano de los exactos, `.media_mas_cercana_bloques()` y
+# `.desvio_mas_cercano_bloques()`- para una columna dada como valores finitos
+# distintos `x` y cuantas filas tiene cada uno, `w`, sin reconstruirla. El
+# estado es el que llena la manera exacta (`.absorber_cuantitativos()` y
+# `.absorber_desvio_exacto_bloques()`) con todos los valores en un bloque, con
+# las sumas ponderadas por las cuentas: el redondeo es el mismo, y por eso las
+# cifras son las de la memoria bit a bit. `decidido = FALSE` dice que la cota
+# de los cuadrados no dejo decidir el redondeo del desvio (valores 2^885 veces
+# menores que el mayor), como en la memoria.
+.momentos_ponderados_bloques <- function(x, w) {
+  w <- as.numeric(w)
+  n <- sum(w)
+  estado <- list(
+    n = n, partes_suma = numeric(), exponente_partes = 0,
+    partes_suma_chicas = numeric(), desvio_valido = TRUE,
+    centro_desvio = NA_real_, partes_cuadrados = numeric(),
+    exponente_cuadrados = 0, cota_cuadrados = 0
+  )
+  if (!length(x) || !(n > 0)) {
+    return(list(media = NA_real_, desvio = NA_real_, decidido = TRUE))
+  }
+  minimo <- min(x)
+  maximo <- max(x)
+  maximo_abs <- max(-minimo, maximo)
+  exponente_partes <- .exponente_partes_necesario_bloques(maximo_abs)
+  estado$exponente_partes <- exponente_partes
+  if (exponente_partes > 0) {
+    chicos <- abs(x) < 2^(exponente_partes - 1022)
+    estado$partes_suma_chicas <- .suma_ponderada_exacta_bloques(
+      x[chicos], w[chicos]
+    )
+    estado$partes_suma <- .suma_ponderada_exacta_bloques(
+      x[!chicos] * 2^-exponente_partes, w[!chicos]
+    )
+  } else {
+    estado$partes_suma <- .suma_ponderada_exacta_bloques(x, w)
+  }
+  if (is.null(estado$partes_suma) || is.null(estado$partes_suma_chicas)) {
+    return(list(media = NA_real_, desvio = NA_real_, decidido = FALSE))
+  }
+  media <- .media_mas_cercana_bloques(estado)
+  if (maximo_abs > 0) {
+    exponente <- .exponente_cota_bloques(maximo_abs) - 400
+    estado$exponente_cuadrados <- exponente
+    y <- if (exponente != 0) .por_potencia_dos_bloques(x, -exponente) else x
+    minimo_abs <- if (minimo > 0) minimo else if (maximo < 0) -maximo else 0
+    if (.por_potencia_dos_bloques(minimo_abs, -exponente) < 2^-485) {
+      diminutos <- y != 0 & abs(y) < 2^-485
+      k <- sum(w[diminutos])
+      if (k) {
+        y[diminutos] <- 0
+        estado$cota_cuadrados <- (estado$cota_cuadrados + k * 2^-970) *
+          (1 + 2^-52)
+      }
+    }
+    cuadrado <- .cuadrado_exacto_bloques(y)
+    estado$partes_cuadrados <- .agregar_partes_suma_bloques(
+      .suma_ponderada_exacta_bloques(cuadrado$p, w),
+      .suma_ponderada_exacta_bloques(cuadrado$e, w)
+    )
+    if (is.null(estado$partes_cuadrados)) {
+      return(list(media = media, desvio = NA_real_, decidido = FALSE))
+    }
+  }
+  desvio <- .desvio_mas_cercano_bloques(estado)
+  list(media = media, desvio = desvio$valor, decidido = desvio$decidido)
+}
+
 .absorber_cuantitativos <- function(acumulador, bloque) {
   valores <- bloque$valores
   aplicable <- bloque$aplicable

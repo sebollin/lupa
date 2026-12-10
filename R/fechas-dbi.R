@@ -77,8 +77,15 @@
 # controladores tipados (DuckDB) devuelven `Date` o `POSIXct`; SQLite devuelve el
 # numero crudo -dias en una columna `DATE`, segundos en una `TIMESTAMP`-, la
 # misma unidad que RSQLite aplica al leer la columna.
+#
+# Respeta el largo: una columna vacia da un vector vacio. Devolvia un `NA`
+# suelto, y convertir la columna de periodos de una tabla vacia en el spool
+# asignaba una fila a un `data.frame` de cero filas (MariaDB entrega la `DATE`
+# vacia como numero). Solo un valor que no llego (`NULL`) es un `NA`: es la
+# lectura de un agregado que el motor no devolvio.
 .segundos_fecha_dbi <- function(valor, clase) {
-  if (is.null(valor) || !length(valor)) return(NA_real_)
+  if (is.null(valor)) return(NA_real_)
+  if (!length(valor)) return(numeric())
   if (inherits(valor, "Date")) return(as.numeric(valor) * 86400)
   if (inherits(valor, "POSIXct")) return(as.numeric(valor))
   numero <- suppressWarnings(as.numeric(valor))

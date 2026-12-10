@@ -72,6 +72,103 @@
   tipo_declarado %in% vapply(sin_otra_clase, .tipo_declarado, character(1L))
 }
 
+# Las clases de cada FORMA distinta con que la inferencia cuenta: un literal
+# logico, un entero, lo que el lector comun lee como numero, una hora y la
+# estructura de un identificador. Es la clasificacion de
+# `.inferir_tipo_interno()`, escrita una sola vez: la inferencia la pesa con las
+# filas de su muestra y la via DBI con las cuentas de cada valor de la tabla
+# (`.decision_tipo_pares_dbi()`), sin otra copia de los patrones.
+#
+# Una letra suelta es un literal logico solo con su par -`T` con `F` o
+# `false`, `S` con `N` o `no`, y al reves-. Sola es un codigo: `F` y `M` es el
+# sexo de un plantel, no un logico, y con el umbral de 0,8 dieciseis `F` y
+# cuatro `M` salian `logico`, con un `tipo_declarado_distinto` falso; una
+# columna de puras `F` se habria convertido en `FALSE`. Es la regla del
+# `0`/`1` -una forma que suele ser codigo no prueba un logico por si sola-
+# aplicada a las letras. `logicos` queda en `FALSE` si ninguna forma es un
+# literal alfabetico; `logicos_base` y `alfabeticos` lo conservan para quien
+# tiene que saber que pasaria si apareciera uno.
+#
+# Es doble lo que el lector comun lee con la convencion decimal de la columna.
+# La inferencia contaba con una expresion propia y se desincronizo del resumen:
+# `.5` junto a `1.234,56` daba compatibilidad 1 con cuatro de nueve valores
+# fuera del resumen, y `3.5e2` en una columna de coma decimal se contaba sin
+# leerse. Lo que el lector no lee no cuenta: un separador seguido de tres
+# digitos sin evidencia de convencion (`1.500`), un grupo de miles que empieza
+# con cero (`099.123.456`) o un exponente que desborda el doble (`1e400`).
+#
+# Un numero DECIMAL con una unidad de medida conocida pegada (`4197.38ml`)
+# tiene letras y digitos pero no es un codigo: es el mismo numero con unidad
+# que `4197.38 ml`, que la separacion deja fuera de la forma de identificador.
+# Solo las unidades de la lista cerrada: `1.0beta`, `1.01a` o `12.5s` son
+# versiones, secciones o coordenadas, y siguen siendo codigo, como `101a`.
+.formas_inferencia_tipo <- function(formas, convencion_numero_texto) {
+  formas_minusculas <- .minusculas_para_comparar(formas, recortar = FALSE)
+  logicos_base <- formas_minusculas %in% c(
+    "true", "false", "t", "f", "si", "s\u00ed", "s", "no", "n", "0", "1"
+  )
+  verdadero_tf <- any(formas_minusculas %in% c("t", "true"))
+  falso_tf <- any(formas_minusculas %in% c("f", "false"))
+  verdadero_sn <- any(formas_minusculas %in% c("s", "si", "s\u00ed"))
+  falso_sn <- any(formas_minusculas %in% c("n", "no"))
+  sin_par <- (formas_minusculas == "t" & !falso_tf) |
+    (formas_minusculas == "f" & !verdadero_tf) |
+    (formas_minusculas == "s" & !falso_sn) |
+    (formas_minusculas == "n" & !verdadero_sn)
+  logicos_base[sin_par] <- FALSE
+  alfabeticos <- logicos_base & grepl("[[:alpha:]]", formas, perl = TRUE)
+  logicos <- if (any(alfabeticos)) {
+    logicos_base
+  } else {
+    rep(FALSE, length(formas))
+  }
+  enteros <- grepl("^[+-]?[0-9]+$", formas, perl = TRUE)
+  dobles <- is.finite(suppressWarnings(
+    .leer_numeros_texto(formas, convencion_numero_texto)
+  ))
+  horas <- grepl(.EXPRESION_HORA_VALIDA, formas, perl = TRUE)
+  forma_id <- grepl("^[[:alnum:]_.:/-]+$", formas, perl = TRUE)
+  tiene_cero_inicial <- grepl("^0[0-9]+$", formas, perl = TRUE)
+  tiene_letras_numeros <- grepl("[[:alpha:]]", formas, perl = TRUE) &
+    grepl("[[:digit:]]", formas, perl = TRUE) &
+    !.forma_cientifica_numero_texto(formas)
+  con_unidad <- forma_id & tiene_letras_numeros &
+    grepl("[0-9][.,][0-9]|^[+-]?[.,][0-9]", formas, perl = TRUE)
+  if (any(con_unidad)) {
+    candidatas <- formas[con_unidad]
+    con_unidad[con_unidad] <- .compatibles_numero_texto(candidatas)$compatible &
+      .unidad_de_medida_conocida(sub("^.*[0-9]", "", candidatas))
+  }
+  estructura_id <- forma_id &
+    (tiene_cero_inicial | (tiene_letras_numeros & !con_unidad))
+  list(
+    logicos = logicos, logicos_base = logicos_base, alfabeticos = alfabeticos,
+    enteros = enteros, dobles = dobles, horas = horas,
+    estructura_id = estructura_id
+  )
+}
+
+# La cadena de decision de la inferencia, con las condiciones ya evaluadas: el
+# primer tipo cuya condicion se cumple. Con un decimal entre enteros el tipo es
+# `doble`, que es el que cubre a todos: por ser enteros el 80 % salia `entero`
+# con compatibilidad 0,8 y el hallazgo anunciaba "convertir dejaria 1 de 5
+# valores en NA" sobre una columna que el resumen leia entera y el plan
+# convertia sin ningun `NA`. Escrita una sola vez: la usa
+# `.inferir_tipo_interno()` y, con cada combinacion de las condiciones que
+# dependen de que filas caen en la muestra, la via DBI.
+.tipo_por_condiciones <- function(logico, fecha, hora, identificador,
+                                  doble_decimal, entero, doble,
+                                  tipo_fecha = "fecha") {
+  if (isTRUE(logico)) return("logico")
+  if (isTRUE(fecha)) return(tipo_fecha)
+  if (isTRUE(hora)) return("hora")
+  if (isTRUE(identificador)) return("identificador")
+  if (isTRUE(doble_decimal)) return("doble")
+  if (isTRUE(entero)) return("entero")
+  if (isTRUE(doble)) return("doble")
+  "texto"
+}
+
 #' Inferir el tipo implícito de un vector
 #'
 #' Para columnas de texto distingue valores lógicos, enteros, dobles, fechas,
@@ -169,47 +266,12 @@ inferir_tipo <- function(x, umbral = 0.8, muestra = 1e5) {
   formas <- vocabulario$valores
   pesos <- tabulate(vocabulario$indices, nbins = length(formas))
 
-  formas_minusculas <- .minusculas_para_comparar(formas, recortar = FALSE)
-  logicos_base <- formas_minusculas %in% c(
-    "true", "false", "t", "f", "si", "s\u00ed", "s", "no", "n", "0", "1"
-  )
-  # Una letra suelta es un literal logico solo con su par -`T` con `F` o
-  # `false`, `S` con `N` o `no`, y al reves-. Sola es un codigo: `F` y `M` es el
-  # sexo de un plantel, no un logico, y con el umbral de 0,8 dieciseis `F` y
-  # cuatro `M` salian `logico`, con un `tipo_declarado_distinto` falso; una
-  # columna de puras `F` se habria convertido en `FALSE`. Es la regla del
-  # `0`/`1` -una forma que suele ser codigo no prueba un logico por si sola-
-  # aplicada a las letras.
-  verdadero_tf <- any(formas_minusculas %in% c("t", "true"))
-  falso_tf <- any(formas_minusculas %in% c("f", "false"))
-  verdadero_sn <- any(formas_minusculas %in% c("s", "si", "s\u00ed"))
-  falso_sn <- any(formas_minusculas %in% c("n", "no"))
-  sin_par <- (formas_minusculas == "t" & !falso_tf) |
-    (formas_minusculas == "f" & !verdadero_tf) |
-    (formas_minusculas == "s" & !falso_sn) |
-    (formas_minusculas == "n" & !verdadero_sn)
-  logicos_base[sin_par] <- FALSE
-  contiene_logico_alfabetico <- any(
-    logicos_base & grepl("[[:alpha:]]", formas, perl = TRUE)
-  )
-  logicos <- if (contiene_logico_alfabetico) {
-    logicos_base
-  } else {
-    rep(FALSE, length(formas))
-  }
-  enteros <- grepl("^[+-]?[0-9]+$", formas, perl = TRUE)
   # Es doble lo que el lector comun lee -`.leer_numeros_texto()`, el mismo
   # del resumen y de la conversion de tipo-, con la convencion decimal de la
   # columna: la que el perfil publica en `numero_texto_convencion` cuando
-  # llama `perfilar()`, o la de los valores analizados. La inferencia contaba
-  # con una expresion propia y se desincronizo del resumen: `.5` junto a
-  # `1.234,56` daba compatibilidad 1 con cuatro de nueve valores fuera del
-  # resumen, y `3.5e2` en una columna de coma decimal se contaba sin leerse.
-  # Lo que el lector no lee no cuenta: un separador seguido de tres digitos
-  # sin evidencia de convencion (`1.500`), un grupo de miles que empieza con
-  # cero (`099.123.456`) o un exponente que desborda el doble (`1e400`).
-  # La convencion solo decide la lectura de una forma de numero que trae
-  # separador: si no hay ninguna, no se calcula.
+  # llama `perfilar()`, o la de los valores analizados. La convencion solo
+  # decide la lectura de una forma de numero que trae separador: si no hay
+  # ninguna, no se calcula.
   if (is.null(convencion_numero_texto)) {
     con_separador <- grepl("[.,]", formas, perl = TRUE)
     convencion_numero_texto <- if (
@@ -218,10 +280,12 @@ inferir_tipo <- function(x, umbral = 0.8, muestra = 1e5) {
       .analizar_numeros_texto(valores)$convencion
     } else ""
   }
-  dobles <- is.finite(suppressWarnings(
-    .leer_numeros_texto(formas, convencion_numero_texto)
-  ))
-  horas <- grepl(.EXPRESION_HORA_VALIDA, formas, perl = TRUE)
+  clases <- .formas_inferencia_tipo(formas, convencion_numero_texto)
+  logicos <- clases$logicos
+  enteros <- clases$enteros
+  dobles <- clases$dobles
+  horas <- clases$horas
+  estructura_id <- clases$estructura_id
 
   formatos <- .detectar_formatos_fecha_interno(
     valores, muestra = muestra, vocabulario = vocabulario
@@ -239,29 +303,6 @@ inferir_tipo <- function(x, umbral = 0.8, muestra = 1e5) {
   # `n_distintos` sale de `.vocabulario_texto()` ANTES de que decida si usa el
   # vocabulario, asi que vale en los dos casos.
   proporcion_distintos <- vocabulario$n_distintos / n
-  forma_id <- grepl("^[[:alnum:]_.:/-]+$", formas, perl = TRUE)
-  tiene_cero_inicial <- grepl("^0[0-9]+$", formas, perl = TRUE)
-  tiene_letras_numeros <- grepl("[[:alpha:]]", formas, perl = TRUE) &
-    grepl("[[:digit:]]", formas, perl = TRUE) &
-    !.forma_cientifica_numero_texto(formas)
-  # Un numero DECIMAL con una unidad de medida conocida pegada (`4197.38ml`)
-  # tiene letras y digitos pero no es un codigo: es el mismo numero con unidad
-  # que `4197.38 ml`, que la separacion deja fuera de la forma de
-  # identificador. Solo las unidades de la lista cerrada: `1.0beta`, `1.01a` o
-  # `12.5s` son versiones, secciones o coordenadas, y siguen siendo codigo, como
-  # `101a`. Se pregunta solo por las formas que traen letras, digitos y
-  # separador decimal.
-  # Se pregunta con la forma compatible y el tramo de letras que sigue al ultimo
-  # digito, sin descomponer la columna: la descomposicion entera es del perfil.
-  con_unidad <- forma_id & tiene_letras_numeros &
-    grepl("[0-9][.,][0-9]|^[+-]?[.,][0-9]", formas, perl = TRUE)
-  if (any(con_unidad)) {
-    candidatas <- formas[con_unidad]
-    con_unidad[con_unidad] <- .compatibles_numero_texto(candidatas)$compatible &
-      .unidad_de_medida_conocida(sub("^.*[0-9]", "", candidatas))
-  }
-  estructura_id <- forma_id &
-    (tiene_cero_inicial | (tiene_letras_numeros & !con_unidad))
   n_id <- sum(estructura_id * pesos)
 
   conteos <- c(
@@ -282,28 +323,16 @@ inferir_tipo <- function(x, umbral = 0.8, muestra = 1e5) {
   )
 
   cumple <- function(nombre) conteos[[nombre]] / n >= umbral
-  es_id <- proporcion_distintos >= 0.9 && n_id / n >= umbral
-  if (cumple("logico")) {
-    tipo <- "logico"
-  } else if (n_fechas / n >= umbral) {
-    tipo <- tipo_fecha
-  } else if (cumple("hora")) {
-    tipo <- "hora"
-  } else if (es_id) {
-    tipo <- "identificador"
-  } else if (cumple("doble") && any(dobles & !enteros)) {
-    # Con un decimal entre enteros el tipo es `doble`, que es el que cubre a
-    # todos. Por ser enteros el 80 % salia `entero` con compatibilidad 0,8 y el
-    # hallazgo anunciaba "convertir dejaria 1 de 5 valores en NA" sobre una
-    # columna que el resumen leia entera y el plan convertia sin ningun `NA`.
-    tipo <- "doble"
-  } else if (cumple("entero")) {
-    tipo <- "entero"
-  } else if (cumple("doble")) {
-    tipo <- "doble"
-  } else {
-    tipo <- "texto"
-  }
+  tipo <- .tipo_por_condiciones(
+    logico = cumple("logico"),
+    fecha = n_fechas / n >= umbral,
+    hora = cumple("hora"),
+    identificador = proporcion_distintos >= 0.9 && n_id / n >= umbral,
+    doble_decimal = cumple("doble") && any(dobles & !enteros),
+    entero = cumple("entero"),
+    doble = cumple("doble"),
+    tipo_fecha = tipo_fecha
+  )
 
   compatibles <- if (identical(tipo, "fecha") || identical(tipo, "fecha-hora")) {
     n_fechas

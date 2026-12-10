@@ -254,8 +254,14 @@
 # "-999"` y `n_negativos = 1`, mientras `integer64` con los mismos valores
 # publicaba el menor de los otros. Si sin ellos ningun valor pasa de 2^53, la
 # columna es la de un resumen comun y se devuelve `NULL`.
+#
+# `pesos`, cuantas filas tiene cada valor de `texto`: la via DBI pasa los
+# valores distintos de la columna con sus cuentas, y los conteos y las
+# centrales salen de las filas, como sobre la columna entera. Sin `pesos` cada
+# valor es una fila.
 .extremos_enteros_texto_fuera_de_precision <- function(
-    texto, tipo, sentinelas_numericos = numeric(), mascara_ausencia = NULL) {
+    texto, tipo, sentinelas_numericos = numeric(), mascara_ausencia = NULL,
+    pesos = NULL) {
   if (!identical(as.character(tipo)[1L], "entero")) return(NULL)
   indices_presentes <- which(!is.na(texto) & nzchar(texto))
   presentes <- texto[indices_presentes]
@@ -266,21 +272,26 @@
   partes <- .partes_entero_texto(presentes)
   negativos <- partes$negativos
   digitos <- partes$digitos
+  filas <- if (is.null(pesos)) {
+    rep(1, length(presentes))
+  } else as.numeric(pesos)[indices_presentes]
   n_sentinelas <- 0L
   if (is.logical(mascara_ausencia) &&
       length(mascara_ausencia) == length(texto)) {
     centinela <- mascara_ausencia[indices_presentes]
-    n_sentinelas <- as.integer(sum(centinela))
+    n_sentinelas <- as.integer(sum(filas[centinela]))
     negativos <- negativos[!centinela]
     digitos <- digitos[!centinela]
+    filas <- filas[!centinela]
     if (!length(digitos)) return(NULL)
   } else if (length(sentinelas_numericos)) {
     centinela <- !is.na(.identidades_sentinelas_texto(
       presentes, sentinelas_numericos
     ))
-    n_sentinelas <- as.integer(sum(centinela))
+    n_sentinelas <- as.integer(sum(filas[centinela]))
     negativos <- negativos[!centinela]
     digitos <- digitos[!centinela]
+    filas <- filas[!centinela]
     if (!length(digitos)) return(NULL)
   }
   limite <- "9007199254740991"
@@ -319,19 +330,32 @@
   # cero y va con los demas.
   debajo <- digitos[negativos]
   encima <- digitos[!negativos]
+  orden_debajo <- .orden_por_bytes(
+    nchar(debajo), debajo, method = "radix", decreasing = TRUE
+  )
+  orden_encima <- .orden_por_bytes(nchar(encima), encima, method = "radix")
   # `paste0("-", character())` da "-": sin negativos no se pega nada.
   ordenados <- c(
-    if (length(debajo)) paste0("-", debajo[.orden_por_bytes(
-      nchar(debajo), debajo, method = "radix", decreasing = TRUE
-    )]),
-    encima[.orden_por_bytes(nchar(encima), encima, method = "radix")]
+    if (length(debajo)) paste0("-", debajo[orden_debajo]),
+    encima[orden_encima]
   )
-  n <- length(ordenados)
+  filas_ordenadas <- c(filas[negativos][orden_debajo],
+                       filas[!negativos][orden_encima])
+  n <- sum(filas_ordenadas)
+  # Las posiciones `(n + 1) %/% 2` y `(n + 2) %/% 2` del orden por valor,
+  # contadas en filas: con un peso por valor son los mismos indices de siempre.
+  acumuladas <- cumsum(filas_ordenadas)
+  posicion <- function(k) which(acumuladas >= k)[[1L]]
+  centrales <- if (n %% 2 == 1) {
+    ordenados[posicion((n + 1) %/% 2)]
+  } else {
+    ordenados[c(posicion(n %/% 2), posicion(n %/% 2 + 1))]
+  }
   list(
     minimo_exacto = minimo, maximo_exacto = maximo,
-    n_ceros = as.integer(sum(digitos == "0")),
-    n_negativos = as.integer(sum(negativos)),
-    centrales = ordenados[unique(c((n + 1L) %/% 2L, (n + 2L) %/% 2L))],
+    n_ceros = as.integer(sum(filas[digitos == "0"])),
+    n_negativos = as.integer(sum(filas[negativos])),
+    centrales = centrales,
     n_sentinelas = n_sentinelas
   )
 }
@@ -340,7 +364,7 @@
                                    meses_texto = NULL, vocabulario = NULL,
                                    valores_preparados = NULL,
                                    sentinelas_numericos = numeric(),
-                                   regla = NULL) {
+                                   regla = NULL, pesos = NULL) {
   if (is.list(regla) && is.list(regla[["numeros"]])) {
     sentinelas_numericos <- .sentinelas_numericos_declarados(
       regla[["numeros"]][["lista"]]
@@ -462,7 +486,8 @@
                   fuera_de_precision =
                     .extremos_enteros_texto_fuera_de_precision(
                       texto, inferencia$tipo, sentinelas_numericos,
-                      mascara_ausencia = mascara_sentinelas_texto
+                      mascara_ausencia = mascara_sentinelas_texto,
+                      pesos = pesos
                     ),
                   estado = if (n_excluidas > 0L) {
                     "calculados_sobre_valores"

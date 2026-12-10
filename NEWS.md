@@ -4,24 +4,33 @@
 
 - `perfilar_dbi()` publica las magnitudes de una columna de texto con números
   y `cadenas_ausencia` declaradas (mínimo, máximo, media, mediana, desvío,
-  ceros, negativos y excluidos) cuando la regla de ausencia ya leyó sus
-  valores crudos: se calculan con la regla de `perfilar()` sobre esos valores,
-  así que coinciden con la memoria también con decimales, coma decimal,
-  notación científica o espacios, sin consultas nuevas. Llevan los mismos
-  estados que una columna numérica (`calculado`, `estimado` u
-  `observado_muestra` según el universo, `no_solicitado` según `metricas`,
-  `sin_valores`, `no_aplica` para el desvío con un solo valor) y el `sql` de
-  la consulta que las respalda. Una columna categórica, toda `NULL` o de una
-  tabla vacía sigue en `no_aplica`; se declara `no_disponible` sólo cuando los
-  valores muestran que es numérica y la cifra no se puede reproducir. En una
-  tabla con más filas que las que `perfilar()` usa para inferir el tipo, la
-  decisión sale de los pares (valor, cuenta) ponderados y las magnitudes se
-  calculan exactas con esos pares, sin reconstruir la columna; cuando la
-  proporción de números queda cerca del 80 % que exige la inferencia, o hay
-  más de 100.000 valores distintos, se declaran `no_disponible` con la causa.
-  `n_valores_excluidos_resumen` sigue a la columna numérica hermana, también
-  cuando todos los valores son centinelas declarados, y las filas privadas no
-  llevan sentencia ni identificador de consulta.
+  ceros, negativos y excluidos) con los valores crudos que ya leyó la regla de
+  ausencia, sin consultas nuevas, y son las de `perfilar()` sobre la tabla
+  leída en R. Cada valor distinto se lee con la lectura de la memoria
+  (convención decimal de la columna, notación científica, espacios,
+  centinelas y cadenas numéricas declaradas, la guarda de los enteros que un
+  doble no sostiene: `omitidos_precision` deja esas cifras sin publicar) y se
+  agrega como ella: la media y el desvío son el doble más cercano de los
+  exactos, también con valores enormes, y la mediana promedia las dos
+  centrales como `median()`. Llevan los estados de una columna numérica
+  (`calculado`, `estimado` u `observado_muestra` según el universo,
+  `no_solicitado` según `metricas`, `sin_valores`, `no_aplica` para el desvío
+  con un solo valor) y el `sql` de la consulta que las respalda. Con más filas
+  que las que `perfilar()` usa para inferir el tipo, el tipo lo decide su
+  inferencia sobre una muestra uniforme de filas del mismo tamaño, sacada de
+  los pares (valor, cuenta) sin reconstruir la columna, con la convención
+  decimal de la columna entera; si con las cuentas la decisión puede cambiar
+  según qué filas caen en la muestra (una proporción de números cerca del
+  80 %, unos pocos `sí`/`no` en una bandera 0/1, la proporción de valores
+  distintos de un código cerca de la de un identificador), las magnitudes se
+  declaran `no_disponible` con esa causa. Con más de 100.000 valores
+  distintos se leen los más frecuentes, los mismos en todos los motores, y
+  sólo se decide lo que vale para cualquier resto. Una columna categórica,
+  toda `NULL` o de una tabla vacía sigue en `no_aplica`, y un byte que no es
+  UTF-8 válido ya no interrumpe el perfil. `n_valores_excluidos_resumen` se
+  publica o queda en `NA` con la misma regla que la columna numérica hermana
+  (también con `metricas` parciales), y las filas privadas no llevan sentencia
+  ni identificador de consulta.
 - `perfilar_dbi()` ya no pierde el perfil de la muestra entero cuando una
   columna de `periodos` no se lee como fecha en ella (una fecha guardada como
   número en SQLite, un texto que no es fecha): cada periodo se decide por
@@ -30,13 +39,16 @@
   sólo se quita el periodo que no se lee, y la cobertura lo nombra. No se
   adivina una fecha por el tamaño de un número. Por la vía de la muestra del
   motor, una tabla vacía conserva la clase de cada columna (una fecha sigue
-  siendo fecha y su periodo da cero filas), y una regla de `aplicabilidad`
-  que no da un valor lógico sobre la tabla materializada se declara en vez de
-  dejar el resumen sin cifras.
-- En el resumen SQL, las magnitudes de una columna de `columnas_codigo` que
-  no se publican (media, mediana, desvío) quedan `no_aplica` con el motivo del
-  código en vez de un `calculado` con el valor ausente, también por la vía de
-  la muestra del motor; los demás estados se conservan.
+  siendo fecha y su periodo da cero filas, también en MariaDB), y una regla de
+  `aplicabilidad` que no da un valor lógico sobre la tabla materializada se
+  declara una vez, en vez de dejar el resumen sin cifras.
+- En el resumen SQL, el estado de cada magnitud sigue una sola precedencia en
+  las tres vías (directa, muestra del motor y por bloques): no pedida,
+  privada, columna no numérica, sin valores, `columnas_codigo`, desvío con un
+  solo valor y la cifra. Las magnitudes de una columna de `columnas_codigo`
+  que no se publican (media, mediana, desvío) quedan `no_aplica` con el motivo
+  del código sólo si la columna tiene valores; la declaración se aplica una
+  vez y su fila de cobertura no se repite.
 - `print()` de un plan de `plan_perfilado_dbi()` con `bloque_filas` ya no
   aborta: el plan por bloques no guardaba cuántas columnas perfila ni el
   dialecto, que el encabezado lee. Ahora los guarda, como el plan SQL.

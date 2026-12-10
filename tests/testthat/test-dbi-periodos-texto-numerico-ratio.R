@@ -405,16 +405,15 @@ test_that("solo cambia el estado de un texto con evidencia de numero", {
   ))
   # Sin ningun valor numerico, la columna queda como la dejo la base.
   expect_identical(unique(.estados_texto_dbi(perfil, "cat")), "no_aplica")
-  # Con evidencia de numero y la cifra fuera del alcance de la memoria, se
-  # declara no disponible en vez de inventarla.
-  expect_identical(unique(.estados_texto_dbi(perfil, "num")), "no_disponible")
-  expect_match(
-    perfil$resumen_tabla$sql$motivo[
-      as.character(perfil$resumen_tabla$sql$columna) == "num" &
-        as.character(perfil$resumen_tabla$sql$metrica) == "minimo"
-    ][[1L]],
-    "60000|100001", fixed = FALSE
-  )
+  # Con un 85 % de numeros la decision no depende de que filas caen en la
+  # muestra: se publican las cifras de la memoria.
+  expect_identical(unique(.estados_texto_dbi(perfil, "num")), "calculado")
+  memoria <- suppressWarnings(perfilar(
+    grande, fecha = fecha, cadenas_ausencia = "S/D",
+    analizar_dependencias = FALSE
+  ))
+  expect_equal(.fila_texto_dbi(perfil, "num"), .fila_texto_dbi(memoria, "num"),
+               ignore_attr = TRUE)
 
   # Una columna toda NULL y una tabla vacia conservan `no_aplica`.
   DBI::dbWriteTable(
@@ -831,10 +830,12 @@ test_that("por encima del limite no se reconstruye la columna entera", {
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
   on.exit(DBI::dbDisconnect(con), add = TRUE)
   DBI::dbWriteTable(con, "t_memoria", datos)
+  # La inferencia mira una muestra del tamano de `perfilar()` y nada lee la
+  # columna entera.
   largos <- integer()
-  original <- .contexto_decisiones_columna
+  original <- .inferir_tipo_interno
   local_mocked_bindings(
-    .contexto_decisiones_columna = function(x, ...) {
+    .inferir_tipo_interno = function(x, ...) {
       largos <<- c(largos, length(x))
       original(x, ...)
     },
@@ -847,7 +848,7 @@ test_that("por encima del limite no se reconstruye la columna entera", {
   limite <- .filas_regla_columna_ausencia_dbi(2L)
   expect_true(length(largos) >= 1L)
   expect_true(all(largos <= limite))
-  expect_identical(unique(.estados_texto_dbi(perfil, "t")), "no_disponible")
+  expect_identical(unique(.estados_texto_dbi(perfil, "t")), "calculado")
 })
 
 test_that("por encima del limite la evidencia numerica usa los pares", {
@@ -909,7 +910,7 @@ test_that("la cota de cardinalidad se declara con evidencia de numero", {
   expect_identical(as.character(fila$estado), "no_disponible")
 })
 
-test_that("columnas_codigo se aplica antes de declarar el valor ausente", {
+test_that("columnas_codigo sigue la precedencia de los estados en el spool", {
   skip_on_cran()
   skip_if_not_installed("RSQLite")
   fecha <- as.POSIXct("2026-06-01 12:00:00", tz = "UTC")
@@ -927,7 +928,12 @@ test_that("columnas_codigo se aplica antes de declarar el valor ausente", {
     bloque_muestra = "con_muestra", muestra_motor = 20L, muestra = 20L,
     max_consultas = 1000
   ))
-  for (campo in c("num_ok", "txt_ok")) {
+  # La columna numerica con valores lleva el motivo del codigo; la de texto,
+  # que en el spool no es numerica, conserva el suyo: la columna no numerica
+  # va antes que el codigo.
+  motivos <- c(num_ok = "columnas_codigo",
+               txt_ok = "La m\u00e9trica es num\u00e9rica y la columna no lo es.")
+  for (campo in names(motivos)) {
     estados <- .estados_texto_dbi(perfil, campo)
     expect_identical(unname(estados[c("media", "mediana", "desvio")]),
                      rep("no_aplica", 3L), label = campo)
@@ -936,7 +942,8 @@ test_that("columnas_codigo se aplica antes de declarar el valor ausente", {
         as.character(perfil$resumen_tabla$sql$metrica) == "media", ,
       drop = FALSE
     ]
-    expect_match(filas$motivo[[1L]], "columnas_codigo", fixed = TRUE)
+    expect_match(filas$motivo[[1L]], motivos[[campo]], fixed = TRUE,
+                 label = campo)
   }
 })
 
@@ -1092,5 +1099,359 @@ test_that("el atributo interno no viaja en perfil_muestra", {
                      exact = TRUE), label = via)
     expect_false(is.null(perfil$perfil_muestra$general$periodos),
                  label = via)
+  }
+})
+
+# Por encima del limite de filas: la decision de tipo con una muestra uniforme,
+# solo lo que no depende de la muestra, las cifras de la memoria bit a bit y
+# los estados con una sola precedencia.
+
+.limite_texto_dbi <- function(limite) {
+  testthat::local_mocked_bindings(
+    .filas_regla_columna_ausencia_dbi = function(n_columnas) limite,
+    .package = "lupa", .env = parent.frame()
+  )
+}
+
+.perfiles_texto_dbi <- function(con, tabla, ...) {
+  fecha <- as.POSIXct("2026-06-01 12:00:00", tz = "UTC")
+  list(
+    dbi = suppressWarnings(perfilar_dbi(
+      con, tabla, fecha = fecha, universo = "tabla_completa",
+      muestra = 1000L, max_consultas = 1000, ...
+    )),
+    memoria = suppressWarnings(perfilar(
+      DBI::dbReadTable(con, tabla), fecha = fecha,
+      analizar_dependencias = FALSE, ...
+    ))
+  )
+}
+
+# Las cifras de la fila como dobles: la columna de excluidos es `integer` en la
+# memoria y `double` en el resumen SQL; los valores se comparan bit a bit.
+.cifras_texto_iguales_dbi <- function(dbi, memoria, label = NULL) {
+  dobles <- function(perfil) {
+    vapply(.fila_texto_dbi(perfil), function(v) as.numeric(v[[1L]]),
+           numeric(1L))
+  }
+  expect_identical(dobles(dbi), dobles(memoria), label = label)
+}
+
+test_that("un entero de texto fuera de precision por encima del limite no publica cifras", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  .limite_texto_dbi(1000)
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "t", data.frame(t = c(
+    rep("9007199254740993", 700L), rep("9007199254740994", 700L),
+    rep("9007199254740995", 700L)
+  ), stringsAsFactors = FALSE))
+  p <- .perfiles_texto_dbi(con, "t", cadenas_ausencia = "S/D")
+  estados <- .estados_texto_dbi(p$dbi, "t")
+  expect_identical(
+    unname(estados[c("minimo", "maximo", "media", "mediana", "desvio")]),
+    rep("no_disponible", 5L)
+  )
+  expect_identical(unname(estados[c("n_ceros", "n_negativos")]),
+                   rep("calculado", 2L))
+  sql <- p$dbi$resumen_tabla$sql
+  expect_match(sql$motivo[sql$columna == "t" & sql$metrica == "minimo"],
+               "omitidos_precision", fixed = TRUE)
+  expect_identical(
+    as.character(p$memoria$columnas$estado_resumen_cuantitativo),
+    "omitidos_precision"
+  )
+  .cifras_texto_iguales_dbi(p$dbi, p$memoria)
+})
+
+test_that("un byte UTF-8 invalido no aborta el texto numerico", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "t", data.frame(
+    t = c(rep(c("1.5", "2.5"), 9L), "S/D", "x"), stringsAsFactors = FALSE
+  ))
+  DBI::dbExecute(con, "UPDATE t SET t = CAST(X'636166E9' AS TEXT) WHERE t = 'x'")
+  p <- .perfiles_texto_dbi(con, "t", cadenas_ausencia = "S/D")
+  expect_identical(unique(.estados_texto_dbi(p$dbi, "t")), "calculado")
+  .cifras_texto_iguales_dbi(p$dbi, p$memoria)
+})
+
+test_that("la fecha de una tabla vacia conserva el largo", {
+  expect_identical(.segundos_fecha_dbi(numeric(), "fecha"), numeric())
+  expect_identical(.segundos_fecha_dbi(NULL, "fecha"), NA_real_)
+  datos <- data.frame(d1 = numeric(), d2 = numeric())
+  prototipo <- data.frame(d1 = as.Date(character()), d2 = as.Date(character()))
+  convertidos <- .convertir_periodos_muestra_dbi(
+    datos, c("d1", "d2"), prototipo, c(d1 = "DATE", d2 = "DATE"),
+    list(p = list(inicio = "d1", fin = "d2"))
+  )
+  expect_identical(nrow(convertidos), 0L)
+  expect_s3_class(convertidos$d1, "Date")
+})
+
+test_that("columnas_codigo se declara una vez en la cobertura de cada via", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  fecha <- as.POSIXct("2026-06-01 12:00:00", tz = "UTC")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "t", data.frame(cod = rep(1:30, 2L), v = 1:60))
+  vias <- list(
+    directa = list(),
+    spool = list(universo = "muestra_motor", bloque_muestra = "con_muestra",
+                 muestra_motor = 40L, muestra = 20L),
+    bloques = list(bloque_filas = 10L)
+  )
+  for (via in names(vias)) {
+    perfil <- suppressWarnings(do.call(perfilar_dbi, c(
+      list(con, "t", fecha = fecha, columnas_codigo = "cod",
+           max_consultas = 1000), vias[[via]]
+    )))
+    cobertura <- perfil$resumen_tabla$cobertura
+    filas <- grepl("columnas_codigo", as.character(cobertura$motivo),
+                   fixed = TRUE)
+    expect_identical(sum(filas), 1L, label = via)
+  }
+})
+
+test_that("la decision de tipo sigue a perfilar() con codigos y coma decimal", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  .limite_texto_dbi(1000)
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  # Codigos con cero inicial, cuatro filas cada uno: la muestra ve el 68 % de
+  # valores distintos y no el 100 % de una rejilla, asi que no es un
+  # identificador.
+  DBI::dbWriteTable(con, "codigos", data.frame(
+    t = c(rep(sprintf("%06d", seq_len(1000L)), each = 4L), "S/D"),
+    stringsAsFactors = FALSE
+  ))
+  p <- .perfiles_texto_dbi(con, "codigos", cadenas_ausencia = "S/D")
+  expect_identical(as.character(p$memoria$columnas$tipo_inferido), "entero")
+  expect_identical(unique(.estados_texto_dbi(p$dbi, "t")), "calculado")
+  .cifras_texto_iguales_dbi(p$dbi, p$memoria)
+  # Dos `1,5` deciden la convencion de la columna entera aunque la muestra no
+  # los vea: `1.500` se lee mil quinientos, como en la memoria.
+  DBI::dbWriteTable(con, "coma", data.frame(
+    t = c(rep("1.500", 3997L), "1,5", "1,5", "S/D"), stringsAsFactors = FALSE
+  ))
+  p <- .perfiles_texto_dbi(con, "coma", cadenas_ausencia = "S/D")
+  expect_identical(as.character(p$memoria$columnas$tipo_inferido), "doble")
+  expect_identical(unique(.estados_texto_dbi(p$dbi, "t")), "calculado")
+  .cifras_texto_iguales_dbi(p$dbi, p$memoria)
+})
+
+test_that("lo que depende de la muestra se declara con la causa", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  .limite_texto_dbi(1000)
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  # Un 80 % justo de numeros, y una bandera 0/1 con dos `si`/`no` que la
+  # muestra puede tocar o no: las dos dependen de que filas caen.
+  DBI::dbWriteTable(con, "t", data.frame(
+    umbral = c(rep("7", 1600L), rep("S/D", 400L)),
+    bandera = c(rep(c("0", "1"), 998L), "si", "no", "S/D", "S/D"),
+    stringsAsFactors = FALSE
+  ))
+  p <- .perfiles_texto_dbi(con, "t", cadenas_ausencia = "S/D")
+  sql <- p$dbi$resumen_tabla$sql
+  for (campo in c("umbral", "bandera")) {
+    expect_identical(unique(.estados_texto_dbi(p$dbi, campo)),
+                     "no_disponible", label = campo)
+    expect_match(sql$motivo[sql$columna == campo & sql$metrica == "media"],
+                 "depende de qu\u00e9 filas caen", fixed = TRUE)
+  }
+  expect_match(sql$motivo[sql$columna == "umbral" & sql$metrica == "media"],
+               "umbral del 80 %", fixed = TRUE)
+  expect_match(sql$motivo[sql$columna == "bandera" & sql$metrica == "media"],
+               "literal l\u00f3gico", fixed = TRUE)
+})
+
+test_that("la cota de cardinalidad decide lo mismo en todos los motores", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  skip_if_not_installed("duckdb")
+  # 100.001 enteros y 50.000 notas, una fila cada uno: la memoria lee texto.
+  datos <- data.frame(t = c(
+    as.character(seq_len(100001L)), sprintf("nota_%05d", seq_len(50000L))
+  ), stringsAsFactors = FALSE)
+  fecha <- as.POSIXct("2026-06-01 12:00:00", tz = "UTC")
+  estados <- character()
+  for (motor in c("sqlite", "duckdb")) {
+    con <- if (motor == "sqlite") {
+      DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+    } else DBI::dbConnect(duckdb::duckdb(), ":memory:")
+    DBI::dbWriteTable(con, "t", datos)
+    perfil <- suppressWarnings(perfilar_dbi(
+      con, "t", fecha = fecha, cadenas_ausencia = "S/D",
+      universo = "tabla_completa", muestra = 1000L, max_consultas = 1000
+    ))
+    sql <- perfil$resumen_tabla$sql
+    estados[[motor]] <- unique(.estados_texto_dbi(perfil, "t"))
+    expect_match(sql$motivo[sql$columna == "t" & sql$metrica == "media"],
+                 "filas restantes fueran n\u00fameros", fixed = TRUE,
+                 label = motor)
+    DBI::dbDisconnect(con, shutdown = identical(motor, "duckdb"))
+  }
+  expect_identical(estados[["sqlite"]], estados[["duckdb"]])
+  expect_identical(estados[["sqlite"]], "no_disponible")
+})
+
+test_that("una regla de aplicabilidad no logica se declara una vez en el spool", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  fecha <- as.POSIXct("2026-06-01 12:00:00", tz = "UTC")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "t", data.frame(
+    id = seq_len(100L), estado = rep(c("raro", "ok"), 50L),
+    otro = as.numeric(seq_len(100L)), stringsAsFactors = FALSE
+  ))
+  avisos <- character()
+  perfil <- withCallingHandlers(
+    perfilar_dbi(
+      con, "t", fecha = fecha, universo = "muestra_motor",
+      bloque_muestra = "con_muestra", muestra_motor = 100L, muestra = 10L,
+      aplicabilidad = list(otro = ~ ifelse(estado == "raro", 1L, TRUE)),
+      max_consultas = 1000
+    ),
+    warning = function(w) {
+      avisos <<- c(avisos, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+  cobertura <- perfil$resumen_tabla$cobertura
+  expect_identical(
+    sum(grepl("no da un valor", as.character(cobertura$motivo), fixed = TRUE)),
+    1L
+  )
+  expect_identical(sum(grepl("no da un valor", avisos, fixed = TRUE)), 1L)
+})
+
+test_that("los estados siguen una sola precedencia en las tres vias", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  fecha <- as.POSIXct("2026-06-01 12:00:00", tz = "UTC")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "t", data.frame(
+    num_ok = c(rep(c(10, 20), 14L), -999, NA_real_),
+    txt_puro = rep(c("A", "B", "C"), 10L),
+    num_null = rep(NA_real_, 30L),
+    num_sent = rep(-999, 30L),
+    num_uno = c(42, rep(NA_real_, 29L)),
+    stringsAsFactors = FALSE
+  ))
+  columnas <- c("num_ok", "txt_puro", "num_null", "num_sent", "num_uno")
+  vias <- list(
+    directa = list(),
+    spool = list(universo = "muestra_motor", bloque_muestra = "con_muestra",
+                 muestra_motor = 30L, muestra = 30L),
+    bloques = list(bloque_filas = 10L)
+  )
+  for (via in names(vias)) {
+    perfil <- suppressWarnings(do.call(perfilar_dbi, c(
+      list(con, "t", fecha = fecha, sentinelas_numericos = -999,
+           columnas_codigo = columnas, max_consultas = 1000), vias[[via]]
+    )))
+    sql <- perfil$resumen_tabla$sql
+    motivo <- function(campo, metrica) {
+      as.character(sql$motivo[sql$columna == campo & sql$metrica == metrica])
+    }
+    # El codigo solo explica una columna con valores: una columna de texto,
+    # una sin valores o toda de centinelas conserva su causa.
+    for (campo in c("txt_puro", "num_null", "num_sent")) {
+      expect_false(grepl("columnas_codigo", motivo(campo, "media"),
+                         fixed = TRUE), label = paste(via, campo))
+    }
+    expect_match(motivo("num_ok", "media"), "columnas_codigo", fixed = TRUE,
+                 label = via)
+    # El codigo va antes que el desvio con un solo valor.
+    expect_match(motivo("num_uno", "desvio"), "columnas_codigo",
+                 fixed = TRUE, label = via)
+  }
+})
+
+test_that("cerca del umbral, lejos de la muestra, el tipo se publica", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  .limite_texto_dbi(20000)
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  for (p in c(0.81, 0.85, 0.89)) {
+    k <- round(24000 * p)
+    DBI::dbWriteTable(con, "t", data.frame(
+      t = c(as.character(rep_len(1:900, k)), rep("S/D", 24000L - k)),
+      stringsAsFactors = FALSE
+    ), overwrite = TRUE)
+    perfiles <- .perfiles_texto_dbi(con, "t", cadenas_ausencia = "S/D")
+    expect_identical(as.character(perfiles$memoria$columnas$tipo_inferido),
+                     "entero", label = p)
+    expect_identical(unique(.estados_texto_dbi(perfiles$dbi, "t")),
+                     "calculado", label = p)
+    .cifras_texto_iguales_dbi(perfiles$dbi, perfiles$memoria, label = p)
+  }
+})
+
+test_that("media, desvio y mediana son los de la memoria bit a bit", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  .limite_texto_dbi(1000)
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  casos <- list(
+    enormes = rep(c("1e307", "2e307", "3e307"), 700L),
+    signos = rep(c("-1e300", "1e300", "-1e300"), 700L),
+    dieciseis = as.character(4503599627370496 + rep_len(0:499, 2100L)),
+    edades = as.character(rep_len(c(18:90, 33, 47), 2100L)),
+    dispares = rep(c("-1000", "0.000111", "0.25", "1000"), 525L)
+  )
+  for (caso in names(casos)) {
+    DBI::dbWriteTable(con, "t", data.frame(
+      t = c(casos[[caso]], "S/D"), stringsAsFactors = FALSE
+    ), overwrite = TRUE)
+    p <- .perfiles_texto_dbi(con, "t", cadenas_ausencia = "S/D")
+    expect_identical(unique(.estados_texto_dbi(p$dbi, "t")), "calculado",
+                     label = caso)
+    .cifras_texto_iguales_dbi(p$dbi, p$memoria, label = caso)
+  }
+})
+
+test_that("la cuenta de excluidos del texto sigue a la hermana con metricas parciales", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  fecha <- as.POSIXct("2026-06-01 12:00:00", tz = "UTC")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "t", data.frame(
+    n = c(1:17 * 1.0, -999, NA, NA),
+    t = c(as.character(1:17), "-999", "SIN_DATO", NA),
+    stringsAsFactors = FALSE
+  ))
+  combinaciones <- list(
+    c("validos", "mediana"), c("validos", "basicos"),
+    c("validos", "basicos", "mediana", "desvio")
+  )
+  for (metricas in combinaciones) {
+    for (privado in c(TRUE, FALSE)) {
+      perfil <- suppressWarnings(perfilar_dbi(
+        con, "t", fecha = fecha, cadenas_ausencia = "SIN_DATO",
+        metricas = metricas, incluir_valores = privado,
+        universo = "tabla_completa", muestra = 5L, max_consultas = 1000
+      ))
+      columnas <- perfil$resumen_tabla$columnas
+      excluidos <- stats::setNames(
+        as.numeric(columnas$n_valores_excluidos_resumen),
+        as.character(columnas$columna)
+      )
+      etiqueta <- paste(c(metricas, privado), collapse = ",")
+      expect_identical(is.na(excluidos[["t"]]), is.na(excluidos[["n"]]),
+                       label = etiqueta)
+    }
   }
 })

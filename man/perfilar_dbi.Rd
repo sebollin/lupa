@@ -492,8 +492,9 @@ cualquier motor. Mismo nombre y valores que en \code{\link[=medir_dbi]{medir_dbi
 
 \item{...}{Argumentos enviados a \code{\link[=perfilar]{perfilar()}} para analizar la muestra.
 \code{columnas_codigo} vale además en \code{resumen_tabla}: \code{media}, \code{mediana} y
-\code{desvio} de una columna declarada quedan en \code{NA} y
-\code{resumen_tabla$cobertura} lo declara con estado \code{no_aplica}. Sus nombres se
+\code{desvio} de una columna declarada quedan en \code{NA}, \code{no_aplica} con el
+motivo del código si la columna tiene valores, y
+\code{resumen_tabla$cobertura} lo declara una vez por columna. Sus nombres se
 validan contra las columnas de la tabla aunque no haya muestra. Un nombre
 abreviado vale lo mismo que el entero, como lo completa R al llamar a
 \code{\link[=perfilar]{perfilar()}}: \code{proteger = FALSE} es \code{proteger_datos_personales = FALSE}
@@ -1131,7 +1132,21 @@ Sus estados son los de una columna numérica: \code{calculado}, \code{estimado} 
 \code{observado_muestra} según el universo, \code{no_solicitado} para lo no pedido en
 \code{metricas}, \code{sin_valores} sin valores y \code{no_aplica} para el desvío con menos
 de dos valores. Una columna que la memoria no lee como número conserva su
-\code{no_aplica}.
+\code{no_aplica}. Cada valor distinto se lee y se agrega como en \code{\link[=perfilar]{perfilar()}}: la
+media y el desvío son el doble más cercano de los exactos, y un entero que
+un doble no sostiene deja sus cifras sin publicar (\code{omitidos_precision}).
+Con más filas que las que \code{\link[=perfilar]{perfilar()}} usa para inferir el tipo, lo decide
+su inferencia sobre una muestra uniforme de filas de ese tamaño, sacada de
+los valores y sus cuentas; si con las cuentas la decisión puede cambiar
+según qué filas caen en la muestra, las magnitudes quedan \code{no_disponible}
+y el motivo dice qué la cambia. Con más de 100.000 valores distintos se
+leen los más frecuentes y la columna conserva su \code{no_aplica} sólo si
+ninguna fila no leída la haría numérica.
+
+El estado de cada magnitud sigue una precedencia, la misma en las tres
+vías: \code{no_solicitado}, \code{omitido_por_privacidad}, el \code{no_aplica} de una
+columna no numérica, sin valores, \code{columnas_codigo}, el desvío con menos de
+dos valores y la cifra.
 
 En una muestra, \code{error_esperado} vale \code{no_estimado} para metricas cuyo error
 podria calcularse bajo un plan probabilistico pero no se calculo,

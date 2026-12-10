@@ -1807,13 +1807,23 @@
         args_completos <- args
         args_completos["aplicabilidad"] <-
           resuelto_completo$argumentos["aplicabilidad"]
-        if (nrow(resuelto_completo$reglas)) {
+        # Una regla se declara una vez: la que ya no daba un valor logico en la
+        # muestra recortada ya tiene su fila de cobertura y su aviso.
+        nuevas_reglas <- resuelto_completo$reglas
+        if (nrow(nuevas_reglas) && nrow(resuelto$reglas)) {
+          nuevas_reglas <- nuevas_reglas[
+            !.nombres_para_operar(as.character(nuevas_reglas$columna)) %in%
+              .nombres_para_operar(as.character(resuelto$reglas$columna)),
+            , drop = FALSE
+          ]
+        }
+        if (nrow(nuevas_reglas)) {
           cobertura <- rbind(
             cobertura,
-            .cobertura_aplicabilidad_no_logica_dbi(resuelto_completo$reglas)
+            .cobertura_aplicabilidad_no_logica_dbi(nuevas_reglas)
           )
           .avisar_muestra_motor_dbi(.aviso_aplicabilidad_no_logica_dbi(
-            resuelto_completo$reglas
+            nuevas_reglas
           ))
         }
         perfil_resumen <- tryCatch(
