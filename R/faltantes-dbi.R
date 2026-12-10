@@ -485,7 +485,8 @@
         # de ausencia no se pudo reproducir entera, pero las magnitudes de un
         # texto numerico si pueden decidir con ellos. Se adjuntan para que la
         # evidencia se use sin otra consulta.
-        crudos = list(valores = raw_todos, cuentas = pesos_todos),
+        crudos = list(valores = raw_todos, cuentas = pesos_todos,
+                      convencion = convencion),
         metadatos = list(
           n_distintos_crudos = length(raw), cota = cota, motor = motor
         )
@@ -506,7 +507,8 @@
     # Los pares (valor, cuenta) quedan disponibles para reconstruir la columna
     # sin otra consulta: el resumen SQL los usa para decidir las magnitudes de
     # un texto numerico con la misma maquinaria de la memoria.
-    crudos = list(valores = raw_todos, cuentas = pesos_todos),
+    crudos = list(valores = raw_todos, cuentas = pesos_todos,
+                  convencion = convencion),
     metadatos = list(
       n_distintos_crudos = length(raw), cota = cota, motor = motor,
       n_faltantes_r = cuenta
@@ -647,10 +649,11 @@
 # crudos, sin reconstruir la columna.
 #
 # Tres reglas fijas:
-# - El tipo lo decide la inferencia de `perfilar()` (`.inferir_tipo_interno()`,
-#   con la convencion decimal de la columna entera, como `.perfilar_columna()`)
-#   sobre una muestra uniforme de filas sin reposicion, del tamano con que
-#   `perfilar()` infiere. No hay umbrales propios.
+# - El tipo lo decide la cadena de la inferencia de `perfilar()`
+#   (`.inferir_tipo_interno()`, con la convencion decimal de la columna
+#   entera, como `.perfilar_columna()`) sobre una muestra uniforme de filas sin
+#   reposicion, del tamano con que `perfilar()` infiere. No hay umbrales
+#   propios: las clases de cada valor son las de `.formas_inferencia_tipo()`.
 # - Solo se publica lo que no depende de que filas caen en la muestra: con las
 #   cuentas se calcula, condicion por condicion de la inferencia, si su
 #   resultado queda lejos del umbral para ese tamano de muestra. Si alguna
@@ -726,127 +729,246 @@
   if (length(convencion) != 1L || is.na(convencion)) "" else convencion
 }
 
-# Una muestra uniforme de filas de la columna, sin reconstruirla: cada
-# posicion sorteada cae en el par cuya cuenta la cubre.
-.muestra_pares_texto_dbi <- function(analizables, cuentas, tamano) {
+# Una muestra uniforme de filas de la columna, sin reconstruirla: el par en el
+# que cae cada posicion sorteada.
+.muestra_pares_texto_dbi <- function(cuentas, tamano) {
   posiciones <- .posiciones_uniformes_dbi(sum(cuentas), tamano)
-  analizables[findInterval(posiciones, c(0, cumsum(cuentas)),
-                           left.open = TRUE)]
+  findInterval(posiciones, c(0, cumsum(cuentas)), left.open = TRUE)
 }
 
 # Las formas que mira la inferencia -el texto analizable recortado, sin
-# ausentes ni blancos- con las filas de cada una en la columna entera.
+# ausentes ni blancos- con las filas de cada una en la columna entera, y la
+# forma de cada par (`NA` para el `NULL` y los blancos).
 .formas_pares_texto_dbi <- function(analizables, cuentas) {
   texto <- trimws(analizables)
   presentes <- !is.na(texto) & nzchar(texto)
-  texto <- texto[presentes]
-  if (!length(texto)) return(list(formas = character(), pesos = numeric()))
-  formas <- unique(texto)
+  indice <- rep(NA_integer_, length(texto))
+  if (!any(presentes)) {
+    return(list(formas = character(), pesos = numeric(), indice = indice))
+  }
+  formas <- unique(texto[presentes])
+  indice[presentes] <- match(texto[presentes], formas)
   pesos <- as.numeric(rowsum(
-    cuentas[presentes], match(texto, formas), reorder = FALSE
+    cuentas[presentes], indice[presentes], reorder = FALSE
   ))
-  list(formas = formas, pesos = pesos)
+  list(formas = formas, pesos = pesos, indice = indice)
+}
+
+# Las fechas que la deteccion de formatos de la memoria reconoce entre las
+# formas con sus filas (`.detectar_formatos_fecha_interno(pesos_formas =)`),
+# como sobre la columna entera, y si alguna lectura trae hora. `NULL` si no se
+# puede contar (mas filas que un `integer`).
+.fechas_formas_dbi <- function(formas, pesos) {
+  if (!length(formas)) return(list(compatibles = 0, tipo = "fecha"))
+  if (sum(pesos) > .Machine$integer.max) return(NULL)
+  formatos <- tryCatch(
+    .detectar_formatos_fecha_interno(
+      formas, muestra = Inf, pesos_formas = pesos
+    ),
+    error = function(e) NULL
+  )
+  if (is.null(formatos)) return(NULL)
+  compatibles <- suppressWarnings(as.numeric(attr(formatos, "compatibles")))
+  if (length(compatibles) != 1L || !is.finite(compatibles)) compatibles <- 0
+  hora <- nrow(formatos) &&
+    any(grepl("%H", formatos$formato, fixed = TRUE, useBytes = TRUE))
+  list(compatibles = compatibles,
+       tipo = if (isTRUE(hora)) "fecha-hora" else "fecha")
+}
+
+# La probabilidad de que la proporcion de una clase entre los valores
+# presentes de la muestra quede por debajo de `umbral` y la de que lo alcance,
+# con la distribucion exacta del muestreo sin reposicion: la cantidad de
+# presentes que caen es hipergeometrica y, dada esa cantidad, tambien la de la
+# clase. `k`, las filas de la clase; `presentes`, las filas presentes; `filas`,
+# las de la columna; `limite`, el tamano de la muestra. La muestra sin ningun
+# presente no cuenta (es la condicion `presentes`). El umbral se compara como
+# lo hace la inferencia, `conteo / n >= umbral`.
+.probabilidad_umbral_dbi <- function(k, presentes, filas, limite, umbral) {
+  ausentes <- filas - presentes
+  bajo <- max(1, stats::qhyper(1e-15, presentes, ausentes, limite))
+  alto <- stats::qhyper(1e-15, presentes, ausentes, limite, lower.tail = FALSE)
+  if (alto < bajo) return(c(debajo = 0, alcanza = 0))
+  n <- seq.int(bajo, alto)
+  peso <- stats::dhyper(n, presentes, ausentes, limite)
+  minimo <- ceiling(umbral * n)
+  minimo <- minimo - ((minimo - 1) / n >= umbral)
+  minimo <- minimo + (minimo / n < umbral)
+  debajo <- stats::phyper(minimo - 1, k, presentes - k, n)
+  alcanza <- stats::phyper(minimo - 1, k, presentes - k, n, lower.tail = FALSE)
+  total <- sum(peso)
+  c(debajo = sum(peso * debajo) / total, alcanza = sum(peso * alcanza) / total)
+}
+
+# El tipo que la inferencia de `.inferir_tipo_interno()` decide sobre la
+# muestra de filas `pares_muestra`, contada por forma: las clases de cada
+# forma ya estan (`.formas_inferencia_tipo()`), y la muestra solo cambia
+# cuantas filas tiene cada una. Las letras sueltas se vuelven a clasificar con
+# las formas de la muestra (su par puede no haber caido), y las fechas se
+# detectan sobre las formas de la muestra con sus filas. Es la misma cadena
+# (`.tipo_por_condiciones()`) sobre las mismas cuentas que veria la memoria
+# con la muestra expandida, sin expandirla ni clasificar otra vez cada valor.
+.tipo_muestra_pares_dbi <- function(formas, clases, pares_muestra,
+                                    convencion, sueltas) {
+  forma <- formas$indice[pares_muestra]
+  cuentas <- tabulate(forma[!is.na(forma)], nbins = length(formas$formas))
+  n <- sum(cuentas)
+  if (!n) return("desconocido")
+  vistas <- cuentas > 0
+  if (any(sueltas)) {
+    clases_vistas <- .formas_inferencia_tipo(
+      formas$formas[vistas], convencion
+    )
+    clases <- lapply(clases, function(v) {
+      v[] <- FALSE
+      v
+    })
+    for (nombre in names(clases)) {
+      clases[[nombre]][vistas] <- clases_vistas[[nombre]]
+    }
+  } else if (!any(clases$alfabeticos[vistas])) {
+    clases$logicos[] <- FALSE
+  } else {
+    clases$logicos <- clases$logicos_base
+  }
+  cuenta <- function(mascara) sum(cuentas[mascara])
+  fechas <- .fechas_formas_dbi(formas$formas[vistas], cuentas[vistas])
+  n_fechas <- if (is.null(fechas)) 0 else fechas$compatibles
+  .tipo_por_condiciones(
+    logico = cuenta(clases$logicos) / n >= 0.8,
+    fecha = n_fechas / n >= 0.8,
+    hora = cuenta(clases$horas) / n >= 0.8,
+    identificador = sum(vistas) / n >= 0.9 &&
+      cuenta(clases$estructura_id) / n >= 0.8,
+    doble_decimal = cuenta(clases$dobles) / n >= 0.8 &&
+      any(vistas & clases$dobles & !clases$enteros),
+    entero = cuenta(clases$enteros) / n >= 0.8,
+    doble = cuenta(clases$dobles) / n >= 0.8,
+    tipo_fecha = if (is.null(fechas)) "fecha" else fechas$tipo
+  )
 }
 
 # El tipo que `perfilar()` infiere sobre una muestra de `limite` filas de la
 # columna dada por sus pares, y los tipos que podria inferir con otra muestra.
 #
 # Cada condicion de la cadena de `.inferir_tipo_interno()` se evalua con las
-# cuentas de la columna entera (`.formas_inferencia_tipo()` sobre todas sus
-# formas): una proporcion queda `TRUE` o `FALSE` si esta a mas de
-# `.DESVIOS_DECISION_TIPO_DBI` desviaciones de su umbral para esa muestra
-# (hipergeometrica), y un valor raro -un literal logico, un decimal- cuenta si
-# la probabilidad de que la muestra no lo toque es despreciable. La proporcion
-# de valores distintos se acota con su esperanza y su varianza bajo el
-# muestreo. La de fechas, que necesita la deteccion de formatos, se toma de la
-# muestra con el doble de margen. Lo que queda cerca se prueba en las dos
-# direcciones y `tipos` junta lo que puede salir; `causas` nombra las
-# condiciones que lo cambian.
+# cuentas de la columna entera: las clases de cada forma
+# (`.formas_inferencia_tipo()`) y las fechas que reconoce la deteccion de
+# formatos con las filas de cada forma (`.fechas_formas_dbi()`). Una
+# proporcion contra su umbral con la probabilidad exacta del muestreo
+# (`.probabilidad_umbral_dbi()`): queda `TRUE` o `FALSE` si la otra direccion
+# tiene probabilidad despreciable (`.PROBABILIDAD_DECISION_TIPO_DBI`). Un valor
+# raro -un literal logico, un decimal- cuenta si la probabilidad de que la
+# muestra no lo toque es despreciable; una letra suelta solo es un literal
+# logico si su par cae seguro en la muestra. La proporcion de valores
+# distintos es `TRUE` si cada forma aparece una vez (siempre es 1), y si no se
+# acota la diferencia `distintos - 0,9 presentes` con su esperanza y su
+# varianza. Lo que queda cerca se prueba en las dos direcciones: `tipos` junta
+# lo que puede salir y `causas` nombra las condiciones que lo cambian.
+#
+# Si todas las condiciones quedan lejos de su umbral la inferencia sobre la
+# muestra no puede dar otra cosa y no se sortea. Si alguna queda cerca, se
+# sortea la muestra uniforme de filas sin reposicion y se decide con la cadena
+# de la memoria contada por forma (`.tipo_muestra_pares_dbi()`): ese tipo
+# tambien entra en `tipos`.
 .decision_tipo_pares_dbi <- function(analizables, cuentas, limite, convencion) {
   n_filas <- sum(cuentas)
-  muestra <- .muestra_pares_texto_dbi(analizables, cuentas, limite)
-  inferencia <- tryCatch(
-    .inferir_tipo_interno(
-      muestra, muestra = Inf, conservar_cache = FALSE,
-      convencion_numero_texto = convencion
-    ),
-    error = function(e) NULL
-  )
-  if (is.null(inferencia)) return(NULL)
-  tipo_muestra <- as.character(inferencia$tipo)
   formas <- .formas_pares_texto_dbi(analizables, cuentas)
   presentes <- sum(formas$pesos)
   salida <- list(
-    tipos = tipo_muestra, tipo_muestra = tipo_muestra, causas = character(),
+    tipos = "desconocido", tipo_muestra = NA_character_, causas = character(),
     n_filas = n_filas, limite = limite, detalle = list()
   )
   if (!presentes) return(salida)
   clases <- .formas_inferencia_tipo(formas$formas, convencion)
-  z <- .DESVIOS_DECISION_TIPO_DBI
-  esperados <- limite * presentes / n_filas
-  correccion <- if (presentes > 1) {
-    max(0, (presentes - esperados) / (presentes - 1))
-  } else 0
-  por_umbral <- function(proporcion, umbral) {
-    margen <- z * sqrt(umbral * (1 - umbral) / esperados * correccion)
-    if (proporcion >= umbral + margen) TRUE else
-      if (proporcion < umbral - margen) FALSE else NA
-  }
+  epsilon <- .PROBABILIDAD_DECISION_TIPO_DBI
   ausente <- function(k) {
-    exp(lchoose(n_filas - k, limite) - lchoose(n_filas, limite))
+    stats::dhyper(0, k, n_filas - k, limite)
   }
   por_presencia <- function(k) {
-    if (k <= 0) FALSE else
-      if (ausente(k) < .PROBABILIDAD_DECISION_TIPO_DBI) TRUE else NA
+    if (k <= 0) FALSE else if (ausente(k) < epsilon) TRUE else NA
   }
   filas_de <- function(mascara) sum(formas$pesos[mascara])
-  p_entero <- filas_de(clases$enteros) / presentes
-  p_doble <- filas_de(clases$dobles) / presentes
-  k_decimal <- filas_de(clases$dobles & !clases$enteros)
+  por_umbral <- function(k_minimo, k_maximo = k_minimo, umbral = 0.8) {
+    abajo <- .probabilidad_umbral_dbi(
+      k_minimo, presentes, n_filas, limite, umbral
+    )[["debajo"]]
+    if (abajo < epsilon) return(TRUE)
+    arriba <- .probabilidad_umbral_dbi(
+      k_maximo, presentes, n_filas, limite, umbral
+    )[["alcanza"]]
+    if (arriba < epsilon) FALSE else NA
+  }
+  salida$detalle <- list(
+    p_numero = max(filas_de(clases$enteros), filas_de(clases$dobles)) /
+      presentes,
+    k_decimal = filas_de(clases$dobles & !clases$enteros),
+    k_alfabetico = filas_de(clases$alfabeticos), presentes = presentes
+  )
+  entero <- por_umbral(filas_de(clases$enteros))
+  doble <- por_umbral(filas_de(clases$dobles))
+  # Sin ninguna proporcion de numero que pueda llegar al umbral, la columna no
+  # es numerica con ninguna muestra: lo demas de la cadena no cambia eso, y no
+  # se calcula cual de los tipos no numericos seria.
+  if (isFALSE(entero) && isFALSE(doble)) {
+    salida$tipos <- "no_numerico"
+    salida$tipo_muestra <- "no_numerico"
+    return(salida)
+  }
+  minusculas <- clases$minusculas
+  # Una letra suelta es un literal logico solo con su par en la misma muestra.
+  pares_de <- list(
+    t = c("f", "false"), f = c("t", "true"),
+    s = c("n", "no"), n = c("s", "si", "s\u00ed")
+  )
+  sueltas <- clases$logicos_base & minusculas %in% names(pares_de)
+  par_seguro <- rep(TRUE, length(minusculas))
+  for (i in which(sueltas)) {
+    k <- filas_de(minusculas %in% pares_de[[minusculas[[i]]]])
+    par_seguro[[i]] <- k > 0 && ausente(k) < epsilon
+  }
+  logicos_seguros <- clases$logicos_base & (!sueltas | par_seguro)
+  largos <- clases$alfabeticos & !sueltas
+  sueltas_seguras <- clases$alfabeticos & sueltas & par_seguro
   k_alfabetico <- filas_de(clases$alfabeticos)
-  k_alfabetico_largo <- filas_de(
-    clases$alfabeticos & nchar(formas$formas) > 1L
-  )
-  # Los valores distintos que veria la muestra: cada forma aparece con
-  # probabilidad `1 - ausente(cuenta)`. Las apariciones de dos formas se
-  # correlacionan en negativo al muestrear sin reposicion, asi que la suma de
-  # las varianzas acota la varianza.
-  ausentes_forma <- exp(
-    lchoose(n_filas - formas$pesos, limite) - lchoose(n_filas, limite)
-  )
-  distintos_esperados <- sum(1 - ausentes_forma)
-  desvio_distintos <- sqrt(sum(ausentes_forma * (1 - ausentes_forma)))
-  q <- presentes / n_filas
-  desvio_presentes <- sqrt(
-    limite * q * (1 - q) * max(0, (n_filas - limite) / (n_filas - 1))
-  )
-  bajo <- (distintos_esperados - z * desvio_distintos) /
-    (esperados + z * desvio_presentes)
-  alto <- (distintos_esperados + z * desvio_distintos) /
-    max(1, esperados - z * desvio_presentes)
-  candidatos <- inferencia$candidatos
-  n_muestra <- inferencia$n_analizados
-  fechas <- sum(candidatos$compatibles[
-    candidatos$tipo %in% c("fecha", "fecha-hora")
-  ])
-  p_fecha <- if (n_muestra) fechas / n_muestra else 0
-  margen_fecha <- 2 * z * sqrt(0.16 / max(1, n_muestra) * correccion)
-  tipo_fecha <- if (any(candidatos$tipo == "fecha-hora" &
-                        candidatos$compatibles > 0)) "fecha-hora" else "fecha"
+  alfabetico <- if (k_alfabetico <= 0) FALSE else if (
+    ausente(filas_de(largos)) < epsilon ||
+      any(vapply(which(sueltas_seguras), function(i) {
+        ausente(formas$pesos[[i]]) < epsilon
+      }, logical(1L)))
+  ) TRUE else NA
+  # Los distintos que veria la muestra contra el 90 % de sus presentes:
+  # `distintos - 0,9 presentes` es una suma por forma de
+  # `1{cae} - 0,9 * filas que caen`, con su esperanza y su varianza.
+  distintos <- if (max(formas$pesos) <= 1) TRUE else {
+    f <- limite / n_filas
+    c_v <- formas$pesos
+    cae <- 1 - stats::dhyper(0, c_v, n_filas - c_v, limite)
+    media_v <- cae - 0.9 * c_v * f
+    varianza_v <- cae * (1 - cae) + 0.81 * c_v * f * (1 - f) -
+      1.8 * c_v * f * (1 - cae)
+    media <- sum(media_v)
+    desvio <- sqrt(max(0, sum(varianza_v)))
+    z <- .DESVIOS_DECISION_TIPO_DBI
+    if (media - z * desvio >= 0) TRUE else
+      if (media + z * desvio < 0) FALSE else NA
+  }
+  fechas <- .fechas_formas_dbi(formas$formas, formas$pesos)
+  k_fechas <- if (is.null(fechas)) NA_real_ else fechas$compatibles
+  tipo_fecha <- if (is.null(fechas)) "fecha" else fechas$tipo
+  k_decimal <- salida$detalle$k_decimal
   eventos <- list(
     presentes = por_presencia(presentes),
-    alfabetico = if (k_alfabetico <= 0) FALSE else if (
-      ausente(k_alfabetico_largo) < .PROBABILIDAD_DECISION_TIPO_DBI
-    ) TRUE else NA,
-    logico = por_umbral(filas_de(clases$logicos_base) / presentes, 0.8),
-    fecha = if (p_fecha >= 0.8 + margen_fecha) TRUE else
-      if (p_fecha < 0.8 - margen_fecha) FALSE else NA,
-    hora = por_umbral(filas_de(clases$horas) / presentes, 0.8),
-    distintos = if (bajo >= 0.9) TRUE else if (alto < 0.9) FALSE else NA,
-    identificador = por_umbral(filas_de(clases$estructura_id) / presentes, 0.8),
+    alfabetico = alfabetico,
+    logico = por_umbral(filas_de(logicos_seguros),
+                        filas_de(clases$logicos_base)),
+    fecha = if (is.na(k_fechas)) NA else por_umbral(k_fechas),
+    hora = por_umbral(filas_de(clases$horas)),
+    distintos = distintos,
+    identificador = por_umbral(filas_de(clases$estructura_id)),
     decimal = por_presencia(k_decimal),
-    entero = por_umbral(p_entero, 0.8),
-    doble = por_umbral(p_doble, 0.8)
+    entero = entero,
+    doble = doble
   )
   tipo_de <- function(ev) {
     if (!isTRUE(ev$presentes)) return("desconocido")
@@ -858,31 +980,40 @@
     )
   }
   inciertos <- names(eventos)[vapply(eventos, is.na, logical(1L))]
-  combinaciones <- if (length(inciertos)) {
-    expand.grid(
-      stats::setNames(rep(list(c(FALSE, TRUE)), length(inciertos)), inciertos),
-      KEEP.OUT.ATTRS = FALSE
-    )
-  } else NULL
-  tipos <- if (is.null(combinaciones)) tipo_de(eventos) else {
-    vapply(seq_len(nrow(combinaciones)), function(r) {
-      ev <- eventos
-      for (nombre in inciertos) ev[[nombre]] <- combinaciones[[nombre]][[r]]
-      tipo_de(ev)
-    }, character(1L))
+  if (!length(inciertos)) {
+    tipo <- tipo_de(eventos)
+    salida$tipos <- tipo
+    salida$tipo_muestra <- tipo
+    return(salida)
   }
+  combinaciones <- expand.grid(
+    stats::setNames(rep(list(c(FALSE, TRUE)), length(inciertos)), inciertos),
+    KEEP.OUT.ATTRS = FALSE
+  )
+  tipos <- vapply(seq_len(nrow(combinaciones)), function(r) {
+    ev <- eventos
+    for (nombre in inciertos) ev[[nombre]] <- combinaciones[[nombre]][[r]]
+    tipo_de(ev)
+  }, character(1L))
   causas <- character()
   for (nombre in inciertos) {
     con <- .sort_por_bytes(unique(tipos[combinaciones[[nombre]]]))
     sin <- .sort_por_bytes(unique(tipos[!combinaciones[[nombre]]]))
     if (!identical(con, sin)) causas <- c(causas, nombre)
   }
-  salida$tipos <- unique(c(tipos, tipo_muestra))
-  salida$causas <- causas
-  salida$detalle <- list(
-    p_numero = max(p_entero, p_doble), k_decimal = k_decimal,
-    k_alfabetico = k_alfabetico, presentes = presentes
+  tipo_muestra <- tryCatch(
+    .tipo_muestra_pares_dbi(
+      formas, clases, .muestra_pares_texto_dbi(cuentas, limite), convencion,
+      sueltas
+    ),
+    error = function(e) NA_character_
   )
+  if (!is.na(tipo_muestra) && !tipo_muestra %in% tipos) {
+    causas <- c(causas, "muestra")
+  }
+  salida$tipos <- unique(c(tipos, stats::na.omit(tipo_muestra)))
+  salida$tipo_muestra <- tipo_muestra
+  salida$causas <- causas
   salida
 }
 
@@ -900,7 +1031,8 @@
     ),
     if (any(c("alfabetico", "logico") %in% decision$causas)) paste0(
       miles(detalle$k_alfabetico), " filas traen un literal l\u00f3gico ",
-      "(`s\u00ed`, `no`, `true`...) que la muestra puede tocar o no"
+      "(`s\u00ed`, `no`, `true`, o una letra cuyo par puede no caer) que ",
+      "la muestra puede tocar o no"
     ),
     if (any(c("distintos", "identificador") %in% decision$causas)) paste(
       "la proporci\u00f3n de valores distintos que ve la muestra queda cerca",
@@ -911,7 +1043,7 @@
       "puede tocar o no"
     ),
     if ("fecha" %in% decision$causas) paste(
-      "la proporci\u00f3n de fechas de la muestra queda cerca del umbral"
+      "la proporci\u00f3n de fechas queda cerca del umbral"
     ),
     if ("hora" %in% decision$causas) paste(
       "la proporci\u00f3n de horas queda cerca del umbral"
@@ -919,6 +1051,10 @@
     if ("presentes" %in% decision$causas) paste0(
       "la columna tiene ", miles(detalle$presentes), " valores presentes ",
       "y la muestra puede no tocar ninguno"
+    ),
+    if ("muestra" %in% decision$causas) paste0(
+      "sobre la muestra sorteada la inferencia decide `",
+      decision$tipo_muestra, "`"
     ),
     extra
   )
@@ -935,9 +1071,11 @@
 # Con mas valores distintos que la cota, la consulta lee los pares mas
 # frecuentes (`ORDER BY COUNT(*) DESC`, el mismo subconjunto en todos los
 # motores). La decision se toma solo si vale para cualquier resto: aun si
-# todas las filas no leidas fueran numeros, ninguna proporcion de numero llega
-# al umbral. Entonces la columna no es numerica y conserva su estado. Si no,
-# las magnitudes dependen de valores que no se leyeron y se declara
+# todas las filas no leidas fueran numeros, y con cualquier convencion decimal
+# que esas filas pudieran imponer a la columna entera (una sola `1,5` no leida
+# vuelve numero a todos los `1.500` leidos), ninguna proporcion de numero
+# llega al umbral. Entonces la columna no es numerica y conserva su estado. Si
+# no, las magnitudes dependen de valores que no se leyeron y se declara
 # `no_disponible` con la causa. Sin el total de filas de la columna -el de la
 # muestra del motor no se conoce aca- no se puede acotar el resto.
 .decision_truncada_texto_dbi <- function(pares, n_columna, limite, convencion,
@@ -959,28 +1097,33 @@
   }
   resto <- n_columna - leidas
   formas <- .formas_pares_texto_dbi(pares$analizables, pares$cuentas)
-  clases <- .formas_inferencia_tipo(formas$formas, convencion)
   presentes <- sum(formas$pesos) + resto
   if (presentes > 0) {
     m <- min(limite, n_columna)
-    esperados <- m * presentes / n_columna
-    correccion <- if (presentes > 1) {
-      max(0, (presentes - esperados) / (presentes - 1))
-    } else 0
-    margen <- .DESVIOS_DECISION_TIPO_DBI *
-      sqrt(0.16 / max(esperados, 1) * correccion)
-    p_entero <- (sum(formas$pesos[clases$enteros]) + resto) / presentes
-    p_doble <- (sum(formas$pesos[clases$dobles]) + resto) / presentes
-    if (p_entero < 0.8 - margen && p_doble < 0.8 - margen) {
+    convenciones <- unique(c(
+      convencion, "", "decimal_punto", "decimal_coma", "mixta", "ambigua"
+    ))
+    clases <- lapply(convenciones, function(conv) {
+      .formas_inferencia_tipo(formas$formas, conv)
+    })
+    k_entero <- sum(formas$pesos[clases[[1L]]$enteros]) + resto
+    k_doble <- max(vapply(clases, function(cl) {
+      sum(formas$pesos[cl$dobles])
+    }, numeric(1L))) + resto
+    alcanza <- function(k) {
+      .probabilidad_umbral_dbi(k, presentes, n_columna, m, 0.8)[["alcanza"]]
+    }
+    if (alcanza(k_entero) < .PROBABILIDAD_DECISION_TIPO_DBI &&
+        alcanza(k_doble) < .PROBABILIDAD_DECISION_TIPO_DBI) {
       return(list(accion = "base", motivo = NA_character_))
     }
   }
   list(accion = "no_disponible", motivo = paste0(
     motivo_base, " (", miles(length(pares$valores)), " valores, ",
     miles(leidas), " de ", miles(n_columna), " filas): si las ",
-    miles(resto), " filas restantes fueran n\u00fameros, la columna podr\u00eda ",
-    "leerse como n\u00famero, y sus magnitudes dependen de esos valores. Las ",
-    "magnitudes no se publican."
+    miles(resto), " filas restantes fueran n\u00fameros, o impusieran otra ",
+    "convenci\u00f3n decimal, la columna podr\u00eda leerse como n\u00famero, y sus ",
+    "magnitudes dependen de esos valores. Las magnitudes no se publican."
   ))
 }
 
@@ -1083,8 +1226,8 @@
   list(
     minimo = min(valores), maximo = max(valores), media = momentos$media,
     mediana = mediana, desvio = desvio,
-    n_ceros = as.integer(sum(pesos[valores == 0])),
-    n_negativos = as.integer(sum(pesos[valores < 0])),
+    n_ceros = sum(pesos[valores == 0]),
+    n_negativos = sum(pesos[valores < 0]),
     n_resumidos = n, n_valores_excluidos_resumen = n_excluidos,
     estado_resumen_cuantitativo = estado
   )
@@ -1197,7 +1340,12 @@
       resultado
     }
     pares <- .pares_texto_canonicos_dbi(valores, cuentas)
-    convencion <- .convencion_pares_texto_dbi(pares)
+    # La convencion decimal la calculo la regla de ausencia sobre los mismos
+    # pares, con la misma funcion; si no la adjunto (cota), se calcula aca.
+    convencion <- crudos$convencion
+    if (length(convencion) != 1L || is.na(convencion)) {
+      convencion <- .convencion_pares_texto_dbi(pares)
+    }
     sentinelas_campo <- .sentinelas_de_columna(sentinelas_numericos, campo)
     cota <- base$metadatos$cota %||% .COTA_CARDINALIDAD_AUSENCIA_DBI
     truncado <- isTRUE(base$metadatos$n_distintos_crudos > cota) ||
@@ -1330,9 +1478,14 @@
     }
     # Lo que lee la cuenta de excluidos (`.columnas_ausencia_resumen_dbi()`):
     # los valores que entraron en las magnitudes, contados exactos sobre los
-    # pares, y la cifra de la memoria.
-    resultado$n_medibles <- n_resumidos
-    resultado$finitud_vista <- TRUE
+    # pares, y la cifra de la memoria. Como en la columna hermana, la cuenta de
+    # los medibles solo existe si alguna magnitud pedida se calculo: si todas
+    # son privadas no se emite su consulta y no hay de donde contar.
+    calculadas <- setdiff(pedidas, privadas)
+    if (length(calculadas)) {
+      resultado$n_medibles <- n_resumidos
+      resultado$finitud_vista <- TRUE
+    }
     resultado$excluidos_texto <- suppressWarnings(as.numeric(
       cuantitativo$n_valores_excluidos_resumen
     ))

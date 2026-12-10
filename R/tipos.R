@@ -144,7 +144,7 @@
   list(
     logicos = logicos, logicos_base = logicos_base, alfabeticos = alfabeticos,
     enteros = enteros, dobles = dobles, horas = horas,
-    estructura_id = estructura_id
+    estructura_id = estructura_id, minusculas = formas_minusculas
   )
 }
 

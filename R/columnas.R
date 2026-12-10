@@ -275,11 +275,14 @@
   filas <- if (is.null(pesos)) {
     rep(1, length(presentes))
   } else as.numeric(pesos)[indices_presentes]
+  # Las cuentas de una fila por valor son `integer`, como siempre; con pesos
+  # se cuentan en doble: pasan de 2^31 en una tabla de miles de millones.
+  contar <- if (is.null(pesos)) function(v) as.integer(sum(v)) else sum
   n_sentinelas <- 0L
   if (is.logical(mascara_ausencia) &&
       length(mascara_ausencia) == length(texto)) {
     centinela <- mascara_ausencia[indices_presentes]
-    n_sentinelas <- as.integer(sum(filas[centinela]))
+    n_sentinelas <- contar(filas[centinela])
     negativos <- negativos[!centinela]
     digitos <- digitos[!centinela]
     filas <- filas[!centinela]
@@ -288,7 +291,7 @@
     centinela <- !is.na(.identidades_sentinelas_texto(
       presentes, sentinelas_numericos
     ))
-    n_sentinelas <- as.integer(sum(filas[centinela]))
+    n_sentinelas <- contar(filas[centinela])
     negativos <- negativos[!centinela]
     digitos <- digitos[!centinela]
     filas <- filas[!centinela]
@@ -353,8 +356,8 @@
   }
   list(
     minimo_exacto = minimo, maximo_exacto = maximo,
-    n_ceros = as.integer(sum(filas[digitos == "0"])),
-    n_negativos = as.integer(sum(filas[negativos])),
+    n_ceros = contar(filas[digitos == "0"]),
+    n_negativos = contar(filas[negativos]),
     centrales = centrales,
     n_sentinelas = n_sentinelas
   )

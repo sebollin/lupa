@@ -611,11 +611,23 @@ detectar_formatos_fecha <- function(x, muestra = 1e5) {
 # el `n` de una lectura ambigua no es la mascara de su formato. Viaja en el
 # atributo `asignacion`, que es interno: lo pide y lo consume
 # `.filas_formatos_fecha()`, y no se publica.
+#
+# `pesos_formas`, cuantas filas tiene cada valor de `x` cuando `x` son las
+# formas distintas de una columna (ya analizables y recortadas): la deteccion
+# es la de la columna entera, con las cuentas en lugar de las filas, sin
+# reconstruirla. La usa la via DBI (`.fechas_formas_dbi()`). Sin `pesos_formas`
+# no cambia nada.
 .detectar_formatos_fecha_interno <- function(x, muestra = 1e5,
                                               vocabulario = NULL,
-                                              asignacion = FALSE) {
+                                              asignacion = FALSE,
+                                              pesos_formas = NULL) {
   .validar_vector_no_tabla(x)
-  muestra_x <- .muestrear_vector(x, muestra)
+  muestra_x <- if (is.null(pesos_formas)) {
+    .muestrear_vector(x, muestra)
+  } else {
+    list(valores = x, total = sum(pesos_formas),
+         analizados = sum(pesos_formas), muestreado = FALSE)
+  }
   valores_originales <- muestra_x$valores
 
   if (inherits(valores_originales, "POSIXt")) {
@@ -659,11 +671,21 @@ detectar_formatos_fecha <- function(x, muestra = 1e5) {
   presentes <- !is.na(valores) & nzchar(valores)
   valores <- valores[presentes]
   total <- length(valores)
+  if (!is.null(pesos_formas)) {
+    pesos_formas <- as.integer(pesos_formas[presentes])
+    total <- sum(pesos_formas)
+    vocabulario <- list(
+      valores = valores, indices = seq_along(valores), usar = TRUE,
+      n_distintos = length(valores)
+    )
+  }
   if (is.null(vocabulario)) {
     vocabulario <- .vocabulario_texto(valores, .umbral_vocabulario_barato)
   }
   formas <- vocabulario$valores
-  pesos <- tabulate(vocabulario$indices, nbins = length(formas))
+  pesos <- if (is.null(pesos_formas)) {
+    tabulate(vocabulario$indices, nbins = length(formas))
+  } else pesos_formas
   meses_formas <- .detectar_meses_texto(formas)
   meses_texto <- if (isTRUE(vocabulario$usar)) {
     .ponderar_meses_texto(meses_formas, vocabulario$indices, pesos, total)

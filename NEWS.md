@@ -21,7 +21,8 @@
   los pares (valor, cuenta) sin reconstruir la columna, con la convención
   decimal de la columna entera; si con las cuentas la decisión puede cambiar
   según qué filas caen en la muestra (una proporción de números cerca del
-  80 %, unos pocos `sí`/`no` en una bandera 0/1, la proporción de valores
+  80 %, unos pocos `sí`/`no` en una bandera 0/1, una letra suelta que sólo es
+  un literal lógico si su par cae en la muestra, la proporción de valores
   distintos de un código cerca de la de un identificador), las magnitudes se
   declaran `no_disponible` con esa causa. Con más de 100.000 valores
   distintos se leen los más frecuentes, los mismos en todos los motores, y
@@ -47,7 +48,9 @@
   privada, columna no numérica, sin valores, `columnas_codigo`, desvío con un
   solo valor y la cifra. Las magnitudes de una columna de `columnas_codigo`
   que no se publican (media, mediana, desvío) quedan `no_aplica` con el motivo
-  del código sólo si la columna tiene valores; la declaración se aplica una
+  del código sólo si la columna tiene valores (`n_validos` mayor que cero y
+  no todos excluidos), y un texto cuyos mínimo y máximo se publican como
+  cifras cuenta como numérico para esa regla; la declaración se aplica una
   vez y su fila de cobertura no se repite.
 - `print()` de un plan de `plan_perfilado_dbi()` con `bloque_filas` ya no
   aborta: el plan por bloques no guardaba cuántas columnas perfila ni el

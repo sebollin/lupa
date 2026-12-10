@@ -11459,6 +11459,8 @@
 .MOTIVO_DESVIO_MENOS_DE_DOS_DBI <-
   "El desv\u00edo muestral requiere al menos dos valores no nulos."
 
+.MOTIVO_NO_NUMERICA_DBI <- "La m\u00e9trica es num\u00e9rica y la columna no lo es."
+
 .aplicar_columnas_codigo_dbi <- function(resumen, columnas_codigo) {
   if (!length(columnas_codigo) || !is.list(resumen) ||
       !is.data.frame(resumen$columnas) || !nrow(resumen$columnas)) {
@@ -11477,23 +11479,57 @@
   sql <- resumen$sql
   tiene_sql <- is.data.frame(sql) && nrow(sql) &&
     all(c("columna", "metrica", "estado", "motivo") %in% names(sql))
-  # Una columna tiene valores si `minimo` o `maximo` los muestran, o si alguna
-  # magnitud quedo medida con su cifra (bajo `incluir_valores = FALSE` los
-  # extremos no se publican y la media si).
-  con_valores <- con_cifras
+  # Una columna tiene valores si tiene valores no nulos (`n_validos`) y no le
+  # quedaron todos afuera de las magnitudes (`n_valores_excluidos_resumen`),
+  # ni una de sus magnitudes dice que no los tiene. Es lo que decide la
+  # precedencia, y no lo que se publico: sin `basicos`, o en el spool con
+  # `incluir_valores = FALSE`, no hay extremos que lo muestren. Sin la cuenta
+  # de validos (no se pidio), lo dicen `minimo`, `maximo` o una magnitud
+  # medida con su cifra.
+  numero <- function(campo) {
+    if (!campo %in% names(columnas)) return(rep(NA_real_, nrow(columnas)))
+    suppressWarnings(as.numeric(columnas[[campo]]))
+  }
+  validos <- numero("n_validos")
+  excluidos <- numero("n_valores_excluidos_resumen")
+  sin_valores <- (!is.na(validos) & validos <= 0) |
+    (!is.na(validos) & !is.na(excluidos) & validos - excluidos <= 0)
+  publicados <- con_cifras
   if (tiene_sql) {
-    medidas <- as.character(sql$estado) %in% .ESTADOS_MEDIDOS_DBI &
-      as.character(sql$metrica) %in% .METRICAS_DE_MAGNITUD_DBI
-    for (k in which(declaradas & !con_valores)) {
+    magnitud <- as.character(sql$metrica) %in% .METRICAS_DE_MAGNITUD_DBI
+    medidas <- as.character(sql$estado) %in% .ESTADOS_MEDIDOS_DBI & magnitud
+    vacias <- magnitud & (as.character(sql$estado) == "sin_valores" | (
+      !is.na(sql$motivo) &
+        as.character(sql$motivo) == "muestra_inestable:sin_valores_validos"
+    ))
+    for (k in which(declaradas)) {
       columna <- as.character(columnas$columna[[k]])
-      filas <- medidas & as.character(sql$columna) == columna
-      con_valores[[k]] <- any(vapply(
+      de_columna <- as.character(sql$columna) == columna
+      if (any(vacias & de_columna)) sin_valores[[k]] <- TRUE
+      # Un texto cuyo tipo no se pudo decidir (todas sus magnitudes
+      # `no_disponible` por la via de texto numerico) no se sabe si es una
+      # magnitud: el codigo no la explica.
+      propias <- magnitud & de_columna
+      # (Una magnitud que la memoria no publica, en cambio, es de una columna
+      # cuyo tipo si se decidio.)
+      indecisas <- propias & as.character(sql$estado) == "no_disponible" &
+        !is.na(sql$motivo) &
+        startsWith(as.character(sql$motivo), "La columna tiene ")
+      if (any(indecisas) && "metodo" %in% names(sql) &&
+          any(as.character(sql$metodo[propias]) %in% "texto_numerico") &&
+          !any(as.character(sql$estado[propias]) %in% .ESTADOS_MEDIDOS_DBI)) {
+        sin_valores[[k]] <- TRUE
+      }
+      if (publicados[[k]]) next
+      filas <- medidas & de_columna
+      publicados[[k]] <- any(vapply(
         as.character(sql$metrica[filas]),
         function(m) m %in% names(columnas) && !is.na(columnas[[m]][[k]]),
         logical(1L)
       ))
     }
   }
+  con_valores <- !sin_valores & ((!is.na(validos) & validos > 0) | publicados)
   actuo <- rep(FALSE, nrow(columnas))
   for (campo in campos) {
     actuo <- actuo | (declaradas & !is.na(columnas[[campo]]))
@@ -11507,6 +11543,13 @@
       "no_solicitado", "omitido_por_privacidad", "sin_valores", "no_aplica"
     ) | (estado == "no_aplica" &
            !is.na(motivo) & motivo == .MOTIVO_DESVIO_MENOS_DE_DOS_DBI)
+    # Una columna que el esquema declara de texto y cuyo minimo y maximo se
+    # publican como cifras (el texto numerico del spool) no es "no numerica":
+    # sus magnitudes caen en el codigo, como en la via directa.
+    numerica_publicada <- as.character(sql$columna) %in%
+      as.character(columnas$columna[con_cifras]) &
+      estado == "no_aplica" & !is.na(motivo) & motivo == .MOTIVO_NO_NUMERICA_DBI
+    pisa <- pisa | numerica_publicada
     filas <- as.character(sql$columna) %in%
       as.character(columnas$columna[declaradas & con_valores]) &
       as.character(sql$metrica) %in% campos & pisa
@@ -29615,7 +29658,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
         length(.nombres_presentes(columna, no_numericas)) &&
         any(.nombres_presentes(columna, no_numericas))) {
       estado <- "no_aplica"
-      motivo <- "La m\u00e9trica es num\u00e9rica y la columna no lo es."
+      motivo <- .MOTIVO_NO_NUMERICA_DBI
     } else if (vacia && es_muestra) {
       estado <- "no_disponible"
       motivo <- "muestra_inestable:sin_valores_validos"
