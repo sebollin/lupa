@@ -382,11 +382,20 @@ print.normalizacion_lupa <- function(x, ...) {
 # La declaracion va antes del recorte (`.textos_para_plegar()`), y el pliegue se
 # hace una vez por valor distinto: los detectores lo llaman sobre la columna
 # entera.
+#
+# El recorte es el del paquete (`.recortar_espacios_borde()`), el mismo con que
+# el perfil cuenta `n_espacios_borde` y `recortar_espacios` los quita: los
+# blancos ASCII y los separadores de Unicode. Con `trimws()` el borde era solo
+# `[ \t\r\n]`, y un marcador declarado con un espacio duro (U+00A0), fino
+# (U+202F) o ideografico (U+3000) al borde -lo que deja una planilla- no se
+# reconocia: `n_faltantes_disfrazados = 0` al lado de `n_espacios_borde = 1`, y
+# despues del plan la celda quedaba como texto. Lo que llega aca ya es UTF-8
+# valido (`.textos_para_plegar()`), asi que la expresion no aborta.
 .minusculas_para_comparar <- function(textos, recortar = TRUE) {
   textos <- .textos_para_plegar(as.character(textos))
   if (!length(textos)) return(textos)
   unicos <- unique(textos)
-  plegados <- if (recortar) trimws(unicos) else unicos
+  plegados <- if (recortar) .recortar_espacios_borde(unicos) else unicos
   plegados <- .normalizacion_minusculas(plegados)
   plegados[match(textos, unicos)]
 }

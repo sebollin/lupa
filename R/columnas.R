@@ -4199,12 +4199,12 @@
     }
     disfrazados$orden_marcadores_plan <- list(
       marcadores = unique(.minusculas_para_comparar(textos[!de_fecha])),
-      fechas = unique(trimws(textos[de_fecha]))
+      fechas = unique(.recortar_borde_texto(textos[de_fecha]))
     )
     marcadores <- .sort_por_bytes(unique(.minusculas_para_comparar(
       textos[!de_fecha]
     )))
-    fechas <- .sort_por_bytes(unique(trimws(textos[de_fecha])))
+    fechas <- .sort_por_bytes(unique(.recortar_borde_texto(textos[de_fecha])))
   }
   disfrazados$marcadores_contados <- marcadores
   disfrazados$centinelas_fecha_contados <- fechas

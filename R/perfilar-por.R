@@ -742,7 +742,7 @@ perfilar_por <- function(datos, por, clave = NULL, min_filas = 30L, ...) {
     }
     marca <- .centinelas_fecha_texto(valores)
     salida <- if (any(marca)) {
-      unique(trimws(as.character(valores)[marca]))
+      unique(.recortar_borde_texto(as.character(valores)[marca]))
     } else {
       character()
     }

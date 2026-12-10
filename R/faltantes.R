@@ -142,9 +142,11 @@ sentinelas_naniar <- c(-9, -99, -999, -9999, 9999, 66, 77, 88)
 # tipo, y se exigen repetidas: una aparicion sola puede ser un error de carga y
 # sigue siendo una fecha imposible. La misma regla la usan el detector de
 # faltantes disfrazados y el diagnostico de fechas imposibles.
+# El borde que se quita es el del paquete (`.recortar_borde_texto()`), el de los
+# marcadores: una fecha centinela con un espacio duro al borde es la misma marca.
 .centinelas_fecha_texto <- function(
     valores, minimo = .MIN_REPETICIONES_CENTINELA_FECHA, pesos = NULL) {
-  valores <- trimws(as.character(valores))
+  valores <- .recortar_borde_texto(as.character(valores))
   n <- length(valores)
   if (!n) return(rep(FALSE, n))
   # Una fecha centinela solo tiene ceros y nueves: si aparece cualquier digito
@@ -231,7 +233,7 @@ sentinelas_naniar <- c(-9, -99, -999, -9999, 9999, 66, 77, 88)
       mascara_fecha <- if (is.null(centinelas_fecha)) {
         .centinelas_fecha_texto(textos)
       } else {
-        !is.na(textos) & trimws(textos) %in% centinelas_fecha
+        !is.na(textos) & .recortar_borde_texto(textos) %in% centinelas_fecha
       }
       mascara_fecha <- mascara_fecha & !mascara_textual
       mascara_textual <- mascara_textual | mascara_fecha
@@ -244,7 +246,7 @@ sentinelas_naniar <- c(-9, -99, -999, -9999, 9999, 66, 77, 88)
       !is.na(normalizados) & !is.na(numericos) & !is.na(identidad)
     mascara <- mascara_textual | mascara_numerica
     etiquetas <- textos[mascara]
-    etiquetas[trimws(etiquetas) == ""] <- "<blanco>"
+    etiquetas[!nzchar(.recortar_borde_texto(etiquetas))] <- "<blanco>"
   } else if (
     (is.numeric(x) || inherits(x, c("difftime", "units"))) &&
       !inherits(x, c("Date", "POSIXt"))

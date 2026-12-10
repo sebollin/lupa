@@ -1828,7 +1828,7 @@
     crudos <- datos[[columna]]
     if (is.factor(crudos)) crudos <- as.character(crudos)
     crudos <- .declarar_utf8_valido(as.character(crudos))
-    vistos <- if (isTRUE(fechas)) trimws(crudos) else {
+    vistos <- if (isTRUE(fechas)) .recortar_borde_texto(crudos) else {
       .minusculas_para_comparar(crudos)
     }
     orden_datos <- unique(vistos[vistos %in% valores])
@@ -1844,7 +1844,7 @@
     .declarar_utf8_valido(as.character(evidencia)[[1L]]), "; ", fixed = TRUE
   )[[1L]]
   etiquetas <- sub("\\s*\\([0-9]+\\)$", "", partes)
-  etiquetas <- if (isTRUE(fechas)) trimws(etiquetas) else {
+  etiquetas <- if (isTRUE(fechas)) .recortar_borde_texto(etiquetas) else {
     .minusculas_para_comparar(etiquetas)
   }
   if (length(etiquetas) != length(valores) ||
@@ -4362,7 +4362,8 @@ rbind.plan_limpieza <- function(..., deparse.level = 1) {
         normalizados %in% .minusculas_para_comparar(parametros$valores)
     }
     if (length(fechas)) {
-      mascara <- mascara | (!is.na(textos) & trimws(textos) %in% fechas)
+      mascara <- mascara |
+        (!is.na(textos) & .recortar_borde_texto(textos) %in% fechas)
     }
     salida <- as.character(v)
     salida[mascara] <- NA_character_
@@ -4516,8 +4517,10 @@ rbind.plan_limpieza <- function(..., deparse.level = 1) {
   valores <- .valores_sentinelas_accion(x, parametros, aplicable, x_guarda)
   if (is.character(x) || is.factor(x)) {
     # Con la convencion decimal que el plan registro, la lectura del detector:
-    # ver `.leer_numeros_texto_centinela()`.
-    texto <- trimws(.texto_para_operar(x))
+    # ver `.leer_numeros_texto_centinela()`. Y con su borde: el detector lee el
+    # texto recortado por `.minusculas_para_comparar()`, que quita tambien los
+    # espacios de Unicode, y la accion tiene que marcar las mismas celdas.
+    texto <- .recortar_borde_texto(.texto_para_operar(x))
     numeros <- .leer_numeros_texto_centinela(
       texto, parametros$convencion
     )
@@ -7727,7 +7730,7 @@ aplicar <- function(plan, datos, permitir_eliminacion = FALSE,
     colision <- duplicated(base) | duplicated(base, fromLast = TRUE)
     valores <- unicos[colision]
   } else if (identical(tipo, "faltantes_disfrazados")) {
-    texto <- trimws(as.character(x))
+    texto <- .recortar_borde_texto(as.character(x))
     numericos <- .leer_numeros_texto_centinela(
       texto, parametros$convencion
     )

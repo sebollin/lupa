@@ -311,7 +311,8 @@
         unicos, pesos = tabulate(codigo, nbins = length(unicos))
       )
     } else {
-      !is.na(unicos) & trimws(unicos) %in% centinelas_contexto
+      !is.na(unicos) &
+        .recortar_borde_texto(unicos) %in% centinelas_contexto
     }
     if (any(centinelas_u)) imposible <- imposible & !centinelas_u
   }
