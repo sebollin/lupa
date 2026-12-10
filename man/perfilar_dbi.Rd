@@ -1119,7 +1119,9 @@ Un estado que afirma un valor (\code{calculado}, \code{estimado}, \code{observad
 nunca se publica con el valor ausente. Si el valor falta, el registro dice
 por qué: \code{sin_valores} cuando la columna no tiene valores no nulos en la
 tabla completa (en la muestra, \code{no_disponible} con
-\code{muestra_inestable:sin_valores_validos}); \code{no_aplica} para una métrica
+\code{muestra_inestable:sin_valores_validos}; si sus valores no nulos son todos
+centinelas declarados, \code{NaN} o infinitos, el motivo lo dice); \code{no_aplica}
+para una métrica
 numérica sobre una columna que no lo es, para el desvío con menos de dos
 valores y para la moda cuando ningún valor de la tabla se repite;
 \code{no_disponible} en cualquier otro caso, también la moda de una muestra sin
@@ -1135,13 +1137,17 @@ de dos valores. Una columna que la memoria no lee como número conserva su
 \code{no_aplica}. Cada valor distinto se lee y se agrega como en \code{\link[=perfilar]{perfilar()}}: la
 media y el desvío son el doble más cercano de los exactos, y un entero que
 un doble no sostiene deja sus cifras sin publicar (\code{omitidos_precision}).
-Con más filas que las que \code{\link[=perfilar]{perfilar()}} usa para inferir el tipo, lo decide
-su inferencia sobre una muestra uniforme de filas de ese tamaño, sacada de
-los valores y sus cuentas; si con las cuentas la decisión puede cambiar
-según qué filas caen en la muestra, las magnitudes quedan \code{no_disponible}
-y el motivo dice qué la cambia. Con más de 100.000 valores distintos se
-leen los más frecuentes y la columna conserva su \code{no_aplica} sólo si
-ninguna fila no leída la haría numérica.
+Con más filas que las que \code{\link[=perfilar]{perfilar()}} usa para inferir el tipo, las
+magnitudes se publican sólo si su inferencia da el mismo tipo con
+cualquier muestra de ese tamaño: \code{\link[=perfilar]{perfilar()}} elige la muestra por la
+huella de la tabla entera, que depende de las demás columnas, y cualquier
+subconjunto de filas es posible. Se decide con los valores y sus cuentas;
+si alguna muestra posible da otro tipo, las magnitudes quedan
+\code{no_disponible} y el motivo dice qué lo cambia. Con más de 100.000 valores
+distintos se leen los más frecuentes, el \code{NULL} primero, y la columna
+conserva su \code{no_aplica} sólo si ninguna fila no leída la haría numérica.
+Con \code{muestra = Inf} en la tabla completa la regla de ausencia no lee los
+valores crudos, y un texto con números conserva su \code{no_aplica}.
 
 El estado de cada magnitud sigue una precedencia, la misma en las tres
 vías: \code{no_solicitado}, \code{omitido_por_privacidad}, el \code{no_aplica} de una

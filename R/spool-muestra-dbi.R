@@ -1758,8 +1758,11 @@
       }
       # `perfilar()` decide los periodos sobre estas filas y esta
       # `aplicabilidad`: el periodo ilegible se omite y vuelve para la
-      # cobertura de la muestra, sin heredar la decision de otras filas.
-      attr(datos, "lupa_omitir_periodos_ilegibles_dbi") <- TRUE
+      # cobertura de la muestra, sin heredar la decision de otras filas. Solo
+      # con periodos pedidos: el atributo entra en el tamano de la muestra.
+      if (length(args$periodos)) {
+        attr(datos, "lupa_omitir_periodos_ilegibles_dbi") <- TRUE
+      }
       perfil <- tryCatch(
         .medir_etapa_dbi(
           trazador, "perfilado_muestra",
@@ -1797,7 +1800,9 @@
         )
       }
       if (!is.null(datos_completos) && nrow(datos_completos) != nrow(datos)) {
-        attr(datos_completos, "lupa_omitir_periodos_ilegibles_dbi") <- TRUE
+        if (length(args$periodos)) {
+          attr(datos_completos, "lupa_omitir_periodos_ilegibles_dbi") <- TRUE
+        }
         # La regla de `aplicabilidad` se resuelve tambien sobre la
         # materializacion completa: la muestra recortada puede no tener las
         # filas que hacen que la regla deje de ser logica.

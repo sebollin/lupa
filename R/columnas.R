@@ -259,11 +259,22 @@
 # valores distintos de la columna con sus cuentas, y los conteos y las
 # centrales salen de las filas, como sobre la columna entera. Sin `pesos` cada
 # valor es una fila.
+#
+# `legibles`, los textos que se leen como numero. Los demas -una cadena de
+# ausencia como `S/D`, un texto suelto- quedan fuera de las magnitudes y se
+# cuentan como excluidos en otro lado: no pueden apagar la guarda de los que
+# si son enteros. Con un `S/D` declarado se publicaba `9007199254740992` como
+# maximo de una columna cuyo maximo es `9007199254740993`.
 .extremos_enteros_texto_fuera_de_precision <- function(
     texto, tipo, sentinelas_numericos = numeric(), mascara_ausencia = NULL,
-    pesos = NULL) {
+    pesos = NULL, legibles = NULL) {
   if (!identical(as.character(tipo)[1L], "entero")) return(NULL)
-  indices_presentes <- which(!is.na(texto) & nzchar(texto))
+  leido <- if (is.logical(legibles) && length(legibles) == length(texto)) {
+    legibles | (is.logical(mascara_ausencia) &
+                  length(mascara_ausencia) == length(texto) &
+                  mascara_ausencia %in% TRUE)
+  } else TRUE
+  indices_presentes <- which(!is.na(texto) & nzchar(texto) & leido)
   presentes <- texto[indices_presentes]
   if (!length(presentes)) return(NULL)
   # Solo enteros escritos sin nada mas: si la columna trae decimales, notacion
@@ -490,7 +501,8 @@
                     .extremos_enteros_texto_fuera_de_precision(
                       texto, inferencia$tipo, sentinelas_numericos,
                       mascara_ausencia = mascara_sentinelas_texto,
-                      pesos = pesos
+                      pesos = pesos,
+                      legibles = !is.na(valores) | is.nan(valores)
                     ),
                   estado = if (n_excluidas > 0L) {
                     "calculados_sobre_valores"

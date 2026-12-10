@@ -11450,6 +11450,14 @@
 
 .MOTIVO_NO_NUMERICA_DBI <- "La m\u00e9trica es num\u00e9rica y la columna no lo es."
 
+# Una muestra con valores no nulos que quedaron todos fuera de las magnitudes:
+# no es una muestra vacia ni inestable (`muestra_inestable:...`, que tambien
+# deja sin cifra los faltantes disfrazados), sino una sin valores utilizables.
+.MOTIVO_SIN_UTILIZABLES_MUESTRA_DBI <- paste(
+  "Los valores no nulos de la muestra son todos centinelas declarados, NaN o",
+  "infinitos: ninguno entra en las magnitudes."
+)
+
 # La clase de una columna segun el esquema que leyo DBI: `fecha` (una fecha,
 # fecha-hora u hora de R), `numerica` o `no_numerica`. Es lo que la memoria
 # ve al leer la tabla, salvo un texto con numeros, que decide cada via.
@@ -11714,7 +11722,9 @@
       cuenta_vacia <- con_valor && e %in% afirman &&
         m %in% c("n_ceros", "n_negativos")
       if ((reclasificable || cuenta_vacia) && e != "sin_valores") {
-        if (es_muestra) {
+        if (es_muestra && isTRUE(validos[[j]] > 0)) {
+          poner(k, "no_disponible", .MOTIVO_SIN_UTILIZABLES_MUESTRA_DBI)
+        } else if (es_muestra) {
           poner(k, "no_disponible", "muestra_inestable:sin_valores_validos")
         } else {
           poner(k, "sin_valores", "La columna no contiene valores no nulos.")
@@ -29314,7 +29324,11 @@ print.plan_perfilado_dbi <- function(x, ...) {
   }
   # `perfilar()` decide los periodos sobre estas filas y con esta
   # `aplicabilidad`; el periodo ilegible se omite y vuelve para la cobertura.
-  attr(datos_muestra, "lupa_omitir_periodos_ilegibles_dbi") <- TRUE
+  # Solo con periodos pedidos: el atributo entra en el tamano de la muestra
+  # que publica el perfil.
+  if (length(argumentos$periodos)) {
+    attr(datos_muestra, "lupa_omitir_periodos_ilegibles_dbi") <- TRUE
+  }
   perfil <- tryCatch(
     .medir_etapa_dbi(
       trazador, "perfilado_muestra",
@@ -32047,7 +32061,9 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #' nunca se publica con el valor ausente. Si el valor falta, el registro dice
 #' por qué: `sin_valores` cuando la columna no tiene valores no nulos en la
 #' tabla completa (en la muestra, `no_disponible` con
-#' `muestra_inestable:sin_valores_validos`); `no_aplica` para una métrica
+#' `muestra_inestable:sin_valores_validos`; si sus valores no nulos son todos
+#' centinelas declarados, `NaN` o infinitos, el motivo lo dice); `no_aplica`
+#' para una métrica
 #' numérica sobre una columna que no lo es, para el desvío con menos de dos
 #' valores y para la moda cuando ningún valor de la tabla se repite;
 #' `no_disponible` en cualquier otro caso, también la moda de una muestra sin
@@ -32063,13 +32079,17 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #' `no_aplica`. Cada valor distinto se lee y se agrega como en [perfilar()]: la
 #' media y el desvío son el doble más cercano de los exactos, y un entero que
 #' un doble no sostiene deja sus cifras sin publicar (`omitidos_precision`).
-#' Con más filas que las que [perfilar()] usa para inferir el tipo, lo decide
-#' su inferencia sobre una muestra uniforme de filas de ese tamaño, sacada de
-#' los valores y sus cuentas; si con las cuentas la decisión puede cambiar
-#' según qué filas caen en la muestra, las magnitudes quedan `no_disponible`
-#' y el motivo dice qué la cambia. Con más de 100.000 valores distintos se
-#' leen los más frecuentes y la columna conserva su `no_aplica` sólo si
-#' ninguna fila no leída la haría numérica.
+#' Con más filas que las que [perfilar()] usa para inferir el tipo, las
+#' magnitudes se publican sólo si su inferencia da el mismo tipo con
+#' cualquier muestra de ese tamaño: [perfilar()] elige la muestra por la
+#' huella de la tabla entera, que depende de las demás columnas, y cualquier
+#' subconjunto de filas es posible. Se decide con los valores y sus cuentas;
+#' si alguna muestra posible da otro tipo, las magnitudes quedan
+#' `no_disponible` y el motivo dice qué lo cambia. Con más de 100.000 valores
+#' distintos se leen los más frecuentes, el `NULL` primero, y la columna
+#' conserva su `no_aplica` sólo si ninguna fila no leída la haría numérica.
+#' Con `muestra = Inf` en la tabla completa la regla de ausencia no lee los
+#' valores crudos, y un texto con números conserva su `no_aplica`.
 #'
 #' El estado de cada magnitud sigue una precedencia, la misma en las tres
 #' vías: `no_solicitado`, `omitido_por_privacidad`, el `no_aplica` de una
