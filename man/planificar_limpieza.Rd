@@ -325,8 +325,10 @@ a una \code{Ĺ} y un espacio duro, que en Windows-1250 son una \code{Š}. En una
 corrida de mojibake el detector puede reconocer sólo algunas letras (el
 cirílico de Windows-1251, el griego de Windows-1253): la corrida se lee
 entera, y sólo es texto aparte la secuencia pegada que el detector no
-reconoce y que, leída como bytes, da un carácter de uso privado o un
-ideograma detrás de una vocal acentuada y signos de puntuación. La celda
+reconoce y que, leída como bytes, da algo que no puede ser una letra de
+texto común: un carácter de uso privado o una marca de combinación
+propia de otra escritura. Lo que arma una segunda pasada tampoco puede ser
+uno de esos. La celda
 se repara entera, pero sale \code{reparado} sólo si esa reparación no cambió
 nada que el detector no acuse en la celda entera, no dejó ninguna secuencia
 sin decodificar —leída
@@ -352,8 +354,8 @@ UTF-8 válida deja dos lecturas sólo si la celda da otra prueba de que trae
 C1 como dato: otro control que ninguna lectura consume. Sin esa prueba, la
 lectura que lo consume es la única. Con MacRoman, cp437 o KOI8-R como tabla
 del paso tampoco es única la unidad que el detector no acusa sola y
-empieza con un separador o una puntuación, o los trae y lee una letra de
-una escritura que la celda no tiene, ni el símbolo común que desaparece de
+empieza con un separador o una puntuación, o los trae y lee algo que no
+puede ser una letra de texto común, ni el símbolo común que desaparece de
 la salida cuando la escritura que se pierde está en la parte legítima de la
 celda,
 fuera de las corridas de mojibake. Si no,

@@ -1252,7 +1252,7 @@
   Windows-1252 se siguen reparando. Tampoco se da por reparada una celda con
   MacRoman, cp437 o KOI8-R como tabla del paso cuando una unidad que el
   detector no acusa sola empieza con un separador o una puntuación, o los
-  trae y lee una letra de una escritura que la celda no tiene (la K y la O
+  trae y lee algo que no puede ser una letra de texto común (la K y la O
   mayúsculas cirílicas de KOI8-R se siguen reparando), ni cuando un
   símbolo común desaparece de la salida y la escritura que se pierde está en la
   parte legítima de la celda, fuera del mojibake. La doble codificación de una
@@ -1263,8 +1263,11 @@
   sólo algunas letras —el cirílico de Windows-1251, el griego de
   Windows-1253, el polaco o el checo, una palabra sueca con una raya— se
   repara entera; queda como propuesta sólo si trae pegada una secuencia
-  que puede ser otro texto: un carácter de uso privado, o un ideograma
-  detrás de una vocal acentuada y signos de puntuación. Y una celda
+  que puede ser otro texto: un carácter de uso privado o una marca de
+  combinación propia de otra escritura. Lo que arma una segunda pasada
+  tampoco puede ser uno de esos, y lo que la reparación deja de lado en
+  cualquier pasada se tiene que poder probar como mojibake. Una celda que
+  mezcla palabras rotas una y dos veces se sigue reparando. Y una celda
   cuya reparación entera cambia algo que el detector no reconoce —un
   texto legítimo pegado al mojibake, como `2×€10` o un nombre de calle
   lituano cortado con puntos suspensivos— sigue saliendo como propuesta.

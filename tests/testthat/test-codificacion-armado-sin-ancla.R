@@ -198,3 +198,71 @@ test_that("un texto legitimo pegado al mojibake no sube a reparado", {
                             0x2022, 0x420, 0x40E, 0x432, 0x201A, 0xAC, 0x420,
                             0xA0, 0x421, 0x2022))
 })
+
+test_that("lo que el camino acusado aparta en cualquier pasada se prueba", {
+  # `cafe` roto dos veces, espacio duro y un multiplicador con espacio duro
+  # roto una vez: el camino acusado aparta en la segunda pasada, y antes eso
+  # contaba como prueba y la celda salia con una letra hebrea.
+  # El espacio duro suelto lo toca otra accion del plan: se mira el motor y la
+  # accion de reparacion.
+  roto <- .armado_u(0x63, 0x61, 0x66, 0xC3, 0x192, 0xC2, 0xA9, 0xA0, 0xC3,
+                    0x2014, 0xC2, 0xA0)
+  expect_identical(.ftfy_reparar_uno(roto)$estado, "reparado_parcialmente")
+  datos <- data.frame(t = c(roto, "ok"), stringsAsFactors = FALSE)
+  perfil <- suppressWarnings(perfilar(datos, fecha = "2026-01-15",
+                                      muestra = Inf))
+  plan <- suppressWarnings(planificar_limpieza(perfil, datos))
+  i <- which(plan$estrategia == "reparar_codificacion")
+  expect_length(i, 1L)
+  expect_identical(as.character(plan$estado_reparacion[[i]]),
+                   "reparado_parcialmente")
+  expect_false(plan$aplicar[[i]])
+  # Una raya rota dos veces, un espacio duro y una e acentuada, unos puntos y
+  # una comilla rotos una vez: la segunda pasada armaba un ideograma.
+  .armado_parcial(.armado_u(0x48, 0x6F, 0x6C, 0x61, 0x20, 0xC3, 0xA2, 0xE2,
+                            0x201A, 0xAC, 0xE2, 0x20AC, 0x9D, 0xC2, 0xA0, 0xC3,
+                            0xA9, 0xE2, 0x20AC, 0xA6, 0xE2, 0x20AC, 0x9D, 0x20,
+                            0x66, 0x69, 0x6E))
+  # Un texto lituano roto dos veces junto a una C con acento, unos puntos, una
+  # E con punto y una comilla legitimos, separados por un espacio comun: que
+  # la segunda pasada vuelva a consumir su lectura no prueba que sean mojibake.
+  .armado_parcial(.armado_u(0x52, 0x106, 0x201E, 0x100, 0xAB, 0x67, 0x61,
+                            0x20, 0x106, 0x2026, 0x116, 0x203A))
+  # Una marca griega suelta que la reparacion entera armaba con texto
+  # legitimo pegado a una e rota.
+  .armado_parcial(.armado_u(0x63, 0x61, 0x66, 0xC3, 0xA9, 0xCD, 0x2026))
+})
+
+test_that("una celda que mezcla pasadas se repara", {
+  # Una palabra rota una vez y otra dos; una palabra sueca entre comillas
+  # angulares rota dos veces; cirilico roto dos veces en KOI8-R; un grado y una
+  # a con acento grave en Windows-1257; una pi mayuscula detras de una raya
+  # en un texto latino; dos katakana iguales detras de una raya.
+  verdades <- c(
+    .armado_u(0x63, 0x61, 0x66, 0xE9, 0x20, 0x6E, 0x69, 0xF1, 0x6F),
+    .armado_u(0xAB, 0x70, 0xE5, 0x73, 0x6B, 0x65, 0xBB),
+    .armado_u(0x41F, 0x440, 0x438, 0x432, 0x435, 0x442),
+    .armado_u(0x35, 0x30, 0xB0, 0xE0),
+    .armado_u(0x63, 0x61, 0x66, 0xE9, 0x2014, 0x3A0),
+    .armado_u(0x2014, 0x30AB, 0x30AB)
+  )
+  rotos <- c(
+    .armado_u(0x63, 0x61, 0x66, 0xC3, 0xA9, 0x20, 0x6E, 0x69, 0xC3, 0x192,
+              0xC2, 0xB1, 0x6F),
+    .armado_u(0xC3, 0x201A, 0xC2, 0xAB, 0x70, 0xC3, 0x192, 0xC2, 0xA5, 0x73,
+              0x6B, 0x65, 0xC3, 0x201A, 0xC2, 0xBB),
+    .armado_u(0x43F, 0xA9, 0x446, 0x2565, 0x44F, 0x2590, 0x411, 0x25A0,
+              0x2500, 0x43F, 0xA9, 0x411, 0x2219, 0x2555, 0x43F, 0xA9, 0x411,
+              0x2219, 0x2551, 0x43F, 0xA9, 0x411, 0x2219, 0x451, 0x44F,
+              0x2590, 0x411, 0x25A0, 0x2584),
+    .armado_u(0x35, 0x30, 0x100, 0xB0, 0x106, 0xA0),
+    .armado_u(0x63, 0x61, 0x66, 0xC3, 0xA9, 0xE2, 0x20AC, 0x201D, 0xCE, 0xA0),
+    .armado_u(0xE2, 0x20AC, 0x201D, 0xE3, 0x201A, 0xAB, 0xE3, 0x201A, 0xAB)
+  )
+  for (k in seq_along(rotos)) {
+    r <- .ftfy_reparar_uno(rotos[[k]])
+    expect_identical(r$estado, "reparado", info = as.character(k))
+    expect_identical(r$texto, verdades[[k]], info = as.character(k))
+  }
+  .armado_repara(rotos, verdades)
+})
