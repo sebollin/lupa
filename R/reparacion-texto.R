@@ -274,6 +274,55 @@ names(.ftfy_tablas_bytes) <- c(
   salida[indices] <- grepl(patron, x[indices], perl = TRUE)
   salida
 }
+# La misma mascara, leida en las posiciones de una celda: las que cubre algun
+# tramo que el detector acusa cuando lee la celda entera, con el contexto que
+# la celda le da. Partir una corrida o mirar una pieza suelta no puede acusar
+# lo que la celda entera no acusa.
+.ftfy_posiciones_acusadas <- function(cps, usar_extensiones = TRUE) {
+  n <- length(cps)
+  salida <- rep(FALSE, n)
+  if (!n || anyNA(cps) || !any(cps >= 128L)) return(salida)
+  texto <- tryCatch(intToUtf8(cps), error = function(e) NULL)
+  if (is.null(texto) || !validUTF8(texto)) return(rep(TRUE, n))
+  patron <- if (isTRUE(usar_extensiones)) .ftfy_badness_re else .ftfy_badness_re_base
+  posiciones <- gregexpr(patron, texto, perl = TRUE)[[1L]]
+  if (!length(posiciones) || identical(posiciones[[1L]], -1L)) return(salida)
+  largos <- attr(posiciones, "match.length")
+  for (i in seq_along(posiciones)) {
+    fin <- min(n, posiciones[[i]] + largos[[i]] - 1L)
+    if (posiciones[[i]] >= 1L && fin >= posiciones[[i]]) {
+      salida[posiciones[[i]]:fin] <- TRUE
+    }
+  }
+  salida
+}
+# La parte legitima de una entrada: las corridas no ASCII que el detector no
+# acusa cuando se las mira con el contexto ASCII que las rodea, sin entrar en
+# la corrida vecina. La escritura que trae el mojibake mismo no es texto
+# legitimo de la celda.
+.ftfy_posiciones_legitimas <- function(cps, usar_extensiones = TRUE) {
+  n <- length(cps)
+  salida <- rep(FALSE, n)
+  if (!n || anyNA(cps) || !any(cps >= 128L)) return(salida)
+  alto <- cps >= 128L
+  corridas <- rle(alto)
+  fin <- cumsum(corridas$lengths)
+  inicio <- fin - corridas$lengths + 1L
+  for (k in which(corridas$values)) {
+    desde <- inicio[[k]]
+    while (desde > 1L && desde > inicio[[k]] - 2L && !alto[[desde - 1L]]) {
+      desde <- desde - 1L
+    }
+    hasta <- fin[[k]]
+    while (hasta < n && hasta < fin[[k]] + 2L && !alto[[hasta + 1L]]) {
+      hasta <- hasta + 1L
+    }
+    if (!.ftfy_es_mojibake(intToUtf8(cps[desde:hasta]), usar_extensiones)) {
+      salida[inicio[[k]]:fin[[k]]] <- TRUE
+    }
+  }
+  salida
+}
 .ftfy_patron_candidatos_rapido <- paste0(
   "(?:[^\\x00-\\x7f][^\\x00-\\x7f]|",
   paste0("[", paste0(intToUtf8(c(0xc2L, 0xc3L), multiple = TRUE), collapse = ""), "] "), "|[",
@@ -1282,7 +1331,12 @@ names(.ftfy_tablas_bytes) <- c(
   n <- length(cps)
   roto <- vapply(cuales, function(k) {
     desde <- max(1L, inicio[[k]] - 2L)
+    # El contexto no entra en la corrida no ASCII vecina: con un solo ASCII en
+    # el medio, el segundo byte de una letra de al lado disparaba la exclusion
+    # de mayusculas y la corrida bien escrita se daba por rota.
+    if (desde < inicio[[k]] - 1L && no_ascii[[desde]]) desde <- desde + 1L
     hasta <- min(n, fin[[k]] + 2L)
+    if (hasta > fin[[k]] + 1L && no_ascii[[hasta]]) hasta <- hasta - 1L
     .ftfy_es_mojibake(intToUtf8(cps[desde:hasta]), usar_extensiones)
   }, logical(1L))
   # Solo arrastra una corrida bien escrita que contiene una secuencia UTF-8
@@ -1742,7 +1796,6 @@ names(.ftfy_tablas_bytes) <- c(
   # Sin tabla del paso (o con una que no es de subcadenas) cada corrida
   # cubierta es una pieza; con la tabla del paso, cada unidad lo es.
   por_unidad <- !is.null(tabla) && !sin_evidencia
-  salida_paso <- if (!por_unidad) NULL else .ftfy_leer_con_tabla(intToUtf8(cps), tabla)
   piezas <- list()
   for (k in seq_along(inicios)) {
     a <- inicios[[k]]
@@ -1759,32 +1812,6 @@ names(.ftfy_tablas_bytes) <- c(
       which(tramos$values > 0L)
     }
     if (length(cuales) < 2L) next
-    if (por_unidad && all(cubierto[a:b])) {
-      # Una corrida cubierta entera por varias unidades solo se parte si
-      # alguna unidad decodifica a una escritura que el resto de la salida no
-      # trae: la letra lituana reparada se ancla en las letras latinas de al
-      # lado, la palabra cirilica en sus propias letras, y un ideograma o un
-      # caracter de uso privado que arma la tabla, no.
-      if (is.null(salida_paso)) next
-      cs <- utf8ToInt(salida_paso$texto)
-      if (anyNA(cs)) next
-      puntos <- unidades$punto[tramos$values[cuales]]
-      extensiones <- .ftfy_extensiones_de(puntos)
-      comun <- vapply(extensiones, function(e) all(e %in% c("Zyyy", "Zinh")),
-                      logical(1L))
-      anclado <- vapply(seq_along(puntos), function(j) {
-        e <- extensiones[[j]]
-        if (all(e %in% c("Zyyy", "Zinh"))) return(TRUE)
-        # Se aparta una aparicion, no todas: una letra reparada que se repite
-        # se ancla en las otras.
-        resto <- cs[-match(puntos[[j]], cs)]
-        propios <- setdiff(unique(.ftfy_escritura_de(resto)),
-                           c("Zyyy", "Zinh", "Zzzz"))
-        any(e %in% propios)
-      }, logical(1L))
-      cuales <- cuales[!comun & !anclado]
-      if (!length(cuales)) next
-    }
     for (j in cuales) {
       p <- inicio_tramo[[j]]
       q <- fin_tramo[[j]]
@@ -1801,12 +1828,17 @@ names(.ftfy_tablas_bytes) <- c(
     }
   }
   if (!length(piezas)) return(integer())
-  ventanas <- vapply(piezas, function(x) intToUtf8(cps[x[[3L]]:x[[4L]]]),
-                     character(1L))
-  acusadas <- .ftfy_mascara_mojibake(ventanas, usar_extensiones)
-  libres <- piezas[!acusadas]
-  if (!length(libres)) return(integer())
-  unlist(lapply(libres, function(x) x[[1L]]:x[[2L]]), use.names = FALSE)
+  # La mascara se calcula una vez sobre la celda entera y se lee en las
+  # posiciones de cada pieza: partir una corrida no puede acusar lo que la
+  # celda entera no acusa.
+  acusadas_celda <- .ftfy_posiciones_acusadas(cps, usar_extensiones)
+  libres <- vapply(piezas, function(x) {
+    if (!any(acusadas_celda[x[[1L]]:x[[2L]]])) return(TRUE)
+    ventana <- intToUtf8(cps[x[[3L]]:x[[4L]]])
+    !.ftfy_mascara_mojibake(ventana, usar_extensiones)
+  }, logical(1L))
+  if (!any(libres)) return(integer())
+  unlist(lapply(piezas[libres], function(x) x[[1L]]:x[[2L]]), use.names = FALSE)
 }
 # Las corridas de caracteres no ASCII que el detector no acusa, cada una mirada
 # con dos caracteres de contexto a cada lado, en una sola llamada, y las piezas
@@ -1956,6 +1988,7 @@ names(.ftfy_tablas_bytes) <- c(
   actual <- enc2utf8(.declarar_utf8_valido(valor))
   inicial <- actual
   pasos <- character()
+  pasos_celdas <- list()
   consumidas <- logical(length(utf8ToInt(actual)))
   primera_pasada <- TRUE
   usar_extensiones <- isTRUE(usar_extensiones_inicial)
@@ -1988,6 +2021,7 @@ names(.ftfy_tablas_bytes) <- c(
   guardados <- integer()
   quedaron_unidades <- FALSE
   aparto <- FALSE
+  apartadas <- logical(length(utf8ToInt(actual)))
   marcador <- setdiff(c(2:8, 14:31), utf8ToInt(actual))
   apartable <- length(marcador) > 0L
   marcador <- if (apartable) marcador[[1L]] else NA_integer_
@@ -2002,6 +2036,7 @@ names(.ftfy_tablas_bytes) <- c(
     if (isTRUE(entera) && !apartable) {
       juicio <- .ftfy_corridas_no_acusadas(utf8ToInt(actual), usar_extensiones)
       if (isTRUE(juicio$con_unidades)) quedaron_unidades <- TRUE
+      apartadas[juicio$apartar] <- TRUE
       aparto <- TRUE
     }
     # En cada pasada se aparta lo que el detector no acusa. Se repite si al
@@ -2023,6 +2058,7 @@ names(.ftfy_tablas_bytes) <- c(
         if (isTRUE(juicio$con_unidades)) quedaron_unidades <- TRUE
         fuera <- juicio$apartar
         if (!length(fuera)) break
+        apartadas[fuera] <- TRUE
         aparto <- TRUE
         # Lo guardado va en el orden de los marcadores de la celda.
         originales <- rep(NA_integer_, length(cps))
@@ -2042,6 +2078,9 @@ names(.ftfy_tablas_bytes) <- c(
       if (isTRUE(attr(inconsistente, "ftfy_otra_lectura"))) otra_lectura <- TRUE
       attr(inconsistente, "ftfy_otra_lectura") <- NULL
       if (!identical(inconsistente, actual)) {
+        pasos_celdas[[length(pasos_celdas) + 1L]] <-
+          list(antes = actual, despues = inconsistente,
+               paso = "decode_inconsistent_utf8")
         actual <- inconsistente
         pasos <- c(pasos, "decode_inconsistent_utf8")
         # Las extensiones de lupa son puertas de entrada. Una vez que se
@@ -2053,6 +2092,9 @@ names(.ftfy_tablas_bytes) <- c(
       }
       fallback <- .ftfy_fallback_latin1_windows1252(actual)
       if (!is.null(fallback)) {
+        pasos_celdas[[length(pasos_celdas) + 1L]] <-
+          list(antes = actual, despues = fallback,
+               paso = "encode:latin-1;decode:windows-1252")
         actual <- fallback
         pasos <- c(pasos, "encode:latin-1;decode:windows-1252")
         if (!.ftfy_es_mojibake(actual, usar_extensiones)) break
@@ -2060,6 +2102,8 @@ names(.ftfy_tablas_bytes) <- c(
       }
       con_c1 <- .ftfy_fix_c1_controls(actual)
       if (!identical(con_c1, actual)) {
+        pasos_celdas[[length(pasos_celdas) + 1L]] <-
+          list(antes = actual, despues = con_c1, paso = "fix_c1_controls")
         actual <- con_c1
         pasos <- c(pasos, "fix_c1_controls")
         usar_extensiones <- FALSE
@@ -2075,6 +2119,8 @@ names(.ftfy_tablas_bytes) <- c(
     }
     primera_pasada <- FALSE
     if (isTRUE(paso$otra_tabla)) otra_lectura <- TRUE
+    pasos_celdas[[length(pasos_celdas) + 1L]] <-
+      list(antes = actual, despues = paso$texto, paso = paso$paso)
     actual <- paso$texto
     pasos <- c(pasos, paso$paso)
     if (!.ftfy_es_mojibake(actual, usar_extensiones)) break
@@ -2085,7 +2131,8 @@ names(.ftfy_tablas_bytes) <- c(
     if (length(lugares) != length(guardados)) {
       # Ningun paso quita ni agrega ese control; si pasara, no se toca la celda.
       return(list(texto = valor, pasos = character(), estado = "no_se_pudo",
-                  consumidas = logical(length(consumidas)), aparto = TRUE))
+                  consumidas = logical(length(consumidas)), aparto = TRUE,
+                  pasos_celdas = pasos_celdas, apartadas = apartadas))
     }
     cps[lugares] <- guardados
     actual <- intToUtf8(cps)
@@ -2100,7 +2147,8 @@ names(.ftfy_tablas_bytes) <- c(
   # locale C corrompe los bytes invalidos.
   if (!length(pasos)) actual <- valor
   list(texto = actual, pasos = pasos, estado = estado, consumidas = consumidas,
-       aparto = aparto, primer_paso = primer_paso, otra_lectura = otra_lectura)
+       aparto = aparto, primer_paso = primer_paso, otra_lectura = otra_lectura,
+       pasos_celdas = pasos_celdas, apartadas = apartadas)
 }
 # La reparacion de siempre: la celda entera.
 .ftfy_reparar_entera <- function(x, max_iteraciones = 20L,
@@ -2122,6 +2170,7 @@ names(.ftfy_tablas_bytes) <- c(
   # Es la declaracion de la normalizacion, `.declarar_utf8_valido()`.
   actual <- enc2utf8(.declarar_utf8_valido(valor))
   pasos <- character()
+  pasos_celdas <- list()
   consumidas <- logical(length(utf8ToInt(actual)))
   primera_pasada <- TRUE
   usar_extensiones <- isTRUE(usar_extensiones_inicial)
@@ -2165,6 +2214,9 @@ names(.ftfy_tablas_bytes) <- c(
       if (isTRUE(attr(inconsistente, "ftfy_otra_lectura"))) otra_lectura <- TRUE
       attr(inconsistente, "ftfy_otra_lectura") <- NULL
       if (!identical(inconsistente, actual)) {
+        pasos_celdas[[length(pasos_celdas) + 1L]] <-
+          list(antes = actual, despues = inconsistente,
+               paso = "decode_inconsistent_utf8")
         actual <- inconsistente
         pasos <- c(pasos, "decode_inconsistent_utf8")
         # Las extensiones de lupa son puertas de entrada. Una vez que se
@@ -2176,6 +2228,9 @@ names(.ftfy_tablas_bytes) <- c(
       }
       fallback <- .ftfy_fallback_latin1_windows1252(actual)
       if (!is.null(fallback)) {
+        pasos_celdas[[length(pasos_celdas) + 1L]] <-
+          list(antes = actual, despues = fallback,
+               paso = "encode:latin-1;decode:windows-1252")
         actual <- fallback
         pasos <- c(pasos, "encode:latin-1;decode:windows-1252")
         if (!.ftfy_es_mojibake(actual, usar_extensiones)) break
@@ -2183,6 +2238,8 @@ names(.ftfy_tablas_bytes) <- c(
       }
       con_c1 <- .ftfy_fix_c1_controls(actual)
       if (!identical(con_c1, actual)) {
+        pasos_celdas[[length(pasos_celdas) + 1L]] <-
+          list(antes = actual, despues = con_c1, paso = "fix_c1_controls")
         actual <- con_c1
         pasos <- c(pasos, "fix_c1_controls")
         usar_extensiones <- FALSE
@@ -2198,6 +2255,8 @@ names(.ftfy_tablas_bytes) <- c(
     }
     primera_pasada <- FALSE
     if (isTRUE(paso$otra_tabla)) otra_lectura <- TRUE
+    pasos_celdas[[length(pasos_celdas) + 1L]] <-
+      list(antes = actual, despues = paso$texto, paso = paso$paso)
     actual <- paso$texto
     pasos <- c(pasos, paso$paso)
     if (!.ftfy_es_mojibake(actual, usar_extensiones)) break
@@ -2217,7 +2276,7 @@ names(.ftfy_tablas_bytes) <- c(
   # locale C corrompe los bytes invalidos.
   if (!length(pasos)) actual <- valor
   list(texto = actual, pasos = pasos, estado = estado, consumidas = consumidas,
-       otra_lectura = otra_lectura)
+       otra_lectura = otra_lectura, pasos_celdas = pasos_celdas)
 }
 # Los caracteres que, en alguna tabla de la reparacion por subcadenas, son un
 # byte inicial que `.ftfy_restaurar_a0()` completa con el espacio de al lado
@@ -2285,7 +2344,7 @@ names(.ftfy_tablas_bytes) <- c(
 # subcadenas: un byte suelto, no la continuacion de una letra rota (la `rho`
 # griega rota en Windows-1253 deja un U+0081 detras de una `O` griega).
 .ftfy_c1_sueltos <- function(cps) {
-  c1 <- cps >= 0x80L & cps <= 0x9fL
+  c1 <- cps >= 128L & cps <= 159L
   if (!any(c1)) return(integer())
   n <- length(cps)
   propias <- .ftfy_unidades_utf8(cps)
@@ -2294,38 +2353,353 @@ names(.ftfy_tablas_bytes) <- c(
   otras <- .ftfy_secuencias_utf8(cps, verosimiles = FALSE, restauradas = TRUE)
   which(c1 & .ftfy_cobertura_unidades(n, otras$inicio, otras$fin) == 0L)
 }
-# Un caracter que la reparacion armo -no estaba en la celda- y que es de una
-# escritura que el resto de la salida no trae no puede sostener `reparado`: la
-# segunda pasada lo armo al leer como bytes caracteres que ya estaban
-# reparados, y la lectura de una pasada menos tambien es texto. Un ideograma o
-# los puntos suspensivos mongoles salen de una vocal acentuada, un espacio
-# duro y una ligadura o un control C1. La escritura comun y la heredada no
-# anclan nada; una letra de otro alfabeto cuenta si el resto de la salida la
-# trae (una palabra griega reparada se ancla en sus propias letras).
-.ftfy_armado_sin_ancla <- function(cs, ce) {
-  armados <- unique(cs[!cs %in% ce])
-  if (!length(armados)) return(FALSE)
-  extensiones <- .ftfy_extensiones_de(armados)
-  comun <- vapply(extensiones, function(e) all(e %in% c("Zyyy", "Zinh")),
-                  logical(1L))
-  if (all(comun)) return(FALSE)
-  for (k in which(!comun)) {
-    # Se aparta una aparicion, no todas: una letra reparada que se repite se
-    # ancla en las otras, y un caracter que la pasada armo una sola vez queda
-    # sin nada de su escritura alrededor.
-    resto <- unique(cs[-match(armados[[k]], cs)])
-    propios <- setdiff(.ftfy_escritura_de(resto), c("Zyyy", "Zinh", "Zzzz"))
-    if (!any(extensiones[[k]] %in% propios)) return(TRUE)
+# Un C1 que ninguna lectura convierte en otra cosa: o esta suelto, o es el
+# resultado de una secuencia valida que decodifica al mismo control (los dos
+# caracteres de la codificacion UTF-8 de un C1). En los dos casos la celda trae
+# un C1 como dato, aunque la secuencia que lo contiene sea valida. Una secuencia
+# pegada a otra no cuenta: en una celda con doble codificacion, el C1 es la
+# segunda capa de una letra y la reparacion legitima lo consume.
+.ftfy_c1_como_dato <- function(cps, salida = NULL) {
+  sueltos <- .ftfy_c1_sueltos(cps)
+  if (!is.null(salida)) {
+    en_salida <- utf8ToInt(salida)
+    sueltos <- sueltos[cps[sueltos] %in% en_salida]
+  }
+  propias <- .ftfy_unidades_utf8(cps)
+  conservados <- logical(length(cps))
+  if (length(propias$inicio)) {
+    c1 <- propias$punto >= 0x80L & propias$punto <= 0x9fL
+    if (any(c1)) {
+      cubre <- .ftfy_cobertura_unidades(length(cps), propias$inicio,
+                                        propias$fin)
+      cubierto <- cubre > 0L
+      alto <- cps >= 128L
+      aisladas <- (propias$inicio == 1L | !cubierto[pmax(1L, propias$inicio - 1L)]) &
+        (propias$fin == length(cps) | !cubierto[pmin(length(cps), propias$fin + 1L)]) &
+        ((propias$inicio == 1L | !alto[pmax(1L, propias$inicio - 1L)]) |
+           (propias$fin == length(cps) | !alto[pmin(length(cps), propias$fin + 1L)]))
+      c1 <- c1 & aisladas
+      if (any(c1)) {
+        cubre <- .ftfy_cobertura_unidades(length(cps), propias$inicio[c1],
+                                          propias$fin[c1])
+        conservados <- cubre > 0L
+      }
+    }
+  }
+  which(((cps >= 128L & cps <= 159L) & conservados) |
+          seq_along(cps) %in% sueltos)
+}
+# Una pasada que no es la primera solo sostiene `reparado` si el tramo que
+# consume, tal como lo dejo la pasada anterior, es mojibake que el detector
+# acusa. Si consume letras que la pasada anterior dejo bien formadas y no
+# acusadas -una vocal acentuada, un espacio duro y una ligadura OE o un control
+# C1, que leidos como bytes arman un ideograma o los puntos mongoles-, la
+# lectura de una pasada menos tambien es texto y la celda no es unica. El
+# tramo se mira por unidades de la tabla de la pasada: una secuencia valida que
+# el detector acusa, como la A con anillo y el NEL que se leen como la letra
+# lituana, es mojibake; una vocal, un espacio duro y una ligadura juntos no lo
+# son aunque formen tres bytes validos. Una letra de otro alfabeto no necesita
+# ancla en el resto de la salida, y una repeticion del mismo caracter armado no
+# se ancla a si misma.
+.ftfy_paso_sin_acusar <- function(antes, despues, tabla = NULL,
+                                  usar_extensiones = TRUE,
+                                  cps_celda = NULL) {
+  ce <- .codigos_decodificables(antes)
+  cs <- .codigos_decodificables(despues)
+  if (is.null(ce) || is.null(cs) || identical(ce, cs)) return(FALSE)
+  consumidas <- .ftfy_mascara_no_alineada(ce, cs)
+  propias <- consumidas & ce >= 0x80L
+  if (!any(propias)) return(FALSE)
+  acusadas <- .ftfy_posiciones_acusadas(ce, usar_extensiones)
+  # Una unidad que decodifica a uno de sus propios caracteres es una
+  # restauracion (el byte A0 vuelve a ser espacio): no deja otra lectura.
+  unidades <- .ftfy_unidades_utf8(ce, tabla)
+  restaurada <- logical(length(ce))
+  if (length(unidades$inicio)) {
+    for (k in seq_along(unidades$inicio)) {
+      rango <- unidades$inicio[[k]]:unidades$fin[[k]]
+      if (unidades$restaurada[[k]] ||
+          unidades$punto[[k]] %in% ce[rango]) {
+        restaurada[rango] <- TRUE
+      }
+    }
+  }
+  # El tramo que consume una pasada es la corrida no ASCII contigua, tal como
+  # la dejo la pasada anterior. Si el detector acusa en la celda entera al
+  # menos una posicion del tramo que no sea un C1, el tramo es mojibake y la
+  # pasada puede sostener el `reparado`: la doble codificacion de una letra
+  # sola se repara aunque venga pegada a un espacio duro. Si no acusa nada, o
+  # solo acusa C1, el tramo esta bien formado (la vocal, el espacio duro y la
+  # ligadura) y la lectura de una pasada menos tambien es texto.
+  alto <- ce >= 0x80L
+  corridas <- rle(alto)
+  fin <- cumsum(corridas$lengths)
+  inicio <- fin - corridas$lengths + 1L
+  for (k in which(corridas$values)) {
+    rango <- inicio[[k]]:fin[[k]]
+    tramo <- rango[propias[rango]]
+    if (!length(tramo)) next
+    if (all(restaurada[tramo])) next
+    # La ultima posicion del tramo es la que la segunda pasada lee como
+    # continuacion para armar el caracter. Si es un C1, la regla del C1 ya
+    # decidio que sin evidencia independiente la lectura que lo consume es la
+    # unica; si es una letra y lo unico acusado es esa ultima letra con su
+    # espacio (la ligadura OE), el tramo esta bien formado y la otra lectura
+    # tambien es texto.
+    ultimo <- tramo[[length(tramo)]]
+    if (ce[ultimo] >= 0x80L && ce[ultimo] <= 0x9fL &&
+        !any(ce[tramo] == 0xA0L)) {
+      next
+    }
+    cuna <- tramo[tramo < ultimo]
+    evidencia <- any(acusadas[cuna])
+    # La ultima posicion tambien es evidencia si es un caracter que la tabla
+    # lee como byte inicial de una secuencia (la A con circunflejo del chi
+    # cuadrado); la ligadura OE y una letra acentuada cualquiera no lo son en
+    # Windows-1252.
+    inicios <- if (!is.null(tabla)) .ftfy_iniciales_por_tabla[[tabla]] else NULL
+    if (!evidencia && length(inicios) &&
+        acusadas[[ultimo]] && ce[ultimo] %in% inicios) {
+      evidencia <- TRUE
+    }
+    if (!evidencia) return(TRUE)
   }
   FALSE
 }
-# Un NEL que la celda trae como caracter puede ser el dato (un fin de linea) y
-# a la vez la continuacion de una secuencia UTF-8 valida: una A con anillo y un
-# NEL son la letra lituana con cedilla. Si la secuencia decodifica a algo que
-# puede ser texto, las dos lecturas valen y la celda no sale `reparado`. Solo
-# cuenta en una celda que se repara en una pasada: si necesita dos, el C1 es
-# parte de la cadena de codificacion que la primera pasada dejo, y conservarlo
-# como dato deja el resto del texto roto.
+.ftfy_segunda_pasada_sin_acusar <- function(pasos_celdas,
+                                            usar_extensiones = TRUE,
+                                            cps_celda = NULL,
+                                            salida = NULL) {
+  if (length(pasos_celdas) < 2L) return(FALSE)
+  evidencia_c1 <- !is.null(cps_celda) &&
+    length(.ftfy_c1_como_dato(cps_celda, salida)) > 0L
+  for (k in 2:length(pasos_celdas)) {
+    paso <- pasos_celdas[[k]]$paso
+    # Convertir un control C1 a su equivalente de Windows-1252, restaurar un
+    # byte A0 como espacio, o volver por el camino de latin-1, no es decodificar
+    # mojibake: puede destruir un C1 o un espacio que la pasada anterior dejo
+    # como dato. No sostiene un `reparado`.
+    if (identical(paso, "fix_c1_controls") ||
+        identical(paso, "encode:latin-1;decode:windows-1252") ||
+        identical(paso, "decode_inconsistent_utf8") ||
+        grepl("restore_byte_a0", paso, fixed = TRUE, useBytes = TRUE)) {
+      return(TRUE)
+    }
+    if (evidencia_c1 &&
+        .ftfy_paso_consume_c1_continuacion(pasos_celdas[[k]]$antes,
+                                           pasos_celdas[[k]]$despues)) {
+      return(TRUE)
+    }
+    tabla <- if (!is.null(paso) && startsWith(paso, "encode:")) {
+      sub("^encode:([^;]+);.*$", "\\1", paso)
+    } else {
+      NULL
+    }
+    if (.ftfy_paso_sin_acusar(pasos_celdas[[k]]$antes,
+                              pasos_celdas[[k]]$despues, tabla,
+                              usar_extensiones, cps_celda)) {
+      return(TRUE)
+    }
+  }
+  FALSE
+}
+# TRUE si el texto trae una secuencia UTF-8 completa que decodifica a algo que
+# puede ser texto: quedaria una pasada por hacer.
+.ftfy_contiene_unidad <- function(texto, tabla = NULL) {
+  cps <- utf8ToInt(texto)
+  if (anyNA(cps)) return(FALSE)
+  unidades <- .ftfy_unidades_utf8(cps, tabla)
+  quedan <- !unidades$restaurada
+  any(quedan) && any(.ftfy_puede_ser_texto(unidades$punto[quedan]))
+}
+# Una unidad que decodifica a texto pero que contiene un espacio duro o un
+# guion blando es la clase ya reparada: la vocal, el separador y la letra
+# juntos se leen como otro caracter, pero la celda los trae como texto.
+.ftfy_contiene_unidad_sin_separador <- function(texto) {
+  cps <- utf8ToInt(texto)
+  if (anyNA(cps)) return(FALSE)
+  unidades <- .ftfy_unidades_utf8(cps)
+  if (!length(unidades$inicio)) return(FALSE)
+  for (k in seq_along(unidades$inicio)) {
+    if (unidades$restaurada[[k]] ||
+        !.ftfy_puede_ser_texto(unidades$punto[[k]])) next
+    rango <- unidades$inicio[[k]]:unidades$fin[[k]]
+    if (!any(cps[rango] %in% .ftfy_invisibles_ambiguos)) return(TRUE)
+  }
+  FALSE
+}
+# La diferencia entre el camino acusado y la celda entera no siempre es otra
+# lectura: a veces el camino acusado dejo piezas sin decodificar y la celda
+# entera las completa con la misma tabla, en una sola pasada. Eso no es una
+# lectura alternativa, es la misma reparacion terminada. Solo vale cuando el
+# camino acusado quedo con mojibake o con una unidad por decodificar, la celda
+# entera quedo limpia y sin otra unidad, y la celda entera se hizo en una sola
+# pasada con una tabla web.
+.ftfy_lectura_completada <- function(x, acusado, resultado,
+                                     usar_extensiones = TRUE) {
+  if (!identical(resultado$estado, "reparado")) return(FALSE)
+  if (is.null(resultado$pasos_celdas) || length(resultado$pasos_celdas) != 1L) {
+    return(FALSE)
+  }
+  if (is.null(acusado$texto) || is.na(acusado$texto) ||
+      identical(acusado$texto, resultado$texto)) {
+    return(FALSE)
+  }
+
+  paso_datos <- resultado$pasos_celdas[[1L]]
+  paso <- paso_datos$paso
+  # `decode:utf-8-variants` junta pares sustitutos: lo que quedo sin decodificar
+  # al lado de un CESU-8 no es una pieza que la misma tabla completaria.
+  if (grepl("utf-8-variants", paso, fixed = TRUE, useBytes = TRUE)) return(FALSE)
+  # Restaurar un byte A0 es cambiar un control por un espacio, no completar
+  # mojibake: la pieza que queda al lado puede ser texto ya escrito.
+  if (grepl("restore_byte_a0", paso, fixed = TRUE, useBytes = TRUE)) {
+    return(FALSE)
+  }
+  tabla <- if (startsWith(paso, "encode:")) {
+    sub("^encode:([^;]+);.*$", "\\1", paso)
+  } else {
+    ""
+  }
+  if (identical(paso, "decode_inconsistent_utf8")) {
+    tabla <- "sloppy-windows-1252"
+  }
+  if (!.ftfy_es_mojibake(acusado$texto) &&
+      !grepl("\uFFFD", acusado$texto, fixed = TRUE) &&
+      !.ftfy_contiene_unidad(acusado$texto) &&
+      !.ftfy_contiene_unidad(acusado$texto, tabla)) {
+    return(FALSE)
+  }
+  if (.ftfy_es_mojibake(resultado$texto) ||
+      grepl("\uFFFD", resultado$texto, fixed = TRUE) ||
+      .ftfy_contiene_unidad_sin_separador(resultado$texto) ||
+      (nzchar(tabla) && !identical(tabla, "sloppy-windows-1253") &&
+         .ftfy_contiene_unidad(resultado$texto, tabla))) {
+    return(FALSE)
+  }
+  cps <- .codigos_decodificables(enc2utf8(.declarar_utf8_valido(
+    as.character(x)
+  )))
+  if (is.null(cps)) return(FALSE)
+  # Una pieza apartada que la pasada entera consume dentro de una unidad con
+  # un invisible ambiguo es la clase ya descrita: la vocal, el separador y la
+  # letra que la primera pasada dejaban como texto se leen como otro caracter.
+  # Completar piezas sin separador no cambia la lectura.
+  if (nzchar(tabla) &&
+      length(acusado$apartadas) == length(cps) && any(acusado$apartadas)) {
+    acusadas_orig <- .ftfy_posiciones_acusadas(cps, usar_extensiones)
+    unidades <- .ftfy_unidades_utf8(cps, if (nzchar(tabla)) tabla else NULL)
+    for (k in seq_along(unidades$inicio)) {
+      rango <- unidades$inicio[[k]]:unidades$fin[[k]]
+      ap <- rango[acusado$apartadas[rango] & cps[rango] >= 128L]
+      if (!length(ap)) next
+      # Una pieza que el detector ya acusa en la celda original es mojibake.
+      if (any(acusadas_orig[ap])) next
+      # Un separador invisible dentro de una pieza que el detector no acusa
+      # es texto de la celda, salvo que la pieza siga de cerca a un tramo
+      # acusado: ahi el invisible es la continuacion de la misma cadena.
+      if (any(cps[rango] %in% .ftfy_invisibles_ambiguos)) {
+        antes <- unidades$inicio[[k]] - 1L
+        if (antes < 1L || !acusadas_orig[[antes]]) return(FALSE)
+      }
+      # Una pieza no acusada solo se completa si empieza con una letra que
+      # las tablas web usan como byte inicial del mojibake comun: Latin-1 y
+      # Latin Extended-A, griego, cirilico, hebreo, arabe, armenio, los signos
+      # tipograficos y los ideogramas de tres bytes que aparecen en texto
+      # comun (E6, el bloque CJK del ideograma de agua). Una tabla que no
+      # escribe bytes como caracteres (griego, armenio) ya trae la letra
+      # inicial en su repertorio. La vocal acentuada, el separador y la letra
+      # ya escritos en la celda son la clase ya descrita.
+      inicio <- cps[rango][[1L]]
+      if (inicio <= 0xFFL &&
+          !(inicio %in% c(0xC2L, 0xC3L, 0xC4L, 0xC5L, 0xCEL, 0xCFL,
+                          0xD0L, 0xD1L, 0xD4L, 0xD5L, 0xD6L, 0xD7L,
+                          0xD8L, 0xD9L, 0xE2L, 0xE6L))) {
+        return(FALSE)
+      }
+    }
+  }
+  # Lo que la pasada consumio, para no tratar como pieza independiente lo que
+  # la misma pasada decodifico, y para mirar la tabla solo sobre lo leido.
+  consumidas_paso <- NULL
+  if (startsWith(paso, "encode:")) {
+    ce <- .codigos_decodificables(paso_datos$antes)
+    cf <- .codigos_decodificables(paso_datos$despues)
+    if (!is.null(ce) && !is.null(cf) && length(ce) == length(cps)) {
+      consumidas_paso <- .ftfy_mascara_no_alineada(ce, cf)
+      if (!any(consumidas_paso)) consumidas_paso <- NULL
+    }
+  }
+  # Una pieza apartada que esta separada de lo acusado por un invisible
+  # ambiguo es texto independiente, no la cola de la misma corrida.
+  if (length(acusado$apartadas) == length(cps) && any(acusado$apartadas)) {
+    acusadas <- .ftfy_posiciones_acusadas(cps, usar_extensiones)
+    alto <- cps >= 128L
+    corridas <- rle(alto)
+    fin <- cumsum(corridas$lengths)
+    inicio <- fin - corridas$lengths + 1L
+    for (k in which(corridas$values)) {
+      posiciones <- inicio[[k]]:fin[[k]]
+      ap <- posiciones[acusado$apartadas[posiciones]]
+      if (!length(ap)) next
+      ac <- posiciones[acusadas[posiciones]]
+      if (!length(ac)) next
+      derecha <- posiciones[posiciones > max(ap)]
+      der <- derecha[1L]
+      if (length(der) && cps[der] %in% .ftfy_invisibles_ambiguos) {
+        # La pieza esta separada de lo acusado por el invisible solo si
+        # despues del invisible sigue habiendo algo acusado en la corrida;
+        # si el invisible cierra la corrida, es un dato de cola.
+        resto <- derecha[derecha > der]
+        if (any(acusadas[resto])) return(FALSE)
+      }
+    }
+  }
+  if (!tabla %in% c("latin-1", "iso-8859-2", "sloppy-windows-1250",
+                    "sloppy-windows-1252", "sloppy-windows-1253",
+                    "sloppy-windows-1254", "sloppy-windows-1257")) {
+    return(FALSE)
+  }
+  # Lo que una pasada de tabla no consumio puede ser texto legitimo que la
+  # celda ya traia bien escrito (una comilla tipografica al lado del mojibake
+  # de una letra): la tabla solo tiene que poder escribir lo que la pasada
+  # leyo como bytes. `decode_inconsistent_utf8` elige tabla por subcadena, asi
+  # que ahi la comprobacion sigue siendo sobre la celda entera.
+  mirados <- if (is.null(consumidas_paso)) cps else cps[consumidas_paso]
+  if (!all(mirados < 128L | mirados %in% .ftfy_tablas_bytes[[tabla]])) return(FALSE)
+  TRUE
+}
+# Un paso que consume como continuacion un C1 que la celda trae como dato en
+# otra parte: la secuencia valida que lo lee lo convierte en una letra, pero la
+# celda ya mostro que un C1 puede ser dato. No es una segunda pasada que el
+# detector sostenga.
+.ftfy_paso_consume_c1_continuacion <- function(antes, despues) {
+  ce <- .codigos_decodificables(antes)
+  cs <- .codigos_decodificables(despues)
+  if (is.null(ce) || is.null(cs) || identical(ce, cs)) return(FALSE)
+  consumidas <- .ftfy_mascara_no_alineada(ce, cs)
+  unidades <- .ftfy_unidades_utf8(ce)
+  if (!length(unidades$inicio)) return(FALSE)
+  for (k in seq_along(unidades$inicio)) {
+    if (unidades$punto[[k]] >= 0x80L && unidades$punto[[k]] <= 0x9fL) next
+    rango <- unidades$inicio[[k]]:unidades$fin[[k]]
+    if (length(rango) < 2L) next
+    continuaciones <- rango[-1L]
+    if (any(consumidas[continuaciones] &
+            ce[continuaciones] >= 0x80L & ce[continuaciones] <= 0x9fL)) {
+      return(TRUE)
+    }
+  }
+  FALSE
+}
+# Un C1 que la celda trae como caracter puede ser el dato (un fin de linea, un
+# control de un export) y a la vez la continuacion de una secuencia UTF-8
+# valida: una A con anillo y un NEL son la letra lituana con cedilla. Vale
+# cualquier C1, no solo el NEL, y en una celda que se repara en cualquier
+# numero de pasadas. Pero solo cuenta como posible dato si la celda da
+# evidencia independiente de que trae C1 como dato: otro C1 que ninguna lectura
+# consume (`.ftfy_c1_sueltos()`). Sin esa evidencia, la lectura que lo consume
+# es la unica.
 .ftfy_c1_en_secuencia <- function(cps) {
   bytes <- .ftfy_bytes_desde_codigos(cps)
   n <- length(bytes)
@@ -2355,7 +2729,7 @@ names(.ftfy_tablas_bytes) <- c(
       next
     }
     continuaciones <- cps[(i + 1L):(i + largo - 1L)]
-    if (any(continuaciones == 0x85L)) {
+    if (any(continuaciones >= 0x80L & continuaciones <= 0x9fL)) {
       secuencia <- as.raw(bytes[i:(i + largo - 1L)])
       letra <- rawToChar(secuencia)
       Encoding(letra) <- "UTF-8"
@@ -2376,10 +2750,14 @@ names(.ftfy_tablas_bytes) <- c(
 # una enie de MacRoman y un espacio duro, una micro, una a y una enie de cp437,
 # una be y un cuadro de KOI8-R. La tabla del paso no es evidencia de que todo
 # sea mojibake. La celda no sale `reparado` si una unidad de esa tabla que el
-# detector no acusa sola trae un separador o una puntuacion, si lo que la tabla
-# armo es de una escritura que la salida no trae, o si un simbolo comun armado
-# reemplaza una escritura que la entrada tenia y la salida perdio.
-.ftfy_tabla_dudosa <- function(x, salida, tabla, usar_extensiones = TRUE) {
+# detector no acusa sola trae un separador o una puntuacion, o si un simbolo
+# comun armado reemplaza una escritura que la parte legitima de la entrada
+# tenia y la salida perdio. La escritura que desaparece se mira fuera de las
+# corridas que el paso decodifico: las letras que trae el mojibake mismo
+# (cirilicas en KOI8-R, griegas en cp437, latinas en MacRoman) no son texto
+# legitimo de la celda.
+.ftfy_tabla_dudosa <- function(x, salida, tabla, usar_extensiones = TRUE,
+                               paso = NULL) {
   if (!tabla %in% c("macroman", "cp437", "koi8-r")) return(FALSE)
   cps <- utf8ToInt(enc2utf8(.declarar_utf8_valido(as.character(x))))
   cs <- utf8ToInt(salida)
@@ -2394,19 +2772,52 @@ names(.ftfy_tablas_bytes) <- c(
       }
     }
   }
-  if (.ftfy_armado_sin_ancla(cs, cps)) return(TRUE)
   armados <- unique(cs[!cs %in% cps])
   if (length(armados)) {
-    extensiones <- .ftfy_extensiones_de(armados)
-    comun <- vapply(extensiones, function(e) all(e %in% c("Zyyy", "Zinh")),
-                    logical(1L))
-    if (any(comun)) {
-      entrada_esc <- setdiff(.ftfy_escritura_de(unique(cps)),
-                             c("Zyyy", "Zinh", "Zzzz"))
-      salida_esc <- setdiff(.ftfy_escritura_de(unique(cs)),
-                            c("Zyyy", "Zinh", "Zzzz"))
-      if (length(setdiff(entrada_esc, salida_esc))) return(TRUE)
+    consumidas <- NULL
+    if (!is.null(paso) && startsWith(paso$paso, "encode:")) {
+      tabla_paso <- sub("^encode:([^;]+);.*$", "\\1", paso$paso)
+      if (identical(tabla_paso, tabla)) {
+        ce <- .codigos_decodificables(paso$antes)
+        cf <- .codigos_decodificables(paso$despues)
+        if (!is.null(ce) && !is.null(cf) && length(ce) == length(cps)) {
+          consumidas <- .ftfy_mascara_no_alineada(ce, cf)
+        }
+      }
     }
+    legitimas <- if (is.null(consumidas)) {
+      .ftfy_posiciones_legitimas(cps, usar_extensiones)
+    } else {
+      !consumidas
+    }
+    # Sin informacion del paso, si no hay corrida legitima se mira la entrada
+    # entera como antes. Con el paso conocido, lo que consumio no es texto
+    # legitimo: si consumio todo, la entrada no tenia escritura propia.
+    if (is.null(consumidas) && !any(legitimas)) {
+      legitimas <- rep(TRUE, length(cps))
+    }
+    entrada_esc <- setdiff(.ftfy_escritura_de(unique(cps[legitimas])),
+                           c("Zyyy", "Zinh", "Zzzz"))
+    salida_esc <- setdiff(.ftfy_escritura_de(unique(cs)),
+                          c("Zyyy", "Zinh", "Zzzz"))
+    if (length(setdiff(entrada_esc, salida_esc))) return(TRUE)
+    # Un simbolo comun de la entrada que no forma unidad UTF-8 y desaparece a
+    # manos de una letra que arma una tabla dudosa: la tabla leyo como bytes
+    # un texto que ya estaba escrito.
+    unidades <- .ftfy_unidades_utf8(cps)
+    cubierto <- .ftfy_cobertura_unidades(length(cps), unidades$inicio,
+                                         unidades$fin) > 0L
+    comunes <- cps >= 128L & !cubierto &
+      .ftfy_escritura_de(cps) %in% c("Zyyy")
+    if (!is.null(consumidas)) comunes <- comunes & !consumidas
+    # Un simbolo que sigue en la salida no desaparecio: la tabla no lo leyo
+    # como byte, aunque una letra armada venga de la misma corrida.
+    comunes <- comunes & !(cps %in% cs)
+    extensiones <- .ftfy_extensiones_de(armados)
+    letra <- vapply(extensiones, function(e) {
+      !all(e %in% c("Zyyy", "Zinh"))
+    }, logical(1L))
+    if (any(comunes) && any(letra)) return(TRUE)
   }
   FALSE
 }
@@ -2423,7 +2834,8 @@ names(.ftfy_tablas_bytes) <- c(
 # la primera pasada no habrian sido UTF-8.
 .ftfy_lectura_unica <- function(x, salida, pasos = character(),
                                 max_iteraciones = 20L,
-                                usar_extensiones_inicial = TRUE) {
+                                usar_extensiones_inicial = TRUE,
+                                pasos_celdas = NULL) {
   # La propia lectura tampoco vale si arma algo que no puede ser texto y que la
   # celda no traia: un punto sin asignar o un no caracter. Un nombre hebreo roto
   # en ISO-8859-2 entre palabras latinas salia, leido en Windows-1252, como dos
@@ -2442,18 +2854,25 @@ names(.ftfy_tablas_bytes) <- c(
       return(FALSE)
     }
   }
-  # Lo que armo una segunda pasada tampoco vale si es de una escritura que el
-  # resto de la celda no trae: la lectura anterior a esa pasada -el texto ya
-  # reparado, con la vocal y la ligadura en su lugar- tambien es texto.
-  if (length(pasos) >= 2L && !anyNA(cs)) {
-    ce <- utf8ToInt(enc2utf8(.declarar_utf8_valido(as.character(x))))
-    if (!anyNA(ce) && .ftfy_armado_sin_ancla(cs, ce)) return(FALSE)
-  }
-  if (.ftfy_otra_pasada(salida)) return(FALSE)
   entrada <- enc2utf8(.declarar_utf8_valido(as.character(x)))
   cps <- utf8ToInt(entrada)
-  if (length(pasos) == 1L && !anyNA(cps) &&
-      .ftfy_c1_en_secuencia(cps)) return(FALSE)
+  # Una segunda pasada solo sostiene el `reparado` si consume un tramo que el
+  # detector acusa en la celda entera: si consume letras que la pasada anterior
+  # dejo bien formadas, la lectura de una pasada menos tambien es texto.
+  if (!is.null(pasos_celdas) &&
+      .ftfy_segunda_pasada_sin_acusar(pasos_celdas, usar_extensiones_inicial,
+                                      cps, salida)) {
+    return(FALSE)
+  }
+  if (.ftfy_otra_pasada(salida)) return(FALSE)
+  # Un C1 como continuacion de una secuencia valida es posible dato solo con
+  # evidencia independiente de C1 en la celda: otro C1 que ninguna lectura
+  # consume. Sin esa evidencia, la lectura que lo consume es la unica. Vale
+  # para cualquier C1 y para cualquier numero de pasadas.
+  if (!anyNA(cps) && .ftfy_c1_en_secuencia(cps) &&
+      length(.ftfy_c1_como_dato(cps, salida))) {
+    return(FALSE)
+  }
   if (all(grepl(";decode:utf-8(-variants)?$", pasos))) return(TRUE)
   if (anyNA(cps)) return(TRUE)
   sueltos <- .ftfy_c1_sueltos(cps)
@@ -2500,11 +2919,33 @@ names(.ftfy_tablas_bytes) <- c(
     if (identical(resultado$estado, "reparado") &&
         !(identical(acusado$texto, resultado$texto) &&
             identical(acusado$estado, "reparado"))) {
-      resultado$estado <- "reparado_parcialmente"
+      # La diferencia entre el camino acusado y la celda entera importa salvo
+      # que la explique una segunda pasada legitima: cuando todas las pasadas
+      # posteriores a la primera consumen tramos que el detector acusa en la
+      # celda, la doble codificacion se repara aunque la primera pasada haya
+      # tenido que juntar dos unidades que el detector no acusa por separado.
+      cps_x <- .codigos_decodificables(enc2utf8(.declarar_utf8_valido(
+        as.character(x)
+      )))
+      legitima <- length(resultado$pasos_celdas) >= 2L &&
+        !is.null(cps_x) &&
+        !.ftfy_segunda_pasada_sin_acusar(
+          resultado$pasos_celdas, usar_extensiones_inicial,
+          cps_x, resultado$texto
+        )
+      # Sin una segunda pasada que consuma mojibake, que la celda entera y el
+      # camino acusado den textos distintos es una lectura de mas: la celda
+      # queda parcial, aunque el detector no vea por separado lo que quedo sin
+      # decodificar. La excepcion es la misma reparacion terminada.
+      if (!legitima && !.ftfy_lectura_completada(x, acusado, resultado, usar_extensiones_inicial)) {
+        resultado$estado <- "reparado_parcialmente"
+      }
     }
   }
   otra_lectura <- isTRUE(resultado$otra_lectura)
   resultado$otra_lectura <- NULL
+  pasos_celdas <- resultado$pasos_celdas
+  resultado$pasos_celdas <- NULL
   # Una corrida que el detector no acusa y que, leida como bytes, forma una
   # letra o un caracter de uso privado es texto posible: si la reparacion
   # entera la decodifico junto al mojibake, hay una lectura de una pasada menos
@@ -2519,7 +2960,12 @@ names(.ftfy_tablas_bytes) <- c(
     ""
   }
   dudosa <- identical(resultado$estado, "reparado") &&
-    .ftfy_tabla_dudosa(x, resultado$texto, tabla_paso, usar_extensiones_inicial)
+    .ftfy_tabla_dudosa(x, resultado$texto, tabla_paso, usar_extensiones_inicial,
+                       if (length(pasos_celdas)) {
+                         pasos_celdas[[1L]]
+                       } else {
+                         NULL
+                       })
   # Una reparacion que ya quedo en `reparado_parcialmente` tampoco es unica: la
   # lectura del camino acusado y la de la celda entera no coincidieron. El
   # atributo lo dice para cuando la celda se juzga dentro de otra
@@ -2529,7 +2975,7 @@ names(.ftfy_tablas_bytes) <- c(
       (otra_lectura || arrastre || dudosa ||
          !.ftfy_lectura_unica(x, resultado$texto, resultado$pasos,
                               max_iteraciones,
-                              usar_extensiones_inicial))) {
+                              usar_extensiones_inicial, pasos_celdas))) {
     resultado$estado <- "reparado_parcialmente"
     resultado$unica <- FALSE
   }

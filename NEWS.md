@@ -1243,14 +1243,21 @@
 
 - La reparación de texto ya no da por `reparado` lo que sólo existe en la
   lectura que arma la propia reparación: una vocal acentuada, un espacio duro y
-  una ligadura OE, o un control C1, ya no se convierten en un ideograma o en
-  los puntos suspensivos mongoles, sino que quedan como propuesta
-  (`reparado_parcialmente`). Tampoco se da por reparada una celda con MacRoman,
-  cp437 o KOI8-R como tabla del paso cuando una letra bien escrita pegada forma
-  una unidad con el mojibake, ni una `A` con anillo seguida de un NEL que
-  también se lee como la letra lituana con cedilla, ni un tramo de cuatro bytes
-  empezado con `F4` que arma un carácter del plano 16. En todos esos casos la
-  celda queda como propuesta y no se aplica sola.
+  una ligadura OE ya no se convierten en un ideograma o en los puntos
+  suspensivos mongoles, sino que quedan como propuesta
+  (`reparado_parcialmente`). Un control C1 que continúa una secuencia UTF-8
+  válida deja dos lecturas sólo si la celda trae otra prueba de que el control
+  es un dato; sin esa prueba, la lectura que lo consume es la única, así que
+  `Ångström`, `ąžuolas`, `хорошо`, `محمد` o `Café™` rotos una vez con latin-1 o
+  Windows-1252 se siguen reparando. Tampoco se da por reparada una celda con
+  MacRoman, cp437 o KOI8-R como tabla del paso cuando una unidad que el
+  detector no acusa sola trae un separador o una puntuación, ni cuando un
+  símbolo común desaparece de la salida y la escritura que se pierde está en la
+  parte legítima de la celda, fuera del mojibake. La doble codificación de una
+  letra sola se repara aunque no tenga otra letra de su escritura en la celda,
+  una repetición del mismo carácter armado no se ancla a sí misma, y un tramo
+  de cuatro bytes empezado con `F4` que arma un carácter del plano 16 queda
+  como propuesta. En los casos dudosos la celda no se aplica sola.
 
 - `planificar_limpieza()` convierte en `convertir_ausencias_textuales`
   exactamente los textos que `perfilar()` decidió como faltantes disfrazados,
