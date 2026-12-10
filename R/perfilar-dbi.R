@@ -22313,19 +22313,25 @@
   names(es_numerico_faltantes) <- campos
   # La regla lee antes sus columnas sin la ausencia declarada, como en
   # `perfilar()`; la que no se puede leer asi no se aplica y se declara.
-  campos_sql_crudos <- campos_sql_consolidados
   aplicabilidad_sql <- .reglas_sin_ausencia_declarada_dbi(
     conexion, aplicabilidad_sql, aplicabilidad, campos, prototipo,
     tipos_declarados, tipos_motor, es_numerico_faltantes,
-    sentinelas_numericos, cadenas_ausencia,
-    sql_de = function(campo) {
-      if (!.nombre_representable_dbi(conexion, campo)) return(NA_character_)
+    sentinelas_numericos, cadenas_ausencia
+  )
+  # Las filas duplicadas se agrupan con la ausencia declarada en `NULL`, sobre
+  # la columna guardada (antes de que la regla de aplicabilidad la envuelva).
+  campos_sql_guardados <- campos_sql_consolidados
+  plan_duplicados <- .duplicados_sin_ausencia_declarada_dbi(
+    conexion, plan_duplicados, campos,
+    columna_sql = function(campo) {
       indice <- .indice_nombre(campo, campos_consolidados)
-      if (is.na(indice) || indice > length(campos_sql_crudos)) {
+      if (is.na(indice) || indice > length(campos_sql_guardados)) {
         return(NA_character_)
       }
-      as.character(campos_sql_crudos[[indice]])
-    }
+      as.character(campos_sql_guardados[[indice]])
+    },
+    prototipo, tipos_declarados, tipos_motor, es_numerico_faltantes,
+    sentinelas_numericos, cadenas_ausencia
   )
   # Una regla de `aplicabilidad` que llego traducida entra en la expresion de
   # su columna, y de ahi a todas las consultas del resumen sin cambiar ninguna.
@@ -30350,7 +30356,9 @@ print.plan_perfilado_dbi <- function(x, ...) {
     tipos_declarados, tipos_motor, columnas_castadas,
     sql_tabla = sql_tabla, tipos_pragma = tipos_pragma,
     duplicados_sql = duplicados_sql,
-    tabla_completa = isTRUE(muestreo_meta$tabla_completa)
+    tabla_completa = isTRUE(muestreo_meta$tabla_completa),
+    sentinelas_numericos = argumentos[["sentinelas_numericos"]],
+    cadenas_ausencia = argumentos[["cadenas_ausencia"]]
   )
   if (nrow(conversion_muestra$cobertura)) {
     perfil$cobertura_diagnosticos <- rbind(

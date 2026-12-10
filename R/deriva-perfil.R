@@ -296,25 +296,23 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
       "ausencia_dependiente", "filas_vacias"
     )
   ),
-  # La ausencia declarada se lee como `NA` en todo el perfil, tambien en los
-  # hallazgos de la tabla entera: una fila cuyas celdas son todas declaradas es
-  # una fila vacia, y dos filas que solo difieren en una celda declarada son la
-  # misma.
+  # La ausencia declarada se lee como `NA` en todo el perfil: cuando la
+  # declaracion alcanza celdas, decide todo lo que lee la tabla, tambien los
+  # hallazgos de la tabla entera (una fila cuyas celdas son todas declaradas es
+  # una fila vacia; una clave con una celda declarada tiene ausentes) y los
+  # aspectos de las columnas alcanzadas que leen sus valores (`lee_la_mascara`,
+  # ver `.ASPECTOS_LEEN_LA_MASCARA_DERIVA`).
   sentinelas_numericos = list(
     clase = "politica", fila = "configuracion_sentinelas_numericos",
     condiciona = "todos", alcance = "sentinelas",
-    condiciona_en_la_tabla = c(
-      "filas_vacias", "faltantes_conjuntos", "filas_duplicadas"
-    ),
-    en_la_tabla_con_disfrazados = TRUE
+    condiciona_en_la_tabla = "todos", en_la_tabla_con_disfrazados = TRUE,
+    lee_la_mascara = TRUE
   ),
   cadenas_ausencia = list(
     clase = "politica", fila = "configuracion_cadenas_ausencia",
     condiciona = "todos", alcance = "cadenas",
-    condiciona_en_la_tabla = c(
-      "filas_vacias", "faltantes_conjuntos", "filas_duplicadas"
-    ),
-    en_la_tabla_con_disfrazados = TRUE
+    condiciona_en_la_tabla = "todos", en_la_tabla_con_disfrazados = TRUE,
+    lee_la_mascara = TRUE
   ),
   # Las fechas declaradas como centinela cambian que se acusa: su propia fila.
   # Los periodos y el resumen de fechas viven en sus tablas, no en `hallazgos`.
@@ -4023,6 +4021,9 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     agregar
   )
   sin_deriva_global <- distribucion$sin_deriva_global
+  politicas <- .politicas_que_condicionan_deriva(
+    acumulador$obtener(), anterior, actual
+  )
   columnas_tocadas <- distribucion$columnas_tocadas
   columnas_resolucion_distinta <- distribucion$columnas_resolucion_distinta
   columnas_faltantes_distintos <- distribucion$columnas_faltantes_distintos
@@ -4033,16 +4034,14 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     columnas_resolucion_distinta, columnas_faltantes_distintos,
     sin_deriva_global, umbral_cambio, umbral_error, agregar,
     lecturas = lecturas, compuerta_distinta = compuertas$distinta,
-    politicas = .politicas_que_condicionan_deriva(
-      acumulador$obtener(), anterior, actual
-    )
+    politicas = politicas
   )
   cambios <- acumulador$obtener()
   .comparar_final_deriva(
     anterior, actual, mapa_a, mapa_b, capa_tabla, muestra_no_comparable,
     marcas_a, marcas_b, campos_protegidos, cambios, bajables = bajables,
     sin_confirmar = sin_confirmar, sin_atribuir = sin_atribuir,
-    lecturas = lecturas, compuertas = compuertas
+    lecturas = lecturas, compuertas = compuertas, politicas = politicas
   )
 }
 
@@ -5864,14 +5863,86 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
         en_la_tabla <- character()
       }
     }
+    # `"todos"`: todo tipo de hallazgo que el paquete emite (las dos listas de
+    # la compuerta, que una prueba exige completas), en los hallazgos de la
+    # tabla entera (sin columna); y la ausencia conjunta, que reparte sus
+    # grupos entre todas las columnas, en cualquiera.
+    todos_en_la_tabla <- "todos" %in% en_la_tabla
+    if (todos_en_la_tabla) {
+      salida[[length(salida) + 1L]] <- list(
+        argumentos = argumentos, fila = aspecto,
+        tipos = .TIPOS_HALLAZGO_DERIVA(), columnas = NULL,
+        excepto = character(), tabla = TRUE, solo_sin_columna = TRUE
+      )
+      en_la_tabla <- "faltantes_conjuntos"
+    }
     if (length(en_la_tabla)) {
       salida[[length(salida) + 1L]] <- list(
         argumentos = argumentos, fila = aspecto, tipos = en_la_tabla,
-        columnas = NULL, excepto = character()
+        columnas = NULL, excepto = character(), tabla = TRUE
+      )
+    }
+    # Los aspectos de las columnas alcanzadas que leen sus valores: los frena
+    # `.comparar_final_deriva()`.
+    if (length(en_la_tabla) && all(vapply(registro[argumentos], function(r) {
+      isTRUE(r$lee_la_mascara)
+    }, logical(1L)))) {
+      salida[[length(salida) + 1L]] <- list(
+        argumentos = argumentos, fila = aspecto, tipos = character(),
+        columnas = columnas, excepto = character(),
+        aspectos = .ASPECTOS_LEEN_LA_MASCARA_DERIVA
       )
     }
   }
   salida
+}
+
+# Todo tipo de hallazgo que el paquete emite: cada uno esta en exactamente una
+# de las dos listas de la compuerta (lo exige una prueba).
+.TIPOS_HALLAZGO_DERIVA <- function() {
+  unique(c(.TIPOS_HALLAZGO_SIN_COMPUERTA_DERIVA,
+           .TIPOS_HALLAZGO_CON_COMPUERTA_DERIVA))
+}
+
+# Los aspectos por columna que leen los valores de la columna con la ausencia
+# declarada en `NA`, o que la declaracion define: todos los de
+# `.ASPECTOS_FILAS_DERIVA` salvo los que no leen valores (el tipo declarado, la
+# unidad, la proteccion) y los de la lista corta que leen la celda guardada sin
+# depender de la declaracion (el tipo inferido y la cardinalidad: los
+# distintos se cuentan con la celda). Un aspecto nuevo entra frenado.
+.ASPECTOS_SIN_MASCARA_DERIVA <- c(
+  "tipo_declarado", "unidad", "proteccion", "tipo_inferido", "cardinalidad"
+)
+.ASPECTOS_LEEN_LA_MASCARA_DERIVA <- setdiff(
+  .ASPECTOS_FILAS_DERIVA, .ASPECTOS_SIN_MASCARA_DERIVA
+)
+
+# Las filas de aspectos de columna que una politica de ausencia que cambio
+# decide (`politica$aspectos`, en las columnas que alcanza) pasan a
+# `no_comparable`, con sus dos valores, su severidad y el motivo.
+.frenar_aspectos_por_politica_deriva <- function(cambios, politicas) {
+  con_aspectos <- Filter(function(p) length(p$aspectos) > 0L, politicas)
+  if (!length(cambios) || !length(con_aspectos)) return(cambios)
+  lapply(cambios, function(x) {
+    if (identical(x$cambio[[1L]], "no_comparable")) return(x)
+    aspecto <- as.character(x$aspecto[[1L]])
+    columna <- as.character(x$columna[[1L]])
+    if (is.na(columna)) return(x)
+    for (politica in con_aspectos) {
+      if (!aspecto %in% politica$aspectos) next
+      if (!is.null(politica$columnas) &&
+          !.columna_entre_deriva(columna, politica$columnas)) next
+      x$cambio <- "no_comparable"
+      x$descripcion <- paste0(
+        "No se afirma el cambio: los dos perfiles no se calcularon con la",
+        " misma configuraci\u00f3n (la fila `", politica$fila, "`, de ",
+        paste0("`", politica$argumentos, "`", collapse = ", "),
+        "), y esa configuraci\u00f3n decide esta cifra."
+      )
+      return(x)
+    }
+    x
+  })
 }
 
 # Lo que deciden los parametros de los duplicados aproximados que cambiaron.
@@ -6600,11 +6671,15 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     if (!identical(politica$tipos, "todos") && !tipo %in% politica$tipos) next
     if (tipo %in% politica$excepto) next
     if (sin_columna) {
-      if (is.null(politica$columnas) && !identical(politica$tipos, "todos")) {
+      if ((isTRUE(politica$tabla) || is.null(politica$columnas)) &&
+          !identical(politica$tipos, "todos")) {
         return(politica)
       }
       next
     }
+    # La que frena todo hallazgo de la tabla entera no alcanza a los de una
+    # columna: esos los frena la politica con su alcance.
+    if (isTRUE(politica$solo_sin_columna)) next
     if (is.null(politica$columnas) ||
         .columna_entre_deriva(columna, politica$columnas)) {
       return(politica)
@@ -7096,7 +7171,13 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     marcas_a, marcas_b, campos_protegidos, cambios, bajables = NULL,
     sin_confirmar = NULL, sin_atribuir = NULL,
     lecturas = list(a = NULL, b = NULL),
-    compuertas = list(de_muestra = character(), distinta = character())) {
+    compuertas = list(de_muestra = character(), distinta = character()),
+    politicas = list()) {
+  # Lo que decide una politica de ausencia que cambio y alcanza celdas: los
+  # aspectos de las columnas alcanzadas que leen sus valores no se afirman. La
+  # fila queda con sus dos valores y su severidad, como las demas que no se
+  # afirman.
+  cambios <- .frenar_aspectos_por_politica_deriva(cambios, politicas)
   # Un hallazgo sobre una marca del plan no describe los datos: el `NA` de
   # `.grupo_duplicado` es "la fila no esta en ningun grupo", y despues de
   # `aplicar()` la deriva publicaba sus "faltantes" como hallazgo aparecido con

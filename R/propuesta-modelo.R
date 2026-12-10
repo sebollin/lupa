@@ -294,7 +294,9 @@
 #' @param perfil Objeto creado por [perfilar()].
 #' @param datos Datos originales opcionales. Son necesarios para proponer
 #'   dominios observados, materializar reglas de dependencia funcional e
-#'   identificar los faltantes disfrazados que cuenta `NoNulo`.
+#'   identificar los faltantes disfrazados que cuenta `NoNulo`. El dominio, los
+#'   formatos y las reglas se leen con la ausencia que el perfil declara en
+#'   `NA`; los valores que `NoNulo` declara nulos, de la tabla guardada.
 #' @param relaciones Resultado opcional de [detectar_relaciones()].
 #' @param entidades_relacion Dos nombres de entidad correspondientes a las
 #'   tablas usadas en `relaciones`.
@@ -354,6 +356,11 @@ proponer_modelo <- function(perfil, datos = NULL, relaciones = NULL,
     .detener("Los nombres de `datos` no coinciden con los usados por el perfil.",
          call. = FALSE)
   }
+  # El dominio, los formatos y las reglas salen de la tabla como la leyo el
+  # perfil, con la ausencia declarada en `NA`; los valores que la `NoNulo`
+  # declara nulos, de la tabla guardada, que es donde estan.
+  datos_guardados <- datos
+  if (!is.null(datos)) datos <- .datos_sin_ausencia_del_perfil(datos, perfil)
   sugerencias <- list()
   agregar_sugerencia <- function(x) {
     sugerencias[[length(sugerencias) + 1L]] <<- x
@@ -391,7 +398,7 @@ proponer_modelo <- function(perfil, datos = NULL, relaciones = NULL,
       # y la justificacion dice que cuenta solo los `NA`.
       disfrazados_presentes <- isTRUE(n_disfrazados > 0L)
       valores_nulos <- if (disfrazados_presentes) {
-        .valores_nulos_disfrazados(perfil, datos, columna)
+        .valores_nulos_disfrazados(perfil, datos_guardados, columna)
       } else NULL
       # Declarada opcional: se mide sobre las celdas presentes, como el perfil.
       # Ver `.columna_declarada_opcional()`.

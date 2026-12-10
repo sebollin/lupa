@@ -2867,7 +2867,8 @@
 #'   activo; con `FALSE` se omite. Si se entrega `perfil`, se reutiliza su
 #'   informe ya calculado.
 #' @param perfil Perfil de los mismos datos para reutilizar su clasificacion de
-#'   datos personales y no volver a inferirla.
+#'   datos personales y no volver a inferirla. La tabla se lee con la ausencia
+#'   que el perfil declara en `NA`, como la lee el perfil.
 #' @param proteger_datos_personales Si la evidencia de columnas protegidas se
 #'   reemplaza por `[valor protegido]`. La supresion queda indicada en cada par.
 #'   `FALSE` por omision.
@@ -2950,8 +2951,7 @@ detectar_duplicados_aproximados <- function(
     directorio_lotes = NULL, nucleos = getOption("lupa.nucleos", 2L),
     max_largo_valor = .MAX_LARGO_VALOR_CASI_DUPLICADOS) {
   .validar_datos_tabla(datos)
-  .validar_perfil_de(perfil, datos)
-  datos <- .tabla_base(datos)
+  datos <- .tabla_del_perfil(datos, perfil)
   normalizar_original <- normalizar
   normalizar <- .resolver_normalizacion(normalizar, perfil)
   fusiones_precomputadas <- if (!is.null(perfil) &&
@@ -3047,8 +3047,7 @@ estimar_costo <- function(
     directorio_lotes = NULL, nucleos = getOption("lupa.nucleos", 2L),
     max_largo_valor = .MAX_LARGO_VALOR_CASI_DUPLICADOS) {
   .validar_datos_tabla(datos)
-  .validar_perfil_de(perfil, datos)
-  datos <- .tabla_base(datos)
+  datos <- .tabla_del_perfil(datos, perfil)
   normalizar <- .resolver_normalizacion(normalizar, perfil)
   clasificacion <- if (is.null(perfil)) NULL else perfil$datos_personales
   interno <- suppressMessages(.detectar_duplicados_aproximados(

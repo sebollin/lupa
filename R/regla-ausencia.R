@@ -213,6 +213,48 @@
   !is.na(x) & .texto_identidad(x) %in% identidades
 }
 
+# `.centinela_ausencia()` con centinelas declarados como `integer64`: cada uno
+# se compara en `integer64`, por sus cifras exactas, nunca a traves del doble
+# que lo redondea. Con una columna `integer64`, por las cifras de la celda; con
+# una columna de dobles, solo si el centinela es un doble exacto. Los
+# centinelas declarados como doble siguen la regla de siempre.
+.centinela_ausencia_exacta <- function(x, numeros_na, numero, exactitud) {
+  exactos <- exactitud$exactos
+  dobles <- is.na(exactos)
+  identidad <- rep(NA_integer_, length(numero))
+  if (any(dobles)) {
+    propios <- which(dobles)
+    identidad <- propios[match(numero, numeros_na[propios])]
+  }
+  if (inherits(x, "integer64") && .bit64_disponible()) {
+    textos <- bit64::as.character.integer64(x)
+    if (any(dobles)) {
+      # Un doble declarado confirma con su propio texto entero, como antes.
+      candidatas <- which(!is.na(identidad))
+      if (length(candidatas)) {
+        referencias <- numeros_na[identidad[candidatas]]
+        iguales <- referencias == trunc(referencias) &
+          textos[candidatas] == bit64::as.character.integer64(
+            suppressWarnings(bit64::as.integer64(referencias))
+          )
+        identidad[candidatas[!(iguales %in% TRUE)]] <- NA_integer_
+      }
+    }
+    propios <- which(!dobles)
+    encontrados <- propios[match(textos, exactos[propios])]
+    libres <- is.na(identidad) & !is.na(encontrados)
+    identidad[libres] <- encontrados[libres]
+    return(identidad)
+  }
+  representables <- which(!dobles & exactitud$representable)
+  if (length(representables)) {
+    encontrados <- representables[match(numero, numeros_na[representables])]
+    libres <- is.na(identidad) & !is.na(encontrados)
+    identidad[libres] <- encontrados[libres]
+  }
+  identidad
+}
+
 # La mascara de la ausencia DECLARADA de una columna, en la entrada de
 # `perfilar()`: las celdas que el usuario declaro ausencia con
 # `sentinelas_numericos` o `cadenas_ausencia`. Se calcula una vez por columna,
@@ -411,6 +453,47 @@
   datos
 }
 
+# La tabla con la ausencia que declara un perfil (`meta`) en `NA`, para un
+# consumidor que recibe los datos y el perfil por separado: lee la tabla como
+# la leyo el perfil. Una tabla que ya viene sin la ausencia declarada
+# (`.marcar_sin_ausencia_declarada()`, la que `analizar()` reparte) no se
+# vuelve a recorrer.
+.datos_sin_ausencia_del_perfil <- function(datos, perfil) {
+  if (!inherits(datos, "data.frame") || !is.list(perfil) ||
+      !is.list(perfil$meta) ||
+      isTRUE(attr(datos, "lupa_sin_ausencia_declarada", exact = TRUE))) {
+    return(datos)
+  }
+  sentinelas <- .declaracion_desde_meta(perfil$meta, "sentinelas_numericos")
+  cadenas <- .declaracion_desde_meta(perfil$meta, "cadenas_ausencia")
+  if (is.null(sentinelas) && is.null(cadenas)) return(datos)
+  tryCatch(
+    .datos_sin_ausencia_declarada(
+      datos, .ausencias_declaradas_tabla(datos, names(datos), sentinelas, cadenas)
+    ),
+    error = function(e) datos
+  )
+}
+
+.marcar_sin_ausencia_declarada <- function(datos) {
+  attr(datos, "lupa_sin_ausencia_declarada") <- TRUE
+  datos
+}
+
+# La entrada de los consumidores que reciben `datos` y `perfil`: valida que el
+# perfil sea de esas columnas, arma la tabla base (`.tabla_base()`) y le pone
+# en `NA` la ausencia que el perfil declara. Cada consumidor nuevo que lea los
+# datos con un perfil entra por aca (una prueba recorre las funciones
+# exportadas con los dos argumentos).
+.tabla_del_perfil <- function(datos, perfil) {
+  .validar_perfil_de(perfil, datos)
+  marcada <- isTRUE(attr(datos, "lupa_sin_ausencia_declarada", exact = TRUE))
+  datos <- .tabla_base(datos)
+  if (marcada) datos <- .marcar_sin_ausencia_declarada(datos)
+  if (is.null(perfil)) return(datos)
+  .datos_sin_ausencia_del_perfil(datos, perfil)
+}
+
 # La declaracion de ausencia de una llamada (`sentinelas_numericos`,
 # `cadenas_ausencia`) recortada a las columnas que se van a perfilar aparte: un
 # vector vale tal cual y una lista por columna solo con las columnas presentes
@@ -571,6 +654,10 @@
 # coincide. La confirmacion decimal mantiene la igualdad exacta de integer64.
 .centinela_ausencia <- function(
     x, numeros_na, numero = suppressWarnings(as.numeric(x))) {
+  exactitud <- .exactos_sentinelas(numeros_na)
+  if (any(!is.na(exactitud$exactos))) {
+    return(.centinela_ausencia_exacta(x, numeros_na, numero, exactitud))
+  }
   identidad <- match(numero, numeros_na)
   if (inherits(x, "integer64") && .bit64_disponible()) {
     candidatas <- which(!is.na(identidad))

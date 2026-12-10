@@ -404,7 +404,9 @@
 #'   `perfil`, pero las claves se siguen descubriendo por identidad exacta.
 #' @param perfil Perfil producido por [perfilar()] para heredar la comparación
 #'   y la política de faltantes disfrazados —`sentinelas_numericos` y
-#'   `cadenas_ausencia`—.
+#'   `cadenas_ausencia`—. La tabla se lee con esa ausencia declarada en `NA`,
+#'   como la lee el perfil: una columna con una celda declarada tiene una
+#'   ausencia y no es clave exacta.
 #'
 #' @return Data frame de claves candidatas y casi-claves con las columnas
 #'   combinadas, cantidad de columnas, marcas de redundancia, `casi_clave`,
@@ -420,8 +422,7 @@
 detectar_claves <- function(datos, max_combinacion = 3, normalizar = NULL,
                             perfil = NULL) {
   .validar_datos_tabla(datos)
-  .validar_perfil_de(perfil, datos)
-  datos <- .tabla_base(datos)
+  datos <- .tabla_del_perfil(datos, perfil)
   # La misma entrada que el perfil: un nivel `NA` de un factor es un faltante y
   # un `POSIXlt` es el instante de su `POSIXct`. Sin esto, un codigo unico
   # salvo una fila en el nivel `NA` salia clave exacta con 40 distintos, y

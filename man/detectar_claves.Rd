@@ -16,7 +16,9 @@ detectar_claves(datos, max_combinacion = 3, normalizar = NULL, perfil = NULL)
 
 \item{perfil}{Perfil producido por \code{\link[=perfilar]{perfilar()}} para heredar la comparación
 y la política de faltantes disfrazados —\code{sentinelas_numericos} y
-\code{cadenas_ausencia}—.}
+\code{cadenas_ausencia}—. La tabla se lee con esa ausencia declarada en \code{NA},
+como la lee el perfil: una columna con una celda declarada tiene una
+ausencia y no es clave exacta.}
 }
 \value{
 Data frame de claves candidatas y casi-claves con las columnas

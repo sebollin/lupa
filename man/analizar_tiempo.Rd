@@ -19,7 +19,9 @@ analizar_tiempo(
 \arguments{
 \item{datos}{Tabla que se desea examinar.}
 
-\item{perfil}{Perfil opcional de los mismos datos.}
+\item{perfil}{Perfil opcional de los mismos datos. Con perfil, la tabla se lee
+con la ausencia que el perfil declara
+(\code{sentinelas_numericos}, \code{cadenas_ausencia}) en \code{NA}, como la lee el perfil.}
 
 \item{columnas}{Columnas temporales; \code{NULL} usa clases e inferencia.}
 

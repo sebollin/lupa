@@ -472,14 +472,11 @@ analizar <- function(datos, nombre = .nombre_de_los_datos(substitute(datos)),
   # cuantiles publicaban el centinela declarado como `p00` y la serie temporal
   # arrancaba en la fecha declarada, al lado de un `minimo_fecha` que ya no la
   # tenia. Ver `.mascara_ausencia_declarada_entrada()`.
-  datos_sin_ausencia <- .datos_sin_ausencia_declarada(datos, tryCatch(
-    .ausencias_declaradas_tabla(
-      datos, names(datos),
-      .declaracion_desde_meta(perfil$meta, "sentinelas_numericos"),
-      .declaracion_desde_meta(perfil$meta, "cadenas_ausencia")
-    ),
-    error = function(e) NULL
-  ))
+  # Lo mismo para la clasificacion, la propuesta y su medicion: la tabla se
+  # reparte marcada y ningun consumidor la vuelve a recorrer.
+  datos_sin_ausencia <- .marcar_sin_ausencia_declarada(
+    .datos_sin_ausencia_del_perfil(datos, perfil)
+  )
   # El universo declarado en `argumentos_perfil` gobierna tambien las
   # distribuciones. Ver `.universo_declarado_analisis()`.
   distribuciones <- distribucion_valores(
@@ -491,7 +488,7 @@ analizar <- function(datos, nombre = .nombre_de_los_datos(substitute(datos)),
     )
   )
   variables <- clasificar_variables(
-    datos, perfil, metadatos_variables,
+    datos_sin_ausencia, perfil, metadatos_variables,
     muestra = muestra_para_perfilar,
     proteger_datos_personales = proteger_datos_personales
   )
@@ -527,6 +524,8 @@ analizar <- function(datos, nombre = .nombre_de_los_datos(substitute(datos)),
     frecuencia_dias = frecuencia_dias,
     max_huecos = max_huecos, max_columnas = max_columnas_temporales
   )
+  # La propuesta lee la tabla guardada solo para los valores que su `NoNulo`
+  # declara nulos (`.valores_nulos_disfrazados()`): recibe la guardada.
   propuesta <- proponer_modelo(perfil, datos)
   plan <- planificar_limpieza(perfil, datos)
   seleccion_automatica <- if (is.null(modelo_confirmado) &&
@@ -596,13 +595,13 @@ analizar <- function(datos, nombre = .nombre_de_los_datos(substitute(datos)),
   if (!is.null(modelo_elegido)) {
     if (conservar_detalle_medicion) {
       detalle_medicion <- medir(
-        modelo_elegido, datos, id_medicion = id_medicion, fecha = fecha,
-        aplicabilidad = aplicabilidad_declarada
+        modelo_elegido, datos_sin_ausencia, id_medicion = id_medicion,
+        fecha = fecha, aplicabilidad = aplicabilidad_declarada
       )
     } else {
       agregado <- .medir_y_agregar_por_metrica(
-        modelo_elegido, datos, id_medicion = id_medicion, fecha = fecha,
-        aplicabilidad = aplicabilidad_declarada
+        modelo_elegido, datos_sin_ausencia, id_medicion = id_medicion,
+        fecha = fecha, aplicabilidad = aplicabilidad_declarada
       )
       if (is.null(agregado$agregada)) detalle_medicion <- agregado$vacia
     }

@@ -1957,6 +1957,10 @@
     }
     ref <- paste0("NULLIF(", ref, ", ", nan, ")")
   }
+  # La ausencia declarada de la columna, cuando quien traduce la pide (una
+  # regla de `aplicabilidad` del resumen: `.reglas_sin_ausencia_declarada_dbi()`).
+  envoltura <- esq[["ausencia_declarada"]][[columna]]
+  if (is.function(envoltura)) ref <- envoltura(ref)
   ref
 }
 

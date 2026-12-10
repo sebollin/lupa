@@ -462,8 +462,20 @@ perfilar_por <- function(datos, por, clave = NULL, min_filas = 30L, ...) {
   # Que filas estan vacias se decide sobre la tabla entera. En la rebanada la
   # columna de agrupacion no esta, asi que una fila con solo el grupo se veria
   # vacia y no lo es.
+  # Lo que decide sobre los valores -que filas estan vacias, que columnas estan
+  # enteramente ausentes en un grupo o en la tabla- lee la tabla con la
+  # ausencia declarada en `NA`, como `perfilar()`: un grupo con una columna toda
+  # centinela la tiene enteramente ausente. Cada grupo se perfila sobre la
+  # tabla guardada, y `perfilar()` aplica la declaracion adentro.
+  ausencias_tabla <- tryCatch(
+    .ausencias_declaradas_tabla(
+      datos, names(datos), extras$sentinelas_numericos, extras$cadenas_ausencia
+    ),
+    error = function(e) NULL
+  )
+  datos_verdad <- .datos_sin_ausencia_declarada(datos, ausencias_tabla)
   vacias_enteras <- logical(nrow(datos))
-  vacias_enteras[.filas_vacias_perfil(datos, nrow(datos))] <- TRUE
+  vacias_enteras[.filas_vacias_perfil(datos_verdad, nrow(datos))] <- TRUE
   hallazgos <- list()
   cobertura <- list()
   grupos_perfilados <- character()
@@ -854,7 +866,10 @@ perfilar_por <- function(datos, por, clave = NULL, min_filas = 30L, ...) {
     # que no corresponden a este atributo, y contarlas como falta era el defecto.
     # La clave declarada nunca se descarta, porque de ella dependen los
     # diagnosticos de unicidad.
-    vacias <- vapply(rebanada, function(x) all(is.na(x)), logical(1L))
+    vacias <- vapply(
+      .seleccionar_columnas(datos_verdad, nombres_sin_por, filas = filas),
+      function(x) all(is.na(x)), logical(1L)
+    )
     indices_clave_rebanada <- if (length(clave)) {
       .indice_nombre(clave, names(rebanada))
     } else integer()
@@ -1262,7 +1277,8 @@ perfilar_por <- function(datos, por, clave = NULL, min_filas = 30L, ...) {
   # romper a quien suma `n_filas_grupo`, cuenta grupos o los separa por `grupo`.
   hallazgos_tabla <- .hallazgos_columnas_vacias_en_la_tabla(
     datos, indices_sin_por, clave, extras,
-    hay_perfilados = length(grupos_perfilados) > 0L
+    hay_perfilados = length(grupos_perfilados) > 0L,
+    verdad = datos_verdad, ausencias = ausencias_tabla
   )
   # Solo se anuncia lo que no es informativo: una columna declarada opcional
   # deja un `regla_silencia_ausencia` de severidad `ok` que no pide mirar nada.
@@ -1385,11 +1401,16 @@ perfilar_por <- function(datos, por, clave = NULL, min_filas = 30L, ...) {
 # tipo. La clave declarada se nombra solo si ningun grupo se perfilo, porque si
 # alguno lo hizo ya la informa. Para evaluar una regla de `aplicabilidad` sobre
 # la tabla entera se incluyen las columnas que la formula menciona.
+# `verdad`: la tabla con la ausencia declarada en `NA` (`ausencias`, sus
+# mascaras), sobre la que se decide que columnas estan enteramente ausentes y
+# que se perfila, con la columna guardada para las cuentas, como en `perfilar()`.
 .hallazgos_columnas_vacias_en_la_tabla <- function(datos, indices, clave, extras,
-                                                    hay_perfilados) {
+                                                    hay_perfilados,
+                                                    verdad = datos,
+                                                    ausencias = NULL) {
   vacio <- .hallazgos_vacios()
   if (!nrow(datos) || !length(indices)) return(vacio)
-  columnas <- .seleccionar_columnas(datos, indices)
+  columnas <- .seleccionar_columnas(verdad, indices)
   vacia <- vapply(columnas, function(x) {
     !is.data.frame(x) && is.null(dim(x)) && all(is.na(x))
   }, logical(1L))
@@ -1458,10 +1479,15 @@ perfilar_por <- function(datos, por, clave = NULL, min_filas = 30L, ...) {
   vistos <- list()
   resultados <- lapply(seq_along(rebanada), function(i) {
     x <- rebanada[[i]]
+    # La columna con celdas declaradas se perfila como en `perfilar()`: la
+    # verdad con la ausencia en `NA` y la guardada para las cuentas.
+    posicion <- .indice_nombre(nombres[[i]], names(datos))
+    declarada <- if (length(ausencias) >= posicion) ausencias[[posicion]]
     # Una columna con declaracion propia de ausencias no comparte perfil con
     # otra del mismo tipo: la declaracion cambia lo que se cuenta.
     reutilizable <- is.null(aplicabilidad_resuelta$mascaras[[i]]) &&
-      !es_codigo[[i]] && !con_ausencias_propias(nombres[[i]])
+      !es_codigo[[i]] && !con_ausencias_propias(nombres[[i]]) &&
+      is.null(declarada)
     clave_tipo <- paste(
       c(typeof(x), oldClass(x), if (is.factor(x)) levels(x)), collapse = "\r"
     )
@@ -1471,18 +1497,22 @@ perfilar_por <- function(datos, por, clave = NULL, min_filas = 30L, ...) {
       return(resultado)
     }
     resultado <- .perfilar_columna(
-      x, nombres[[i]], nrow(rebanada), arg("max_patrones"),
+      if (is.null(declarada)) x else verdad[[posicion]],
+      nombres[[i]], nrow(rebanada), arg("max_patrones"),
       arg("distinguir_mayusculas"), arg("expandir"), arg("umbral_patron_raro"),
       .sentinelas_de_columna(arg("sentinelas_numericos"), nombres[[i]]),
       aplicable = aplicabilidad_resuelta$mascaras[[i]],
       cadenas_ausencia = .cadenas_de_columna(arg("cadenas_ausencia"), nombres[[i]]),
       codigo = es_codigo[[i]],
-      max_largo_valor_vocabulario = arg("max_largo_valor_vocabulario")
+      max_largo_valor_vocabulario = arg("max_largo_valor_vocabulario"),
+      ausencia = declarada, original = if (!is.null(declarada)) x
     )
     if (reutilizable) vistos[[clave_tipo]] <<- resultado
     resultado
   })
-  columnas_perfil <- .apilar_filas(lapply(resultados, `[[`, "fila"))
+  columnas_perfil <- .apilar_filas(lapply(resultados, function(resultado) {
+    resultado$fila_publicada %||% resultado$fila
+  }))
   rownames(columnas_perfil) <- NULL
   h <- .hallazgos_columnas(
     resultados, nombres, arg("umbral_alta_cardinalidad"),

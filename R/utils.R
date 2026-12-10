@@ -2741,6 +2741,13 @@ match <- function(x, table, nomatch = NA_integer_, incomparables = NULL) {
   normalizados <- .normalizar_numeros_texto(texto, convencion, recortado = TRUE)
   piezas_texto <- lapply(normalizados[indices], .piezas_decimal_texto)
   piezas_sentinelas <- lapply(sentinelas_numericos, .piezas_decimal_doble)
+  # Un centinela declarado como `integer64` se compara por sus cifras exactas
+  # (`.exactos_sentinelas()`), y por el doble solo si el doble lo escribe
+  # exacto: `"9007199254740992"` no es el centinela `9007199254740993`.
+  exactitud <- .exactos_sentinelas(sentinelas_numericos)
+  for (j in which(!is.na(exactitud$exactos))) {
+    piezas_sentinelas[[j]] <- .piezas_decimal_texto(exactitud$exactos[[j]])
+  }
   for (j in seq_along(sentinelas_numericos)) {
     centinela <- sentinelas_numericos[[j]]
     if (is.na(centinela) || !is.finite(centinela)) next
@@ -2758,7 +2765,8 @@ match <- function(x, table, nomatch = NA_integer_, incomparables = NULL) {
         .cifras_significativas_decimal(valor) <= 15L
     }, logical(1L))
     leidos <- !is.na(valores_leidos[indices]) &
-      valores_leidos[indices] == centinela
+      valores_leidos[indices] == centinela &
+      isTRUE(exactitud$representable[[j]])
     cuales <- exactos | (cortos & leidos)
     nuevos <- indices[cuales & is.na(salida[indices])]
     salida[nuevos] <- as.integer(j)

@@ -541,3 +541,287 @@ test_that("el resumen SQL cuenta con el mismo predicado el universo y las cifras
   expect_equal(fila_x$n_aplicables, 9)
   expect_equal(fila_x$n_faltantes, 2)
 })
+
+test_that("una columna sin resumen cuantitativo no publica excluidos por la ausencia declarada", {
+  datos <- data.frame(
+    num = c(1:30, rep(-999, 10)),
+    txt = c(rep(c("A", "B", "C"), 10), rep("SIN_DATO", 10)),
+    fac = factor(c(rep(c("A", "B", "C"), 10), rep("SIN_DATO", 10))),
+    stringsAsFactors = FALSE
+  )
+  p <- suppressWarnings(perfilar(
+    datos, sentinelas_numericos = -999, cadenas_ausencia = "SIN_DATO",
+    analizar_dependencias = FALSE, fecha = fecha_fija_familias
+  ))
+  col <- p$columnas
+  expect_equal(col$n_valores_excluidos_resumen[col$columna == "num"], 10)
+  expect_equal(col$n_valores_excluidos_resumen[col$columna == "txt"], 0)
+  expect_equal(col$n_valores_excluidos_resumen[col$columna == "fac"], 0)
+  expect_equal(col$n_faltantes_disfrazados[col$columna == "txt"], 10)
+  cob <- p$cobertura_diagnosticos
+  expect_false(any(cob$diagnostico == "resumen_cuantitativo" &
+                     cob$columna %in% c("txt", "fac")))
+})
+
+test_that("comparar_perfiles() no afirma lo que decide solo un cambio de la ausencia declarada", {
+  datos <- data.frame(
+    id1 = c(1:20, -999, -999, -999),
+    id2 = c(rep("K", 20), "SIN_DATO", "SIN_DATO", "SIN_DATO"),
+    nom = c(paste0("Persona ", 1:20), "Persona 1", "Persona 2", "SIN_DATO"),
+    a = c(seq(10, 29) * 1.0, -999, -999, -999),
+    dup1 = c(as.character(1:20), "SIN_DATO", "SIN_DATO", "SIN_DATO"),
+    stringsAsFactors = FALSE
+  )
+  sin <- suppressWarnings(perfilar(
+    datos, clave = c("id1", "id2"), analizar_dependencias = FALSE,
+    fecha = fecha_fija_familias
+  ))
+  con <- suppressWarnings(perfilar(
+    datos, clave = c("id1", "id2"), analizar_dependencias = FALSE,
+    fecha = fecha_fija_familias + 86400, sentinelas_numericos = -999,
+    cadenas_ausencia = "SIN_DATO"
+  ))
+  deriva <- as.data.frame(comparar_perfiles(sin, con))
+  datos_filas <- deriva[!startsWith(deriva$aspecto, "configuracion_"), ]
+  expect_gt(nrow(datos_filas), 0)
+  expect_true(all(datos_filas$cambio == "no_comparable"))
+  expect_true(any(datos_filas$aspecto == "hallazgo" & is.na(datos_filas$columna)))
+  # Con la misma declaracion, un cambio de los datos se sigue afirmando.
+  otros <- datos
+  otros$a[1:5] <- otros$a[1:5] * 10
+  despues <- suppressWarnings(perfilar(
+    otros, clave = c("id1", "id2"), analizar_dependencias = FALSE,
+    fecha = fecha_fija_familias + 2 * 86400, sentinelas_numericos = -999,
+    cadenas_ausencia = "SIN_DATO"
+  ))
+  deriva2 <- as.data.frame(comparar_perfiles(con, despues))
+  rango <- deriva2[deriva2$columna %in% "a" & deriva2$aspecto == "rango", ]
+  expect_equal(nrow(rango), 1)
+  expect_equal(rango$cambio, "modificado")
+})
+
+test_that("analizar() y los consumidores con perfil leen la tabla sin la ausencia declarada", {
+  datos <- data.frame(
+    cat = c(rep(c("A", "B"), 25), rep("SIN_DATO", 10)),
+    x = c(seq(1, 50), rep(-999, 10)),
+    fec = c(format(as.Date("2022-01-01") + 0:49), rep("1900-01-01", 10)),
+    stringsAsFactors = FALSE
+  )
+  declaracion <- list(
+    sentinelas_numericos = -999, cadenas_ausencia = c("SIN_DATO", "1900-01-01")
+  )
+  a <- suppressWarnings(analizar(
+    datos, fecha = fecha_fija_familias, argumentos_perfil = declaracion,
+    medir_propuesta = TRUE
+  ))
+  v <- a$variables
+  fila <- v[v[[intersect(c("columna", "variable"), names(v))[[1L]]]] == "cat", ]
+  expect_equal(fila$n_niveles_observados, 2)
+  expect_equal(fila$escala_propuesta, "binaria")
+  pr <- a$propuesta
+  dominio <- pr$configuracion[pr$metrica == "ValoresPosiblesPorExtension" &
+                                vapply(pr$atributos, function(z) "cat" %in% z, TRUE)]
+  expect_setequal(dominio[[1L]]$valores, c("A", "B"))
+  nonulo <- pr$configuracion[pr$metrica == "NoNulo" &
+                               vapply(pr$atributos, function(z) "cat" %in% z, TRUE)]
+  expect_equal(nonulo[[1L]]$valores_nulos, "SIN_DATO")
+  p <- suppressWarnings(do.call(perfilar, c(
+    list(datos, analizar_dependencias = FALSE, fecha = fecha_fija_familias),
+    declaracion
+  )))
+  dv <- distribucion_valores(datos, perfil = p)
+  expect_true(all(dv$cuantiles$valor[dv$cuantiles$columna == "x"] >= 1))
+  claves <- data.frame(ini = 1:30, fin = c(10:38, -5555))
+  pk <- perfilar(claves, sentinelas_numericos = -5555,
+                 analizar_dependencias = FALSE, fecha = fecha_fija_familias)
+  k <- detectar_claves(claves, perfil = pk)
+  expect_false("fin" %in% k$columnas[k$unicidad_exacta])
+})
+
+test_that("todo consumidor exportado con datos y perfil entra por la tabla del perfil", {
+  ns <- asNamespace("lupa")
+  exportadas <- getNamespaceExports("lupa")
+  con_ambos <- Filter(function(f) {
+    g <- get(f, envir = ns)
+    is.function(g) && all(c("datos", "perfil") %in% names(formals(g)))
+  }, exportadas)
+  # El plan de limpieza propone sobre la tabla guardada, que es la que limpia.
+  excepciones <- "planificar_limpieza"
+  for (f in setdiff(con_ambos, excepciones)) {
+    cuerpo <- paste(deparse(body(get(f, envir = ns))), collapse = "\n")
+    expect_true(
+      grepl(".tabla_del_perfil(", cuerpo, fixed = TRUE) ||
+        grepl(".datos_sin_ausencia_del_perfil(", cuerpo, fixed = TRUE),
+      info = f
+    )
+  }
+})
+
+test_that("los bloques no cuentan la ausencia declarada en las longitudes", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "t", data.frame(
+    cat = c(rep(c("norte", "sur"), 15), rep("  SIN_DATO_MUY_LARGO_12345  ", 10)),
+    num_txt = c(as.character(101:130), rep("-999", 10)),
+    stringsAsFactors = FALSE
+  ))
+  r <- suppressWarnings(perfilar_dbi(
+    con, "t", cadenas_ausencia = "SIN_DATO_MUY_LARGO_12345",
+    sentinelas_numericos = -999, bloque_filas = 10L, muestra = 100L,
+    analizar_dependencias = FALSE, fecha = fecha_fija_familias
+  ))
+  b <- r$resumen_tabla$columnas
+  m <- r$perfil_muestra$columnas
+  for (col in c("cat", "num_txt")) {
+    expect_equal(b$longitud_maxima[b$columna == col],
+                 m$longitud_maxima[m$columna == col], info = col)
+    expect_equal(b$longitud_media[b$columna == col],
+                 m$longitud_media[m$columna == col], info = col)
+  }
+  expect_equal(b$longitud_maxima[b$columna == "cat"], 5)
+})
+
+test_that("un centinela integer64 se compara por sus cifras exactas", {
+  skip_if_not_installed("bit64")
+  i64 <- bit64::as.integer64
+  # Dos centinelas que redondean al mismo doble siguen siendo dos.
+  x <- c(i64(1:30), i64(rep("99999999999999998", 4)),
+         i64(rep("99999999999999999", 4)))
+  p <- suppressWarnings(perfilar(
+    data.frame(x = x), analizar_dependencias = FALSE,
+    fecha = fecha_fija_familias,
+    sentinelas_numericos = i64(c("99999999999999998", "99999999999999999"))
+  ))
+  expect_equal(p$columnas$n_faltantes_disfrazados, 8)
+  expect_equal(p$columnas$maximo, 30)
+  # El vecino que el doble confunde no es el centinela, ni en dobles ni en
+  # texto.
+  d <- data.frame(
+    dbl = c(1:25, rep(9007199254740992, 5)),
+    txt = c(as.character(1:25), rep("9007199254740993", 3),
+            rep("9007199254740992", 2)),
+    stringsAsFactors = FALSE
+  )
+  q <- suppressWarnings(perfilar(
+    d, analizar_dependencias = FALSE, fecha = fecha_fija_familias,
+    sentinelas_numericos = i64("9007199254740993")
+  ))
+  col <- q$columnas
+  expect_equal(col$n_faltantes_disfrazados[col$columna == "dbl"], 0)
+  expect_equal(col$maximo[col$columna == "dbl"], 9007199254740992)
+  expect_equal(col$n_faltantes_disfrazados[col$columna == "txt"], 3)
+  expect_equal(col$maximo_exacto[col$columna == "txt"], "9007199254740992")
+})
+
+test_that("el SQL lee un centinela integer64 exacto, una regla con literales y blancos como la memoria", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  skip_if_not_installed("bit64")
+  i64 <- bit64::as.integer64
+  casos <- list(
+    list(datos = data.frame(
+      id_big = i64(c(10, 25, "99999999999999999", 30, "99999999999999999",
+                     5, 40, "99999999999999999", 22, "99999999999999999")),
+      ing = c(100, 200, 1000, 300, 1000, 50, 600, 1000, 400, 1000)),
+      args = list(aplicabilidad = list(ing = ~ id_big >= 20),
+                  sentinelas_numericos = i64("99999999999999999"))),
+    list(datos = data.frame(
+      edad = c(30, -999, 15, 40, NA, 22, -999, 50, 33, 20),
+      nota = c("\"edad\"", "a", "b", "\"edad\"", "c", "d", "e", "f", "g", "h"),
+      ing = c(100, 200, NA, 300, 400, 600, 50, 60, 70, 80)),
+      args = list(aplicabilidad = list(ing = ~ edad >= 18 & nota != "\"edad\""),
+                  sentinelas_numericos = list(edad = -999))),
+    list(datos = data.frame(
+      g = c("a", "\t-9\t", " -9 ", "-9", "b", "a", "a", NA, "b", "a"),
+      ing = c(1, 2, 3, 4, 5, 6, NA, 8, 9, 10)),
+      args = list(aplicabilidad = list(ing = ~ g == "a"),
+                  sentinelas_numericos = -9))
+  )
+  for (k in casos) {
+    con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+    DBI::dbWriteTable(con, "t", k$datos)
+    memoria <- suppressWarnings(do.call(perfilar, c(
+      list(k$datos, analizar_dependencias = FALSE, fecha = fecha_fija_familias),
+      k$args
+    )))$columnas
+    sql <- suppressWarnings(do.call(perfilar_dbi, c(
+      list(con, "t", muestra = 1e6, analizar_dependencias = FALSE,
+           fecha = fecha_fija_familias), k$args
+    )))$resumen_tabla$columnas
+    DBI::dbDisconnect(con)
+    fm <- memoria[memoria$columna == "ing", ]
+    fs <- sql[sql$columna == "ing", ]
+    for (campo in c("n_aplicables", "n_no_aplica",
+                    "n_aplicabilidad_indeterminada", "maximo")) {
+      expect_equal(fs[[campo]], fm[[campo]], info = campo)
+    }
+  }
+  # El resumen de una columna entera con el centinela exacto.
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "b", data.frame(
+    x = i64(c(1:30, rep("99999999999999999", 10)))
+  ))
+  r <- suppressWarnings(perfilar_dbi(
+    con, "b", muestra = 1e6, analizar_dependencias = FALSE,
+    fecha = fecha_fija_familias,
+    sentinelas_numericos = i64("99999999999999999")
+  ))$resumen_tabla$columnas
+  expect_equal(r$minimo, 1)
+  expect_equal(r$maximo, 30)
+  expect_equal(r$n_valores_excluidos_resumen, 10)
+})
+
+test_that("las filas duplicadas del motor y de la muestra leen la ausencia declarada", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbExecute(con, "CREATE TABLE tch (cod CHAR(10), val INTEGER)")
+  DBI::dbExecute(con, paste(
+    "INSERT INTO tch VALUES ('A   ', 1), ('A', 1), ('B   ', -999),",
+    "('B', NULL), ('C   ', 2), ('D   ', 3)"
+  ))
+  r <- suppressWarnings(perfilar_dbi(
+    con, "tch", sentinelas_numericos = -999, analizar_dependencias = FALSE,
+    fecha = fecha_fija_familias
+  ))
+  expect_equal(r$resumen_tabla$meta$duplicados_exactos$filas_duplicadas, 2)
+  expect_equal(r$perfil_muestra$general$filas_duplicadas, 2)
+  datos <- data.frame(a = c(1, 2, -999, NA, 3), b = c("x", "y", "z", "z", "w"))
+  DBI::dbWriteTable(con, "t2", datos)
+  r2 <- suppressWarnings(perfilar_dbi(
+    con, "t2", sentinelas_numericos = -999, analizar_dependencias = FALSE,
+    fecha = fecha_fija_familias
+  ))
+  memoria <- suppressWarnings(perfilar(
+    datos, sentinelas_numericos = -999, analizar_dependencias = FALSE,
+    fecha = fecha_fija_familias
+  ))
+  expect_equal(r2$resumen_tabla$meta$duplicados_exactos$filas_duplicadas,
+               memoria$general$filas_duplicadas)
+  expect_equal(memoria$general$filas_duplicadas, 1)
+})
+
+test_that("perfilar_por() descarta en un grupo la columna toda declarada", {
+  datos <- data.frame(
+    g = rep(c("A", "B"), each = 10), x = c(rep(-999, 10), 1:10), y = 1:20
+  )
+  verdad <- datos
+  verdad$x[1:10] <- NA
+  p <- suppressWarnings(perfilar_por(
+    datos, "g", sentinelas_numericos = -999, min_filas = 5,
+    fecha = fecha_fija_familias
+  ))
+  v <- suppressWarnings(perfilar_por(
+    verdad, "g", sentinelas_numericos = -999, min_filas = 5,
+    fecha = fecha_fija_familias
+  ))
+  cp <- attr(p, "cobertura_grupos")
+  cv <- attr(v, "cobertura_grupos")
+  expect_identical(cp$columnas_descartadas, cv$columnas_descartadas)
+  expect_true(any(grepl("x", cp$columnas_descartadas)))
+  expect_false(any(p$grupo == "A" & p$columna %in% "x"))
+})

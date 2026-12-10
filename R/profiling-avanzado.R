@@ -395,7 +395,8 @@
 #'
 #' @param datos Tabla que se desea examinar.
 #' @param perfil Perfil opcional de los mismos datos; evita repetir la
-#'   clasificación de posibles datos personales. Si el perfil declaró
+#'   clasificación de posibles datos personales, y la tabla se lee con la ausencia que el perfil declara
+#'   (`sentinelas_numericos`, `cadenas_ausencia`) en `NA`, como la lee el perfil. Si el perfil declaró
 #'   `columnas_codigo`, esas columnas publican en `cuantiles` sólo los extremos
 #'   —probabilidad 0 y 1, el tramo de códigos—; los intermedios quedan en `NA`
 #'   con `estado = "codigo_declarado"`, como `mediana` en el perfil.
@@ -446,7 +447,7 @@ distribucion_valores <- function(datos, perfil = NULL, max_valores = 20L,
       !all(c("mascaras", "sentinelas_numericos") %in% names(.universo)))) {
     .detener("`.universo` es de uso interno de `analizar()`.", call. = FALSE)
   }
-  datos <- .tabla_base(datos)
+  datos <- .tabla_del_perfil(datos, perfil)
   # La misma entrada que el perfil: un `POSIXlt` es el instante de su
   # `POSIXct` y un nivel `NA` de un factor es un faltante. El `POSIXlt` salia
   # `tipo_no_comparable`, con 0 analizados, donde `perfilar()`, `inferir_tipo()`
@@ -1040,7 +1041,9 @@ detectar_asociaciones <- function(datos, dependencias = NULL, umbral = 0.3,
 #' equipo que ejecuta el análisis.
 #'
 #' @param datos Tabla que se desea examinar.
-#' @param perfil Perfil opcional de los mismos datos.
+#' @param perfil Perfil opcional de los mismos datos. Con perfil, la tabla se lee
+#'   con la ausencia que el perfil declara
+#'   (`sentinelas_numericos`, `cadenas_ausencia`) en `NA`, como la lee el perfil.
 #' @param columnas Columnas temporales; `NULL` usa clases e inferencia.
 #' @param calendario Días de semana esperados, enteros entre 1 y 7.
 #' @param frecuencia_dias Frecuencia entera conocida en días. Si es `NULL`, se
@@ -1093,8 +1096,7 @@ analizar_tiempo <- function(datos, perfil = NULL, columnas = NULL,
                             proteger_datos_personales = FALSE,
                             columnas_personales = character()) {
   .validar_datos_tabla(datos)
-  .validar_perfil_de(perfil, datos)
-  datos <- .tabla_base(datos)
+  datos <- .tabla_del_perfil(datos, perfil)
   .validar_bandera_proteccion(proteger_datos_personales)
   columnas_personales <- .normalizar_columnas_personales(
     columnas_personales, names(datos)

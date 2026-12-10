@@ -133,8 +133,27 @@
   análisis temporal sin ellas; `comparar_perfiles()` no afirma un cambio de
   `filas_vacias`, `faltantes_conjuntos` o `filas_duplicadas` entre dos perfiles
   con distinta declaración de ausencia que alcanza celdas de la tabla. Un
-  centinela declarado como `integer64` se
-  compara con sus cifras exactas también por encima de 2^53. Lo que no se
+  centinela declarado como `integer64` se compara en `integer64`, por sus
+  cifras exactas, también por encima de 2^53: dos centinelas que redondean al
+  mismo doble siguen siendo dos, y el doble o el texto vecino que el doble
+  confunde con él (`9007199254740992` por `9007199254740993`) no es el
+  centinela; el SQL de `perfilar_dbi()` lo escribe con esas cifras.
+  `n_valores_excluidos_resumen` de un texto o un factor no cuenta la ausencia
+  declarada (no tiene resumen cuantitativo del que quede afuera) ni agrega
+  fila de cobertura. `clasificar_variables()`, `distribucion_valores()`,
+  `analizar_tiempo()`, `detectar_claves()`, `detectar_duplicados_aproximados()`
+  y `proponer_modelo()` con `perfil` leen la tabla con la ausencia que el
+  perfil declara en `NA` (la propuesta toma de la tabla guardada solo los
+  `valores_nulos` de su `NoNulo`), y `analizar()` clasifica, propone y mide
+  sobre esa tabla. `comparar_perfiles()`, cuando la declaración de ausencia
+  cambió y alcanza celdas, no afirma ningún hallazgo de la tabla entera ni las
+  cifras de las columnas alcanzadas que leen sus valores. En `perfilar_dbi()`,
+  las longitudes por bloques no cuentan la ausencia declarada; el agrupamiento
+  de filas duplicadas del motor la agrupa como `NULL` (con cadenas declaradas
+  en un texto no se calcula y lo dice) y la recuenta de la muestra la lee como
+  `NA`; la regla de `aplicabilidad` se traduce con la columna envuelta, sin
+  tocar los literales de la regla, y recorta tabulaciones y saltos de línea
+  como `trimws()`. Lo que no se
   declara no cambia: una cadena no toca una columna numérica ni de fecha
   nativa, la lista de centinelas por omisión sigue sin excluir nada, y sin
   declaraciones el perfil es el mismo.

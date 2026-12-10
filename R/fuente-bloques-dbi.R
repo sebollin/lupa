@@ -734,8 +734,12 @@
 }
 
 .absorber_bloque_fuente_dbi <- function(acumuladores, datos, inicio, fin,
-                                        ausencia = NULL) {
+                                        ausencia = NULL, declarada = NULL) {
   if (!length(acumuladores)) return(acumuladores)
+  # La ausencia declarada de cada celda del bloque (`.declarada_bloques_dbi()`):
+  # la leen como `NA` las familias que leen los valores -las longitudes-, como
+  # en `perfilar()`; los validos y los distintos cuentan la celda guardada.
+  declaradas <- if (is.function(declarada)) declarada(datos) else NULL
   # La politica de ausencia declarada, por bloque: que filas aplican a cada
   # columna y que celdas son un centinela declarado (ver
   # `.politica_ausencia_bloques_dbi()`). El acumulador ya sabe leer `aplicable`:
@@ -769,6 +773,11 @@
           length(mascara$centinela) == length(valor)) {
         aplicable <- aplicable & !mascara$centinela
       }
+    }
+    propia <- declaradas[[campo]]
+    if (length(partes) >= 2L && identical(partes[[2L]], "longitudes") &&
+        length(propia) == length(valor)) {
+      aplicable <- aplicable & !propia
     }
     bloque <- list(
       valores = valor, ordinal_inicio = inicio, ordinal_fin = fin,
@@ -1784,7 +1793,8 @@
                                            .MAX_BYTES_ESTADO_BLOQUES,
                                          columnas_binarias = character(),
                                          ausencia = NULL,
-                                         presupuesto = NULL) {
+                                         presupuesto = NULL,
+                                         declarada = NULL) {
   metricas_acumuladores <- unique(c(
     metricas,
     if (isTRUE(incluir_valores) &&
@@ -1915,7 +1925,8 @@
       )
     }
     acumuladores <- .absorber_bloque_fuente_dbi(
-      acumuladores, bloque, inicio, fin, ausencia = ausencia
+      acumuladores, bloque, inicio, fin, ausencia = ausencia,
+      declarada = declarada
     )
     if (!is.null(vigilante)) {
       # La medicion ocurre entre bloques, despues de soltar la referencia de
@@ -2204,6 +2215,17 @@
       )
     }
   )
+  declarada <- .declarada_bloques_dbi(
+    argumentos, preparacion$campos,
+    alinear = function(datos) {
+      .ajustar_sentinelas_real_dbi(
+        datos, preparacion$campos, preparacion$tipos,
+        argumentos[["sentinelas_numericos"]],
+        tipos_motor = preparacion$esquema$tipos_motor,
+        senas = .senas_conexion_dbi(conexion)
+      )
+    }
+  )
   recorrido <- .recorrer_fuente_bloques_dbi(
     conexion, fuente, metricas, preparacion$prototipo, preparacion$tipos,
     bloque_filas, vigilante = vigilante,
@@ -2211,7 +2233,8 @@
     max_bytes_procesamiento = max_bytes_procesamiento,
     columnas_binarias = preparacion$columnas_binarias_bloques,
     ausencia = ausencia,
-    presupuesto = preparacion$presupuesto
+    presupuesto = preparacion$presupuesto,
+    declarada = declarada
   )
   # El repliegue arma otra corrida de `perfilar_dbi()`. Si el recorrido ya fue
   # bloqueado por saldo, llamarlo abriria un presupuesto nuevo y mandaria

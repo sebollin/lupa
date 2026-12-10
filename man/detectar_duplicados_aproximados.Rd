@@ -134,7 +134,8 @@ activo; con \code{FALSE} se omite. Si se entrega \code{perfil}, se reutiliza su
 informe ya calculado.}
 
 \item{perfil}{Perfil de los mismos datos para reutilizar su clasificacion de
-datos personales y no volver a inferirla.}
+datos personales y no volver a inferirla. La tabla se lee con la ausencia
+que el perfil declara en \code{NA}, como la lee el perfil.}
 
 \item{proteger_datos_personales}{Si la evidencia de columnas protegidas se
 reemplaza por \verb{[valor protegido]}. La supresion queda indicada en cada par.

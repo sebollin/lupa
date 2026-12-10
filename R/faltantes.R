@@ -91,13 +91,52 @@ sentinelas_naniar <- c(-9, -99, -999, -9999, 9999, 66, 77, 88)
   } else attr(valores, "exactos", exact = TRUE)
   numericos <- suppressWarnings(as.numeric(valores))
   presentes <- !is.na(numericos)
-  salida <- .sort_por_bytes(unique(numericos[presentes]))
-  if (length(exactos) == length(numericos) && length(salida)) {
-    attr(salida, "exactos") <- exactos[presentes][
-      match(salida, numericos[presentes])
-    ]
+  if (length(exactos) != length(numericos) || all(is.na(exactos))) {
+    return(.sort_por_bytes(unique(numericos[presentes])))
   }
+  # Dos centinelas exactos distintos que redondean al mismo doble
+  # (`99999999999999998` y `99999999999999999` son los dos `1e17`) siguen
+  # siendo dos: la identidad de cada uno es su texto exacto, no su doble.
+  numericos <- numericos[presentes]
+  exactos <- as.character(exactos[presentes])
+  identidad <- ifelse(is.na(exactos), .texto_identidad(numericos), exactos)
+  unicos <- !duplicated(identidad)
+  numericos <- numericos[unicos]
+  exactos <- exactos[unicos]
+  orden <- order(numericos, exactos, method = "radix", na.last = TRUE)
+  salida <- numericos[orden]
+  attr(salida, "exactos") <- exactos[orden]
   salida
+}
+
+# Los centinelas que se pueden comparar como doble: los declarados como doble y
+# los `integer64` que un doble escribe exacto. Un `integer64` que el doble
+# redondea no es ningun doble, y comparado asi sacaba de las cifras un valor que
+# no se declaro (`9007199254740992` por el centinela `9007199254740993`).
+.sentinelas_comparables_como_doble <- function(sentinelas) {
+  if (!length(sentinelas)) return(numeric())
+  exactitud <- .exactos_sentinelas(sentinelas)
+  as.numeric(sentinelas)[exactitud$representable]
+}
+
+# Las cifras exactas de cada centinela normalizado (`NA` donde se declaro como
+# doble) y si cada una es un doble exacto: un centinela `integer64` se compara
+# en `integer64`, y con un doble solo si el doble lo escribe exacto
+# (`9007199254740993` no es ningun doble; `9007199254740992` si).
+.exactos_sentinelas <- function(sentinelas) {
+  exactos <- attr(sentinelas, "exactos", exact = TRUE)
+  if (length(exactos) != length(sentinelas)) {
+    exactos <- rep(NA_character_, length(sentinelas))
+  }
+  representable <- is.na(exactos)
+  if (any(!representable) && .bit64_disponible()) {
+    cuales <- which(!representable)
+    ida <- suppressWarnings(bit64::as.character.integer64(
+      bit64::as.integer64(as.numeric(sentinelas[cuales]))
+    ))
+    representable[cuales] <- !is.na(ida) & ida == exactos[cuales]
+  }
+  list(exactos = as.character(exactos), representable = representable)
 }
 
 # El vocabulario de ausencia que vale para UNA columna, ya normalizada. Una sola

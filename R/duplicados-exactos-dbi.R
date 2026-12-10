@@ -581,7 +581,9 @@
                                                 sql_tabla = NULL,
                                                 tipos_pragma = NULL,
                                                 duplicados_sql = NULL,
-                                                tabla_completa = FALSE) {
+                                                tabla_completa = FALSE,
+                                                sentinelas_numericos = NULL,
+                                                cadenas_ausencia = NULL) {
   if (!is.list(perfil) || !is.data.frame(datos_muestra) || !nrow(datos_muestra)) {
     return(perfil)
   }
@@ -672,6 +674,14 @@
 
   if (!isTRUE(necesita)) return(perfil)
 
+  # La cuenta de nuevo, como la de `perfilar()`: con la ausencia declarada en
+  # `NA` (`.mascara_ausencia_declarada_entrada()`).
+  trabajo <- tryCatch(
+    .datos_sin_ausencia_declarada(trabajo, .ausencias_declaradas_tabla(
+      trabajo, names(trabajo), sentinelas_numericos, cadenas_ausencia
+    )),
+    error = function(e) trabajo
+  )
   conteos <- .conteos_filas_duplicadas(trabajo)
   nuevo_dup <- conteos$filas_duplicadas
   nuevo_grp <- conteos$filas_en_grupos_duplicados

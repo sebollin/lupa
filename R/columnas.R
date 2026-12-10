@@ -2201,7 +2201,7 @@
     contar_signos = identical(cuantitativos$clase, "numero"),
     excluir = if (is.null(cuantitativos$mascara_sentinelas_texto) &&
                  identical(cuantitativos$clase, "numero")) {
-      sentinelas_declarados
+      .sentinelas_comparables_como_doble(sentinelas_declarados)
     } else {
       numeric()
     }
@@ -4567,9 +4567,13 @@
   publicada$frecuencia_moda <- cuentas$moda$frecuencia
   # Toda celda declarada presente en el universo del resumen quedo afuera de el:
   # las que se leian como valor y las que no (un `"nada"` declarado en una
-  # columna de numeros escritos). Se suman a lo que la verdad ya excluyo.
+  # columna de numeros escritos). Se suman a lo que la verdad ya excluyo. Sin
+  # resumen cuantitativo (un texto, un factor) no hay nada de donde quedar
+  # afuera: la cifra es la de la verdad, y tampoco hay fila de cobertura.
   excluidas <- fila$n_valores_excluidos_resumen
-  if (length(excluidas) == 1L && !is.na(excluidas) &&
+  con_resumen <- !as.character(fila$estado_resumen_cuantitativo) %in%
+    .ESTADOS_SIN_RESUMEN_CUANTITATIVO
+  if (length(excluidas) == 1L && !is.na(excluidas) && isTRUE(con_resumen) &&
       cuentas$n_declaradas_presentes > 0L) {
     publicada$n_valores_excluidos_resumen <- as.integer(
       excluidas + cuentas$n_declaradas_presentes

@@ -260,7 +260,9 @@
 #' `desconocida`: `Inf` no es un entero ni un estado.
 #'
 #' @param datos Tabla que se desea clasificar.
-#' @param perfil Perfil opcional de los mismos datos.
+#' @param perfil Perfil opcional de los mismos datos. Con perfil, la tabla se lee
+#'   con la ausencia que el perfil declara
+#'   (`sentinelas_numericos`, `cadenas_ausencia`) en `NA`, como la lee el perfil.
 #' @param metadatos Declaraciones opcionales por columna.
 #' @param max_niveles Máximo de niveles guardados en cada lista.
 #' @param muestra Máximo de valores usados para enumerar niveles no declarados;
@@ -299,8 +301,7 @@ clasificar_variables <- function(datos, perfil = NULL, metadatos = NULL,
                                   proteger_datos_personales = FALSE,
                                   columnas_personales = character()) {
   .validar_datos_tabla(datos)
-  .validar_perfil_de(perfil, datos)
-  datos <- .tabla_base(datos)
+  datos <- .tabla_del_perfil(datos, perfil)
   if (!is.null(metadatos)) metadatos <- .tabla_base(metadatos)
   max_niveles <- .validar_entero_positivo(max_niveles, "max_niveles")
   muestra_original <- muestra
@@ -419,9 +420,16 @@ clasificar_variables <- function(datos, perfil = NULL, metadatos = NULL,
     # publicaba 100.000 sin perfil y 200.000 con el, dos cifras para un hecho.
     # La lista de niveles sigue saliendo de la muestra, y `niveles_muestreados`
     # habla de la lista.
+    # Con perfil, su cuenta, salvo en una columna con faltantes disfrazados:
+    # `n_distintos` del perfil cuenta la celda guardada, y aca la ausencia
+    # declarada ya es `NA` (`.tabla_del_perfil()`), como en los niveles
+    # observados que se publican al lado.
+    disfrazados_perfil <- if (!is.null(perfil)) {
+      suppressWarnings(as.numeric(perfil$columnas$n_faltantes_disfrazados[[i]]))
+    } else NA_real_
     n_observados <- if (!guardar_niveles) {
       NA_integer_
-    } else if (!is.null(perfil)) {
+    } else if (!is.null(perfil) && !isTRUE(disfrazados_perfil > 0)) {
       perfil$columnas$n_distintos[[i]]
     } else if (is.factor(x)) {
       sum(tabulate(as.integer(x), nbins = length(levels(x))) > 0L)

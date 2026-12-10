@@ -18,7 +18,9 @@ proponer_modelo(
 
 \item{datos}{Datos originales opcionales. Son necesarios para proponer
 dominios observados, materializar reglas de dependencia funcional e
-identificar los faltantes disfrazados que cuenta \code{NoNulo}.}
+identificar los faltantes disfrazados que cuenta \code{NoNulo}. El dominio, los
+formatos y las reglas se leen con la ausencia que el perfil declara en
+\code{NA}; los valores que \code{NoNulo} declara nulos, de la tabla guardada.}
 
 \item{relaciones}{Resultado opcional de \code{\link[=detectar_relaciones]{detectar_relaciones()}}.}
 

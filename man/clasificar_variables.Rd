@@ -17,7 +17,9 @@ clasificar_variables(
 \arguments{
 \item{datos}{Tabla que se desea clasificar.}
 
-\item{perfil}{Perfil opcional de los mismos datos.}
+\item{perfil}{Perfil opcional de los mismos datos. Con perfil, la tabla se lee
+con la ausencia que el perfil declara
+(\code{sentinelas_numericos}, \code{cadenas_ausencia}) en \code{NA}, como la lee el perfil.}
 
 \item{metadatos}{Declaraciones opcionales por columna.}
 
