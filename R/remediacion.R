@@ -1435,8 +1435,16 @@
   numerico <- destino %in% c("numerico", "entero", "doble")
   ceros <- rep(FALSE, length(antes))
   if (numerico) {
-    ceros <- !is.na(antes) &
-      grepl("^0[0-9]", .recortar_bytes(antes), perl = TRUE, useBytes = TRUE)
+    # Con signo, moneda, unidad o separadores de miles tambien: ver
+    # `.ceros_de_relleno()`. La convencion es la que usa la conversion
+    # regional; `convertir_tipo` lee la de la columna y aca se mira la
+    # escritura y el cuerpo del numero.
+    ceros <- .ceros_de_relleno(
+      antes,
+      if (identical(estrategia, "convertir_numero_regional")) {
+        parametros$convencion
+      } else NULL
+    )
   }
   # Un entero por encima de 2^53 NO entra en un `double` sin redondear, y esa
   # perdida no produce colision: `9007199254740993` se vuelve

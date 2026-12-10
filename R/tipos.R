@@ -417,18 +417,17 @@ print.inferencia_tipo <- function(x, ...) {
     ))
   }
   if (numero) {
-    ceros <- !is.na(antes) &
-      grepl("^0[0-9]", .recortar_bytes(antes), perl = TRUE, useBytes = TRUE)
+    convencion <- if ("numero_texto_convencion" %in% names(fila)) {
+      as.character(fila$numero_texto_convencion[[1L]])
+    } else ""
+    if (length(convencion) != 1L || is.na(convencion)) convencion <- ""
+    ceros <- .ceros_de_relleno(antes, convencion)
     if (any(ceros)) {
       riesgos <- c(riesgos, plural(
         sum(ceros), " valor tiene cero inicial y como n\u00famero lo pierde",
         " valores tienen cero inicial y como n\u00famero lo pierden"
       ))
     }
-    convencion <- if ("numero_texto_convencion" %in% names(fila)) {
-      as.character(fila$numero_texto_convencion[[1L]])
-    } else ""
-    if (length(convencion) != 1L || is.na(convencion)) convencion <- ""
     indecisa <- convencion %in% c("ambigua", "mixta")
     leidos <- suppressWarnings(.leer_numeros_texto(
       texto, if (nzchar(convencion)) convencion else NULL
@@ -598,4 +597,65 @@ print.inferencia_tipo <- function(x, ...) {
   # Declarada: se compara con `.nombres_para_operar()` y se recorta, y un
   # `unknown` junto a un `UTF-8` avisaba bajo `C`.
   .declarar_utf8_valido(as.character(x))
+}
+
+# Si un numero escrito trae ceros de relleno: un cero delante de otra cifra de
+# la parte entera. Como numero se pierden -`0012,50` y `12,50` son el mismo
+# numero-, asi que ninguna conversion a numero es reversible sobre el valor.
+#
+# La regla miraba solo el comienzo del texto, `^0[0-9]`, y el signo lo
+# escondia: `-0012,50` y `+0021,75` salian de la conversion regional
+# recomendada, reversible y sin sus ceros, mientras `0012,50` se bloqueaba. El
+# signo no cambia nada, y tampoco lo que va despues del numero -una unidad, el
+# porcentaje- ni el espacio del borde: `-0012%` y `-0012,5 kg` pierden los
+# ceros igual. Con la convencion decimal de la columna se mira ademas el numero
+# sin separadores de miles (`0.012,50`). Un cero solo (`0`, `-0`) o delante de
+# la coma decimal (`-0,50`) no es relleno.
+#
+# Un importe con la moneda DELANTE (`USD 000101`, `$ -000101`) no se decide
+# aca: puede ser un codigo de documento, y el plan lo resuelve por la forma que
+# domina en la columna (`.celdas_con_moneda_y_ceros()`); con la moneda detras
+# decide el comienzo del texto, como antes.
+#
+# Es la unica regla: la usan el plan (`.evaluar_conversion()`) y la evidencia
+# del perfil (`.riesgos_conversion_tipo()`), que tienen que contar lo mismo.
+.ceros_de_relleno <- function(texto, convencion = NULL) {
+  texto <- as.character(texto)
+  salida <- rep(FALSE, length(texto))
+  # Solo un texto con algun cero puede tenerlos.
+  candidatos <- which(
+    !is.na(texto) & grepl("0", texto, fixed = TRUE, useBytes = TRUE)
+  )
+  if (!length(candidatos)) return(salida)
+  forma <- function(v) {
+    !is.na(v) & grepl(
+      "^[+-]?[[:space:]]*0[0-9]", .recortar_bytes(v),
+      perl = TRUE, useBytes = TRUE
+    )
+  }
+  crudo <- texto[candidatos]
+  relleno <- forma(crudo)
+  if (length(convencion) == 1L && !is.na(convencion)) {
+    convencion <- as.character(convencion)
+    if (identical(convencion, "es-UY")) convencion <- "decimal_coma"
+  }
+  # Los separadores de miles solo se pueden quitar sabiendo cual es el decimal.
+  # La descomposicion lee texto: lo que no es UTF-8 valido se decide solo por
+  # su escritura.
+  if (length(convencion) == 1L && !is.na(convencion) &&
+      convencion %in% c("decimal_coma", "decimal_punto")) {
+    legible <- .texto_analizable(crudo)$valores
+    revisar <- which(!relleno & !is.na(legible))
+    if (length(revisar)) {
+      partes <- .componentes_numero_texto(legible[revisar])
+      cuerpo <- as.character(partes$cuerpo)
+      cuerpo[!(partes$compatible %in% TRUE) |
+               nzchar(as.character(partes$moneda))] <- NA_character_
+      relleno[revisar] <- forma(
+        .normalizar_separadores_numero(cuerpo, convencion)
+      )
+    }
+  }
+  salida[candidatos] <- relleno
+  salida
 }
