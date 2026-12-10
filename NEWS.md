@@ -1245,33 +1245,26 @@
   lectura que arma la propia reparación: una vocal acentuada, un espacio duro y
   una ligadura OE ya no se convierten en un ideograma o en los puntos
   suspensivos mongoles, sino que quedan como propuesta
-  (`reparado_parcialmente`). Un control C1 que continúa una secuencia UTF-8
-  válida deja dos lecturas sólo si la celda trae otra prueba de que el control
-  es un dato; sin esa prueba, la lectura que lo consume es la única, así que
-  `Ångström`, `ąžuolas`, `хорошо`, `محمد` o `Café™` rotos una vez con latin-1 o
-  Windows-1252 se siguen reparando. Tampoco se da por reparada una celda con
-  MacRoman, cp437 o KOI8-R como tabla del paso cuando una unidad que el
-  detector no acusa sola empieza con un separador o una puntuación, o los
-  trae y lee algo que no puede ser una letra de texto común (la K y la O
-  mayúsculas cirílicas de KOI8-R se siguen reparando), ni cuando un
-  símbolo común desaparece de la salida y la escritura que se pierde está en la
-  parte legítima de la celda, fuera del mojibake. La doble codificación de una
-  letra sola se repara aunque no tenga otra letra de su escritura en la celda,
-  una repetición del mismo carácter armado no se ancla a sí misma, y un tramo
-  de cuatro bytes empezado con `F4` que arma un carácter del plano 16 queda
-  como propuesta. Una corrida de mojibake en la que el detector reconoce
-  sólo algunas letras —el cirílico de Windows-1251, el griego de
-  Windows-1253, el polaco o el checo, una palabra sueca con una raya— se
-  repara entera; queda como propuesta sólo si trae pegada una secuencia
-  que puede ser otro texto: un carácter de uso privado o una marca de
-  combinación propia de otra escritura. Lo que arma una segunda pasada
-  tampoco puede ser uno de esos, y lo que la reparación deja de lado en
-  cualquier pasada se tiene que poder probar como mojibake. Una celda que
-  mezcla palabras rotas una y dos veces se sigue reparando. Y una celda
-  cuya reparación entera cambia algo que el detector no reconoce —un
-  texto legítimo pegado al mojibake, como `2×€10` o un nombre de calle
-  lituano cortado con puntos suspensivos— sigue saliendo como propuesta.
-  En los casos dudosos la celda no se aplica sola.
+  (`reparado_parcialmente`). Una segunda pasada sostiene `reparado` si lo que
+  lee es mojibake que el detector reconoce o si arma texto que escriben las
+  tablas web, como una palabra rota dos veces o una tilde suelta, o marcas de
+  combinación (un signo árabe o hebreo) sin consumir un espacio duro ni un
+  guion blando. Un control
+  C1 que continúa una secuencia UTF-8 válida deja dos lecturas sólo si la
+  celda trae otra prueba de que el control es un dato; sin esa prueba, la
+  lectura que lo consume es la única, así que `Ångström`, `ąžuolas`,
+  `хорошо`, `محمد` o `Café™` rotos una vez con latin-1 o Windows-1252 se
+  siguen reparando. Tampoco se da por reparada una celda con MacRoman, cp437 o
+  KOI8-R como tabla del paso cuando una unidad de dos bytes que el detector no
+  acusa sola empieza con un separador o una puntuación, ni cuando un símbolo
+  común desaparece de la salida y la escritura que se pierde está en la parte
+  legítima de la celda, fuera del mojibake; una palabra rota dos veces en
+  MacRoman y la K y la O mayúsculas cirílicas de KOI8-R se siguen reparando.
+  Un tramo de cuatro bytes empezado con `F4` que arma un carácter del plano 16
+  detrás del mojibake queda como propuesta. Ninguna de estas reglas sube una
+  celda a `reparado`: sólo la bajan, así que lo que antes salía como
+  propuesta sigue saliendo así. En los casos dudosos la celda no se aplica
+  sola.
 
 - `planificar_limpieza()` convierte en `convertir_ausencias_textuales`
   exactamente los textos que `perfilar()` decidió como faltantes disfrazados,
