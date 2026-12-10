@@ -206,6 +206,20 @@
   "en R con `identical()`."
 )
 
+# La moda de una columna compuesta del motor -una lista, un arreglo, una
+# estructura, un mapa- tampoco: el motor agrupa el valor entero y lo entrega
+# como lista o como tabla, que no es el texto de una celda. Escribirlo daba su
+# primer elemento. La frecuencia la cuenta el motor sobre el valor entero.
+.MOTIVO_MODA_COMPUESTA <- paste(
+  "La moda de una columna compuesta (lista, arreglo, estructura o mapa) no se",
+  "publica: el valor no se escribe como el texto de una celda;",
+  "`frecuencia_moda` es la que cuenta el motor."
+)
+.REMEDIO_MODA_COMPUESTA <- paste(
+  "Para ver el valor, agruparlo en el motor (`GROUP BY`) o leerlo con",
+  "`DBI::dbGetQuery()`."
+)
+
 # Una fila de `cobertura_diagnosticos` por cada columna BLOB con valores: su
 # moda no se publica.
 .cobertura_moda_blob <- function(datos, nombres) {

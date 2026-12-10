@@ -20233,7 +20233,16 @@
         # moda queda `NA` y su motivo va a la cobertura
         # (`.declarar_moda_blob_dbi()`).
         moda_blob <- .es_columna_blob(celda$valor) || is.raw(celda$valor)
-        valor_moda <- if (moda_blob) NA_character_ else {
+        # Lo mismo una lista, un arreglo, una estructura o un mapa de DuckDB:
+        # el motor agrupa el valor entero, pero la columna llega como lista o
+        # como tabla, y `.texto_moda()` escribia el primer elemento de la
+        # celda. `[1,2],[1,2],[3]` publicaba la moda `1`, `calculado`, que no
+        # es ninguna celda. Se pregunta por la columna que trajo la consulta,
+        # no por su primer elemento: el de una lista de enteros es un entero.
+        moda_compuesta <- !moda_blob && .valor_compuesto_dbi(
+          moda$datos[[.campo_resultado_dbi(moda$datos, "valor")]]
+        )
+        valor_moda <- if (moda_blob || moda_compuesta) NA_character_ else {
           tryCatch(.texto_moda(celda$valor), error = function(e) e)
         }
         if (inherits(valor_moda, "error")) {
@@ -20263,6 +20272,7 @@
             fila$frecuencia_moda <- candidato
             if (!is.na(candidato)) moda$motivo <- motivo_cota
             if (moda_blob) moda$blob <- TRUE
+            if (moda_compuesta) moda$compuesta <- TRUE
           }
         }
       }
@@ -20285,8 +20295,11 @@
       # vacia, y ahi NA con su motivo es lo correcto.
       if (!es_muestreado) fila$frecuencia_moda <- 0
     }
-    if (isTRUE(moda$blob)) {
-      registros <- omitir(registros, "moda", "no_disponible", .MOTIVO_MODA_BLOB)
+    if (isTRUE(moda$blob) || isTRUE(moda$compuesta)) {
+      registros <- omitir(
+        registros, "moda", "no_disponible",
+        if (isTRUE(moda$blob)) .MOTIVO_MODA_BLOB else .MOTIVO_MODA_COMPUESTA
+      )
       registros <- registrar(
         registros, "frecuencia_moda", moda, motivo_exito = moda$motivo
       )
@@ -29835,27 +29848,44 @@ print.plan_perfilado_dbi <- function(x, ...) {
 # La moda de un BLOB no se publica, y su motivo va a la cobertura del resumen
 # -`<columna>::moda`-, como en memoria (`.cobertura_moda_blob()`): sin la fila,
 # la moda `NA` al lado de una `frecuencia_moda` medida no decia por que.
+#
+# La de una columna compuesta tampoco (`.MOTIVO_MODA_COMPUESTA`), y se declara
+# igual, con su motivo y su remedio.
 .declarar_moda_blob_dbi <- function(resultado) {
   resumen <- resultado$resumen_tabla
   if (!is.list(resumen) || !is.data.frame(resumen$sql) ||
       !nrow(resumen$sql)) {
     return(resultado)
   }
+  remedios <- c(.REMEDIO_MODA_BLOB, .REMEDIO_MODA_COMPUESTA)
+  names(remedios) <- c(.MOTIVO_MODA_BLOB, .MOTIVO_MODA_COMPUESTA)
   cuales <- resumen$sql$metrica %in% "moda" &
-    resumen$sql$motivo %in% .MOTIVO_MODA_BLOB
+    resumen$sql$motivo %in% names(remedios)
   if (!any(cuales)) return(resultado)
-  columnas <- unique(as.character(resumen$sql$columna[cuales]))
+  declarar <- unique(data.frame(
+    columna = as.character(resumen$sql$columna[cuales]),
+    motivo = as.character(resumen$sql$motivo[cuales]),
+    stringsAsFactors = FALSE
+  ))
   resumen$cobertura <- rbind(
     if (is.null(resumen$cobertura)) .cobertura_dbi_vacia() else resumen$cobertura,
-    do.call(rbind, lapply(columnas, function(columna) {
+    do.call(rbind, lapply(seq_len(nrow(declarar)), function(i) {
       .registro_cobertura_dbi(
-        "resumen_tabla", paste0(columna, "::moda"), "no_disponible",
-        .MOTIVO_MODA_BLOB, .REMEDIO_MODA_BLOB
+        "resumen_tabla", paste0(declarar$columna[[i]], "::moda"),
+        "no_disponible", declarar$motivo[[i]],
+        remedios[[declarar$motivo[[i]]]]
       )
     }))
   )
   resultado$resumen_tabla <- resumen
   resultado
+}
+
+# Si la columna que el motor devolvio para la moda es compuesta: una lista -una
+# lista o un arreglo de DuckDB, un mapa- o una tabla -una estructura-, y no los
+# bytes de un BLOB, que tienen su propia regla.
+.valor_compuesto_dbi <- function(columna) {
+  is.data.frame(columna) || (is.list(columna) && !.es_columna_blob(columna))
 }
 
 # Un estado que afirma un valor -`calculado`, `estimado`, `observado_muestra`-
