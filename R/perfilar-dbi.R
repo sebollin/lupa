@@ -22318,21 +22318,7 @@
     tipos_declarados, tipos_motor, es_numerico_faltantes,
     sentinelas_numericos, cadenas_ausencia
   )
-  # Las filas duplicadas se agrupan con la ausencia declarada en `NULL`, sobre
-  # la columna guardada (antes de que la regla de aplicabilidad la envuelva).
-  campos_sql_guardados <- campos_sql_consolidados
-  plan_duplicados <- .duplicados_sin_ausencia_declarada_dbi(
-    conexion, plan_duplicados, campos,
-    columna_sql = function(campo) {
-      indice <- .indice_nombre(campo, campos_consolidados)
-      if (is.na(indice) || indice > length(campos_sql_guardados)) {
-        return(NA_character_)
-      }
-      as.character(campos_sql_guardados[[indice]])
-    },
-    prototipo, tipos_declarados, tipos_motor, es_numerico_faltantes,
-    sentinelas_numericos, cadenas_ausencia
-  )
+
   # Una regla de `aplicabilidad` que llego traducida entra en la expresion de
   # su columna, y de ahi a todas las consultas del resumen sin cambiar ninguna.
   campos_sql_consolidados <- .columnas_con_regla_dbi(
@@ -26669,7 +26655,11 @@ plan_perfilado_dbi <- function(conexion, tabla,
     max_bytes_materializacion = max_bytes_materializacion,
     clave = clave,
     reglas_aplicabilidad = aplicabilidad,
-    medir_tipos = FALSE
+    medir_tipos = FALSE,
+    ausencia_declarada = list(
+      sentinelas_numericos = sentinelas_numericos,
+      cadenas_ausencia = cadenas_ausencia
+    )
   )
   # El plan rechaza el tope que la corrida rechaza, en el mismo punto.
   .exigir_celdas_muestra_dbi(preparacion, max_celdas_muestra)
@@ -31751,7 +31741,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
                           max_bytes_procesamiento = .MAX_BYTES_MUESTRA,
                           max_bytes_materializacion = .MAX_BYTES_MUESTRA,
                           clave = NULL, reglas_aplicabilidad = NULL,
-                          medir_tipos = TRUE) {
+                          medir_tipos = TRUE, ausencia_declarada = NULL) {
   .requerir_dbi()
   max_bytes_procesamiento <- .validar_presupuesto_bytes_dbi(
     max_bytes_procesamiento, "max_bytes_procesamiento"
@@ -32803,6 +32793,35 @@ print.plan_perfilado_dbi <- function(x, ...) {
     ilegibles = esquema$ilegibles, enmascaradas = enmascaradas,
     sql_tabla = sql_tabla_dup, tipos_pragma = tipos_pragma_dup
   )
+  # Las filas duplicadas se agrupan con la ausencia declarada en `NULL`, como
+  # las cuenta `perfilar()`; se decide aca, con el plan, para que lo que el plan
+  # anuncia sea lo que la corrida emite.
+  if (is.list(ausencia_declarada)) {
+    plan_duplicados <- .duplicados_sin_ausencia_declarada_dbi(
+      conexion, plan_duplicados, campos,
+      columna_sql = function(campo) {
+        indice <- .indice_nombre(campo, campos)
+        if (is.na(indice) || indice > length(esquema$campos_sql)) {
+          return(NA_character_)
+        }
+        sub(
+          "\\s+AS\\s+(?:\"(?:\"\"|[^\"])*\"|\\[(?:\\]\\]|[^]])*\\]|`(?:``|[^`])*`|[^[:space:]]+)\\s*$",
+          "", as.character(esquema$campos_sql[[indice]]), perl = TRUE
+        )
+      },
+      prototipo, tipos_declarados, esquema$tipos_motor,
+      vapply(seq_along(campos), function(i) {
+        tipo <- .atributo_columna_dbi(tipos_declarados, campos[[i]], i) %||%
+          .atributo_columna_dbi(esquema$tipos_motor, campos[[i]], i) %||%
+          NA_character_
+        .es_numerico_dbi(
+          .atributo_columna_dbi(prototipo, campos[[i]], i) %||% NA, tipo
+        )
+      }, logical(1L)),
+      ausencia_declarada$sentinelas_numericos,
+      ausencia_declarada$cadenas_ausencia
+    )
+  }
   # Sin nombres leidos no hay columnas que comparar, pero no porque la tabla no
   # las tenga: el motivo lo dice.
   if (nombres_sin_leer && !length(campos) && is.list(plan_duplicados) &&
@@ -35186,7 +35205,11 @@ perfilar_dbi <- function(conexion, tabla,
     max_bytes_materializacion = max_bytes_materializacion,
     clave = argumentos_muestra[["clave"]],
     sondar_muestreo = FALSE,
-    reglas_aplicabilidad = aplicabilidad
+    reglas_aplicabilidad = aplicabilidad,
+    ausencia_declarada = list(
+      sentinelas_numericos = sentinelas_numericos,
+      cadenas_ausencia = argumentos_muestra[["cadenas_ausencia"]]
+    )
   )
   .exigir_celdas_muestra_dbi(preparacion, max_celdas_muestra)
   # Lo que devuelve cada auxiliar se desempaqueta enseguida y la lista se suelta:
