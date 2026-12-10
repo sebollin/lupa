@@ -4,6 +4,12 @@
 
 ### Perfilado
 
+- [`print()`](https://rdrr.io/r/base/print.html) de un plan de
+  [`plan_perfilado_dbi()`](https://sebollin.github.io/lupa/reference/plan_perfilado_dbi.md)
+  con `bloque_filas` ya no aborta: el plan por bloques no guardaba
+  cuántas columnas perfila ni el dialecto, que el encabezado lee. Ahora
+  los guarda, como el plan SQL.
+
 - El resumen SQL de
   [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
   publica `n_valores_excluidos_resumen` en cada columna, aun sin una
@@ -105,8 +111,11 @@
   [`plan_perfilado_dbi()`](https://sebollin.github.io/lupa/reference/plan_perfilado_dbi.md):
   sin los nombres leídos o confirmados, lo que nombra una columna
   desconocida no se aplica y se declara, en lugar de abortar diciendo
-  que una columna que existe no existe. La forma de esos argumentos se
-  valida siempre, antes de leer, igual en el plan y en la corrida.
+  que una columna que existe no existe; también por bloques. La forma de
+  esos argumentos (también la de `dominios`) se valida siempre, antes de
+  leer, igual en el plan y en la corrida, y los errores de argumentos de
+  [`plan_perfilado_dbi()`](https://sebollin.github.io/lupa/reference/plan_perfilado_dbi.md)
+  llevan la clase `lupa_error_argumento_dbi`.
 
 - En MySQL y MariaDB, una columna es legible sólo si la credencial tiene
   `SELECT` sobre ella: `information_schema.columns` lista también las
@@ -118,22 +127,50 @@
   agotado después del catálogo, lo que el catálogo dijo que no se lee se
   declara igual (también en PostgreSQL); si el motor rechaza la lectura
   conjunta del esquema y no queda saldo para probar las columnas una por
-  una, el perfil lo declara en lugar de abortar. Sin recorrido por
-  bloques, `meta$filas` es `NA` y no 0.
+  una, el perfil lo declara en lugar de abortar. Si el motor rechaza
+  leer las columnas que el catálogo dice legibles (una vista de SQL
+  Server con la cadena de propiedad rota, una vista de PostgreSQL cuyo
+  dueño no puede leer la tabla de base), se prueban una por una: se
+  perfilan las que se leen y es el error sólo si no se lee ninguna. Si
+  no quedó saldo para probarlas, el perfil declara ese rechazo, no sólo
+  el presupuesto (`meta$lectura_sin_comprobar`). Si la consulta de cero
+  filas de un tope bajo falla por otra causa que una tabla inexistente
+  (una columna de un tipo que el controlador no lee), el perfil sigue
+  por la vía común con el saldo que quede y lo declara; ninguna salida
+  pierde ese rechazo. Sin recorrido por bloques, `meta$filas` es `NA` y
+  no 0.
 
 - En MySQL, una tabla temporal que tapa a una permanente sobre la que la
   credencial tiene permiso por columnas ya no pierde columnas:
   `SHOW COLUMNS` lista sólo las que ese permiso nombra, y las que la
   consulta de cero filas sobre la temporal ve se suman. Las columnas
-  `INVISIBLE`, que `SELECT *` no trae y `SHOW COLUMNS` sí, se nombran
-  aparte en esa consulta. Si el tope no deja hacerla, o si el esquema se
-  leyó en un viaje con `SELECT *` (en MySQL y MariaDB), el perfil
-  declara que puede haber columnas que no se publican.
+  `INVISIBLE`, que `SELECT *` no trae, salen de `SHOW COLUMNS` y de
+  `SHOW CREATE TABLE` (que las dice aunque el permiso de la permanente
+  las calle) y se nombran aparte en esa consulta. `SHOW CREATE TABLE` se
+  lee con identificadores entre tildes invertidas, entre comillas dobles
+  (`ANSI_QUOTES`) o sin citar (`sql_quote_show_create = OFF`), y
+  `INVISIBLE` cuenta sólo como atributo de la columna, no dentro de una
+  expresión, un texto o un nombre; lo que no se reconoce no confirma
+  nombres. Si el tope no deja saber qué columnas `INVISIBLE` tiene la
+  tabla, o si el esquema se leyó en un viaje con `SELECT *` (en MySQL y
+  MariaDB), el perfil declara que puede haber columnas que no se
+  publican, también con más saldo que el que las calla.
+  [`medir_dbi()`](https://sebollin.github.io/lupa/reference/medir_dbi.md)
+  mide también una columna `INVISIBLE` que la credencial puede leer, en
+  lugar de avisar que no existe; la que no tiene `SELECT`, o cuya
+  lectura falla, se declara como no medida sin dejar de medir las demás.
+  En MariaDB desde la 11.2 el catálogo lista las temporales de la
+  sesión, y su marca decide si un nombre es de una temporal sin
+  `SHOW CREATE TABLE`: un viaje menos por tabla permanente.
 
 - El error de una tabla que la credencial no puede ver ya no afirma que
   la tabla existe cuando el motor no lo dijo: MySQL y MariaDB contestan
   «command denied» también para una tabla que no existe, y PostgreSQL
-  rechaza el esquema sin buscar la tabla. `meta$corroboracion_bloques`
+  rechaza el esquema sin buscar la tabla. Al revés, una tabla no se da
+  por inexistente sin que el motor lo diga de ella: un error de columna,
+  una vista cuya tabla de base ya no está o una tabla de otra base dicen
+  que no se leyó, con el texto del motor, y un perfil sin nombres no
+  afirma que la tabla tenga columnas. `meta$corroboracion_bloques`
   declarada sin muestra trae `no_corroboradas` y el motivo de la tabla.
 
 - Con `universo = "muestra_motor"` y un `max_consultas` finito,

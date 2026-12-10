@@ -282,7 +282,9 @@ perfilar_dbi(
   viaje. Si el tope no deja leer ni los nombres, el perfil sale sin
   columnas y lo declara (un aviso de clase `lupa_aviso_esquema_dbi`, una
   fila de `resumen_tabla$cobertura` y `meta$nombres_columnas`), con los
-  argumentos que nombran columnas sin aplicar. Con
+  argumentos que nombran columnas sin aplicar; si el motor rechazó la
+  lectura de las columnas y no quedó saldo para comprobar cuáles se
+  leen, lo dice `meta$lectura_sin_comprobar`. Con
   `max_consultas = attr(plan, "total_maximo")` ninguna métrica queda
   afuera por el presupuesto.
 
