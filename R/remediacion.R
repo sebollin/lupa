@@ -2314,7 +2314,8 @@
 #' C1 como dato: otro control que ninguna lectura consume. Sin esa prueba, la
 #' lectura que lo consume es la única. Con MacRoman, cp437 o KOI8-R como tabla
 #' del paso tampoco es única la unidad de dos bytes que el detector no acusa
-#' sola y empieza con un separador o una puntuación, ni el símbolo común que
+#' sola y empieza con un separador o una puntuación, salvo que otra pasada
+#' consuma el carácter que lee, ni el símbolo común que
 #' desaparece de
 #' la salida cuando la escritura que se pierde está en la parte legítima de la
 #' celda,
