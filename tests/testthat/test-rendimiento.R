@@ -94,6 +94,32 @@ test_that("la trazabilidad de otro hallazgo no calcula invisibles", {
   expect_equal(llamadas, 0L)
 })
 
+test_that("sin celdas declaradas el resultado de una columna no guarda la mascara", {
+  # La mascara de la ausencia declarada vive en el resultado de cada columna
+  # hasta el final del perfil: entera, sin nada declarado, eran 0,8 MB por
+  # columna de 200.000 filas que el uso por omision pagaba en el pico.
+  set.seed(4)
+  x <- sample(18:90, 1e5, TRUE)
+  x[c(3L, 50L)] <- -999L
+  sin <- suppressWarnings(lupa:::.perfilar_columna(
+    x, "x", 2000L, 20L, FALSE, FALSE, 0.01,
+    sentinelas_numericos = c(-9, -99, -999, -9999, 999)
+  ))
+  expect_length(sin$ausencia_declarada, 0L)
+  expect_lt(as.numeric(object.size(sin$ausencia_declarada)), 1024)
+  expect_identical(
+    lupa:::.ausencia_declarada_de(x, sin), rep(FALSE, length(x))
+  )
+  con <- suppressWarnings(lupa:::.perfilar_columna(
+    x, "x", 2000L, 20L, FALSE, FALSE, 0.01,
+    sentinelas_numericos = -999, cadenas_ausencia = character()
+  ))
+  expect_identical(which(con$ausencia_declarada), c(3L, 50L))
+  expect_identical(
+    which(lupa:::.ausencia_declarada_de(x, con)), c(3L, 50L)
+  )
+})
+
 test_that("texto libre de cardinalidad alta no degrada el perfil", {
   skip_on_cran()
   skip_on_ci()

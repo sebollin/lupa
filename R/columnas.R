@@ -5284,7 +5284,10 @@
     casi_clave = casi_clave,
     faltantes_disfrazados = faltantes_disfrazados,
     regla_ausencia = regla,
-    ausencia_declarada = ausencia_declarada,
+    # Sin celdas declaradas no se guarda la mascara entera: un vector logico
+    # por columna, retenido hasta el final del perfil, era el pico de memoria
+    # que el uso por omision pagaba sin declarar nada.
+    ausencia_declarada = .mascara_compacta(ausencia_declarada),
     diagnostico_texto = diagnostico_texto,
     numeros_texto = numeros_texto,
     multivaluados = multivaluados,

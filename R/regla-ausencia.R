@@ -421,11 +421,22 @@
   mascara
 }
 
+# Una mascara sin ninguna celda marcada, guardada sin el vector: su largo en el
+# atributo `n` (`.ausencia_declarada_de()` la vuelve a armar).
+.mascara_compacta <- function(mascara) {
+  if (!is.logical(mascara) || any(mascara, na.rm = TRUE)) return(mascara)
+  structure(logical(), n = length(mascara))
+}
+
 # La mascara que el resultado de una columna ya trae, o la misma calculada aca
 # para quien llega sin ella.
 .ausencia_declarada_de <- function(x, resultado, cuantitativos = NULL) {
   mascara <- if (is.list(resultado)) resultado[["ausencia_declarada"]] else NULL
   if (is.logical(mascara) && length(mascara) == length(x)) return(mascara)
+  if (is.logical(mascara) && !length(mascara) &&
+      identical(attr(mascara, "n", exact = TRUE), length(x))) {
+    return(rep(FALSE, length(x)))
+  }
   .mascara_ausencia_declarada(
     x, if (is.list(resultado)) resultado[["regla_ausencia"]] else NULL,
     cuantitativos
