@@ -103,7 +103,7 @@ sentinelas_naniar <- c(-9, -99, -999, -9999, 9999, 66, 77, 88)
   unicos <- !duplicated(identidad)
   numericos <- numericos[unicos]
   exactos <- exactos[unicos]
-  orden <- order(numericos, exactos, method = "radix", na.last = TRUE)
+  orden <- .orden_por_bytes(numericos, exactos)
   salida <- numericos[orden]
   attr(salida, "exactos") <- exactos[orden]
   salida

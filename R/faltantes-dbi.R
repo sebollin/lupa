@@ -3207,6 +3207,12 @@
       as.character(DBI::dbQuoteString(conexion, forma))
     }, character(1L)), collapse = ", ")
     motor <- .senas_conexion_dbi(conexion)
+    if (is.null(.recorte_blancos_r_dbi("x", motor))) {
+      return(list(motivo = paste0(
+        "la columna `", nombre, "` tiene centinelas declarados escritos como ",
+        "texto, y este motor no recorta los blancos como R"
+      )))
+    }
     condicion <- function(ref) {
       paste0(.recorte_blancos_r_dbi(ref, motor), " IN (", formas, ")")
     }
@@ -3301,14 +3307,20 @@
 
 # El recorte de `trimws()` de R -espacio, tabulacion, salto de linea y retorno
 # de carro, en los dos bordes- en el SQL del motor. `TRIM()` sin argumentos
-# solo recorta el espacio.
+# solo recorta el espacio. `NULL` en un motor donde no se escribe igual
+# (MySQL y MariaDB recortan una cadena, no un conjunto de caracteres): quien
+# lo pide lo declara.
 .recorte_blancos_r_dbi <- function(ref, senas) {
-  blancos <- if (grepl("duckdb", senas, fixed = TRUE, useBytes = TRUE)) {
-    "' ' || chr(9) || chr(10) || chr(13)"
-  } else {
-    "' ' || char(9) || char(10) || char(13)"
+  if (grepl("duckdb", senas, fixed = TRUE, useBytes = TRUE)) {
+    return(paste0("trim(", ref, ", ' ' || chr(9) || chr(10) || chr(13))"))
   }
-  paste0("TRIM(", ref, ", ", blancos, ")")
+  if (grepl("sqlite", senas, fixed = TRUE, useBytes = TRUE)) {
+    return(paste0("TRIM(", ref, ", ' ' || char(9) || char(10) || char(13))"))
+  }
+  if (grepl("postgres|pqconnection", senas, useBytes = TRUE)) {
+    return(paste0("btrim(", ref, ", ' ' || chr(9) || chr(10) || chr(13))"))
+  }
+  NULL
 }
 
 # Las reglas traducidas de `aplicabilidad` (`.aplicabilidad_sql_resumen_dbi()`)
