@@ -1137,13 +1137,16 @@ de dos valores. Una columna que la memoria no lee como número conserva su
 \code{no_aplica}. Cada valor distinto se lee y se agrega como en \code{\link[=perfilar]{perfilar()}}: la
 media y el desvío son el doble más cercano de los exactos, y un entero que
 un doble no sostiene deja sus cifras sin publicar (\code{omitidos_precision}).
-Con más filas que las que \code{\link[=perfilar]{perfilar()}} usa para inferir el tipo, las
-magnitudes se publican sólo si su inferencia da el mismo tipo con
-cualquier muestra de ese tamaño: \code{\link[=perfilar]{perfilar()}} elige la muestra por la
-huella de la tabla entera, que depende de las demás columnas, y cualquier
-subconjunto de filas es posible. Se decide con los valores y sus cuentas;
-si alguna muestra posible da otro tipo, las magnitudes quedan
-\code{no_disponible} y el motivo dice qué lo cambia. Con más de 100.000 valores
+Con más filas que las que \code{\link[=perfilar]{perfilar()}} usa para inferir el tipo, lo decide
+su inferencia sobre una muestra uniforme de filas de ese tamaño, sacada de
+los valores y sus cuentas; si con las cuentas la decisión puede cambiar
+según qué filas caen en la muestra, las magnitudes quedan \code{no_disponible}
+y el motivo dice qué la cambia. La decisión supone que la muestra de
+\code{\link[=perfilar]{perfilar()}} no depende de los valores de la columna: \code{\link[=perfilar]{perfilar()}} la elige
+por la huella de la tabla entera, y una tabla construida para inclinar esa
+huella puede llevar a que el motor publique cifras (las correctas de la
+tabla entera) donde \code{\link[=perfilar]{perfilar()}} sobre la tabla leída clasifica distinto.
+Con más de 100.000 valores
 distintos se leen los más frecuentes, el \code{NULL} primero, y la columna
 conserva su \code{no_aplica} sólo si ninguna fila no leída la haría numérica.
 Con \code{muestra = Inf} en la tabla completa la regla de ausencia no lee los

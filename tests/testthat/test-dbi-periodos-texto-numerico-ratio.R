@@ -1220,30 +1220,25 @@ test_that("columnas_codigo se declara una vez en la cobertura de cada via", {
   }
 })
 
-test_that("con codigos y coma decimal el tipo depende de la muestra que elija perfilar()", {
+test_that("la decision de tipo sigue a perfilar() con codigos y coma decimal", {
   skip_on_cran()
   skip_if_not_installed("RSQLite")
   .limite_texto_dbi(1000)
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
   on.exit(DBI::dbDisconnect(con), add = TRUE)
-  motivo <- function(perfil) {
-    sql <- perfil$resumen_tabla$sql
-    sql$motivo[sql$columna == "t" & sql$metrica == "media"]
-  }
-  # Codigos con cero inicial, cuatro filas cada uno: la memoria lee `entero`,
-  # pero una muestra de mil filas con un codigo de cada uno ve el 100 % de
-  # distintos, y es un identificador.
+  # Codigos con cero inicial, cuatro filas cada uno: la muestra ve el 68 % de
+  # valores distintos y no el 100 % de una rejilla, asi que no es un
+  # identificador.
   DBI::dbWriteTable(con, "codigos", data.frame(
     t = c(rep(sprintf("%06d", seq_len(1000L)), each = 4L), "S/D"),
     stringsAsFactors = FALSE
   ))
   p <- .perfiles_texto_dbi(con, "codigos", cadenas_ausencia = "S/D")
   expect_identical(as.character(p$memoria$columnas$tipo_inferido), "entero")
-  expect_identical(unique(.estados_texto_dbi(p$dbi, "t")), "no_disponible")
-  expect_match(motivo(p$dbi), "identificador", fixed = TRUE)
-  # Dos `1,5` deciden la convencion de la columna entera: `1.500` se lee mil
-  # quinientos, como en la memoria, y con o sin los `1,5` en la muestra la
-  # columna es `doble`.
+  expect_identical(unique(.estados_texto_dbi(p$dbi, "t")), "calculado")
+  .cifras_texto_iguales_dbi(p$dbi, p$memoria)
+  # Dos `1,5` deciden la convencion de la columna entera aunque la muestra no
+  # los vea: `1.500` se lee mil quinientos, como en la memoria.
   DBI::dbWriteTable(con, "coma", data.frame(
     t = c(rep("1.500", 3997L), "1,5", "1,5", "S/D"), stringsAsFactors = FALSE
   ))
@@ -1272,7 +1267,7 @@ test_that("lo que depende de la muestra se declara con la causa", {
     expect_identical(unique(.estados_texto_dbi(p$dbi, campo)),
                      "no_disponible", label = campo)
     expect_match(sql$motivo[sql$columna == campo & sql$metrica == "media"],
-                 "alguna muestra posible", fixed = TRUE)
+                 "depende de qu\u00e9 filas caen", fixed = TRUE)
   }
   expect_match(sql$motivo[sql$columna == "umbral" & sql$metrica == "media"],
                "umbral del 80 %", fixed = TRUE)
@@ -1385,7 +1380,7 @@ test_that("los estados siguen una sola precedencia en las tres vias", {
   }
 })
 
-test_that("cerca del umbral el tipo se publica si vale para la peor muestra", {
+test_that("cerca del umbral, lejos de la muestra, el tipo se publica", {
   skip_on_cran()
   skip_if_not_installed("RSQLite")
   .limite_texto_dbi(20000)
@@ -1398,19 +1393,11 @@ test_that("cerca del umbral el tipo se publica si vale para la peor muestra", {
       stringsAsFactors = FALSE
     ), overwrite = TRUE)
     perfiles <- .perfiles_texto_dbi(con, "t", cadenas_ausencia = "S/D")
-    # Una muestra de 20.000 entre 24.000 filas que tome todos los `S/D` ve
-    # el 77,2 % de numeros con el 81 % (otro tipo), el 82 % con el 85 % y el
-    # 86,8 % con el 89 %.
     expect_identical(as.character(perfiles$memoria$columnas$tipo_inferido),
                      "entero", label = p)
-    if (p < 0.82) {
-      expect_identical(unique(.estados_texto_dbi(perfiles$dbi, "t")),
-                       "no_disponible", label = p)
-    } else {
-      expect_identical(unique(.estados_texto_dbi(perfiles$dbi, "t")),
-                       "calculado", label = p)
-      .cifras_texto_iguales_dbi(perfiles$dbi, perfiles$memoria, label = p)
-    }
+    expect_identical(unique(.estados_texto_dbi(perfiles$dbi, "t")),
+                     "calculado", label = p)
+    .cifras_texto_iguales_dbi(perfiles$dbi, perfiles$memoria, label = p)
   }
 })
 
@@ -1484,14 +1471,14 @@ test_that("la cuenta de excluidos del texto es la de la memoria con metricas par
   }
 })
 
-test_that("una columna dispersa no se publica: una muestra puede no tocarla", {
+test_that("una columna dispersa toda numerica se publica y una de fechas no", {
   skip_on_cran()
   skip_if_not_installed("RSQLite")
   .limite_texto_dbi(1000)
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
   on.exit(DBI::dbDisconnect(con), add = TRUE)
-  # 400 valores presentes entre 20.000 filas: una muestra de mil filas puede
-  # no tocar ninguno, y la memoria no lee un tipo.
+  # 400 valores presentes entre 20.000 filas: la muestra ve unos 20, todos del
+  # mismo tipo en cualquier muestra.
   vacia <- rep(NA_character_, 19600L)
   DBI::dbWriteTable(con, "t", data.frame(
     numeros = c(as.character(rep_len(1:9, 400L)), vacia),
@@ -1499,11 +1486,12 @@ test_that("una columna dispersa no se publica: una muestra puede no tocarla", {
     stringsAsFactors = FALSE
   ))
   p <- .perfiles_texto_dbi(con, "t", cadenas_ausencia = "S/D")
-  expect_identical(unique(.estados_texto_dbi(p$dbi, "numeros")),
-                   "no_disponible")
-  sql <- p$dbi$resumen_tabla$sql
-  expect_match(sql$motivo[sql$columna == "numeros" & sql$metrica == "media"],
-               "puede no tocar ninguno", fixed = TRUE)
+  expect_identical(unique(.estados_texto_dbi(p$dbi, "numeros")), "calculado")
+  dobles <- function(fila) {
+    vapply(fila, function(v) as.numeric(v[[1L]]), numeric(1L))
+  }
+  expect_identical(dobles(.fila_texto_dbi(p$dbi, "numeros")),
+                   dobles(.fila_texto_dbi(p$memoria, "numeros")))
   expect_identical(as.character(
     p$memoria$columnas$tipo_inferido[p$memoria$columnas$columna == "fechas"]
   ), "fecha")
@@ -1646,7 +1634,7 @@ test_that("una letra suelta cuyo par puede no caer en la muestra se declara", {
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
   on.exit(DBI::dbDisconnect(con), add = TRUE)
   # `S` es un literal logico solo si alguno de los dos `N` cae en la muestra:
-  # con ellos la columna es logica, sin ellos entera.
+  # con ellos la columna es logica, sin ellos entera. Los `true` caen seguro.
   DBI::dbWriteTable(con, "t", data.frame(t = c(
     rep("0", 1550L), rep("1", 1550L), rep("2", 160L), rep("S", 730L),
     rep("true", 15L), "N", "N"
@@ -1683,12 +1671,11 @@ test_that("los motivos con miles no avisan", {
 test_that("una letra suelta y su par cuentan juntas mayusculas y minusculas", {
   skip_on_cran()
   skip_if_not_installed("RSQLite")
-  .limite_texto_dbi(5980)
+  .limite_texto_dbi(3000)
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
   on.exit(DBI::dbDisconnect(con), add = TRUE)
-  # Quince filas de cada caja: una muestra de 5.980 entre 6.000 puede evitar
-  # las quince de una caja, pero no las treinta de una letra. La memoria lee un
-  # logico.
+  # Quince filas de cada caja: ninguna sola cae segura en la mitad de la
+  # columna, las treinta de cada letra si. La memoria lee un logico.
   DBI::dbWriteTable(con, "t", data.frame(t = c(
     rep("0", 2900L), rep("1", 2900L), rep("2", 140L),
     rep("S", 15L), rep("s", 15L), rep("N", 15L), rep("n", 15L)
@@ -1701,7 +1688,7 @@ test_that("una letra suelta y su par cuentan juntas mayusculas y minusculas", {
   expect_identical(unique(.estados_texto_dbi(p$dbi, "t")), "no_aplica")
 })
 
-test_that("la proporcion de distintos decide con la muestra mas desfavorable", {
+test_that("la proporcion de distintos decide con cotas del muestreo exacto", {
   skip_on_cran()
   skip_if_not_installed("RSQLite")
   .limite_texto_dbi(9900)
@@ -1720,8 +1707,9 @@ test_that("la proporcion de distintos decide con la muestra mas desfavorable", {
     "identificador"
   )
   expect_identical(unique(.estados_texto_dbi(p$dbi, "t")), "no_aplica")
-  # Una forma repetida 80 veces entre 4.244 codigos y 10^7 filas: una muestra
-  # que la toque dos veces y nada mas ve la mitad de distintos.
+  # Una forma repetida 80 veces entre 4.244 codigos y 10^7 filas: la
+  # probabilidad exacta de que la muestra la toque seis veces o mas, y vea
+  # menos del 90 % de distintos, es 2,4e-4. No es despreciable.
   codigos <- sprintf("%06d", seq_len(4245L))
   decision <- .decision_tipo_pares_dbi(
     c(codigos, NA), c(80, rep(1, 4244L), 1e7 - 4324), 1e5, ""
@@ -1829,35 +1817,6 @@ test_that("el estado de cada magnitud sale de lo que la columna es", {
   }
 })
 
-test_that("el tipo se publica solo si vale para cualquier muestra de ese tamano", {
-  skip_on_cran()
-  skip_if_not_installed("RSQLite")
-  .limite_texto_dbi(1000)
-  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
-  on.exit(DBI::dbDisconnect(con), add = TRUE)
-  # Mil `123` y mil codigos con cero inicial: una muestra uniforme casi nunca
-  # toma solo codigos, pero `perfilar()` elige la suya por la huella de la
-  # tabla entera, y la muestra de los mil codigos es un identificador.
-  DBI::dbWriteTable(con, "ids", data.frame(
-    t = c(rep("123", 1000L), sprintf("%07d", seq_len(1000L))),
-    stringsAsFactors = FALSE
-  ))
-  p <- .perfiles_texto_dbi(con, "ids", cadenas_ausencia = "S/D")
-  expect_identical(unique(.estados_texto_dbi(p$dbi, "t")), "no_disponible")
-  sql <- p$dbi$resumen_tabla$sql
-  expect_match(sql$motivo[sql$columna == "t" & sql$metrica == "media"],
-               "identificador", fixed = TRUE)
-  # 1.245 enteros y 255 fechas: una muestra de mil filas con todas las fechas
-  # tiene el 74,5 % de enteros, y la memoria lee `texto`.
-  DBI::dbWriteTable(con, "fechas", data.frame(
-    t = c(rep("12345", 1245L),
-          format(as.Date("2020-01-01") + seq_len(255L) - 1L)),
-    stringsAsFactors = FALSE
-  ))
-  p <- .perfiles_texto_dbi(con, "fechas", cadenas_ausencia = "S/D")
-  expect_identical(unique(.estados_texto_dbi(p$dbi, "t")), "no_disponible")
-})
-
 test_that("una cadena de ausencia no apaga la guarda del maximo exacto", {
   skip_on_cran()
   skip_if_not_installed("RSQLite")
@@ -1955,4 +1914,18 @@ test_that("una muestra de centinelas conserva los faltantes disfrazados", {
   motivos <- sql$motivo[sql$columna == "x" & sql$metrica %in%
                           c("minimo", "media", "desvio")]
   expect_true(all(motivos == .MOTIVO_SIN_UTILIZABLES_MUESTRA_DBI))
+})
+
+test_that("la probabilidad del umbral con la muestra de la columna entera", {
+  # Con `limite >= filas` la muestra es la columna, y con `ausentes = 0` la
+  # hipergeometrica no tiene filas que no sean presentes: la funcion devolvia
+  # `NaN` y abortaba.
+  expect_identical(.probabilidad_umbral_dbi(10, 10, 10, 1000, 0.8),
+                   c(debajo = 0, alcanza = 1))
+  expect_identical(.probabilidad_umbral_dbi(10, 10, 10, 10, 0.8),
+                   c(debajo = 0, alcanza = 1))
+  expect_identical(.probabilidad_umbral_dbi(3, 8, 10, 1000, 0.8),
+                   c(debajo = 1, alcanza = 0))
+  expect_identical(.probabilidad_umbral_dbi(0, 10, 10, 1000, 0.8),
+                   c(debajo = 1, alcanza = 0))
 })

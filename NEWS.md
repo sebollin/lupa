@@ -16,23 +16,27 @@
   (`calculado`, `estimado` u `observado_muestra` según el universo,
   `no_solicitado` según `metricas`, `sin_valores`, `no_aplica` para el desvío
   con un solo valor) y el `sql` de la consulta que las respalda. Con más filas
-  que las que `perfilar()` usa para inferir el tipo, las magnitudes se
-  publican sólo si su inferencia da el mismo tipo con cualquier muestra de
-  ese tamaño: `perfilar()` elige la muestra por la huella de la tabla entera,
-  que depende de las demás columnas, y cualquier subconjunto de filas es
-  posible. Se decide con los pares (valor, cuenta), sin reconstruir la
-  columna, con la convención decimal de la columna entera y con la muestra
-  más favorable y la más desfavorable de cada condición; si alguna muestra
-  posible da otro tipo (una proporción de números que una muestra puede
-  dejar debajo del 80 %, unos pocos `sí`/`no` en una bandera 0/1, una letra
-  suelta cuyo par una muestra puede no tocar, los distintos de un código que
-  una muestra puede ver como un identificador, una columna dispersa cuyos
-  valores una muestra puede no tocar), las magnitudes se declaran
-  `no_disponible` con esa causa. Con más de 100.000 valores distintos se leen
-  los más frecuentes —el `NULL` primero—, los mismos en todos los motores, y
-  sólo se decide lo que vale para cualquier resto; si la consulta leyó todas
-  las filas, se decide con todas. Una columna categórica, toda `NULL` o de una tabla vacía sigue en
-  `no_aplica`, y un byte que no es UTF-8 válido ya no interrumpe el perfil.
+  que las que `perfilar()` usa para inferir el tipo, el tipo lo decide su
+  inferencia sobre una muestra uniforme de filas del mismo tamaño, sacada de
+  los pares (valor, cuenta) sin reconstruir la columna, con la convención
+  decimal de la columna entera; si con las cuentas la decisión puede cambiar
+  según qué filas caen en la muestra (una proporción de números cerca del
+  80 %, unos pocos `sí`/`no` en una bandera 0/1, una letra suelta que sólo es
+  un literal lógico si su par cae en la muestra, la proporción de valores
+  distintos de un código cerca de la de un identificador), las magnitudes se
+  declaran `no_disponible` con esa causa. Cada condición se decide con la
+  probabilidad del muestreo sin reposición, exacta o acotada, y no con una
+  aproximación. La decisión supone que la muestra de `perfilar()` no depende
+  de los valores de la columna: `perfilar()` la elige por la huella de la
+  tabla entera, y una tabla construida para inclinar esa huella (con otra
+  columna cuyos valores eligen qué filas entran) puede llevar a que el motor
+  publique cifras —las correctas de la tabla entera— donde `perfilar()` sobre
+  la tabla leída clasifica distinto. Con más de 100.000 valores distintos se
+  leen los más frecuentes —el `NULL` primero—, los mismos en todos los
+  motores, y sólo se decide lo que vale para cualquier resto; si la consulta
+  leyó todas las filas, se decide con todas. Una columna categórica, toda
+  `NULL` o de una tabla vacía sigue en `no_aplica`, y un byte que no es UTF-8
+  válido ya no interrumpe el perfil.
   `n_valores_excluidos_resumen` es la cifra de la memoria: el texto lee todos
   sus valores, así que la cuenta se publica con o sin `validos` y aunque las
   magnitudes pedidas sean privadas (la columna numérica la deja en `NA` donde
