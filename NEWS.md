@@ -1259,21 +1259,17 @@
   acusa sola empieza con un separador o una puntuación, ni cuando un símbolo
   común desaparece de la salida y la escritura que se pierde está en la parte
   legítima de la celda, fuera del mojibake; una palabra rota dos veces en
-  MacRoman y la K y la O mayúsculas cirílicas de KOI8-R se siguen reparando,
-  y tampoco cuenta la unidad cuyo carácter consumió otra pasada (una palabra
-  rota con KOI8-R o Windows-1251 y después con MacRoman). Una celda que se
-  repara por partes no queda como propuesta sólo porque una parte no terminó
-  por el camino que decodifica lo acusado: esa parte se juzga entera, así que
-  el árabe, el georgiano o el vietnamita rotos con MacRoman y con otra tabla
-  se reparan; la celda queda como propuesta si otra parte todavía admite una
-  pasada de las tablas que esa parte necesitó. Un control C1 que cierra una
+  MacRoman y la K y la O mayúsculas cirílicas de KOI8-R se siguen reparando.
+  Una celda que se repara por partes no queda como propuesta sólo porque una
+  parte no terminó por el camino que decodifica lo acusado: esa parte se
+  juzga entera, así que el árabe, el georgiano o el vietnamita rotos con
+  MacRoman y con otra tabla se reparan. La celda sigue como propuesta si esa
+  lectura no es de una sola escritura, si consume un espacio duro o un guion
+  blando que el otro camino dejaba, o si otra parte de la celda consumió un
+  control C1 o todavía se lee con alguna tabla. Un control C1 que cierra una
   secuencia lo decide la regla del C1 aunque el tramo traiga un espacio duro
   en otra letra de la misma escritura (una palabra hebrea con puntos o un
-  agudo combinante rotos dos veces); la vocal, el espacio duro y el C1 que
-  arman un carácter mongol se sostienen si otro tramo de la misma pasada, u
-  otra parte de la celda rota las mismas veces, prueba la pasada. Convertir
-  los C1 a Windows-1252 entre dos pasadas ya no baja el estado si la pasada
-  siguiente decodifica todo lo convertido.
+  agudo combinante rotos dos veces).
   Un tramo de cuatro bytes empezado con `F4` que arma un carácter del plano 16
   detrás del mojibake queda como propuesta. Ninguna de estas reglas sube una
   celda a `reparado`: sólo la bajan, así que lo que antes salía como
