@@ -373,7 +373,9 @@ Ese tramo no cambia el estado, porque texto legítimo como un diagrama con
 cuadros se lee igual: la celda se aplica, la parte reparada es correcta y
 el tramo queda como estaba, y el registro de \code{aplicar()} cuenta, en un
 aviso dentro de la justificación de la acción, las celdas que la acción
-cambió, ya restringida a su aplicabilidad. No se avisa
+cambió, ya restringida a su aplicabilidad. El aviso puede caer sobre
+texto que no está roto: un diagrama con cuadros, caracteres de uso
+privado o una etiqueta con un signo suelto de otra escritura. No se avisa
 lo roto una sola vez, que es igual a una letra legítima pegada a un
 signo, ni lo roto con otras tablas (KOI8-U, Mac Cyrillic, Windows-1255,
 ISO-8859-8, entre otras).

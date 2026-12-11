@@ -1282,7 +1282,9 @@
   igual, y la prosa rusa con espacio duro después de las palabras de una letra
   no se avisa. Cuenta las celdas que la acción cambió, ya restringida a su
   aplicabilidad, una vez por valor distinto, y un valor que no es UTF-8 en
-  otra fila no la hace fallar.
+  otra fila no la hace fallar. Puede caer sobre texto que no está roto: un
+  diagrama con cuadros, caracteres de uso privado o una etiqueta con un
+  signo suelto de otra escritura.
   No avisa lo roto una sola vez ni lo roto con otras tablas.
   Un tramo de cuatro bytes empezado con `F4` que arma un carácter del plano 16
   detrás del mojibake queda como propuesta. Ninguna de estas reglas sube una
