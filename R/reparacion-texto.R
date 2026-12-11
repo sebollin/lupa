@@ -1446,14 +1446,18 @@ names(.ftfy_tablas_bytes) <- c(
 # caracter inicial nunca es de continuacion, asi que las unidades no se pisan
 # y se buscan todas a la vez.
 .ftfy_iniciales_a0 <- c(0xc2L, 0xc3L, 0xc5L, 0xceL, 0xd0L, 0xd9L)
-.ftfy_unidades_utf8 <- function(cps, tabla = NULL) {
+.ftfy_unidades_utf8 <- function(cps, tabla = NULL, mapa = NULL) {
   n <- length(cps)
   if (n < 2L) {
     return(list(inicio = integer(), fin = integer(), punto = integer(),
                 restaurada = logical()))
   }
   # Los bytes con que la tabla del paso lee cada caracter.
-  bytes <- if (is.null(tabla) ||
+  # `mapa`, si viene, son los caracteres de los bytes 80 a FF de una tabla que
+  # la reparacion no usa (`.ftfy_tablas_ajenas`).
+  bytes <- if (!is.null(mapa)) {
+    ifelse(cps < 0x80L, cps, match(cps, mapa) + 127L)
+  } else if (is.null(tabla) ||
                tabla %in% c("latin-1", "sloppy-windows-1252") ||
                is.null(.ftfy_tablas_bytes[[tabla]])) {
     .ftfy_bytes_desde_codigos(cps)
@@ -3061,8 +3065,80 @@ names(.ftfy_tablas_bytes) <- c(
   }
   resultado
 }
+# Tablas que la reparacion no usa pero con las que la comprobacion de lo que
+# queda roto lee la salida (`.ftfy_queda_roto()`): los caracteres de los bytes
+# 80 a FF de cp866, cp850, Windows-1256, ISO-8859-5 e ISO-8859-7 (NA donde la
+# tabla no define el byte).
+.ftfy_tablas_ajenas <- list(
+  `cp866` = as.integer(c(
+    1040, 1041, 1042, 1043, 1044, 1045, 1046, 1047, 1048, 1049, 1050, 1051,
+    1052, 1053, 1054, 1055, 1056, 1057, 1058, 1059, 1060, 1061, 1062, 1063,
+    1064, 1065, 1066, 1067, 1068, 1069, 1070, 1071, 1072, 1073, 1074, 1075,
+    1076, 1077, 1078, 1079, 1080, 1081, 1082, 1083, 1084, 1085, 1086, 1087,
+    9617, 9618, 9619, 9474, 9508, 9569, 9570, 9558, 9557, 9571, 9553, 9559,
+    9565, 9564, 9563, 9488, 9492, 9524, 9516, 9500, 9472, 9532, 9566, 9567,
+    9562, 9556, 9577, 9574, 9568, 9552, 9580, 9575, 9576, 9572, 9573, 9561,
+    9560, 9554, 9555, 9579, 9578, 9496, 9484, 9608, 9604, 9612, 9616, 9600,
+    1088, 1089, 1090, 1091, 1092, 1093, 1094, 1095, 1096, 1097, 1098, 1099,
+    1100, 1101, 1102, 1103, 1025, 1105, 1028, 1108, 1031, 1111, 1038, 1118,
+    176, 8729, 183, 8730, 8470, 164, 9632, 160
+  )),
+  `cp850` = as.integer(c(
+    199, 252, 233, 226, 228, 224, 229, 231, 234, 235, 232, 239, 238, 236,
+    196, 197, 201, 230, 198, 244, 246, 242, 251, 249, 255, 214, 220, 248,
+    163, 216, 215, 402, 225, 237, 243, 250, 241, 209, 170, 186, 191, 174,
+    172, 189, 188, 161, 171, 187, 9617, 9618, 9619, 9474, 9508, 193, 194,
+    192, 169, 9571, 9553, 9559, 9565, 162, 165, 9488, 9492, 9524, 9516,
+    9500, 9472, 9532, 227, 195, 9562, 9556, 9577, 9574, 9568, 9552, 9580,
+    164, 240, 208, 202, 203, 200, 305, 205, 206, 207, 9496, 9484, 9608,
+    9604, 166, 204, 9600, 211, 223, 212, 210, 245, 213, 181, 254, 222, 218,
+    219, 217, 253, 221, 175, 180, 173, 177, 8215, 190, 182, 167, 247, 184,
+    176, 168, 183, 185, 179, 178, 9632, 160
+  )),
+  `windows-1256` = as.integer(c(
+    8364, 1662, 8218, 402, 8222, 8230, 8224, 8225, 710, 8240, 1657, 8249,
+    338, 1670, 1688, 1672, 1711, 8216, 8217, 8220, 8221, 8226, 8211, 8212,
+    1705, 8482, 1681, 8250, 339, 8204, 8205, 1722, 160, 1548, 162, 163,
+    164, 165, 166, 167, 168, 169, 1726, 171, 172, 173, 174, 175, 176, 177,
+    178, 179, 180, 181, 182, 183, 184, 185, 1563, 187, 188, 189, 190, 1567,
+    1729, 1569, 1570, 1571, 1572, 1573, 1574, 1575, 1576, 1577, 1578, 1579,
+    1580, 1581, 1582, 1583, 1584, 1585, 1586, 1587, 1588, 1589, 1590, 215,
+    1591, 1592, 1593, 1594, 1600, 1601, 1602, 1603, 224, 1604, 226, 1605,
+    1606, 1607, 1608, 231, 232, 233, 234, 235, 1609, 1610, 238, 239, 1611,
+    1612, 1613, 1614, 244, 1615, 1616, 247, 1617, 249, 1618, 251, 252,
+    8206, 8207, 1746
+  )),
+  `iso-8859-5` = as.integer(c(
+    128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141,
+    142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155,
+    156, 157, 158, 159, 160, 1025, 1026, 1027, 1028, 1029, 1030, 1031,
+    1032, 1033, 1034, 1035, 1036, 173, 1038, 1039, 1040, 1041, 1042, 1043,
+    1044, 1045, 1046, 1047, 1048, 1049, 1050, 1051, 1052, 1053, 1054, 1055,
+    1056, 1057, 1058, 1059, 1060, 1061, 1062, 1063, 1064, 1065, 1066, 1067,
+    1068, 1069, 1070, 1071, 1072, 1073, 1074, 1075, 1076, 1077, 1078, 1079,
+    1080, 1081, 1082, 1083, 1084, 1085, 1086, 1087, 1088, 1089, 1090, 1091,
+    1092, 1093, 1094, 1095, 1096, 1097, 1098, 1099, 1100, 1101, 1102, 1103,
+    8470, 1105, 1106, 1107, 1108, 1109, 1110, 1111, 1112, 1113, 1114, 1115,
+    1116, 167, 1118, 1119
+  )),
+  `iso-8859-7` = as.integer(c(
+    128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141,
+    142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155,
+    156, 157, 158, 159, 160, 8216, 8217, 163, 8364, 8367, 166, 167, 168,
+    169, 890, 171, 172, 173, NA, 8213, 176, 177, 178, 179, 900, 901, 902,
+    183, 904, 905, 906, 187, 908, 189, 910, 911, 912, 913, 914, 915, 916,
+    917, 918, 919, 920, 921, 922, 923, 924, 925, 926, 927, 928, 929, NA,
+    931, 932, 933, 934, 935, 936, 937, 938, 939, 940, 941, 942, 943, 944,
+    945, 946, 947, 948, 949, 950, 951, 952, 953, 954, 955, 956, 957, 958,
+    959, 960, 961, 962, 963, 964, 965, 966, 967, 968, 969, 970, 971, 972,
+    973, 974, NA
+  ))
+)
 # Lo que queda en la salida se mide con las mismas tablas con que se repara,
-# todas, tambien KOI8-R, cp437 y MacRoman: si una tabla lee un tramo de la
+# todas, tambien KOI8-R, cp437 y MacRoman, y con las de `.ftfy_tablas_ajenas`,
+# que la reparacion no usa pero con las que una cola pudo romperse pegada a una
+# parte que si se reparo (una palabra rota dos veces en cp866 junto a una
+# palabra hebrea): si una tabla lee un tramo de la
 # salida como secuencias UTF-8 y lo que lee se vuelve a leer, esa corrida
 # sigue rota al menos dos veces y la celda no esta reparada (una palabra rota
 # dos veces con KOI8-R pegada a una palabra hebrea que la reparacion por
@@ -3078,16 +3154,26 @@ names(.ftfy_tablas_bytes) <- c(
   cps <- utf8ToInt(texto)
   n <- length(cps)
   if (anyNA(cps) || n < 4L) return(FALSE)
+  tablas <- c(names(.ftfy_tablas_bytes), names(.ftfy_tablas_ajenas))
   unidades_escritas <- function(cps, tabla) {
-    unidades <- .ftfy_unidades_utf8(cps, tabla)
+    unidades <- if (tabla %in% names(.ftfy_tablas_bytes)) {
+      .ftfy_unidades_utf8(cps, tabla)
+    } else {
+      .ftfy_unidades_utf8(cps, mapa = .ftfy_tablas_ajenas[[tabla]])
+    }
     escritas <- !unidades$restaurada
     list(inicio = unidades$inicio[escritas], fin = unidades$fin[escritas],
          punto = unidades$punto[escritas])
   }
-  for (tabla in names(.ftfy_tablas_bytes)) {
+  for (tabla in tablas) {
     # Sin un byte inicial seguido de una continuacion la tabla no lee nada.
-    if (!any(cps[-n] %in% .ftfy_iniciales_por_tabla[[tabla]] &
-             cps[-1L] %in% .ftfy_tablas_bytes[[tabla]][1:64])) {
+    mapa <- if (tabla %in% names(.ftfy_tablas_bytes)) {
+      .ftfy_tablas_bytes[[tabla]]
+    } else {
+      .ftfy_tablas_ajenas[[tabla]]
+    }
+    if (!any(cps[-n] %in% mapa[(0xc2L:0xf4L) - 127L] &
+             cps[-1L] %in% mapa[1:64])) {
       next
     }
     unidades <- unidades_escritas(cps, tabla)
@@ -3100,7 +3186,7 @@ names(.ftfy_tablas_bytes) <- c(
     for (k in unique(tramo)) {
       leido <- punto[tramo == k]
       if (length(leido) < 2L) next
-      for (otra in names(.ftfy_tablas_bytes)) {
+      for (otra in tablas) {
         segunda <- unidades_escritas(leido, otra)$punto
         if (!length(segunda)) next
         if (identical(otra, tabla) ||
