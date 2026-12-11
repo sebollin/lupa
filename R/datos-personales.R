@@ -2180,11 +2180,8 @@
 # de uno en uno.
 .texto_valor_vector <- function(x) {
   if (!length(x)) return(character())
-  if (inherits(x, "POSIXt")) {
-    salida <- format(x, "%Y-%m-%d %H:%M:%S UTC", tz = "UTC")
-    salida[is.na(x)] <- NA_character_
-    return(salida)
-  }
+  # La misma escritura que `.texto_valor()`: con la fraccion de segundo exacta.
+  if (inherits(x, "POSIXt")) return(.texto_instante_utc(x))
   if (inherits(x, "Date")) {
     salida <- format(x, "%Y-%m-%d")
     salida[is.na(x)] <- NA_character_

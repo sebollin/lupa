@@ -2219,8 +2219,12 @@ match <- function(x, table, nomatch = NA_integer_, incomparables = NULL) {
   if (length(x) == 0L || is.na(x[[1L]])) {
     return(NA_character_)
   }
+  # Un instante se escribe como en todo el paquete (`.texto_instante_utc()`):
+  # al segundo y con la fraccion exacta si la tiene. Al segundo solo, la moda de
+  # `2024-02-29 10:13:00.123456` salia `2024-02-29 10:13:00 UTC`, que no es la
+  # celda, y dos instantes del mismo segundo se escribian igual.
   if (inherits(x, "POSIXt")) {
-    return(format(x[[1L]], "%Y-%m-%d %H:%M:%S UTC", tz = "UTC"))
+    return(.texto_instante_utc(x[[1L]]))
   }
   if (inherits(x, "Date")) {
     return(format(x[[1L]], "%Y-%m-%d"))

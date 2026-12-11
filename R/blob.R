@@ -215,6 +215,15 @@
   "publica: el valor no se escribe como el texto de una celda;",
   "`frecuencia_moda` es la que cuenta el motor."
 )
+.MOTIVO_MODA_NANOSEGUNDOS <- paste(
+  "La moda de un instante con nanosegundos no se publica: R lo lee con",
+  "microsegundos y el valor no seria el de la celda;",
+  "`frecuencia_moda` es la que cuenta el motor."
+)
+.REMEDIO_MODA_NANOSEGUNDOS <- paste(
+  "Para ver el valor, agruparlo en el motor (`GROUP BY`) y escribirlo como",
+  "texto (`CAST(... AS VARCHAR)`)."
+)
 .REMEDIO_MODA_COMPUESTA <- paste(
   "Para ver el valor, agruparlo en el motor (`GROUP BY`) o leerlo con",
   "`DBI::dbGetQuery()`."

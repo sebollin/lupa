@@ -20242,7 +20242,14 @@
         moda_compuesta <- !moda_blob && .valor_compuesto_dbi(
           moda$datos[[.campo_resultado_dbi(moda$datos, "valor")]]
         )
-        valor_moda <- if (moda_blob || moda_compuesta) NA_character_ else {
+        # Un instante con nanosegundos de DuckDB llega a R con microsegundos:
+        # la moda publicada no seria la celda (ni se sabe si la celda tiene
+        # mas cifras), asi que no se publica, como la de un compuesto.
+        moda_nanosegundos <- !moda_blob && !moda_compuesta &&
+          .tipo_instante_nanosegundos_dbi(tipo_operacion)
+        valor_moda <- if (moda_blob || moda_compuesta || moda_nanosegundos) {
+          NA_character_
+        } else {
           tryCatch(.texto_moda(celda$valor), error = function(e) e)
         }
         if (inherits(valor_moda, "error")) {
@@ -20273,6 +20280,7 @@
             if (!is.na(candidato)) moda$motivo <- motivo_cota
             if (moda_blob) moda$blob <- TRUE
             if (moda_compuesta) moda$compuesta <- TRUE
+            if (moda_nanosegundos) moda$nanosegundos <- TRUE
             # Sin `n_validos` ni `n_distintos` en la fila -no se pidieron o no
             # llegaron- `.callar_moda_sin_empate()` no ve que ningun valor se
             # repite, y `metricas = "moda"` publicaba como moda el primero del
@@ -20308,11 +20316,25 @@
       # vacia, y ahi NA con su motivo es lo correcto.
       if (!es_muestreado) fila$frecuencia_moda <- 0
     }
-    if (isTRUE(moda$blob) || isTRUE(moda$compuesta)) {
+    if (isTRUE(moda$blob) || isTRUE(moda$compuesta) ||
+        isTRUE(moda$nanosegundos)) {
+      # Solo la moda queda `no_disponible`: `omitir()` declara el grupo entero,
+      # y la frecuencia, que el motor si conto, salia con dos estados a la vez
+      # -`no_disponible` y `calculado`- en `resumen_tabla$sql`.
       registros <- omitir(
         registros, "moda", "no_disponible",
-        if (isTRUE(moda$blob)) .MOTIVO_MODA_BLOB else .MOTIVO_MODA_COMPUESTA
+        if (isTRUE(moda$blob)) {
+          .MOTIVO_MODA_BLOB
+        } else if (isTRUE(moda$compuesta)) {
+          .MOTIVO_MODA_COMPUESTA
+        } else .MOTIVO_MODA_NANOSEGUNDOS
       )
+      ultimo <- registros[[length(registros)]]
+      if (is.data.frame(ultimo) && "metrica" %in% names(ultimo)) {
+        registros[[length(registros)]] <- ultimo[
+          as.character(ultimo$metrica) == "moda", , drop = FALSE
+        ]
+      }
       registros <- registrar(
         registros, "frecuencia_moda", moda, motivo_exito = moda$motivo
       )
@@ -29903,8 +29925,12 @@ print.plan_perfilado_dbi <- function(x, ...) {
       !nrow(resumen$sql)) {
     return(resultado)
   }
-  remedios <- c(.REMEDIO_MODA_BLOB, .REMEDIO_MODA_COMPUESTA)
-  names(remedios) <- c(.MOTIVO_MODA_BLOB, .MOTIVO_MODA_COMPUESTA)
+  remedios <- c(
+    .REMEDIO_MODA_BLOB, .REMEDIO_MODA_COMPUESTA, .REMEDIO_MODA_NANOSEGUNDOS
+  )
+  names(remedios) <- c(
+    .MOTIVO_MODA_BLOB, .MOTIVO_MODA_COMPUESTA, .MOTIVO_MODA_NANOSEGUNDOS
+  )
   cuales <- resumen$sql$metrica %in% "moda" &
     resumen$sql$motivo %in% names(remedios)
   if (!any(cuales)) return(resultado)
@@ -29927,11 +29953,23 @@ print.plan_perfilado_dbi <- function(x, ...) {
   resultado
 }
 
+# Si el tipo del motor guarda instantes con nanosegundos (`TIMESTAMP_NS` de
+# DuckDB): el controlador de R los lee con microsegundos.
+.tipo_instante_nanosegundos_dbi <- function(tipo) {
+  length(tipo) == 1L && !is.na(tipo) &&
+    grepl("^timestamp_ns", .minusculas_ascii(trimws(as.character(tipo))),
+          useBytes = TRUE)
+}
+
 # Si la columna que el motor devolvio para la moda es compuesta: una lista -una
-# lista o un arreglo de DuckDB, un mapa- o una tabla -una estructura-, y no los
-# bytes de un BLOB, que tienen su propia regla.
+# lista o un arreglo de DuckDB, un mapa-, una matriz -un arreglo de largo fijo- o
+# una tabla -una estructura-, y no los bytes de un BLOB, que tienen su propia
+# regla.
 .valor_compuesto_dbi <- function(columna) {
-  is.data.frame(columna) || (is.list(columna) && !.es_columna_blob(columna))
+  # Un arreglo de largo fijo leido con `dbConnect(array = "matrix")` llega como
+  # matriz: una fila por celda. Su primer elemento no es la celda.
+  is.data.frame(columna) || !is.null(dim(columna)) ||
+    (is.list(columna) && !.es_columna_blob(columna))
 }
 
 # Un estado que afirma un valor -`calculado`, `estimado`, `observado_muestra`-
