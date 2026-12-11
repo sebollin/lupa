@@ -1087,7 +1087,7 @@ test_that("el motivo de los duplicados del motor dice que se declaro", {
     "filas duplicadas exactas en el motor", cobertura$motivo, fixed = TRUE
   )]
   expect_length(motivo, 1L)
-  expect_match(motivo, "centinelas numéricos declarados escritos como texto",
+  expect_match(motivo, "centinelas num\u00e9ricos declarados escritos como texto",
                fixed = TRUE)
   expect_false(grepl("cadenas de ausencia", motivo, fixed = TRUE))
 })
