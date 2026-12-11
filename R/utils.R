@@ -1946,6 +1946,22 @@ match <- function(x, table, nomatch = NA_integer_, incomparables = NULL) {
   class(x)[[1L]]
 }
 
+# La regla de arriba sobre vectores: TRUE donde la moda no existe porque
+# ningun valor se repite. La usa tambien la moda de `perfilar_dbi()` cuando la
+# corrida no trae `n_validos` ni `n_distintos` y la cuenta de valores viene en
+# la misma sentencia que la moda (`n_validos_guard`).
+.moda_sin_empate <- function(frecuencia, distintos, validos) {
+  frecuencia <- suppressWarnings(as.numeric(frecuencia))
+  distintos <- suppressWarnings(as.numeric(distintos))
+  validos <- suppressWarnings(as.numeric(validos))
+  # Sin `n_distintos` -no se pidio, o su consulta se corto por tiempo- la
+  # frecuencia 1 sobre dos o mas valores validos dice lo mismo: ninguno se
+  # repite. Antes esa columna publicaba como moda el primero del orden.
+  varios <- (!is.na(distintos) & distintos > 1) |
+    (is.na(distintos) & !is.na(validos) & validos > 1)
+  !is.na(frecuencia) & frecuencia == 1 & varios
+}
+
 .callar_moda_sin_empate <- function(columnas) {
   # No hay moda cuando todos los valores validos aparecen una sola vez: lo que
   # se publicaria es el que gana un desempate de n vias, y el desempate sigue
@@ -1964,17 +1980,12 @@ match <- function(x, table, nomatch = NA_integer_, incomparables = NULL) {
       !all(necesarios %in% names(columnas))) {
     return(columnas)
   }
-  frecuencia <- suppressWarnings(as.numeric(columnas[["frecuencia_moda"]]))
-  distintos <- suppressWarnings(as.numeric(columnas[["n_distintos"]]))
   validos <- if ("n_validos" %in% names(columnas)) {
-    suppressWarnings(as.numeric(columnas[["n_validos"]]))
+    columnas[["n_validos"]]
   } else rep(NA_real_, nrow(columnas))
-  # Sin `n_distintos` -no se pidio, o su consulta se corto por tiempo- la
-  # frecuencia 1 sobre dos o mas valores validos dice lo mismo: ninguno se
-  # repite. Antes esa columna publicaba como moda el primero del orden.
-  varios <- (!is.na(distintos) & distintos > 1) |
-    (is.na(distintos) & !is.na(validos) & validos > 1)
-  sin_moda <- !is.na(frecuencia) & frecuencia == 1 & varios
+  sin_moda <- .moda_sin_empate(
+    columnas[["frecuencia_moda"]], columnas[["n_distintos"]], validos
+  )
   # Tambien en una columna protegida. La proteccion tapa un valor; no cambia
   # el hecho de que no lo hay. Antes la protegida quedaba con el marcador
   # `[valor protegido]` -la misma escritura que una columna que SI tiene moda-

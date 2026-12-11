@@ -6,11 +6,9 @@
 #   `calculado` en una columna sin valores (`SUM(CASE ...)` da 0, no NULL);
 # - `"distintos"` sin `"validos"` dejaba la tasa de una columna vacia
 #   `no_disponible` en vez de `sin_valores`;
-# - en DuckDB, `"mediana"` sola dejaba la de una columna vacia `no_disponible`.
-#
-# La moda pedida sin `"validos"` ni `"distintos"` sobre una columna sin
-# repetidos queda fuera: `test-entero-ancho-duckdb.R` promete el primero del
-# desempate.
+# - en DuckDB, `"mediana"` sola dejaba la de una columna vacia `no_disponible`;
+# - `"moda"` sin `"validos"` ni `"distintos"` publicaba como moda el primero del
+#   desempate de una columna donde ningun valor se repite.
 testthat::skip_on_cran()
 
 .msd_datos <- function() {
@@ -54,9 +52,9 @@ test_that("cada grupo pedido solo dice lo mismo que en el pedido completo", {
     mediana = "mediana",
     desvio = "desvio"
   )
-  pedidos <- c(as.list(setdiff(grupos, "moda")), list(
-    c("distintos", "moda"), c("validos", "moda"), c("basicos", "mediana"),
-    c("distintos", "desvio")
+  pedidos <- c(as.list(grupos), list(
+    c("distintos", "moda"), c("validos", "moda"), c("moda", "basicos"),
+    c("basicos", "mediana"), c("distintos", "desvio")
   ))
   for (motor in c("sqlite", "duckdb")) {
     con <- if (motor == "sqlite") {
@@ -83,7 +81,7 @@ test_that("cada grupo pedido solo dice lo mismo que en el pedido completo", {
   }
 })
 
-test_that("sin valores no hay ceros ni negativos contados ni tasa de distintos", {
+test_that("sin valores no hay ceros ni negativos contados, ni moda sin repetidos", {
   skip_if_not_installed("DBI")
   skip_if_not_installed("RSQLite")
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
@@ -97,6 +95,12 @@ test_that("sin valores no hay ceros ni negativos contados ni tasa de distintos",
   }
   # La columna con valores sigue contando sus ceros.
   expect_identical(.msd_lectura(basicos, "con_ceros", "n_ceros")$valor, "3")
+  moda <- .msd_correr(con, "moda")
+  lectura <- .msd_lectura(moda, "todos_distintos", "moda")
+  expect_identical(lectura$valor, NA_character_)
+  expect_identical(lectura$estado, "no_aplica")
+  # Una moda que se repite se sigue publicando.
+  expect_identical(.msd_lectura(moda, "con_ceros", "moda")$valor, "0")
   distintos <- .msd_correr(con, "distintos")
   expect_identical(
     .msd_lectura(distintos, "texto_vacio", "tasa_distintos")$estado,

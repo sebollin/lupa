@@ -20273,6 +20273,19 @@
             if (!is.na(candidato)) moda$motivo <- motivo_cota
             if (moda_blob) moda$blob <- TRUE
             if (moda_compuesta) moda$compuesta <- TRUE
+            # Sin `n_validos` ni `n_distintos` en la fila -no se pidieron o no
+            # llegaron- `.callar_moda_sin_empate()` no ve que ningun valor se
+            # repite, y `metricas = "moda"` publicaba como moda el primero del
+            # desempate, `calculado`, donde el mismo pedido con `"validos"` o
+            # `"distintos"` la declara inexistente. La cuenta de valores de la
+            # misma sentencia (`n_validos_guard`) alcanza para la misma regla.
+            # Con alguna de las dos cuentas en la fila decide la regla de
+            # siempre, en el mismo momento de siempre.
+            if (guardian$comprobable && is.na(fila$n_validos) &&
+                is.na(fila$n_distintos) &&
+                isTRUE(.moda_sin_empate(candidato, NA, guardian$valor))) {
+              fila$moda <- NA_character_
+            }
           }
         }
       }

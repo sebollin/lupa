@@ -80,8 +80,12 @@ test_that("DuckDB no desborda HUGEINT extremo antes de su guarda", {
   DBI::dbExecute(conexion, paste0(
     "CREATE TABLE a2561_hugeint_max (hug HUGEINT)"
   ))
+  # El valor que se espera como moda va dos veces: la moda de valores que no se
+  # repiten no existe, pida lo que se pida al lado, y lo que se mide aca es que
+  # la moda del HUGEINT salga exacta.
   DBI::dbExecute(conexion, paste0(
     "INSERT INTO a2561_hugeint_max VALUES (",
+    "170141183460469231731687303715884105726), (",
     "170141183460469231731687303715884105726), (",
     "170141183460469231731687303715884105727)"
   ))
