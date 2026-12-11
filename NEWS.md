@@ -638,8 +638,12 @@
   importe ya no se acusa como control invisible (dos espacios, uno al borde o
   junto a otro invisible, o uno en texto libre, se siguen acusando). Un importe
   con ceros a la izquierda (`USD 000101`, `$ 000101`) ofrece su conversión sin
-  marcar, porque puede ser un código de documento, salvo que el resto de la
-  columna sean importes de la misma moneda.
+  marcar, porque puede ser un código de documento, salvo que sea un importe
+  aislado: si los que llevan ceros de relleno son hasta un 20 % de los importes
+  de la columna (el umbral de forma dominante de `inferir_tipo()`, medido en el
+  universo de `aplicabilidad` si lo hay), se convierten con los demás. La acción
+  queda recomendada y no destructiva, declara `reversible = FALSE` y cuenta esa
+  pérdida en `n_no_reversibles`, en el plan y en el registro.
 
 - `decidir_hallazgos()`, `guardar_decisiones()`, `leer_decisiones()`,
   `aplicar_decisiones()` e `identificar_hallazgos()` permiten decidir una vez
@@ -1391,6 +1395,16 @@
   celda a `reparado`: sólo la bajan, así que lo que antes salía como
   propuesta sigue saliendo así. En los casos dudosos la celda no se aplica
   sola.
+
+- `planificar_limpieza()`: un número con ceros de relleno ya no se convierte por
+  omisión ni se declara reversible cuando el relleno va después del signo
+  (`-0012,50`, `+0021,75`), de la moneda (`$ 0012,50`) o con una unidad o el
+  porcentaje detrás (`-0012%`, `-0012,5 kg`): sólo se miraba el comienzo del
+  texto, y con signo la conversión regional salía recomendada y perdía los
+  ceros. Toda conversión que los pierde declara `reversible = FALSE` y los
+  cuenta en `n_no_reversibles`, en el plan y en el registro, también activada a
+  mano; la única que se recomienda igual es la del importe aislado con la
+  moneda delante (ver la ayuda).
 
 - `planificar_limpieza()` convierte en `convertir_ausencias_textuales`
   exactamente los textos que `perfilar()` decidió como faltantes disfrazados,

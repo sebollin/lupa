@@ -212,7 +212,9 @@ del plan se recupera uniendo el registro con el plan por \code{id_accion}, que
 los dos publican. \code{reversible}
 indica si la conversión conserva la identidad de cada valor. Las
 conversiones se comprueban sobre todos los valores de \code{datos}: las numéricas
-bloquean ceros iniciales, colisiones no inyectivas y valores con más cifras
+bloquean ceros de relleno —también después del signo, de la moneda o con una
+unidad o el porcentaje detrás (\verb{-0012,50}, \verb{USD 000101}, \verb{0012\%})—,
+colisiones no inyectivas y valores con más cifras
 significativas de las que guarda un número de doble precisión —un decimal se
 compara con la precisión con que vino escrito—, mientras que fechas,
 fechas-hora y lógicos sólo bloquean conversiones no ejecutables o no
@@ -221,7 +223,16 @@ sin que eso sea una pérdida. Sin \code{datos} no se puede hacer la comprobació
 la acción queda bloqueada. Cuando \strong{una conversión de tipo} se ejecuta y no
 es reversible se marca \code{destructiva} —también si la columna no era segura y
 se activa a mano—, no se activa por defecto y el registro conserva
-\code{n_no_reversibles} y la justificación de la decisión.
+\code{n_no_reversibles} y la justificación de la decisión. Hay una excepción, la
+del importe aislado: en una columna de importes con la moneda delante, los
+que llevan ceros de relleno (\verb{USD 000101}) pueden ser códigos de documento o
+importes mal escritos, y lo decide la forma dominante de la columna con el
+umbral de \code{\link[=inferir_tipo]{inferir_tipo()}}. Si son hasta un 20 \% de los importes —medido en
+el universo de \code{aplicabilidad}, si lo hay— se convierten con los demás: la
+acción queda recomendada y no destructiva, declara \code{reversible = FALSE} y
+cuenta esa pérdida en \code{n_no_reversibles}, en el plan y en el registro, y la
+justificación lo dice. Si son más, la conversión queda \code{lista} sin activar,
+destructiva, con la misma cuenta.
 
 \code{destructiva} no es sinónimo de "pierde algo": marca las acciones que el
 usuario tiene que activar a mano —las que retiran filas o columnas y las
