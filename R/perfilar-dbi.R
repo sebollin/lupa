@@ -15783,11 +15783,16 @@
             useBytes = TRUE)) {
     return(.promedio_centrales_float8_exacto_sql_dbi(valor))
   }
-  if (.es_mysql_dbi(.senas_conexion_dbi(conexion))) {
-    paste0("AVG(", valor, " * 1.0)")
-  } else {
-    paste0("AVG(", valor, " * 1.0)")
-  }
+  # Una sola forma para todas las vias, la que no desborda: con valores enormes
+  # cada central se divide por dos antes de sumar (`AVG(v * 0.5) * 2`, exacto
+  # para los dobles normales); con los demas, el promedio de siempre. La forma
+  # con `AVG(v * 1.0)` sola sumaba en el motor `1.7e308 + 1.7e308` y SQLite
+  # devolvia `Inf`, que se publicaba calculado cuando `basicos` traia el conteo
+  # y el repliegue no tenia con que contar; pedida sola, la mediana salia bien.
+  paste0(
+    "CASE WHEN MAX(ABS(", valor, " * 1.0)) > 1e150 THEN AVG(", valor,
+    " * 0.5) * 2 ELSE AVG(", valor, " * 1.0) END"
+  )
 }
 
 # El promedio de una o dos centrales `float8` leidas como NUMERIC exacto. La
