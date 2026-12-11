@@ -23495,7 +23495,18 @@
       ": no se sabe cu\u00e1les se leen. ", .motivo_presupuesto_dbi(presupuesto)
     ), datos = list(sin_sondear = TRUE))
   }
-  if (!length(legibles)) {
+  # Que el controlador no lea ninguna columna -una tabla de DuckDB hecha solo de
+  # `UNION`, `BIT`, `VARINT` o arreglos de largo fijo- no es un fallo de la
+  # tabla: cada columna se declara con su motivo, como cuando hay otra que si
+  # se lee, y el perfil queda con las filas que cuenta el motor. Abortaba la
+  # corrida entera, y la misma columna junto a una entera se declaraba. Se
+  # distingue de una tabla que el motor no lee -una vista rota- preguntandole
+  # al motor por la columna escrita como texto: si eso se lee, lo que falla es
+  # el tipo en R.
+  if (!length(legibles) &&
+      !.alguna_legible_como_texto_duckdb_dbi(
+        conexion, tabla_sql, campos_sql, presupuesto
+      )) {
     .detener_dbi("lupa_error_esquema_dbi", paste0(
       "No se pudo leer el esquema de la tabla ni columna por columna. ",
       "Lectura conjunta: ", motivo_conjunto, "."
@@ -23518,6 +23529,28 @@
     motivos = c(motivos_no_representables, motivos), sondeo = TRUE,
     motivo_conjunto = motivo_conjunto, no_representables = no_representables
   )
+}
+
+# Si el motor DuckDB lee alguna de estas columnas escrita como texto: las que el
+# controlador de R no sabe convertir (`UNION`, `BIT`, `VARINT`, un arreglo de
+# largo fijo) se leen asi, y una vista que el motor no puede resolver, no. Solo
+# en DuckDB, donde una columna no se niega por permiso; en otro motor el rechazo
+# de todas las columnas sigue siendo un error de la tabla.
+.alguna_legible_como_texto_duckdb_dbi <- function(conexion, tabla_sql,
+                                                  campos_sql, presupuesto) {
+  if (!grepl("duckdb", .senas_conexion_dbi(conexion), fixed = TRUE,
+             useBytes = TRUE)) {
+    return(FALSE)
+  }
+  for (campo_sql in campos_sql) {
+    como_texto <- .leer_esquema_dbi(
+      conexion,
+      .sql_esquema_dbi(tabla_sql, paste0("CAST(", campo_sql, " AS VARCHAR)")),
+      presupuesto, etapa = "esquema"
+    )
+    if (isTRUE(como_texto$ok)) return(TRUE)
+  }
+  FALSE
 }
 
 # Como llega a R el valor de cada columna. RPostgres lee mal dos tipos de

@@ -820,7 +820,15 @@
   # `main."a.b"` y `"main.a".b` son dos tablas. Donde no se resuelve, `NA`, y el
   # control de sus cifras es `desconocido`.
   identidad <- NA_character_
-  proto <- consultar(paste0("SELECT * FROM ", q, " WHERE 1 = 0"))
+  proto <- tryCatch(
+    consultar(paste0("SELECT * FROM ", q, " WHERE 1 = 0")),
+    error = function(e) e
+  )
+  if (inherits(proto, "error")) {
+    proto <- .prototipo_por_columna_duckdb_medicion_dbi(
+      conexion, q, motor, consultar, proto
+    )
+  }
   tabla_leida <- TRUE
   n_consultas <- 1L
   campos <- names(proto)
@@ -1490,6 +1498,46 @@
     no_leidas = no_leidas,
     invisibles_sin_saber = isTRUE(invisibles_sin_saber)
   )
+}
+
+# En DuckDB, una columna cuyo tipo no sabe convertir el controlador de R
+# (`UNION`, `BIT`, `VARINT`, un arreglo de largo fijo) hace fallar la lectura
+# de la tabla entera, y la medicion declaraba "la tabla no esta disponible" para
+# toda metrica, tambien las de sus otras columnas. Se lee columna por columna:
+# la que se lee entra como siempre, y la que solo se lee escrita como texto
+# entra como una columna que R no lee (clase `otro`), y cada metrica que la
+# nombra lo declara (`.motivo_tipos_esquema_dbi()`). Si una columna no se lee ni
+# como texto, o el motor no lista las columnas, la tabla no se lee: el error de
+# siempre. Las condiciones propias y las interrupciones siguen como vinieron.
+.prototipo_por_columna_duckdb_medicion_dbi <- function(conexion, q, motor,
+                                                     consultar, error) {
+  if (!identical(motor, "duckdb") || .es_interrupcion_dbi(error) ||
+      any(startsWith(class(error), "lupa_"))) {
+    .detener(error)
+  }
+  intentar <- function(sql) tryCatch(consultar(sql), error = function(e) e)
+  nombres <- intentar(paste0("SELECT column_name FROM (DESCRIBE ", q, ")"))
+  if (inherits(nombres, "error") || !is.data.frame(nombres) ||
+      !nrow(nombres)) {
+    .detener(error)
+  }
+  campos <- as.character(nombres[[1L]])
+  columnas <- vector("list", length(campos))
+  names(columnas) <- campos
+  for (i in seq_along(campos)) {
+    cita <- as.character(DBI::dbQuoteIdentifier(conexion, campos[[i]]))
+    leida <- intentar(paste0("SELECT ", cita, " FROM ", q, " WHERE 1 = 0"))
+    if (is.data.frame(leida) && ncol(leida) == 1L) {
+      columnas[[i]] <- leida[[1L]]
+      next
+    }
+    como_texto <- intentar(paste0(
+      "SELECT CAST(", cita, " AS VARCHAR) FROM ", q, " WHERE 1 = 0"
+    ))
+    if (!is.data.frame(como_texto)) .detener(error)
+    columnas[[i]] <- list()
+  }
+  structure(columnas, class = "data.frame", row.names = integer())
 }
 
 .motivo_tabla_no_medible_dbi <- function(ref_tabla) {
