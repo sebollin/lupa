@@ -1,8 +1,10 @@
-# La moda de un instante es la celda del motor: la fraccion redondeada a la
-# rejilla del tipo, sin las cifras de mas del doble, o no se publica si el
-# doble no la distingue. `TIMESTAMP '2500-01-17 05:12:03.000001'` dos veces
-# publicaba `2500-01-17 05:12:03 UTC`, un valor que el motor no encuentra, y
-# `2024-02-29 10:13:00.123456` salia `...00.12345600128173828`. En la muestra
+# La moda de un instante es la celda del motor: la consulta de la moda la pide
+# escrita por el motor, asi que no depende de que el doble de R distinga la
+# fraccion. `TIMESTAMP '2500-01-17 05:12:03.000001'` dos veces publicaba
+# `2500-01-17 05:12:03 UTC`, un valor que el motor no encuentra, y
+# `2024-02-29 10:13:00.123456` salia `...00.12345600128173828`. La muestra leida
+# en R no tiene esa escritura: ahi la fraccion se redondea a la rejilla del tipo
+# si el doble la distingue, y si no la moda no se publica. En la muestra
 # leida en R, la moda de un compuesto o de un BLOB no se publica con el motivo
 # de la via SQL, y su frecuencia se cuenta donde la lectura la distingue.
 testthat::skip_on_cran()
@@ -56,14 +58,23 @@ test_that("la moda de un instante es la celda o no se publica", {
     cerca = "2024-02-29 10:13:00.123456 UTC",
     siglo = "2100-06-01 01:02:03.000001 UTC",
     milesimas = "2024-02-29 10:13:00.123 UTC",
-    fin = "9999-12-31 23:59:59 UTC"
+    fin = "9999-12-31 23:59:59 UTC",
+    lejos = "2500-01-17 05:12:03.000001 UTC",
+    vigencia = "9999-12-31 23:59:59 UTC"
   )
   tipos <- c(cerca = "TIMESTAMP", siglo = "TIMESTAMP",
-             milesimas = "TIMESTAMP_MS", fin = "TIMESTAMP_S")
+             milesimas = "TIMESTAMP_MS", fin = "TIMESTAMP_S",
+             lejos = "TIMESTAMP", vigencia = "TIMESTAMP")
   for (nombre in names(.mic_vias)) {
     r <- .mic_resumen(con, .mic_vias[[nombre]])
     columnas <- r$columnas
-    for (columna in names(esperadas)) {
+    # En la muestra leida en R el 2500 y el `9999-12-31 23:59:59` de
+    # microsegundos quedan sin publicar: el doble no distingue la fraccion.
+    leida_en_r <- identical(nombre, "muestra_con")
+    publicadas <- if (leida_en_r) {
+      setdiff(names(esperadas), c("lejos", "vigencia"))
+    } else names(esperadas)
+    for (columna in publicadas) {
       moda <- columnas$moda[columnas$columna == columna]
       expect_identical(moda, esperadas[[columna]], info = paste(nombre, columna))
       # El motor encuentra la celda escrita: las dos filas de la moda.
@@ -74,21 +85,40 @@ test_that("la moda de un instante es la celda o no se publica", {
       ))$n
       expect_equal(as.numeric(n), 2, info = paste(nombre, columna))
     }
-    # En el 2500 y en un `9999-12-31 23:59:59` de microsegundos el doble no
-    # distingue la fraccion: la celda podria tener microsegundos que R no ve.
+    if (leida_en_r) {
+      for (columna in c("lejos", "vigencia")) {
+        fila <- .mic_fila(r, columna, "moda")
+        expect_identical(fila$estado, "no_disponible",
+                         info = paste(nombre, columna))
+        expect_identical(fila$motivo, lupa:::.MOTIVO_MODA_INSTANTE_INEXACTO,
+                         info = paste(nombre, columna))
+        expect_true(is.na(columnas$moda[columnas$columna == columna]),
+                    info = paste(nombre, columna))
+      }
+    }
     for (columna in c("lejos", "vigencia")) {
-      fila <- .mic_fila(r, columna, "moda")
-      expect_identical(fila$estado, "no_disponible", info = paste(nombre, columna))
-      expect_identical(fila$motivo, lupa:::.MOTIVO_MODA_INSTANTE_INEXACTO,
-                       info = paste(nombre, columna))
-      expect_true(is.na(columnas$moda[columnas$columna == columna]),
-                  info = paste(nombre, columna))
       expect_equal(
         as.numeric(columnas$frecuencia_moda[columnas$columna == columna]), 2,
         info = paste(nombre, columna)
       )
     }
   }
+})
+
+test_that("la escritura del motor de un instante se lee con su desfase", {
+  escribir <- lupa:::.texto_instante_motor_dbi
+  expect_identical(escribir("0001-01-01 00:00:00"),
+                   lupa:::.texto_instante_utc(
+                     as.POSIXct("0001-01-01 00:00:00", tz = "UTC")))
+  expect_identical(escribir("2024-02-29 10:13:00.1234560"),
+                   "2024-02-29 10:13:00.123456 UTC")
+  expect_identical(escribir("2024-02-29 07:13:00.5-03"),
+                   "2024-02-29 10:13:00.5 UTC")
+  expect_identical(escribir("2024-02-29 12:43:00 +02:30"),
+                   "2024-02-29 10:13:00 UTC")
+  expect_identical(escribir("2024-02-29T10:13:00Z"), "2024-02-29 10:13:00 UTC")
+  expect_true(is.na(escribir("infinity")))
+  expect_true(is.na(escribir("0044-03-15 00:00:00 BC")))
 })
 
 test_that("la muestra leida en R calla la moda de un compuesto con el motivo de la via SQL", {
@@ -131,4 +161,31 @@ test_that("la muestra leida en R calla la moda de un compuesto con el motivo de 
   frecuencia_s <- .mic_fila(r, "s", "frecuencia_moda")
   expect_identical(frecuencia_s$estado, "no_disponible")
   expect_match(frecuencia_s$motivo, "solo_agregados", fixed = TRUE)
+})
+
+test_that("en SQLite la moda de un instante es el numero que guarda", {
+  # SQLite no tiene un tipo de instante: guarda un entero o un real, y el doble
+  # que lee R es ese numero. Un `0001-01-01` guardado como entero es la celda,
+  # aunque este lejos de 1970.
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("RSQLite")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:", extended_types = TRUE)
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  inicio <- as.POSIXct("0001-01-01 00:00:00", tz = "UTC")
+  real <- as.POSIXct("2024-02-29 10:13:00", tz = "UTC") + 0.123456
+  DBI::dbWriteTable(con, "t", data.frame(
+    x = c(inicio, inicio, as.POSIXct("2024-02-29 10:13:00", tz = "UTC"), NA),
+    y = c(real, real, as.POSIXct("2000-01-01", tz = "UTC"), NA)
+  ))
+  guardado <- DBI::dbGetQuery(con, "SELECT y FROM t LIMIT 1")$y
+  for (nombre in c("omision", "moda_sola", "muestra_con", "muestra_sql")) {
+    r <- .mic_resumen(con, .mic_vias[[nombre]])
+    columnas <- r$columnas
+    expect_identical(columnas$moda[columnas$columna == "x"],
+                     lupa:::.texto_instante_utc(inicio), info = nombre)
+    expect_identical(columnas$moda[columnas$columna == "y"],
+                     lupa:::.texto_instante_utc(guardado), info = nombre)
+    expect_false(.mic_fila(r, "x", "moda")$estado %in% "no_disponible",
+                 info = nombre)
+  }
 })

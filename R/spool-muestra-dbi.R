@@ -2642,9 +2642,7 @@
       k <- match(texto, .texto_instante_utc(unicos))
       if (is.na(k)) next
       tipo <- .atributo_columna_dbi(tipos, campo, i) %||% NA_character_
-      celda <- .texto_instante_celda_dbi(
-        unicos[[k]], .rejilla_instante_dbi(tipo, conexion)
-      )
+      celda <- .texto_instante_doble_dbi(unicos[[k]], tipo, conexion)
       columnas$moda[[j]] <- celda
       if (is.na(celda)) {
         sql$estado[fila_moda] <- "no_disponible"

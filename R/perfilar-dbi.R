@@ -19181,7 +19181,8 @@
 .moda_columna_dbi <- function(conexion, tabla_sql, columna_sql, dialecto,
                               presupuesto, moda_guardian = NULL,
                               valor_sql = columna_sql,
-                              orden_sql = columna_sql) {
+                              orden_sql = columna_sql,
+                              texto_instante_sql = NULL) {
   alias <- function(nombre) {
     .citar_identificador_dbi(conexion, nombre)
   }
@@ -19190,6 +19191,17 @@
     orden_sql
   )
   sql_moda <- consulta$sql
+  # La escritura del motor de un instante se pide sobre la fila que la consulta
+  # ya eligio, en una consulta exterior de la misma sentencia: escrita en la
+  # interior, el motor escribia todos los grupos antes de quedarse con uno.
+  if (length(texto_instante_sql) == 1L && !is.na(texto_instante_sql)) {
+    sql_moda <- paste0(
+      "SELECT lupa_moda.*, ",
+      sprintf(texto_instante_sql, paste0("lupa_moda.", alias("valor"))),
+      " AS ", alias("valor_texto"), " FROM (", sql_moda, ")",
+      dialecto$alias_tabla("lupa_moda")
+    )
+  }
   resultado <- .consultar_dbi(
     conexion, sql_moda, presupuesto, filas = consulta$filas,
     etapa = "moda"
@@ -19571,7 +19583,8 @@
     incluir_valores, es_muestreado, tipo_operacion, tipo_sin_agregados,
     motivo_tipo_sin_agregados, decisiones_costo, moda_entero_doble,
     moda_guardian, moda_precalculada, fila, registros, registrar, omitir,
-    motivo_no_pedida, motivo_privacidad
+    motivo_no_pedida, motivo_privacidad,
+    moda_instante = inherits(prototipo, "POSIXt")
   )
   fila <- moda_columna$fila
   registros <- moda_columna$registros
@@ -20166,7 +20179,8 @@
                                       decisiones_costo, moda_entero_doble,
                                       moda_guardian, moda_precalculada, fila,
                                       registros, registrar, omitir,
-                                      motivo_no_pedida, motivo_privacidad) {
+                                      motivo_no_pedida, motivo_privacidad,
+                                      moda_instante = FALSE) {
   if (!("moda" %in% metricas)) {
     registros <- omitir(registros, "moda", "no_solicitado", motivo_no_pedida)
   } else if (!incluir_valores) {
@@ -20199,6 +20213,7 @@
         columna_moda_sql
       } else NULL
     )
+    texto_instante_sql <- .valor_instante_moda_dbi(conexion, moda_instante)
     guardian_moda <- moda_guardian
     moda <- if (isTRUE(is.na(valor_moda_sql))) {
       list(
@@ -20212,7 +20227,7 @@
       .moda_columna_dbi(
         conexion, tabla_sql, columna_moda_sql, dialecto, presupuesto,
         moda_guardian = guardian_moda, valor_sql = valor_moda_sql,
-        orden_sql = orden_moda_sql
+        orden_sql = orden_moda_sql, texto_instante_sql = texto_instante_sql
       )
     } else {
       moda_precalculada
@@ -20257,14 +20272,22 @@
         # doble, `2024-02-29 10:13:00.123456` salia `...00.12345600128173828`;
         # y en el 2500, donde el doble no separa microsegundos, `...03.000001`
         # salia `...03`, que el motor no encuentra.
+        # El motor la escribe en la misma consulta (`.valor_instante_moda_dbi()`):
+        # ese texto es la celda, tambien donde el doble no distingue la
+        # fraccion -el `0001-01-01` o el `9999-12-31` de una fecha centinela-.
+        # Sin esa escritura, la del doble redondeado.
+        texto_motor <- if ("valor_texto" %in% names(moda$datos)) {
+          .valor_campo_dbi(moda$datos, "valor_texto")
+        } else list(ok = FALSE)
         moda_instante <- !moda_blob && !moda_compuesta && !moda_nanosegundos &&
           inherits(celda$valor, "POSIXt")
+        instante_escrito <- moda_instante && isTRUE(texto_motor$ok)
         valor_moda <- if (moda_blob || moda_compuesta || moda_nanosegundos) {
           NA_character_
+        } else if (instante_escrito) {
+          .texto_instante_motor_dbi(texto_motor$valor[[1L]])
         } else if (moda_instante) {
-          .texto_instante_celda_dbi(
-            celda$valor[[1L]], .rejilla_instante_dbi(tipo_operacion, conexion)
-          )
+          .texto_instante_doble_dbi(celda$valor[[1L]], tipo_operacion, conexion)
         } else {
           tryCatch(.texto_moda(celda$valor), error = function(e) e)
         }
@@ -20299,7 +20322,11 @@
             if (moda_blob) moda$blob <- TRUE
             if (moda_compuesta) moda$compuesta <- TRUE
             if (moda_nanosegundos) moda$nanosegundos <- TRUE
-            if (moda_instante_inexacto) moda$instante_inexacto <- TRUE
+            if (moda_instante_inexacto) {
+              if (instante_escrito) {
+                moda$instante_ilegible <- TRUE
+              } else moda$instante_inexacto <- TRUE
+            }
             # Sin `n_validos` ni `n_distintos` en la fila -no se pidieron o no
             # llegaron- `.callar_moda_sin_empate()` no ve que ningun valor se
             # repite, y `metricas = "moda"` publicaba como moda el primero del
@@ -20336,7 +20363,8 @@
       if (!es_muestreado) fila$frecuencia_moda <- 0
     }
     if (isTRUE(moda$blob) || isTRUE(moda$compuesta) ||
-        isTRUE(moda$nanosegundos) || isTRUE(moda$instante_inexacto)) {
+        isTRUE(moda$nanosegundos) || isTRUE(moda$instante_inexacto) ||
+        isTRUE(moda$instante_ilegible)) {
       # Solo la moda queda `no_disponible`: `omitir()` declara el grupo entero,
       # y la frecuencia, que el motor si conto, salia con dos estados a la vez
       # -`no_disponible` y `calculado`- en `resumen_tabla$sql`.
@@ -20348,6 +20376,8 @@
           .MOTIVO_MODA_COMPUESTA
         } else if (isTRUE(moda$nanosegundos)) {
           .MOTIVO_MODA_NANOSEGUNDOS
+        } else if (isTRUE(moda$instante_ilegible)) {
+          .MOTIVO_MODA_INSTANTE_ILEGIBLE
         } else .MOTIVO_MODA_INSTANTE_INEXACTO
       )
       ultimo <- registros[[length(registros)]]
@@ -22229,6 +22259,9 @@
         columna_moda_sql
       } else NULL
     )
+    texto_instante_sql <- .valor_instante_moda_dbi(
+      conexion, inherits(prototipo_campo, "POSIXt")
+    )
     guardian_moda <- moda_guardian
     modas[[campo]] <- if (isTRUE(is.na(valor_moda_sql))) {
       list(
@@ -22242,7 +22275,8 @@
       .moda_columna_dbi(
         conexion, tabla_metricas_sql, columna_moda_sql,
         dialecto, presupuesto, moda_guardian = guardian_moda,
-        valor_sql = valor_moda_sql, orden_sql = orden_moda_sql
+        valor_sql = valor_moda_sql, orden_sql = orden_moda_sql,
+        texto_instante_sql = texto_instante_sql
       )
     }
     policy_moda <- if (is.list(politicas_faltantes)) {
@@ -29981,11 +30015,11 @@ print.plan_perfilado_dbi <- function(x, ...) {
   }
   remedios <- c(
     .REMEDIO_MODA_BLOB, .REMEDIO_MODA_COMPUESTA, .REMEDIO_MODA_NANOSEGUNDOS,
-    .REMEDIO_MODA_NANOSEGUNDOS
+    .REMEDIO_MODA_NANOSEGUNDOS, .REMEDIO_MODA_NANOSEGUNDOS
   )
   names(remedios) <- c(
     .MOTIVO_MODA_BLOB, .MOTIVO_MODA_COMPUESTA, .MOTIVO_MODA_NANOSEGUNDOS,
-    .MOTIVO_MODA_INSTANTE_INEXACTO
+    .MOTIVO_MODA_INSTANTE_INEXACTO, .MOTIVO_MODA_INSTANTE_ILEGIBLE
   )
   cuales <- resumen$sql$metrica %in% "moda" &
     resumen$sql$motivo %in% names(remedios)
@@ -30007,6 +30041,81 @@ print.plan_perfilado_dbi <- function(x, ...) {
   )
   resultado$resumen_tabla <- resumen
   resultado
+}
+
+# La moda de un instante se pide escrita por el motor, en la misma sentencia:
+# la consulta elige la fila con la columna, como siempre, y una consulta
+# exterior escribe ese valor (`.moda_columna_dbi()`). Asi la moda es la celda
+# aunque el doble de R no distinga la fraccion -fuera de 1833-2106 con
+# microsegundos- y sin otra consulta. Solo donde el controlador entrega un
+# instante (`POSIXt`) y el dialecto sabe escribirlo; en SQLite el instante es
+# el numero que guarda (`.texto_instante_doble_dbi()`). Devuelve la plantilla
+# de la expresion (`%s` es el valor) o `NULL`.
+.valor_instante_moda_dbi <- function(conexion, instante) {
+  if (!isTRUE(instante)) return(NULL)
+  senas <- .senas_conexion_dbi(conexion)
+  if (grepl("postgres|pqconnection", senas, perl = TRUE)) {
+    return("CAST(%s AS text)")
+  }
+  if (grepl("sql server|microsoft sql|sqlserver|mssql", senas, perl = TRUE)) {
+    # El estilo 121 es el canonico (`aaaa-mm-dd hh:mi:ss.fffffff`) para todos
+    # los tipos; el que usa `CONVERT` por omision para `datetime` es otro.
+    return("CONVERT(varchar(100), %s, 121)")
+  }
+  if (.es_mysql_dbi(senas)) return("CAST(%s AS CHAR)")
+  if (grepl("duckdb", senas, fixed = TRUE, useBytes = TRUE)) {
+    return("CAST(%s AS VARCHAR)")
+  }
+  NULL
+}
+
+# El texto con que el motor escribio el instante, como el paquete escribe uno
+# (`.texto_instante_utc()`): el segundo en UTC -con el desfase que el motor
+# haya escrito ya aplicado- y la fraccion tal cual, sin ceros a la derecha.
+# `NA` si el texto no tiene esa forma (un `infinity`, un ano antes de Cristo).
+.texto_instante_motor_dbi <- function(texto) {
+  texto <- trimws(as.character(texto))
+  if (length(texto) != 1L || is.na(texto)) return(NA_character_)
+  partes <- regmatches(texto, regexec(paste0(
+    "^([0-9]{4,})-([0-9]{2})-([0-9]{2})[ T]([0-9]{2}):([0-9]{2}):([0-9]{2})",
+    "(?:[.]([0-9]+))? ?(Z|[+-][0-9]{2}(?::?[0-9]{2})?)?$"
+  ), texto, perl = TRUE))[[1L]]
+  if (!length(partes)) return(NA_character_)
+  base <- as.POSIXct(
+    paste0(partes[[2L]], "-", partes[[3L]], "-", partes[[4L]], " ",
+           partes[[5L]], ":", partes[[6L]], ":", partes[[7L]]),
+    format = "%Y-%m-%d %H:%M:%S", tz = "UTC"
+  )
+  if (is.na(base)) return(NA_character_)
+  desfase <- partes[[9L]]
+  if (nzchar(desfase) && !identical(desfase, "Z")) {
+    signo <- if (startsWith(desfase, "-")) -1 else 1
+    cifras <- gsub("[^0-9]", "", desfase)
+    horas <- as.numeric(substr(cifras, 1L, 2L))
+    minutos <- if (nchar(cifras) >= 4L) as.numeric(substr(cifras, 3L, 4L)) else 0
+    base <- base - signo * (horas * 3600 + minutos * 60)
+  }
+  fraccion <- sub("0+$", "", partes[[8L]])
+  paste0(
+    format(base, "%Y-%m-%d %H:%M:%S", tz = "UTC"),
+    if (nzchar(fraccion)) paste0(".", fraccion), " UTC"
+  )
+}
+
+# El texto de un instante que llego como doble, sin la escritura del motor. En
+# SQLite no hay un tipo de instante: la celda es el numero que guarda (entero o
+# real), y el doble que lee R es ese numero; se escribe entero, como siempre
+# (`.texto_instante_utc()`). Un `0001-01-01` guardado como entero es su moda, y
+# no se calla por estar lejos de 1970. En los demas motores, la rejilla del tipo
+# (`.texto_instante_celda_dbi()`).
+.texto_instante_doble_dbi <- function(x, tipo, conexion) {
+  if (grepl("sqlite", .senas_conexion_dbi(conexion), fixed = TRUE,
+            useBytes = TRUE)) {
+    x <- suppressWarnings(as.numeric(x))
+    if (length(x) != 1L || !is.finite(x)) return(NA_character_)
+    return(.texto_instante_utc(as.POSIXct(x, origin = "1970-01-01", tz = "UTC")))
+  }
+  .texto_instante_celda_dbi(x, .rejilla_instante_dbi(tipo, conexion))
 }
 
 # La rejilla de la fraccion de segundo que guarda el tipo del motor, en
