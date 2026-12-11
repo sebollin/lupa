@@ -287,8 +287,19 @@ inferir_tipo <- function(x, umbral = 0.8, muestra = 1e5) {
   horas <- clases$horas
   estructura_id <- clases$estructura_id
 
+  # Las fechas se cuentan con el borde con que se leen: el detector y
+  # `.parsear_fechas()` recortan con `.recortar_espacios_borde()`, el borde de
+  # `n_espacios_borde`, y `trimws()` deja un espacio duro o de cifra. Con las
+  # formas sin ese recorte, doce fechas ISO con U+205F al borde se leian 12 de
+  # 12 y la columna se tipaba `texto`, sin `formatos_fecha_mixtos`. Se recortan
+  # las formas, no las filas: los pesos y los indices siguen valiendo.
+  vocabulario_fechas <- vocabulario
+  formas_fechas <- .recortar_espacios_borde(formas)
+  if (!identical(formas_fechas, formas)) {
+    vocabulario_fechas$valores <- formas_fechas
+  }
   formatos <- .detectar_formatos_fecha_interno(
-    valores, muestra = muestra, vocabulario = vocabulario
+    valores, muestra = muestra, vocabulario = vocabulario_fechas
   )
   # `valores` ya es la muestra de la columna. Restituir el alcance exterior
   # evita que el resultado del perfil declare como completo un vector

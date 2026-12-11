@@ -32,8 +32,13 @@
       call. = FALSE
     )
   }
-  texto <- .dominio_texto_centinelas(centinelas_fecha)
-  if (anyNA(texto) || any(!nzchar(trimws(texto)))) {
+  # El borde de la declaracion es el de los datos (`.recortar_espacios_borde()`,
+  # el de `n_espacios_borde`): una fecha con un espacio duro o de cifra al borde
+  # es la misma fecha, en la columna y en la declaracion. Con el texto sin
+  # recortar, `U+205F 1962-01-07 U+205F` se rechazaba como "fecha ilegible"
+  # aunque las celdas escritas asi se contaban.
+  texto <- .recortar_borde_texto(.dominio_texto_centinelas(centinelas_fecha))
+  if (anyNA(texto) || any(!nzchar(texto))) {
     .detener(
       "`centinelas_fecha` no puede contener ausentes ni textos vac\u00edos.",
       call. = FALSE

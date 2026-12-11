@@ -306,8 +306,9 @@
         columna, "`.", call. = FALSE
       )
     }
-    valor <- .dominio_texto_centinelas(valor)
-    if (anyNA(valor) || !length(valor) || any(!nzchar(trimws(valor)))) {
+    # El mismo borde que `centinelas_fecha` (`.normalizar_centinelas_fecha()`).
+    valor <- .recortar_borde_texto(.dominio_texto_centinelas(valor))
+    if (anyNA(valor) || !length(valor) || any(!nzchar(valor))) {
       .detener(
         "`centinelas` no puede contener ausentes ni textos vacios en `",
         columna, "`.", call. = FALSE
@@ -563,6 +564,9 @@
 }
 
 .dominio_fecha_numero <- function(x, columna) {
+  # Una declaracion guardada antes de recortarse al entrar (un perfil viejo) se
+  # lee con el mismo borde.
+  if (is.character(x)) x <- .recortar_borde_texto(x)
   salida <- suppressWarnings(.strptime_utc(x, "%Y-%m-%d"))
   sin_lectura <- is.na(salida)
   if (any(sin_lectura)) {

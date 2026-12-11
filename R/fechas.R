@@ -1173,7 +1173,9 @@ detectar_formatos_fecha <- function(x, muestra = 1e5) {
   presentes <- !is.na(valores) & nzchar(valores)
   textos <- valores[presentes]
   posiciones <- which(presentes)
-  if (is.null(vocabulario)) {
+  # Un vocabulario ajeno vale solo si cubre exactamente estos textos: armado con
+  # otro borde, una celda que aca queda vacia corria todos los indices.
+  if (is.null(vocabulario) || length(vocabulario$indices) != length(textos)) {
     vocabulario <- .vocabulario_texto(
       textos, .umbral_vocabulario_barato
     )

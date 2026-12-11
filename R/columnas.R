@@ -4672,10 +4672,13 @@
        is.factor(x_analisis_diagnostico)) &&
       inferencia$tipo %in% c("fecha", "fecha-hora")
   ) {
-    textos_fecha <- trimws(x_analisis_diagnostico)
+    # El borde del lector (`.parsear_fechas()`): con `trimws()` las formas
+    # conservaban un espacio duro o de cifra y el resumen no leia fechas que la
+    # inferencia ya contaba.
+    textos_fecha <- .recortar_borde_texto(x_analisis_diagnostico)
     presentes_fecha <- !is.na(textos_fecha) & nzchar(textos_fecha)
     valores_fecha <- if (is.null(vocabulario_texto_caro)) NULL else {
-      unicos <- trimws(vocabulario_texto_caro)
+      unicos <- .recortar_borde_texto(vocabulario_texto_caro)
       unique(unicos[!is.na(unicos) & nzchar(unicos)])
     }
     .vocabulario_texto(

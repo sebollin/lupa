@@ -6146,8 +6146,10 @@ rbind.plan_limpieza <- function(..., deparse.level = 1) {
     .detener("La conversi\u00f3n de fecha requiere formatos confirmados.", call. = FALSE)
   }
   # Declarado antes del recorte: lo mismo que la conversion a
-  # numero, `.texto_legible_recortado()`.
-  valores <- .texto_legible_recortado(x)
+  # numero, `.texto_legible_recortado()`. Y con el borde del lector de fechas
+  # (`.parsear_fechas()`): la inferencia cuenta como fecha lo que ese lector
+  # lee, y la conversion que el plan propone tiene que leer lo mismo.
+  valores <- .recortar_borde_texto(.texto_legible_recortado(x))
   presentes <- !is.na(x)
   especificaciones <- .especificaciones_fecha()
   indices <- match(formatos, especificaciones$formato)
