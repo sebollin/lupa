@@ -2470,3 +2470,63 @@ test_that("leyendo la tabla entera los signos tienen la clase de la memoria", {
   expect_identical(columnas$n_ceros, memoria$n_ceros)
   expect_identical(columnas$n_negativos, memoria$n_negativos)
 })
+
+test_that("con bytes invalidos los hechos de la via deciden que no hay utilizables", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  invalido <- rawToChar(as.raw(c(0xff, 0xfe)))
+  x <- c(rep("42", 30L), rep(invalido, 7L), rep(NA_character_, 10L))
+  Encoding(x) <- "bytes"
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "t", data.frame(x = x, stringsAsFactors = FALSE))
+  fecha <- as.POSIXct("2026-12-01", tz = "UTC")
+  esperado <- .motivo_sin_utilizables_dbi(c("disfrazados", "ilegibles"))
+  # La memoria no cuenta los invalidos como excluidos: el cociente de lo
+  # publicado daba siete utilizables y el motivo negaba los 37 no nulos.
+  for (extra in list(list(), list(columnas_codigo = "x"))) {
+    p <- suppressWarnings(do.call(perfilar_dbi, c(
+      list(con, "t", fecha = fecha, sentinelas_numericos = 42,
+           cadenas_ausencia = "S/D"),
+      extra
+    )))
+    sql <- p$resumen_tabla$sql
+    for (m in c("minimo", "media", "desvio")) {
+      expect_identical(sql$estado[sql$metrica == m], "sin_valores", label = m)
+      expect_identical(sql$motivo[sql$metrica == m], esperado, label = m)
+    }
+  }
+})
+
+test_that("el desglose pone los bytes invalidos entre los ilegibles", {
+  invalido <- rawToChar(as.raw(c(0xff, 0xfe)))
+  x <- c(rep("42", 30L), rep(invalido, 7L), rep(NA_character_, 10L))
+  Encoding(x) <- "bytes"
+  desglose <- .desglose_sin_utilizables_texto_dbi(
+    x, cadenas = "S/D", sentinelas = 42
+  )
+  expect_identical(unname(desglose), c(30, 0, 7))
+  expect_identical(sum(desglose), 37)
+})
+
+test_that("leyendo la tabla entera el desvio de un solo valor dice por que", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "t", data.frame(
+    txt_uno = c("7", rep(NA, 20L)), txt_dos = c("7", "8", rep(NA, 19L)),
+    stringsAsFactors = FALSE
+  ))
+  p <- suppressWarnings(perfilar_dbi(
+    con, "t", cadenas_ausencia = "S/D",
+    fecha = as.POSIXct("2026-12-01", tz = "UTC")
+  ))
+  sql <- p$resumen_tabla$sql
+  fila <- sql[sql$columna == "txt_uno" & sql$metrica == "desvio", ]
+  expect_identical(fila$estado, "no_aplica")
+  expect_identical(fila$motivo, .MOTIVO_DESVIO_MENOS_DE_DOS_DBI)
+  expect_identical(
+    sql$estado[sql$columna == "txt_dos" & sql$metrica == "desvio"], "calculado"
+  )
+})

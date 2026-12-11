@@ -1392,7 +1392,9 @@
     regla = regla, pesos = w
   )
   leidos <- cuantitativos$valores
-  presentes <- !is.na(x)
+  # Los no nulos son los del motor: un texto con bytes invalidos ya es `NA`
+  # como texto analizable, y es un texto que no se lee como numero.
+  presentes <- !is.na(valores)
   normalizados <- .minusculas_para_comparar(x)
   declaradas <- regla[["cadenas"]][["declaradas"]]
   mascara <- cuantitativos$mascara_sentinelas_texto

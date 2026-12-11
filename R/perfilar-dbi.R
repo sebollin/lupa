@@ -11552,10 +11552,13 @@
       hechos$clase[[j]] <- as.character(h$clase)
       hechos$texto_numerico[[j]] <- identical(as.character(h$clase), "numerica")
     }
+    # Las cuentas de la via mandan: el cociente de lo publicado
+    # (`n_validos - n_valores_excluidos_resumen`) no ve lo que la memoria deja
+    # afuera sin contarlo como excluido (un texto con bytes invalidos), y daba
+    # valores utilizables a una columna que no tiene ninguno.
     for (campo in c("n_validos", "n_usables", .CAMPOS_DESGLOSE_SIN_UTILIZABLES_DBI)) {
       valor <- suppressWarnings(as.numeric(h[[campo]]))
-      if (is.na(hechos[[campo]][[j]]) && length(valor) == 1L &&
-          is.finite(valor)) {
+      if (length(valor) == 1L && is.finite(valor)) {
         hechos[[campo]][[j]] <- valor
       }
     }
@@ -36899,6 +36902,12 @@ perfilar_dbi <- function(conexion, tabla,
       } else if (sin_utilizables) {
         sql$estado[[k]] <- "sin_valores"
         sql$motivo[[k]] <- .MOTIVO_SIN_NO_NULOS_DBI
+      } else if (identical(metrica, "desvio") && length(estado) == 1L &&
+                 !is.na(estado) && startsWith(estado, "calculado")) {
+        # Sin la cifra de la memoria; la regla del desvio con menos de dos
+        # valores la aplica la funcion de estados, con los hechos de abajo.
+        sql$estado[[k]] <- "no_disponible"
+        sql$motivo[[k]] <- NA_character_
       } else if (length(estado) == 1L && !is.na(estado) &&
                  !startsWith(estado, "calculado")) {
         sql$estado[[k]] <- "no_disponible"
