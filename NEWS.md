@@ -59,7 +59,9 @@
   desglose de los no finitos (`n_nan`, `n_infinito_positivo`,
   `n_infinito_negativo`) y el hallazgo `valores_no_finitos` se conservan, y
   los límites de Tukey (con sus hallazgos) se evalúan si sus cuartiles y
-  límites no dependen de valores de 2^53 o más. Vale también para el resumen
+  límites no dependen de valores de 2^53 o más. Un entero escrito con más
+  cifras de las que un doble alcanza es un valor y no un infinito, en el
+  resumen, en los límites de Tukey y en la traza de los hallazgos. Vale también para el resumen
   y el perfil de la muestra de `perfilar_dbi()`.
 - `perfilar_dbi()` ya no pierde el perfil de la muestra entero cuando una
   columna de `periodos` no se lee como fecha en ella (una fecha guardada como
@@ -84,7 +86,8 @@
   columna de fechas no es un código y conserva sus cifras; una columna sin
   valores no publica ceros ni negativos, como la memoria, y si ninguno de sus
   valores no nulos entra en las magnitudes el motivo dice qué hay
-  (faltantes disfrazados, no finitos o textos que no se leen como número); el conteo de faltantes
+  (faltantes disfrazados, no finitos o textos que no se leen como número,
+  cada valor en una sola clase); el conteo de faltantes
   disfrazados nunca hereda el estado de una magnitud (con `con_muestra` y
   con `solo_agregados`); la declaración se
   aplica una vez y su fila de cobertura no se repite.

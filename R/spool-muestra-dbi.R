@@ -2479,7 +2479,10 @@
     columnas = columnas, sql = sql, cobertura = cobertura,
     literales = character(), meta = meta, tiempos = meta$tiempos,
     # Lo usa y lo quita `.declarar_afirmados_sin_valor_dbi()`.
-    hechos_columnas = .hechos_perfil_muestra_dbi(columnas, perfil_columnas)
+    hechos_columnas = .hechos_perfil_muestra_dbi(
+      columnas, perfil_columnas, datos = datos_completos,
+      argumentos = argumentos
+    )
   )
   if (is.data.frame(fallas_consultas) && nrow(fallas_consultas)) {
     .avisar_muestra_motor_dbi(

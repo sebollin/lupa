@@ -345,10 +345,6 @@
     indices_presentes <- indices_presentes[!centinela]
   }
   if (!length(presentes)) return(NULL)
-  # Un entero escrito que el doble lee como infinito entra como valor: los
-  # limites de Tukey no lo pueden ubicar.
-  con_desbordados <- is.numeric(valores) && length(valores) == length(texto) &&
-    any(is.infinite(valores[indices_presentes]))
   # Lo que entra en las magnitudes. Los enteros escritos sin nada mas se miran
   # por su texto; un decimal o una notacion cientifica no tiene extremos
   # exactos por texto, pero tampoco apaga la guarda de los enteros.
@@ -391,7 +387,7 @@
       n_negativos = contar(filas[leidos < 0]),
       centrales = centrales,
       n_sentinelas = n_sentinelas, n_no_finitos = n_no_finitos,
-      desglose_no_finitos = desglose, con_desbordados = con_desbordados
+      desglose_no_finitos = desglose
     ))
   }
   filas <- filas[enteros]
@@ -446,7 +442,7 @@
     n_negativos = contar(filas[negativos]),
     centrales = centrales,
     n_sentinelas = n_sentinelas, n_no_finitos = n_no_finitos,
-    desglose_no_finitos = desglose, con_desbordados = con_desbordados
+    desglose_no_finitos = desglose
   )
 }
 
@@ -579,6 +575,10 @@
                   n_fechas_excluidas_granularidad = NA_integer_,
                   n_valores_excluidos_resumen = n_excluidas,
                   mascara_sentinelas_texto = mascara_sentinelas_texto,
+                  # La clasificacion de la guarda: un entero escrito que el
+                  # doble lee como infinito es un valor, no un no finito. La
+                  # leen el resumen, sus limites de Tukey y las trazas.
+                  desbordados = desbordados,
                   fuera_de_precision =
                     .extremos_enteros_texto_fuera_de_precision(
                       texto, inferencia$tipo, sentinelas_numericos,
@@ -2070,13 +2070,20 @@
       as.integer(fuera$n_no_finitos %||% 0L)
     # Los limites de Tukey se publican si el redondeo no los toca: los
     # cuartiles no usan ningun valor de 2^53 o mas (con esos valores como
-    # infinitos siguen finitos), los limites quedan por debajo de 2^53 y ningun
-    # valor que entra se lee como infinito. Entonces cada valor cae del mismo
-    # lado de cada limite que su doble, y la cuenta es la exacta. Si no, se
-    # declara. La densidad de la numeracion no se mide sobre valores
-    # redondeados.
-    tukey <- .tukey_resumen(valores, sentinelas_numericos)
-    marcados <- valores
+    # infinitos siguen finitos) y los limites quedan por debajo de 2^53.
+    # Entonces cada valor cae del mismo lado de cada limite que su doble, y la
+    # cuenta es la exacta. Un entero escrito que el doble lee como infinito es
+    # un valor: entra con su signo como infinito, que es de que lado de los
+    # limites cae (tiene mas cifras que cualquier limite). Si no, se declara.
+    # La densidad de la numeracion no se mide sobre valores redondeados.
+    desbordados <- cuantitativos$desbordados
+    con_desbordados <- if (is.logical(desbordados) &&
+                           length(desbordados) == length(valores_originales)) {
+      valores_originales[desbordados %in% TRUE & !mascara_sentinelas]
+    } else numeric()
+    valores_tukey <- c(valores, con_desbordados)
+    tukey <- .tukey_resumen(valores_tukey, sentinelas_numericos)
+    marcados <- valores_tukey
     grandes <- abs(marcados) >= 2^53
     marcados[grandes] <- sign(marcados[grandes]) * Inf
     cuartiles_marcados <- if (length(marcados)) stats::quantile(
@@ -2087,8 +2094,7 @@
       tukey$cuartiles[[1L]] - 1.5 * tukey$iqr,
       tukey$cuartiles[[2L]] + 1.5 * tukey$iqr
     )
-    if (!isTRUE(fuera$con_desbordados) &&
-        all(is.finite(limites) & abs(limites) < 2^53)) {
+    if (all(is.finite(limites) & abs(limites) < 2^53)) {
       salida$n_outliers <- tukey$n_outliers
       salida$estado_outliers <- tukey$estado_outliers
       salida$motivo_outliers <- tukey$motivo_outliers

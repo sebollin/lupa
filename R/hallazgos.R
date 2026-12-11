@@ -927,6 +927,17 @@
 # nada del formato. Hubo una constante con el limite y quedo sin usar por esta
 # misma decision.
 
+# Los enteros escritos que el doble lee como infinito, que el resumen cuenta
+# como valores (`.valores_cuantitativos()`): una mascara alineada con `valores`,
+# sin las posiciones que la traza ya dejo en `NA`.
+.desbordados_traza <- function(cuantitativos, valores) {
+  desbordados <- if (is.list(cuantitativos)) cuantitativos$desbordados
+  if (!is.logical(desbordados) || length(desbordados) != length(valores)) {
+    return(rep(FALSE, length(valores)))
+  }
+  desbordados %in% TRUE & !is.na(valores)
+}
+
 .numerico_trazable <- function(cuantitativos) {
   if (is.null(cuantitativos)) return(NULL)
   clase <- cuantitativos$clase
@@ -3974,11 +3985,15 @@
       which(presentes & origen != utc)
     } else NULL,
     valores_no_finitos = {
-      valores <- .numerico_trazable(obtener_cuantitativos())
+      cuantitativos_traza <- obtener_cuantitativos()
+      valores <- .numerico_trazable(cuantitativos_traza)
       if (is.null(valores)) {
         NULL
       } else {
-        which(is.nan(valores) | is.infinite(valores))
+        # Un entero escrito que el doble lee como infinito es un valor, como
+        # en el resumen (`desbordados`, la clasificacion de la guarda).
+        which((is.nan(valores) | is.infinite(valores)) &
+                !.desbordados_traza(cuantitativos_traza, valores))
       }
     },
     ceros_no_permitidos = {
@@ -3996,7 +4011,8 @@
         NULL
       } else {
         valores <- cuantitativos$valores
-        which(is.finite(valores) & valores < 0)
+        which((is.finite(valores) | .desbordados_traza(cuantitativos, valores)) &
+                valores < 0)
       }
     },
     valores_subnormales = {
@@ -4012,13 +4028,15 @@
       }
     },
     outliers = {
-      valores_traza <- .numerico_trazable(obtener_cuantitativos())
+      cuantitativos_traza <- obtener_cuantitativos()
+      valores_traza <- .numerico_trazable(cuantitativos_traza)
       if (is.null(valores_traza)) {
         NULL
       } else {
         tryCatch({
           valores <- valores_traza
-          finitos <- is.finite(valores)
+          finitos <- is.finite(valores) |
+            .desbordados_traza(cuantitativos_traza, valores)
           valores_finitos <- valores[finitos]
           if (length(valores_finitos) < 4L) integer() else {
             q <- stats::quantile(valores_finitos, c(0.25, 0.75), names = FALSE)

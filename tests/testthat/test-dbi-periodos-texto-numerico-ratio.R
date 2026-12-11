@@ -2256,3 +2256,110 @@ test_that("la clase de los conteos no depende de las columnas vecinas", {
   expect_identical(columnas$n_ceros, memoria$n_ceros)
   expect_identical(columnas$n_negativos, memoria$n_negativos)
 })
+
+test_that("un entero que desborda el doble es un valor para la traza y Tukey", {
+  skip_on_cran()
+  fecha <- as.POSIXct("2026-12-01", tz = "UTC")
+  largo <- paste0("1", strrep("0", 309L))
+  cuerpo <- as.character(rep(11:40, 2L))
+  # La traza de los no finitos no cuenta el entero que la guarda conserva.
+  avisos <- character()
+  p <- withCallingHandlers(
+    perfilar(data.frame(x = c(cuerpo, largo, "Inf", "NaN")), fecha = fecha),
+    warning = function(w) {
+      avisos <<- c(avisos, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+  expect_false(any(grepl("trazabilidad", avisos, fixed = TRUE)))
+  h <- p$hallazgos
+  nf <- h[h$tipo_hallazgo == "valores_no_finitos", ]
+  expect_identical(as.numeric(nf$n_afectados), 2)
+  expect_identical(sort(nf$trazabilidad[[1L]]$indices_fila), c(62L, 63L))
+  # Los limites de Tukey salen de los valores chicos, y el entero desbordado
+  # cae afuera sin convertirlo a doble: siete outliers y el centinela.
+  y <- c(cuerpo, rep("5555", 6L), "0.5", largo, "Inf", "NaN", "-Inf")
+  q <- suppressWarnings(perfilar(data.frame(x = y), fecha = fecha))
+  expect_identical(q$columnas$n_outliers, 7L)
+  expect_identical(q$columnas$centinela_valor, 5555)
+  tipos <- q$hallazgos$tipo_hallazgo
+  expect_true(all(c("outliers", "posible_centinela_numerico") %in% tipos))
+  fuera <- q$hallazgos[q$hallazgos$tipo_hallazgo == "outliers", ]
+  expect_identical(length(fuera$trazabilidad[[1L]]$indices_fila), 7L)
+})
+
+test_that("el motivo sin valores utilizables cuenta cada no nulo una vez", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  relleno <- function(v) c(v, rep(NA, 59L - length(v)))
+  base <- c(rep("42", 43L), "Inf", "Inf", "NaN", "NaN", "sin lectura")
+  DBI::dbWriteTable(con, "t", data.frame(
+    solape = relleno(base), disjuntos = relleno(base),
+    stringsAsFactors = FALSE
+  ))
+  cadenas <- list(solape = c("S/D", "Inf", "NaN"), disjuntos = "S/D")
+  esperado <- list(
+    solape = c("disfrazados", "ilegibles"),
+    disjuntos = c("disfrazados", "no_finitos", "ilegibles")
+  )
+  vias <- list(
+    directa = list(muestra = 7L),
+    con_muestra = list(universo = "muestra_motor", muestra_motor = 59L,
+                       muestra = 7L),
+    solo_agregados = list(universo = "muestra_motor", muestra_motor = 59L,
+                          muestra = 7L, bloque_muestra = "solo_agregados")
+  )
+  for (via in names(vias)) {
+    p <- suppressWarnings(do.call(perfilar_dbi, c(
+      list(con, "t", cadenas_ausencia = cadenas, sentinelas_numericos = 42,
+           fecha = as.POSIXct("2026-12-01", tz = "UTC")),
+      vias[[via]]
+    )))
+    sql <- p$resumen_tabla$sql
+    for (col in names(esperado)) {
+      expect_identical(
+        sql$motivo[sql$columna == col & sql$metrica == "media"],
+        .motivo_sin_utilizables_dbi(esperado[[col]], via != "directa"),
+        label = paste(via, col)
+      )
+    }
+  }
+  desglose <- .desglose_sin_utilizables_texto_dbi(
+    base, cadenas = c("S/D", "Inf", "NaN"), sentinelas = 42
+  )
+  expect_identical(unname(desglose), c(47, 0, 1))
+  expect_identical(sum(desglose), 48)
+})
+
+test_that("la cota de identificador cuenta solo formas distintas", {
+  # `0012` x 20, `0024`, `0036` y diez `45` entre 200.000 filas: un
+  # identificador necesita presentes de formas de codigo distintas, con
+  # probabilidad 1,95e-8; con formas repetidas la cota daba 4,17e-7.
+  valores <- c("0012", "0024", "0036", "45", NA)
+  cuentas <- c(20, 1, 1, 10, 200000 - 32)
+  decision <- .decision_tipo_pares_dbi(valores, cuentas, 100000, "")
+  expect_identical(decision$tipos, "entero")
+  expect_identical(.simetricas_elementales_dbi(c(20, 1, 1), 4L),
+                   c(1, 22, 41, 20, 0))
+})
+
+test_that("sin la guarda los signos del resumen tienen la clase de la memoria", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "t", data.frame(
+    lectura = rep(c("0", "-5", "18", "99"), each = 400L),
+    etiqueta = "pendiente", stringsAsFactors = FALSE
+  ))
+  fecha <- as.POSIXct("2026-12-01", tz = "UTC")
+  memoria <- suppressWarnings(perfilar(
+    DBI::dbReadTable(con, "t"), fecha = fecha, analizar_dependencias = FALSE
+  ))$columnas
+  columnas <- suppressWarnings(perfilar_dbi(con, "t", fecha = fecha))$resumen_tabla$columnas
+  expect_identical(typeof(memoria$n_ceros), "double")
+  expect_identical(typeof(columnas$n_ceros), typeof(memoria$n_ceros))
+  expect_identical(typeof(columnas$n_negativos), typeof(memoria$n_negativos))
+})

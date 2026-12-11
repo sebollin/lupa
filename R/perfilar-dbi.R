@@ -11453,6 +11453,12 @@
 # Una muestra con valores no nulos que quedaron todos fuera de las magnitudes:
 # no es una muestra vacia ni inestable (`muestra_inestable:...`, que tambien
 # deja sin cifra los faltantes disfrazados), sino una sin valores utilizables.
+# Los hechos con que el motivo dice que hay en una columna sin valores
+# utilizables (`.desglose_sin_utilizables_texto_dbi()`).
+.CAMPOS_DESGLOSE_SIN_UTILIZABLES_DBI <- c(
+  "n_excl_disfrazados", "n_excl_no_finitos", "n_excl_ilegibles"
+)
+
 # El motivo de una columna (o una muestra) con valores no nulos de los que
 # ninguno entra en las magnitudes, con lo que hay en ella: faltantes
 # disfrazados, valores no finitos y textos que no se leen como numero, segun
@@ -11465,10 +11471,7 @@
       "faltantes disfrazados (centinelas, cadenas declaradas o blancos)"
     ),
     no_finitos = "NaN o infinitos",
-    ilegibles = "textos que no se leen como n\u00famero",
-    no_finitos_o_ilegibles = paste(
-      "NaN, infinitos o textos que no se leen como n\u00famero"
-    )
+    ilegibles = "textos que no se leen como n\u00famero"
   )
   partes <- intersect(names(frases), partes)
   if (!length(partes)) {
@@ -11532,7 +11535,8 @@
   usables <- validos - numero("n_valores_excluidos_resumen")
   hechos <- data.frame(
     columna = nombres, clase = clase, n_validos = validos,
-    n_usables = usables, n_no_finitos = NA_real_,
+    n_usables = usables, n_excl_disfrazados = NA_real_,
+    n_excl_no_finitos = NA_real_, n_excl_ilegibles = NA_real_,
     estado_memoria = NA_character_,
     texto_numerico = FALSE, stringsAsFactors = FALSE
   )
@@ -11548,7 +11552,7 @@
       hechos$clase[[j]] <- as.character(h$clase)
       hechos$texto_numerico[[j]] <- identical(as.character(h$clase), "numerica")
     }
-    for (campo in c("n_validos", "n_usables", "n_no_finitos")) {
+    for (campo in c("n_validos", "n_usables", .CAMPOS_DESGLOSE_SIN_UTILIZABLES_DBI)) {
       valor <- suppressWarnings(as.numeric(h[[campo]]))
       if (is.na(hechos[[campo]][[j]]) && length(valor) == 1L &&
           is.finite(valor)) {
@@ -11607,7 +11611,8 @@
 # Lo que la muestra del motor sabe de cada columna, del perfil de `perfilar()`
 # sobre lo que materializo: el tipo que infiere para un texto y los valores
 # que entraron en las magnitudes.
-.hechos_perfil_muestra_dbi <- function(columnas, perfil_columnas) {
+.hechos_perfil_muestra_dbi <- function(columnas, perfil_columnas,
+                                       datos = NULL, argumentos = NULL) {
   if (!is.data.frame(perfil_columnas) ||
       !"columna" %in% names(perfil_columnas)) {
     return(list())
@@ -11638,12 +11643,28 @@
         "fecha"
       } else "no_numerica",
       n_validos = validos, n_usables = usables,
-      n_no_finitos = suppressWarnings(sum(as.numeric(c(
-        campo("n_nan", j), campo("n_infinito_positivo", j),
-        campo("n_infinito_negativo", j)
-      )))),
       estado_memoria = if (length(estado) == 1L) estado else NA_character_
     )
+    # Sin valores utilizables, que hay entre los no nulos de la muestra, con
+    # la misma clasificacion que la via directa.
+    if (identical(estado, "sin_valores_utilizables") && is.data.frame(datos)) {
+      k <- .indice_nombre(nombres[[j]], names(datos))
+      if (!is.na(k)) {
+        desglose <- tryCatch(.desglose_sin_utilizables_texto_dbi(
+          datos[[k]],
+          cadenas = .cadenas_de_columna(
+            argumentos[["cadenas_ausencia"]], nombres[[j]]
+          ),
+          sentinelas = .sentinelas_de_columna(
+            argumentos[["sentinelas_numericos"]], nombres[[j]]
+          ),
+          convencion = as.character(campo("numero_texto_convencion", j))
+        ), error = function(e) NULL)
+        if (length(desglose)) {
+          salida[[nombres[[j]]]] <- c(salida[[nombres[[j]]]], as.list(desglose))
+        }
+      }
+    }
   }
   salida
 }
@@ -11680,32 +11701,31 @@
   usables <- hechos$n_usables[h]
   memoria <- hechos$estado_memoria[h]
   texto_numerico <- hechos$texto_numerico[h] %in% TRUE
-  no_finitos <- if ("n_no_finitos" %in% names(hechos)) {
-    hechos$n_no_finitos[h]
-  } else rep(NA_real_, length(h))
+  desglose <- vapply(.CAMPOS_DESGLOSE_SIN_UTILIZABLES_DBI, function(campo) {
+    if (campo %in% names(hechos)) as.numeric(hechos[[campo]][h]) else
+      rep(NA_real_, length(h))
+  }, numeric(length(h)))
+  desglose <- matrix(desglose, nrow = length(h))
   disfrazados <- if ("n_faltantes_disfrazados" %in% names(columnas)) {
     suppressWarnings(as.numeric(columnas$n_faltantes_disfrazados))
   } else rep(NA_real_, length(h))
-  # Lo que hay entre los no nulos de una columna sin valores utilizables:
-  # los faltantes disfrazados que se contaron, y el resto, que son no finitos
-  # o textos que no se leen como numero. Una columna numerica del motor no
-  # tiene textos.
+  # Lo que hay entre los no nulos de una columna sin valores utilizables, en
+  # clases disjuntas (`.desglose_sin_utilizables_texto_dbi()`): la via lo
+  # cuenta para el texto. Una columna numerica del motor no tiene textos, y sus
+  # faltantes disfrazados son finitos: lo demas son no finitos. Sin cuentas, el
+  # motivo nombra las clases como alternativas.
   partes_sin_utilizables <- function(j) {
+    fila <- desglose[j, ]
+    if (all(!is.na(fila))) {
+      return(c("disfrazados", "no_finitos", "ilegibles")[fila > 0])
+    }
+    if (!identical(clase[[j]], "numerica") || texto_numerico[[j]]) {
+      return(NULL)
+    }
     d <- disfrazados[[j]]
     v <- validos[[j]]
     if (is.na(d) || is.na(v)) return(NULL)
-    partes <- if (d > 0) "disfrazados" else character()
-    resto <- v - d
-    if (resto > 0) {
-      nf <- no_finitos[[j]]
-      partes <- c(partes, if (identical(clase[[j]], "numerica") &&
-                              !texto_numerico[[j]]) {
-        "no_finitos"
-      } else if (!is.na(nf)) {
-        c(if (nf > 0) "no_finitos", if (resto - nf > 0) "ilegibles")
-      } else "no_finitos_o_ilegibles")
-    }
-    partes
+    c(if (d > 0) "disfrazados", if (v - d > 0) "no_finitos")
   }
   motivo_sin_utilizables <- function(j) {
     .motivo_sin_utilizables_dbi(partes_sin_utilizables(j), es_muestra)
@@ -14219,12 +14239,32 @@
     media = NA_real_,
     mediana = NA_real_,
     desvio = NA_real_,
-    # Sin cifra, los conteos de signo son el `NA_integer_` de la memoria: un
-    # `NA_real_` ensanchaba a doble el conteo `integer` de otra columna al
-    # armar el resumen.
-    n_ceros = NA_integer_,
-    n_negativos = NA_integer_
+    n_ceros = NA_real_,
+    n_negativos = NA_real_
   )
+}
+
+# Los conteos de signo en la clase que tendrian en la memoria. Ahi un conteo
+# es `integer` en la rama de la guarda de precision y doble en la comun, y una
+# columna sin cifra lleva `NA_integer_`; al apilar, una sola columna con cifra
+# doble ensancha a todas. Aca las filas sin cifra arrancan en `NA_real_`, y si
+# todas las cifras que hay son `integer` se vuelven `NA_integer_`: un `NA` de
+# otra columna no ensancha el conteo. Sin ninguna cifra quedan como estaban.
+.clase_conteos_signo_dbi <- function(filas) {
+  for (campo in c("n_ceros", "n_negativos")) {
+    valores <- lapply(filas, `[[`, campo)
+    con_cifra <- vapply(valores, function(v) {
+      length(v) == 1L && !is.na(v)
+    }, logical(1L))
+    if (!any(con_cifra) ||
+        !all(vapply(valores[con_cifra], is.integer, logical(1L)))) {
+      next
+    }
+    for (i in which(!con_cifra)) {
+      if (campo %in% names(filas[[i]])) filas[[i]][[campo]] <- NA_integer_
+    }
+  }
+  filas
 }
 
 # `numeric(0)` es lo que devuelve `as.numeric(NULL)`, y es lo que reventaba el
@@ -22306,9 +22346,9 @@
   )
   .finalizar_instrumentacion_derrame_dbi(conexion, presupuesto)
   columnas <- if (length(resultados)) {
-    filas <- lapply(
+    filas <- .clase_conteos_signo_dbi(lapply(
       lapply(resultados, `[[`, "fila"), .fila_magnitudes_dobles_dbi
-    )
+    ))
     as.data.frame(do.call(rbind, lapply(filas, as.data.frame)),
                   stringsAsFactors = FALSE)
   } else {

@@ -1046,6 +1046,19 @@
 # sortea la muestra uniforme de filas sin reposicion y se decide con la cadena
 # de la memoria contada por forma (`.tipo_muestra_pares_dbi()`): ese tipo
 # tambien entra en `tipos`.
+# Las funciones simetricas elementales de `cuentas` hasta `grado`: el
+# coeficiente `j` (desde 0) es la suma, sobre cada eleccion de `j` elementos
+# distintos, del producto de sus cuentas.
+.simetricas_elementales_dbi <- function(cuentas, grado) {
+  e <- c(1, rep(0, grado))
+  if (grado < 1L) return(e)
+  arriba <- seq.int(grado + 1L, 2L)
+  for (cuenta in as.numeric(cuentas)) {
+    e[arriba] <- e[arriba] + cuenta * e[arriba - 1L]
+  }
+  e
+}
+
 .decision_tipo_pares_dbi <- function(analizables, cuentas, limite, convencion) {
   n_filas <- sum(cuentas)
   formas <- .formas_pares_texto_dbi(analizables, cuentas)
@@ -1164,6 +1177,26 @@
           stats::phyper(k_min - 1, k_id, presentes - k_id, n),
         0
       )
+      # Con nueve presentes o menos, el 90 % de distintos exige que todos lo
+      # sean: la probabilidad es exacta. Elegir `k` formas de identificador y
+      # `n - k` de las otras, una fila de cada una, son los coeficientes de
+      # `prod(1 + c t)` sobre las cuentas `c` de cada forma.
+      chicos <- which(n <= 9)
+      if (length(chicos)) {
+        grado <- max(n[chicos])
+        coef_id <- .simetricas_elementales_dbi(
+          formas$pesos[clases$estructura_id], grado
+        )
+        coef_otras <- .simetricas_elementales_dbi(
+          formas$pesos[!clases$estructura_id], grado
+        )
+        for (i in chicos) {
+          t <- n[[i]]
+          ks <- seq.int(k_min[[i]], t)
+          p_k[[i]] <- sum(coef_id[ks + 1L] * coef_otras[t - ks + 1L]) /
+            choose(presentes, t)
+        }
+      }
       p_identificador <- sum(p_n * pmax(0, p_k))
     }
     if (p_identificador < epsilon) {
@@ -1328,6 +1361,57 @@
   ))
 }
 
+# Que hay entre los valores no nulos de una columna de texto que no entran en
+# las magnitudes, cada uno en una sola clase y con esta precedencia: una
+# ausencia declarada (centinela, cadena declarada) o un blanco; si no, un valor
+# que se lee como `NaN` o infinito (un entero escrito que el doble lee como
+# infinito es un valor, no un no finito); si no, un texto que no se lee como
+# numero. Con `cuentas`, cada valor distinto pesa sus filas. Los nombres son los
+# hechos que lee el motivo (`.motivo_sin_utilizables_dbi()`).
+.desglose_sin_utilizables_texto_dbi <- function(valores, cuentas = NULL,
+                                                cadenas = NULL,
+                                                sentinelas = NULL,
+                                                convencion = "") {
+  if (!(is.character(valores) || is.factor(valores))) return(NULL)
+  x <- .texto_analizable(as.character(valores))$valores
+  w <- if (is.null(cuentas)) rep(1, length(x)) else as.numeric(cuentas)
+  if (length(convencion) != 1L || is.na(convencion)) convencion <- ""
+  inferencia <- list(tipo = "doble", convencion_numero_texto = convencion)
+  regla <- .regla_ausencia(
+    columna = "", clase = .clase_comparacion_ausencia(
+      prototipo = x, inferencia = inferencia
+    ), cadenas_ausencia = cadenas, sentinelas_numericos = sentinelas,
+    fecha_texto = FALSE, numero_texto = TRUE, convencion = convencion
+  )
+  cuantitativos <- .valores_cuantitativos(
+    x, inferencia, NULL,
+    sentinelas_numericos = .sentinelas_numericos_declarados(sentinelas),
+    regla = regla, pesos = w
+  )
+  leidos <- cuantitativos$valores
+  presentes <- !is.na(x)
+  normalizados <- .minusculas_para_comparar(x)
+  declaradas <- regla[["cadenas"]][["declaradas"]]
+  mascara <- cuantitativos$mascara_sentinelas_texto
+  if (!is.logical(mascara) || length(mascara) != length(x)) {
+    mascara <- rep(FALSE, length(x))
+  }
+  disfrazados <- presentes & (
+    mascara %in% TRUE |
+      (!is.na(normalizados) & normalizados %in% declaradas) |
+      !nzchar(trimws(x))
+  )
+  desbordados <- cuantitativos$desbordados %in% TRUE
+  no_finitos <- presentes & !disfrazados & !desbordados &
+    (is.nan(leidos) | (!is.na(leidos) & !is.finite(leidos)))
+  ilegibles <- presentes & !disfrazados & !no_finitos & is.na(leidos)
+  c(
+    n_excl_disfrazados = sum(w[disfrazados]),
+    n_excl_no_finitos = sum(w[no_finitos]),
+    n_excl_ilegibles = sum(w[ilegibles])
+  )
+}
+
 # Las magnitudes de una columna de texto numerico dada por sus pares, con la
 # lectura y la agregacion de `perfilar()`. `analizables` son los valores
 # distintos tal como los analiza la memoria (`.texto_analizable()`), con el
@@ -1388,7 +1472,6 @@
       (fuera$n_no_finitos %||% 0)
     salida$n_resumidos <- sum(w[!is.na(x)]) - n_previos - fuera$n_sentinelas -
       (fuera$n_no_finitos %||% 0)
-    salida$n_no_finitos <- fuera$n_no_finitos %||% 0
     salida$estado_resumen_cuantitativo <- "omitidos_precision"
     return(salida)
   }
@@ -1416,7 +1499,6 @@
   valores <- valores[finitos]
   pesos <- pesos[finitos]
   vacio$n_valores_excluidos_resumen <- n_excluidos
-  vacio$n_no_finitos <- sum(pesos[no_finitos])
   if (!length(valores)) {
     vacio$estado_resumen_cuantitativo <- if (n_presentes_resumen > 0) {
       "sin_valores_utilizables"
@@ -1442,7 +1524,6 @@
     n_ceros = sum(pesos[valores == 0]),
     n_negativos = sum(pesos[valores < 0]),
     n_resumidos = n, n_valores_excluidos_resumen = n_excluidos,
-    n_no_finitos = vacio$n_no_finitos,
     estado_resumen_cuantitativo = estado
   )
 }
@@ -1560,11 +1641,10 @@
     }
     pares <- .pares_texto_canonicos_dbi(valores, cuentas)
     presentes_campo <- sum(pares$cuentas[!is.na(pares$analizables)])
-    hecho <- function(clase, n_usables = NA_real_, n_no_finitos = NA_real_) {
-      hechos[[campo]] <<- list(
-        clase = clase, n_validos = presentes_campo, n_usables = n_usables,
-        n_no_finitos = n_no_finitos
-      )
+    hecho <- function(clase, n_usables = NA_real_, desglose = NULL) {
+      hechos[[campo]] <<- c(list(
+        clase = clase, n_validos = presentes_campo, n_usables = n_usables
+      ), as.list(desglose))
     }
     # La convencion decimal la calculo la regla de ausencia sobre los mismos
     # pares, con la misma funcion; si no la adjunto (cota), se calcula aca.
@@ -1723,17 +1803,15 @@
     resultado$excluidos_texto <- suppressWarnings(as.numeric(
       cuantitativo$n_valores_excluidos_resumen
     ))
-    # Cuantos de los presentes no son finitos: el motivo de una columna sin
-    # valores utilizables dice que hay en ella.
-    n_no_finitos <- if (!is.null(cuantitativo$n_no_finitos)) {
-      suppressWarnings(as.numeric(cuantitativo$n_no_finitos))
-    } else {
-      suppressWarnings(sum(as.numeric(c(
-        cuantitativo$n_nan, cuantitativo$n_infinito_positivo,
-        cuantitativo$n_infinito_negativo
-      ))))
-    }
-    hecho("numerica", n_resumidos, n_no_finitos)
+    # Sin ningun valor que entre en las magnitudes, que hay entre los no
+    # nulos, en clases disjuntas: lo dice el motivo.
+    desglose <- if (isTRUE(n_resumidos == 0)) {
+      .desglose_sin_utilizables_texto_dbi(
+        pares$valores, pares$cuentas, cadenas_campo, sentinelas_campo,
+        convencion
+      )
+    } else NULL
+    hecho("numerica", n_resumidos, desglose)
     hechos[[campo]]$estado_memoria <- estado_memoria
     resultados[[i]] <- resultado
     con_magnitudes <- c(con_magnitudes, campo)
