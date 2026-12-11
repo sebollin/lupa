@@ -1498,3 +1498,43 @@ test_that("la matriz de afinidades de SQLite no afirma lo que la verdad desmient
     }
   }
 })
+
+test_that("el resumen no publica magnitudes con un centinela declarado que no pudo excluir", {
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("RSQLite")
+  # Ningun motor medido llega a esta rama: con la declaracion, la politica de
+  # exclusion es exacta en toda columna numerica (la unica salida no exacta es
+  # un tipo de nombre temporal con prototipo numerico). La guarda se prueba con
+  # esa politica fabricada para una columna con agregados cuantitativos.
+  original <- lupa:::.politicas_faltantes_dbi
+  local_mocked_bindings(
+    .politicas_faltantes_dbi = function(...) {
+      salida <- original(...)
+      if (isTRUE(list(...)$para_exclusion) && is.list(salida$x)) {
+        salida$x$exacta <- FALSE
+        salida$x$motivo <- "politica fabricada para la prueba"
+      }
+      salida
+    },
+    .package = "lupa"
+  )
+  d <- data.frame(id = 1:5,
+                  x = c(1700000000L, 1700000100L, -999L, 1700000300L, 1700000400L))
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con))
+  DBI::dbWriteTable(con, "t", d)
+  p <- suppressMessages(suppressWarnings(perfilar_dbi(
+    con, "t", fecha = fecha_fija_familias, sentinelas_numericos = list(x = -999)
+  )))
+  fila <- as.data.frame(p$resumen_tabla$columnas)
+  fila <- fila[fila$columna == "x", , drop = FALSE]
+  expect_true(all(is.na(unlist(fila[c("minimo", "maximo", "media")]))))
+  expect_identical(as.numeric(fila$n_validos), 5)
+  sql <- p$resumen_tabla$sql
+  magnitudes <- sql[sql$columna == "x" & sql$metrica %in% c("minimo", "maximo", "media"), ]
+  expect_true(nrow(magnitudes) > 0L && all(magnitudes$estado == "no_disponible"))
+  expect_true(all(grepl("no pudo excluir los centinelas declarados",
+                        magnitudes$motivo, fixed = TRUE)))
+  muestra <- as.data.frame(p$perfil_muestra$columnas)
+  expect_equal(muestra$minimo[muestra$columna == "x"], 1700000000)
+})
