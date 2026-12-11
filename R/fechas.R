@@ -362,7 +362,7 @@
       formato = "mes_anio"
     )
   )
-  texto_original <- trimws(as.character(valores))
+  texto_original <- .recortar_borde_texto(as.character(valores))
   # La fecha debe empezar por un día o por el nombre del mes. Además de
   # expresar la estructura completa, esta guarda evita cuatro pasadas de
   # expresiones regulares sobre texto libre que sólo menciona un mes.
@@ -674,8 +674,13 @@ detectar_formatos_fecha <- function(x, muestra = 1e5) {
     return(resultado)
   }
 
+  # El borde es el del paquete (`.recortar_espacios_borde()`), el de
+  # `n_espacios_borde`: una fecha con un espacio de cifra (U+2007) o duro al
+  # borde es la misma fecha. Con `trimws()` no se leia, y una fecha declarada en
+  # `centinelas_fecha` escrita asi no se contaba. Lo que llega es UTF-8 valido o
+  # `NA` (`.texto_analizable()`).
   valores <- .texto_analizable(valores_originales)$valores
-  valores <- trimws(valores)
+  valores <- .recortar_espacios_borde(valores)
   presentes <- !is.na(valores) & nzchar(valores)
   valores <- valores[presentes]
   total <- length(valores)
@@ -1159,7 +1164,8 @@ detectar_formatos_fecha <- function(x, muestra = 1e5) {
   } else {
     valores_preparados
   }
-  valores <- trimws(valores)
+  # El mismo borde que la deteccion de formatos (arriba).
+  valores <- .recortar_borde_texto(valores)
   salida <- rep(as.POSIXct(NA, tz = "UTC"), length(valores))
   if (!nrow(formatos)) {
     return(salida)
