@@ -2346,7 +2346,13 @@
   alineada <- .alinear_moda_spool_dbi(
     columnas, sql, datos_completos, campos,
     tipos = preparacion$esquema$tipos_motor %||% preparacion$tipos,
-    conexion = conexion
+    conexion = conexion,
+    textos = if (exists("datos_materializados", inherits = FALSE)) {
+      datos_materializados
+    } else NULL,
+    castadas = if (exists("columnas_castadas", inherits = FALSE)) {
+      columnas_castadas
+    } else character()
   )
   columnas <- alineada$columnas
   sql <- alineada$sql
@@ -2616,7 +2622,8 @@
 )
 
 .alinear_moda_spool_dbi <- function(columnas, sql, datos, campos, tipos,
-                                    conexion) {
+                                    conexion, textos = NULL,
+                                    castadas = character()) {
   sin_cambios <- list(columnas = columnas, sql = sql)
   if (!is.data.frame(datos) || !is.data.frame(sql) || !nrow(sql) ||
       !is.data.frame(columnas) ||
@@ -2635,16 +2642,59 @@
     if (!length(fila_moda) ||
         !any(sql$estado[fila_moda] %in% .ESTADOS_QUE_AFIRMAN_VALOR_DBI)) next
     v <- datos[[posicion_datos]]
+    tipo <- .atributo_columna_dbi(tipos, campo, i) %||% NA_character_
+    # Un decimal que se trajo como texto y se leyo en doble: si alguna celda
+    # tiene mas cifras de las que el doble guarda, la moda del doble no es una
+    # celda (`1234567890123456.78` salia `...56.8`) y dos celdas distintas se
+    # contaban como una. La moda y su frecuencia salen del texto del motor.
+    posicion_texto <- if (is.data.frame(textos)) {
+      .indice_nombre(campo, names(textos))
+    } else NA_integer_
+    if (.tipo_declarado_decimal_dbi(tipo) && !is.na(posicion_texto) &&
+        campo %in% castadas) {
+      moda_texto <- .moda_texto_decimal_spool_dbi(textos[[posicion_texto]])
+      if (!is.null(moda_texto)) {
+        if (is.na(moda_texto$moda)) {
+          columnas$moda[[j]] <- NA_character_
+          sql$estado[fila_moda] <- "no_disponible"
+          sql$motivo[fila_moda] <- .MOTIVO_MODA_DECIMAL_SIN_REPETIDOS_SPOOL_DBI
+        } else {
+          columnas$moda[[j]] <- moda_texto$moda
+        }
+        columnas$frecuencia_moda[[j]] <- moda_texto$frecuencia
+      }
+      next
+    }
     if (inherits(v, "POSIXt")) {
+      # Un instante con nanosegundos llega a R con microsegundos, como en la
+      # via SQL (`.tipo_instante_nanosegundos_dbi()`): la moda no es una celda
+      # y la frecuencia junta celdas distintas que R lee iguales.
+      if (.tipo_instante_nanosegundos_dbi(tipo)) {
+        columnas$moda[[j]] <- NA_character_
+        sql$estado[fila_moda] <- "no_disponible"
+        sql$motivo[fila_moda] <- .MOTIVO_MODA_NANOSEGUNDOS
+        if (length(fila_frecuencia)) {
+          columnas$frecuencia_moda[[j]] <- NA_real_
+          sql$estado[fila_frecuencia] <- "no_disponible"
+          sql$motivo[fila_frecuencia] <- .MOTIVO_FRECUENCIA_INSTANTE_LECTURA_R_DBI
+        }
+        next
+      }
       texto <- columnas$moda[[j]]
       if (length(texto) != 1L || is.na(texto)) next
       unicos <- unique(v[!is.na(v)])
       k <- match(texto, .texto_instante_utc(unicos))
       if (is.na(k)) next
-      tipo <- .atributo_columna_dbi(tipos, campo, i) %||% NA_character_
       celda <- .texto_instante_doble_dbi(unicos[[k]], tipo, conexion)
       columnas$moda[[j]] <- celda
       if (is.na(celda)) {
+        # Donde el doble no distingue la fraccion tampoco distingue las
+        # celdas: la frecuencia que cuenta R puede juntar celdas distintas.
+        if (length(fila_frecuencia)) {
+          columnas$frecuencia_moda[[j]] <- NA_real_
+          sql$estado[fila_frecuencia] <- "no_disponible"
+          sql$motivo[fila_frecuencia] <- .MOTIVO_FRECUENCIA_INSTANTE_LECTURA_R_DBI
+        }
         sql$estado[fila_moda] <- "no_disponible"
         sql$motivo[fila_moda] <- .MOTIVO_MODA_INSTANTE_INEXACTO
       }
@@ -2673,4 +2723,41 @@
     }
   }
   list(columnas = columnas, sql = sql)
+}
+
+.MOTIVO_FRECUENCIA_INSTANTE_LECTURA_R_DBI <- paste(
+  "La frecuencia de la moda de este instante no se cuenta en la muestra le\u00edda",
+  "en R: R lo lee con un doble que no distingue toda la fracci\u00f3n que guarda",
+  "el motor, y celdas distintas se contar\u00edan como una. La cuenta el motor con",
+  "`bloque_muestra = \"solo_agregados\"`."
+)
+
+.MOTIVO_MODA_DECIMAL_SIN_REPETIDOS_SPOOL_DBI <- paste(
+  "Ning\u00fan valor se repite en la muestra: el decimal tiene m\u00e1s cifras de las",
+  "que guarda un doble, y contadas con el texto del motor ninguna celda se",
+  "repite; la moda de la tabla no se puede estimar."
+)
+
+# La moda de un decimal escrito por el motor, contada sobre el texto: `NULL` si
+# todas sus celdas entran en un doble (15 cifras significativas), y entonces la
+# moda del doble ya es la celda; si no, la celda mas frecuente -sin ceros a la
+# derecha de la fraccion, como la escribe la via SQL- y su frecuencia, con el
+# desempate de la via SQL (el menor valor). `moda = NA` si ninguna se repite.
+.moda_texto_decimal_spool_dbi <- function(texto) {
+  texto <- trimws(as.character(texto))
+  texto <- texto[!is.na(texto) & nzchar(texto)]
+  if (!length(texto)) return(NULL)
+  con_punto <- grepl(".", texto, fixed = TRUE)
+  texto[con_punto] <- sub("[.]$", "", sub("0+$", "", texto[con_punto]))
+  cifras <- gsub("[^0-9]", "", texto)
+  cifras <- sub("0+$", "", sub("^0+", "", cifras))
+  if (!any(nchar(cifras) > 15L)) return(NULL)
+  cuentas <- table(texto)
+  maximo <- max(cuentas)
+  if (maximo < 2L && length(texto) > 1L) {
+    return(list(moda = NA_character_, frecuencia = as.numeric(maximo)))
+  }
+  candidatos <- names(cuentas)[cuentas == maximo]
+  orden <- order(suppressWarnings(as.numeric(candidatos)), candidatos)
+  list(moda = candidatos[[orden[[1L]]]], frecuencia = as.numeric(maximo))
 }

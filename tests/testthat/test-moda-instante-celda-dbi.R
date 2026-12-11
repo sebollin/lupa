@@ -97,10 +97,15 @@ test_that("la moda de un instante es la celda o no se publica", {
       }
     }
     for (columna in c("lejos", "vigencia")) {
-      expect_equal(
-        as.numeric(columnas$frecuencia_moda[columnas$columna == columna]), 2,
-        info = paste(nombre, columna)
-      )
+      frecuencia <- as.numeric(columnas$frecuencia_moda[columnas$columna == columna])
+      if (leida_en_r) {
+        # La frecuencia que cuenta R puede juntar celdas que el doble no separa.
+        expect_true(is.na(frecuencia), info = paste(nombre, columna))
+        expect_identical(.mic_fila(r, columna, "frecuencia_moda")$estado,
+                         "no_disponible", info = paste(nombre, columna))
+      } else {
+        expect_equal(frecuencia, 2, info = paste(nombre, columna))
+      }
     }
   }
 })
