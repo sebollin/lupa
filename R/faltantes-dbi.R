@@ -3174,6 +3174,13 @@
 #   (espacio, tabulacion, salto de linea y retorno de carro);
 # * una de texto con cadenas declaradas no se puede: el pliegue de R no tiene
 #   equivalente exacto en el motor.
+# La envoltura recibe la columna como la lee la regla (`ref`) y la columna
+# guardada (`cruda`): lo declarado se reconoce sobre la guardada, como en las
+# magnitudes, y no sobre una conversion. En DuckDB un `BIGINT` se lee como
+# `CAST(... AS DOUBLE)`, y el centinela exacto 2^53 + 1 comparado despues de la
+# conversion tambien era su vecino 2^53. Un `motivo` trae su `causa`
+# (`"cadenas"`, `"centinelas_texto"` o `"centinelas"`), para quien lo cuenta
+# con otras palabras.
 .envoltura_ausencia_declarada_dbi <- function(
     conexion, nombre, prototipo_campo, politica, sentinelas_numericos,
     cadenas_ausencia) {
@@ -3192,7 +3199,7 @@
   )
   texto <- is.character(prototipo_campo) || is.factor(prototipo_campo)
   if (texto && length(cadenas)) {
-    return(list(motivo = paste0(
+    return(list(causa = "cadenas", motivo = paste0(
       "la regla lee `", nombre, "`, que tiene cadenas de ausencia ",
       "declaradas, y el resumen no las lee como NA dentro de la regla"
     )))
@@ -3208,7 +3215,7 @@
     }, character(1L)), collapse = ", ")
     motor <- .senas_conexion_dbi(conexion)
     if (is.null(.recorte_blancos_r_dbi("x", motor))) {
-      return(list(motivo = paste0(
+      return(list(causa = "centinelas_texto", motivo = paste0(
         "la columna `", nombre, "` tiene centinelas declarados escritos como ",
         "texto, y este motor no recorta los blancos como R"
       )))
@@ -3218,13 +3225,13 @@
     }
     return(list(
       condicion = condicion,
-      envoltura = function(ref) {
+      envoltura = function(ref, cruda = ref) {
         paste0("CASE WHEN ", condicion(ref), " THEN NULL ELSE ", ref, " END")
       }
     ))
   }
   if (!is.list(politica) || !isTRUE(politica$exacta)) {
-    return(list(motivo = paste0(
+    return(list(causa = "centinelas", motivo = paste0(
       "la regla lee `", nombre, "`, que tiene centinelas declarados, y el ",
       "resumen no los puede leer como NA dentro de la regla"
     )))
@@ -3237,9 +3244,9 @@
     condicion = function(ref) {
       .condicion_centinelas_declarados_dbi(conexion, politica, ref)
     },
-    envoltura = function(ref) {
+    envoltura = function(ref, cruda = ref) {
       .columna_medible_dbi(
-        ref, .condicion_centinelas_declarados_dbi(conexion, politica, ref)
+        ref, .condicion_centinelas_declarados_dbi(conexion, politica, cruda)
       )
     }
   )
@@ -3282,8 +3289,8 @@
       plan$expresiones <- character()
       plan$motivo <- paste0(
         "No se cuentan filas duplicadas exactas en el motor porque la columna `",
-        campo, "` tiene cadenas de ausencia declaradas, y el agrupamiento no ",
-        "las lee como NULL como `perfilar()`."
+        campo, "` ", .causa_ausencia_declarada_dbi(resultado$causa),
+        ": el agrupamiento no lee esas celdas como NULL como `perfilar()`."
       )
       return(plan)
     }
@@ -3303,6 +3310,68 @@
     )
   }
   plan
+}
+
+# Lo declarado que el motor no lee como `NULL`, dicho de la columna, segun la
+# `causa` de `.envoltura_ausencia_declarada_dbi()`.
+.causa_ausencia_declarada_dbi <- function(causa) {
+  switch(
+    as.character(causa %||% "")[1L],
+    centinelas_texto = paste(
+      "tiene centinelas num\u00e9ricos declarados escritos como texto, y este",
+      "motor no recorta los blancos como R"
+    ),
+    centinelas = paste(
+      "tiene centinelas num\u00e9ricos declarados que el motor no compara",
+      "exactos"
+    ),
+    "tiene cadenas de ausencia declaradas"
+  )
+}
+
+# Las columnas `columnas` como las lee la tabla de `perfilar()`, con su
+# ausencia declarada en `NULL`: por columna, la envoltura de
+# `.envoltura_ausencia_declarada_dbi()` (`envolturas`, `function(ref, cruda)`),
+# y el motivo de la que el motor no puede leer asi (`motivos`).
+.envolturas_ausencia_declarada_columnas_dbi <- function(
+    conexion, columnas, campos, prototipo, tipos_declarados, tipos_motor,
+    sentinelas_numericos, cadenas_ausencia) {
+  vacio <- list(envolturas = list(), motivos = list())
+  if (!length(columnas) ||
+      (!.hay_sentinelas_declarados(sentinelas_numericos) &&
+         !length(cadenas_ausencia))) {
+    return(vacio)
+  }
+  es_numerico <- vapply(seq_along(campos), function(i) {
+    tipo <- .atributo_columna_dbi(tipos_declarados, campos[[i]], i) %||%
+      .atributo_columna_dbi(tipos_motor, campos[[i]], i) %||% NA_character_
+    .es_numerico_dbi(.atributo_columna_dbi(prototipo, campos[[i]], i) %||% NA, tipo)
+  }, logical(1L))
+  politicas <- if (.hay_sentinelas_declarados(sentinelas_numericos)) {
+    .politicas_faltantes_dbi(
+      conexion, campos, prototipo, tipos_declarados, tipos_motor,
+      es_numerico, sentinelas_numericos, cadenas_ausencia,
+      para_exclusion = TRUE
+    )
+  } else list()
+  salida <- vacio
+  for (nombre in unique(as.character(columnas))) {
+    indice <- .indice_nombre(nombre, campos)
+    if (is.na(indice)) next
+    resultado <- .envoltura_ausencia_declarada_dbi(
+      conexion, campos[[indice]],
+      .atributo_columna_dbi(prototipo, campos[[indice]], indice),
+      politicas[[campos[[indice]]]], sentinelas_numericos, cadenas_ausencia
+    )
+    if (length(resultado$motivo)) {
+      salida$motivos[[nombre]] <- paste0(
+        "la columna `", nombre, "` ", .causa_ausencia_declarada_dbi(resultado$causa)
+      )
+    } else if (is.function(resultado$envoltura)) {
+      salida$envolturas[[nombre]] <- resultado$envoltura
+    }
+  }
+  salida
 }
 
 # El recorte de `trimws()` de R -espacio, tabulacion, salto de linea y retorno

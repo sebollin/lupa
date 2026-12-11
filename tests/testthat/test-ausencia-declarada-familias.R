@@ -947,3 +947,146 @@ test_that("la comprobacion del tipo de una regla de aplicabilidad lee la tabla s
   expect_equal(fb$n_aplicables, fm$n_aplicables)
   expect_equal(fb$n_aplicabilidad_indeterminada, fm$n_aplicabilidad_indeterminada)
 })
+
+test_that("comparar_perfiles() decide grupo por grupo las columnas iguales", {
+  # `b = -707` declarado hace iguales `a` y `b`; un cambio de dato, `c` y `d`.
+  i <- seq_len(40L)
+  antes <- data.frame(a = i, b = i, c = i + 100L, d = i + 100L)
+  antes$a[1L] <- NA_integer_
+  antes$b[1L] <- -707L
+  antes$d[2L] <- 432L
+  despues <- antes
+  despues$d[2L] <- despues$c[2L]
+  p <- function(x, dias, ...) suppressMessages(suppressWarnings(perfilar(
+    x, nombre = "t", fecha = fecha_fija_familias + dias * 86400, ...
+  )))
+  deriva <- comparar_perfiles(
+    p(antes, 0), p(despues, 1, sentinelas_numericos = list(b = -707L))
+  )
+  grupo <- function(columna) {
+    as.character(deriva$cambio[
+      deriva$aspecto == "hallazgo" & deriva$columna == columna &
+        deriva$valor_actual %in% "columnas_duplicadas"
+    ])
+  }
+  expect_identical(grupo("c"), "aparecido")
+  expect_identical(grupo("a"), "no_comparable")
+})
+
+test_that("perfilar_por() no recorta la regla que lee una columna que el grupo retira", {
+  i <- seq_len(48L)
+  d <- data.frame(
+    grupo = rep(c("A", "B"), each = 24L),
+    control = c(rep(-707L, 24L), rep(c(-707L, 15L, 21L, NA_integer_), 6L)),
+    importe = ifelse(i %% 4L == 1L, NA_integer_, i)
+  )
+  declaracion <- list(sentinelas_numericos = list(control = -707L))
+  tipos_importe <- function(h, grupo = NULL) {
+    h <- as.data.frame(h)
+    if (!is.null(grupo)) h <- h[h$grupo == grupo, , drop = FALSE]
+    sort(unique(as.character(h$tipo_hallazgo[h$columna %in% "importe"])))
+  }
+  # El control queda todo ausente en A y el grupo lo retira; la regla lo lee
+  # igual, como `perfilar()` sobre esas filas: 24 indeterminadas, sin faltantes.
+  for (reglas in list(
+    list(importe = ~ control >= 18L),
+    list(importe = ~ grupo == "B")
+  )) {
+    por <- suppressMessages(suppressWarnings(do.call(perfilar_por, c(
+      list(d, por = "grupo", min_filas = 5L, fecha = fecha_fija_familias,
+           aplicabilidad = reglas), declaracion
+    ))))
+    directo <- suppressMessages(suppressWarnings(do.call(perfilar, c(
+      list(d[d$grupo == "A", , drop = FALSE], fecha = fecha_fija_familias,
+           aplicabilidad = reglas), declaracion
+    ))))
+    expect_identical(tipos_importe(por, "A"), tipos_importe(directo$hallazgos))
+    cobertura <- attr(por, "cobertura_grupos")
+    expect_false(any(grepl(
+      "aplicabilidad", cobertura$columnas_descartadas[cobertura$grupo == "A"],
+      fixed = TRUE
+    )))
+  }
+  expect_false("faltantes" %in% tipos_importe(suppressMessages(suppressWarnings(
+    do.call(perfilar_por, c(
+      list(d, por = "grupo", min_filas = 5L, fecha = fecha_fija_familias,
+           aplicabilidad = list(importe = ~ control >= 18L)), declaracion
+    ))
+  )), "A"))
+})
+
+test_that("la huella de la muestra del motor lee la clave sin la ausencia declarada", {
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("RSQLite")
+  set.seed(72510L)
+  i <- seq_len(48L)
+  d <- data.frame(id = i, prioridad = sample(1:48), importe = (i * 7L)^2)
+  d$prioridad[c(2L, 3L, 30L, 31L)] <- c(-707L, 707L, -707L, 707L)
+  verdad <- d
+  verdad$prioridad[verdad$prioridad %in% c(-707L, 707L)] <- NA_integer_
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con))
+  DBI::dbWriteTable(con, "dato", d)
+  DBI::dbWriteTable(con, "verdad", verdad)
+  mediana <- function(tabla) {
+    p <- suppressMessages(suppressWarnings(perfilar_dbi(
+      con, tabla, fecha = fecha_fija_familias, muestra = 6L,
+      clave = c("prioridad", "id"),
+      sentinelas_numericos = list(prioridad = c(-707L, 707L))
+    )))
+    expect_identical(
+      p$perfil_muestra$meta$origen_dbi$muestreo$metodo, "muestra_huella_motor"
+    )
+    m <- as.data.frame(p$perfil_muestra$columnas)
+    m$mediana[m$columna == "importe"]
+  }
+  expect_equal(mediana("dato"), mediana("verdad"))
+})
+
+test_that("DuckDB compara exacto el centinela integer64 de una regla", {
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("bit64")
+  # 2^53 + 1 declarado; su vecino 2^53 es un valor valido.
+  grandes <- c("9007199254740993", "9007199254740992", "17", NA_character_)
+  d <- data.frame(id = seq_len(24L), importe = seq_len(24L) * 2L + 1L)
+  d$control <- bit64::as.integer64(rep(grandes, 6L))
+  con <- DBI::dbConnect(duckdb::duckdb(dbdir = ":memory:"))
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE))
+  DBI::dbWriteTable(con, "t", d)
+  p <- suppressMessages(suppressWarnings(perfilar_dbi(
+    con, "t", fecha = fecha_fija_familias,
+    sentinelas_numericos = list(control = bit64::as.integer64(grandes[[1L]])),
+    aplicabilidad = list(importe = ~ is.na(control))
+  )))
+  fila <- as.data.frame(p$resumen_tabla$columnas)
+  fila <- fila[fila$columna == "importe", , drop = FALSE]
+  expect_identical(as.integer(fila$n_aplicables), 12L)
+  expect_identical(as.integer(fila$n_no_aplica), 12L)
+})
+
+test_that("el motivo de los duplicados del motor dice que se declaro", {
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("RSQLite")
+  # Un motor que no recorta los blancos como R (MySQL, MariaDB, SQL Server)
+  # no lee como NULL un centinela numerico escrito como texto.
+  local_mocked_bindings(
+    .recorte_blancos_r_dbi = function(ref, senas) NULL, .package = "lupa"
+  )
+  d <- data.frame(k = c(1L, 1L, 2L, 3L), x = c("-707", "-707", "5", "6"))
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con))
+  DBI::dbWriteTable(con, "t", d)
+  p <- suppressMessages(suppressWarnings(perfilar_dbi(
+    con, "t", fecha = fecha_fija_familias,
+    sentinelas_numericos = list(x = -707)
+  )))
+  cobertura <- as.data.frame(p$resumen_tabla$cobertura)
+  motivo <- cobertura$motivo[grepl(
+    "filas duplicadas exactas en el motor", cobertura$motivo, fixed = TRUE
+  )]
+  expect_length(motivo, 1L)
+  expect_match(motivo, "centinelas numéricos declarados escritos como texto",
+               fixed = TRUE)
+  expect_false(grepl("cadenas de ausencia", motivo, fixed = TRUE))
+})

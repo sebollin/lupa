@@ -123,9 +123,9 @@ léxico no reconoce el nombre de la columna, decláresela con
 nombrar la columna de agrupación, y se recorta de lo que se envía a
 \code{\link[=perfilar]{perfilar()}} para cada grupo, donde esa columna ya no está. El recorte se
 publica por grupo en \code{cobertura_grupos$columnas_descartadas}, junto con el
-nombre de la declaración y el motivo. Para \code{aplicabilidad}, también se
-recorta una regla cuando alguna variable de su fórmula —según
-\code{all.vars()}— es una columna original ausente de la rebanada; las
+nombre de la declaración y el motivo. Una regla de \code{aplicabilidad} cuya
+fórmula lee la columna de agrupación —según \code{all.vars()}— no se recorta:
+la lee con su valor en el grupo, como \code{\link[=perfilar]{perfilar()}} sobre esas filas; las
 referencias que no son columnas originales se conservan como referencias
 posibles al entorno de la fórmula.
 
@@ -200,10 +200,13 @@ la \code{clave} declarada sólo si ningún grupo llegó a perfilarse (si alguno 
 hizo, cada grupo ya la informa). Las
 declaraciones que nombran columnas retiradas se recortan para ese grupo y el
 nombre de cada recorte, con su motivo, se declara en
-\code{cobertura_grupos$columnas_descartadas}. En \code{aplicabilidad} también se
-recorta una regla si \code{all.vars()} de su fórmula menciona una columna original
-que no está en la rebanada; una variable que no es columna de la tabla se
-conserva porque puede venir legítimamente del entorno de la fórmula.
+\code{cobertura_grupos$columnas_descartadas}. En \code{aplicabilidad} se recorta la
+regla de una columna que no está en la rebanada. Una regla cuya columna
+sigue en la rebanada no se recorta aunque su fórmula lea una columna
+retirada (una enteramente ausente en el grupo, o la de agrupación): la lee
+con sus valores en el grupo, sin la ausencia declarada, y el universo es el
+de \code{\link[=perfilar]{perfilar()}} sobre esas filas. Una variable que no es columna de la tabla
+sigue viniendo del entorno de la fórmula.
 
 La función no adivina cuál es la columna de agrupación: la declara quien
 conoce el dato, igual que \code{\link[=perfilar]{perfilar()}} no adivina claves ni jerarquías.

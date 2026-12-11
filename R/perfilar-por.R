@@ -31,10 +31,13 @@
 #' hizo, cada grupo ya la informa). Las
 #' declaraciones que nombran columnas retiradas se recortan para ese grupo y el
 #' nombre de cada recorte, con su motivo, se declara en
-#' `cobertura_grupos$columnas_descartadas`. En `aplicabilidad` también se
-#' recorta una regla si `all.vars()` de su fórmula menciona una columna original
-#' que no está en la rebanada; una variable que no es columna de la tabla se
-#' conserva porque puede venir legítimamente del entorno de la fórmula.
+#' `cobertura_grupos$columnas_descartadas`. En `aplicabilidad` se recorta la
+#' regla de una columna que no está en la rebanada. Una regla cuya columna
+#' sigue en la rebanada no se recorta aunque su fórmula lea una columna
+#' retirada (una enteramente ausente en el grupo, o la de agrupación): la lee
+#' con sus valores en el grupo, sin la ausencia declarada, y el universo es el
+#' de [perfilar()] sobre esas filas. Una variable que no es columna de la tabla
+#' sigue viniendo del entorno de la fórmula.
 #'
 #' La función no adivina cuál es la columna de agrupación: la declara quien
 #' conoce el dato, igual que [perfilar()] no adivina claves ni jerarquías.
@@ -150,9 +153,9 @@
 #'   nombrar la columna de agrupación, y se recorta de lo que se envía a
 #'   [perfilar()] para cada grupo, donde esa columna ya no está. El recorte se
 #'   publica por grupo en `cobertura_grupos$columnas_descartadas`, junto con el
-#'   nombre de la declaración y el motivo. Para `aplicabilidad`, también se
-#'   recorta una regla cuando alguna variable de su fórmula —según
-#'   `all.vars()`— es una columna original ausente de la rebanada; las
+#'   nombre de la declaración y el motivo. Una regla de `aplicabilidad` cuya
+#'   fórmula lee la columna de agrupación —según `all.vars()`— no se recorta:
+#'   la lee con su valor en el grupo, como [perfilar()] sobre esas filas; las
 #'   referencias que no son columnas originales se conservan como referencias
 #'   posibles al entorno de la fórmula.
 #'
@@ -977,11 +980,32 @@ perfilar_por <- function(datos, por, clave = NULL, min_filas = 30L, ...) {
         } else character()
         indices_variables_original <- .indice_nombre(variables, names(datos))
         indices_variables_rebanada <- .indice_nombre(variables, names(rebanada))
-        variables_faltantes <- variables[
-          !is.na(indices_variables_original) &
-            is.na(indices_variables_rebanada)
-        ]
+        faltan <- !is.na(indices_variables_original) &
+          is.na(indices_variables_rebanada)
+        variables_faltantes <- variables[faltan]
         if (!destino_falta && !length(variables_faltantes)) next
+        # Con el destino en la rebanada, la regla lee las columnas que el grupo
+        # retiro (enteramente ausentes, o la de agrupacion) con sus valores en
+        # el grupo, sin la ausencia declarada: el universo es el de
+        # `perfilar()` sobre esas filas. Recortarla daba por aplicables todas
+        # las filas, y una columna de control toda ausente acusaba faltantes
+        # que `perfilar()` declara indeterminados.
+        if (!destino_falta) {
+          entorno <- environment(reglas[[indice]])
+          if (!is.environment(entorno)) entorno <- baseenv()
+          entorno <- new.env(parent = entorno)
+          for (k in which(faltan)) {
+            assign(
+              variables[[k]],
+              .seleccionar_columnas(
+                datos_verdad, indices_variables_original[[k]], filas = filas
+              )[[1L]],
+              envir = entorno
+            )
+          }
+          environment(reglas[[indice]]) <- entorno
+          next
+        }
         conservar[[indice]] <- FALSE
         detalles <- character()
         if (destino_falta) {

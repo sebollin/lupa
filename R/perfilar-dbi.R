@@ -29361,10 +29361,27 @@ print.plan_perfilado_dbi <- function(x, ...) {
     pos_ch <- .resolver_columnas_dbi(clave_muestra_motor$columnas, campos)
     if (length(pos_ch) && !anyNA(pos_ch)) campos[pos_ch] else character()
   } else character()
+  # La huella lee la clave como la tabla de `perfilar()`, con su ausencia
+  # declarada en `NULL`, en la verificacion, en la huella y en el desempate: con
+  # los centinelas guardados, una marca declarada cambiaba que filas entraban a
+  # la muestra, y con ellas las cifras de otras columnas. Una columna que el
+  # motor no puede leer asi queda con su valor guardado, y el motivo lo dice.
+  ausencia_clave <- .envolturas_ausencia_declarada_columnas_dbi(
+    conexion, clave_huella_cols, campos, prototipo, tipos_declarados,
+    tipos_motor, argumentos[["sentinelas_numericos"]],
+    argumentos[["cadenas_ausencia"]]
+  )
+  envolver_clave <- function(refs) {
+    if (!length(ausencia_clave$envolturas)) return(refs)
+    vapply(seq_along(refs), function(k) {
+      envoltura <- ausencia_clave$envolturas[[clave_huella_cols[[k]]]]
+      if (is.function(envoltura)) envoltura(refs[[k]], refs[[k]]) else refs[[k]]
+    }, character(1L))
+  }
   clave_huella_sql <- if (length(clave_huella_cols)) {
-    vapply(clave_huella_cols, function(col) {
+    envolver_clave(vapply(clave_huella_cols, function(col) {
       .citar_identificador_dbi(conexion, col)
-    }, character(1L), USE.NAMES = FALSE)
+    }, character(1L), USE.NAMES = FALSE))
   } else character()
   verificacion <- if (length(orden_sql) && isTRUE(orden_garantizado_unico)) {
     list(
@@ -29448,7 +29465,12 @@ print.plan_perfilado_dbi <- function(x, ...) {
   } else orden_sql
   clave_huella_sql_orden <- if (isTRUE(usa_huella_motor)) {
     if (nzchar(alias_orden)) {
-      paste0(alias_orden, ".", clave_huella_sql)
+      envolver_clave(paste0(
+        alias_orden, ".",
+        vapply(clave_huella_cols, function(col) {
+          .citar_identificador_dbi(conexion, col)
+        }, character(1L), USE.NAMES = FALSE)
+      ))
     } else clave_huella_sql
   } else character()
   tipos_canonicos_huella <- if (isTRUE(usa_huella_motor)) {
@@ -29733,7 +29755,17 @@ print.plan_perfilado_dbi <- function(x, ...) {
     } else {
       "Reproducible en este motor (no se garantiza la misma selecci\u00f3n en otros motores)."
     }
-    paste(base_motivo, nota_alcance)
+    nota_ausencia <- if (length(ausencia_clave$motivos)) {
+      paste0(
+        "La huella lee el valor guardado de la clave: ",
+        paste(unlist(ausencia_clave$motivos), collapse = "; "), "."
+      )
+    } else NULL
+    if (is.null(nota_ausencia)) {
+      paste(base_motivo, nota_alcance)
+    } else {
+      paste(base_motivo, nota_alcance, nota_ausencia)
+    }
   } else {
     verificacion$motivo
   }

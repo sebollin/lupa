@@ -150,19 +150,33 @@
   `comparar_perfiles()`, cuando la declaración de ausencia cambió y alcanza
   celdas, no afirma los hallazgos de la tabla que la declaración puede haber
   cambiado (los que trazan filas con celdas declaradas, o un grupo de columnas
-  iguales con una columna alcanzada) ni las cifras de las columnas alcanzadas
-  que leen sus valores, también cuando la cadena declarada es una que el
-  paquete ya reconocía; una fila vacía o un nombre de columna que no tocan
-  sigue afirmándose. En `perfilar_dbi()`,
+  iguales con una columna alcanzada, decidido grupo por grupo) ni las cifras
+  de las columnas alcanzadas que leen sus valores, también cuando la cadena
+  declarada es una que el paquete ya reconocía; una fila vacía, un nombre de
+  columna o un grupo de columnas iguales que no tocan siguen afirmándose. En
+  `perfilar_dbi()`,
   las longitudes por bloques no cuentan la ausencia declarada; el agrupamiento
   de filas duplicadas del motor la agrupa como `NULL` (con cadenas declaradas
   en un texto no se calcula y lo dice) y la recuenta de la muestra la lee como
   `NA`; la regla de `aplicabilidad` se traduce con la columna envuelta, sin
-  tocar los literales de la regla, y recorta tabulaciones y saltos de línea
-  como `trimws()`. Lo que no se
+  tocar los literales de la regla, reconoce el centinela sobre la columna
+  guardada (en DuckDB un `BIGINT` exacto ya no se compara después de pasarlo a
+  doble, que confundía 2^53 con 2^53 + 1) y recorta tabulaciones y saltos de
+  línea como `trimws()`; la huella de la muestra con `clave` lee la clave con
+  la ausencia declarada en `NULL`, como la muestra de `perfilar()`. Lo que no se
   declara no cambia: una cadena no toca una columna numérica ni de fecha
   nativa, la lista de centinelas por omisión sigue sin excluir nada, y sin
   declaraciones el perfil es el mismo.
+
+- `perfilar_por()` ya no recorta en un grupo la regla de `aplicabilidad` de
+  una columna que sigue en la rebanada porque su fórmula lea una columna que el
+  grupo retiró —una enteramente ausente en el grupo, o la de agrupación—: la
+  lee con sus valores en el grupo, sin la ausencia declarada, y el universo es
+  el de `perfilar()` sobre esas filas. Antes, con la columna de control toda
+  ausente en un grupo, la regla se recortaba, todas las filas pasaban a
+  aplicar y el grupo acusaba como `faltantes` las celdas que `perfilar()`
+  declara indeterminadas; con `~ grupo == "B"`, el grupo `A` acusaba faltantes
+  que la regla deja fuera del universo.
 
 - El resumen SQL de `perfilar_dbi()` publica `n_valores_excluidos_resumen` en
   cada columna, aun sin una ausencia declarada. Cuenta con la regla de

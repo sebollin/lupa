@@ -1902,6 +1902,7 @@
                                   normalizar_nan = TRUE) {
   ref <- .citar_col_dbi(conexion, columna)
   if (!is.null(alias)) ref <- paste0(alias, ".", ref)
+  cruda <- ref
   # La columna de SQLite de afinidad numerica que guarda texto se lee con el
   # texto de SQLite (ver `.esquema_texto_guardado_dbi()`), no por su tipo.
   if (length(esq$texto_guardado) && columna %in% esq$texto_guardado) {
@@ -1959,8 +1960,10 @@
   }
   # La ausencia declarada de la columna, cuando quien traduce la pide (una
   # regla de `aplicabilidad` del resumen: `.reglas_sin_ausencia_declarada_dbi()`).
+  # Lo declarado se reconoce sobre la columna guardada (`cruda`), no sobre su
+  # conversion.
   envoltura <- esq[["ausencia_declarada"]][[columna]]
-  if (is.function(envoltura)) ref <- envoltura(ref)
+  if (is.function(envoltura)) ref <- envoltura(ref, cruda)
   ref
 }
 

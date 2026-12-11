@@ -5876,10 +5876,15 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
           solo_sin_columna = TRUE
         )
       }
-      if (length(tocados$grupos)) {
+      # Los grupos de columnas iguales, uno por uno: el de su columna.
+      if (length(tocados$grupos) || isTRUE(tocados$grupos_sin_columna)) {
         salida[[length(salida) + 1L]] <- list(
-          argumentos = argumentos, fila = aspecto, tipos = tocados$grupos,
-          columnas = NULL, excepto = character()
+          argumentos = argumentos, fila = aspecto,
+          tipos = "columnas_duplicadas",
+          columnas = if (isTRUE(tocados$grupos_sin_columna)) NULL else {
+            tocados$grupos
+          },
+          excepto = character()
         )
       }
       en_la_tabla <- "faltantes_conjuntos"
@@ -5914,8 +5919,14 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
 #   filas enteras, o las de la mascara no se saben enteras, puede.
 # * Uno sin columna que no traza filas no lee celdas (un nombre de columna).
 # * Un grupo de columnas iguales lo cambio si alguna de sus columnas esta
-#   alcanzada: la celda en `NA` puede hacer iguales dos columnas.
-# Devuelve los tipos de cada clase, para las politicas.
+#   alcanzada: la celda en `NA` puede hacer iguales dos columnas. Tambien el
+#   grupo del otro perfil que comparte una columna con uno cambiado: la mascara
+#   puede sumar una columna a un grupo y cambiar la que lo nombra. Se decide
+#   grupo por grupo; uno que no lee ninguna celda alcanzada se compara como
+#   siempre.
+# Devuelve los tipos de los hallazgos sin columna (`tabla`) y las columnas que
+# nombran los grupos cambiados (`grupos`, como `.nombres_para_operar()`);
+# `grupos_sin_columna` si uno cambiado no nombra ninguna.
 .hallazgos_tocados_por_mascara_deriva <- function(anterior, actual, alcanzadas) {
   filas_de <- function(traza) {
     if (!is.list(traza) || identical(traza$localizador, "ninguno")) {
@@ -5958,7 +5969,7 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     }
   }
   tabla <- character()
-  grupos <- character()
+  vistos <- list()
   for (perfil in list(anterior, actual)) {
     h <- perfil$hallazgos
     if (!is.data.frame(h) || !nrow(h)) next
@@ -5969,8 +5980,14 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
           .miembros_columnas_duplicadas(perfil, h[i, , drop = FALSE]),
           error = function(e) NULL
         )
-        if (is.null(miembros)) miembros <- as.character(h$columna[[i]])
-        if (en_alcanzadas(miembros)) grupos <- c(grupos, tipos[[i]])
+        columna <- as.character(h$columna[[i]])
+        if (is.null(miembros)) miembros <- columna
+        miembros <- as.character(miembros[!is.na(miembros)])
+        vistos[[length(vistos) + 1L]] <- list(
+          columna = columna, miembros = miembros,
+          alcanzado = en_alcanzadas(miembros),
+          claves = .nombres_para_operar(miembros)
+        )
         next
       }
       if (!is.na(h$columna[[i]])) next
@@ -5984,7 +6001,23 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
       }
     }
   }
-  list(tabla = unique(tabla), grupos = unique(grupos))
+  cambiadas <- unique(unlist(lapply(vistos, function(g) {
+    if (isTRUE(g$alcanzado)) g$claves
+  })))
+  grupos <- character()
+  sin_columna <- FALSE
+  for (g in vistos) {
+    if (!isTRUE(g$alcanzado) && !any(g$claves %in% cambiadas)) next
+    if (!length(g$columna) || is.na(g$columna[[1L]])) {
+      sin_columna <- TRUE
+    } else {
+      grupos <- c(grupos, .nombres_para_operar(g$columna[[1L]]))
+    }
+  }
+  list(
+    tabla = unique(tabla), grupos = unique(grupos),
+    grupos_sin_columna = sin_columna
+  )
 }
 
 # Los aspectos por columna que leen los valores de la columna con la ausencia
