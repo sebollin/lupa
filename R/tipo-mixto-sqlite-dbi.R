@@ -260,6 +260,28 @@
   }, character(1L), USE.NAMES = FALSE)
 }
 
+# El prototipo de la lectura efectiva: una columna que la muestra lee como
+# texto por guardar valores de tipos distintos (`tipo_mixto`, clase `"texto"`)
+# es texto, aunque el prototipo del motor sea un numero. Lo usan quienes
+# deciden como lee la muestra lo declarado ausente en esa columna.
+.prototipo_lectura_tipo_mixto_dbi <- function(prototipo, campos, tipo_mixto) {
+  if (!NROW(tipo_mixto) || is.null(prototipo) || !length(prototipo)) {
+    return(prototipo)
+  }
+  for (k in seq_len(NROW(tipo_mixto))) {
+    if (!identical(as.character(tipo_mixto$clase[[k]]), "texto")) next
+    columna <- as.character(tipo_mixto$columna[[k]])
+    indice <- if (length(names(prototipo))) {
+      .indice_nombre(columna, names(prototipo))
+    } else .indice_nombre(columna, campos)
+    if (length(indice) != 1L || is.na(indice) || indice > length(prototipo)) {
+      next
+    }
+    prototipo[[indice]] <- as.character(prototipo[[indice]])
+  }
+  prototipo
+}
+
 .lectura_tipo_mixto_vacia_dbi <- function() {
   data.frame(
     columna = character(), clase = character(), ancho = logical(),

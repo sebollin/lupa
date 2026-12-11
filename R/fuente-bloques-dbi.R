@@ -2844,7 +2844,14 @@
         preparacion$clave_muestra_motor
       } else NULL,
       tipo_mixto = preparacion$tipo_mixto,
-      fechas_marcadas = preparacion$fechas_marcadas, bits = preparacion$bits
+      fechas_marcadas = preparacion$fechas_marcadas, bits = preparacion$bits,
+      # La muestra se ordena por lo que ordena la fuente: sus columnas son las
+      # que leen la ausencia declarada.
+      columnas_orden = if (!length(fuente$orden_expresiones)) {
+        NULL
+      } else if (identical(fuente$metodo_orden, "pk")) {
+        as.character(fuente$pk)
+      } else character()
     )
     perfil_muestra <- bloque_muestra$perfil
     if (!is.null(perfil_muestra) && nrow(resumen$cobertura)) {

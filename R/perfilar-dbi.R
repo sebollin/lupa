@@ -29304,7 +29304,8 @@ print.plan_perfilado_dbi <- function(x, ...) {
                                 duplicados_sql = NULL,
                                 clave_muestra_motor = NULL,
                                 tipo_mixto = NULL, fechas_marcadas = NULL,
-                                bits = NULL) {
+                                bits = NULL,
+                                columnas_orden = NULL) {
   cobertura <- .cobertura_dbi_vacia()
   # Una columna enmascarada (DDM de SQL Server) no entra en la muestra: sus
   # valores son la mascara -`xxxx`, `1900-01-01`, `0`- y la muestra publicaba
@@ -29396,8 +29397,14 @@ print.plan_perfilado_dbi <- function(x, ...) {
   # los centinelas guardados, una marca declarada cambiaba que filas entraban a
   # la muestra, y con ellas las cifras de otras columnas. Una columna que el
   # motor no puede leer asi queda con su valor guardado, y el motivo lo dice.
+  # La decision sale de la lectura efectiva de cada columna, la de la muestra:
+  # una columna de SQLite de afinidad numerica que guarda texto se lee como
+  # texto (`tipo_mixto`), y una cadena declarada en ella no se lee como NULL.
+  prototipo_lectura <- .prototipo_lectura_tipo_mixto_dbi(
+    prototipo, campos, tipo_mixto
+  )
   ausencia_clave <- .envolturas_ausencia_declarada_columnas_dbi(
-    conexion, clave_huella_cols, campos, prototipo, tipos_declarados,
+    conexion, clave_huella_cols, campos, prototipo_lectura, tipos_declarados,
     tipos_motor, argumentos[["sentinelas_numericos"]],
     argumentos[["cadenas_ausencia"]]
   )
@@ -29411,18 +29418,24 @@ print.plan_perfilado_dbi <- function(x, ...) {
   # El orden de `orden_muestra` lee sus columnas igual: lo declarado ordena
   # como `NULL`, en el lugar que el motor le da a `NULL`, como una tabla que
   # guarda `NULL` en esas celdas.
+  # Las columnas detras de `orden_sql`: las de `orden_muestra`, o las que da
+  # quien ordena por otra cosa (`columnas_orden`: la clave primaria de la
+  # fuente por bloques; vacio con un localizador, que no es una columna).
+  columnas_orden <- if (is.null(columnas_orden)) orden_muestra else {
+    as.character(columnas_orden)
+  }
   ausencia_orden <- .envolturas_ausencia_declarada_columnas_dbi(
-    conexion, orden_muestra, campos, prototipo, tipos_declarados,
+    conexion, columnas_orden, campos, prototipo_lectura, tipos_declarados,
     tipos_motor, argumentos[["sentinelas_numericos"]],
     argumentos[["cadenas_ausencia"]]
   )
   envolver_orden <- function(refs) {
     if (!length(ausencia_orden$envolturas) ||
-        length(refs) != length(orden_muestra)) {
+        length(refs) != length(columnas_orden)) {
       return(refs)
     }
     vapply(seq_along(refs), function(k) {
-      envoltura <- ausencia_orden$envolturas[[orden_muestra[[k]]]]
+      envoltura <- ausencia_orden$envolturas[[columnas_orden[[k]]]]
       if (is.function(envoltura)) envoltura(refs[[k]], refs[[k]]) else refs[[k]]
     }, character(1L))
   }

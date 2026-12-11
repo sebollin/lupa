@@ -1328,3 +1328,58 @@ test_that("la huella con una clave de texto declarada no afirma reproducibilidad
   expect_match(m$motivo_reproducibilidad, "valor guardado de `prioridad`",
                fixed = TRUE)
 })
+
+test_that("la muestra del motor decide por la lectura efectiva de una columna mixta de SQLite", {
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("RSQLite")
+  # Una columna con tipo declarado numerico (o sin tipo) que guarda un texto
+  # se lee como texto; la cadena declarada en ella no se lee como NULL.
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con))
+  for (tipo in c("INTEGER", "NUMERIC", "REAL", "BOOLEAN", "DATE", "")) {
+    DBI::dbExecute(con, "DROP TABLE IF EXISTS t")
+    DBI::dbExecute(con, paste0("CREATE TABLE t (clave ", tipo, ", importe INTEGER)"))
+    DBI::dbExecute(con, paste(
+      "INSERT INTO t VALUES (1, 10), (2, 20), ('SIN_DATO', 30), (4, 40),",
+      "(5, 50)"
+    ))
+    m <- .muestreo_cadenas_familias(
+      con, "t", muestra = 2L, orden_muestra = "clave",
+      cadenas_ausencia = "SIN_DATO"
+    )
+    expect_false(isTRUE(m$reproducible), info = tipo)
+    expect_match(m$motivo_orden_muestra,
+                 "`clave` se ordena por el valor guardado", fixed = TRUE,
+                 info = tipo)
+    DBI::dbExecute(con, "DROP TABLE t")
+    DBI::dbExecute(con, paste0("CREATE TABLE t (clave ", tipo, ", importe INTEGER)"))
+    DBI::dbExecute(con, "INSERT INTO t VALUES (1, 10), ('SIN_DATO', 20)")
+    m <- .muestreo_cadenas_familias(
+      con, "t", muestra = 1L, clave = "clave", cadenas_ausencia = "SIN_DATO"
+    )
+    expect_false(isTRUE(m$reproducible), info = tipo)
+    expect_match(m$motivo_reproducibilidad, "valor guardado de `clave`",
+                 fixed = TRUE, info = tipo)
+  }
+})
+
+test_that("la muestra por bloques lee la ausencia declarada del orden de su fuente", {
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("RSQLite")
+  # La fuente por bloques ordena por la clave primaria, una columna de texto
+  # con una cadena declarada: la muestra la lee guardada y no lo afirma
+  # reproducible.
+  d <- data.frame(clave = sprintf("m%02d", 1:30), importe = (1:30) * 10L)
+  d$clave[1L] <- "zz_sin"
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con))
+  DBI::dbExecute(con, "CREATE TABLE t (clave TEXT PRIMARY KEY, importe INTEGER)")
+  DBI::dbAppendTable(con, "t", d)
+  m <- .muestreo_cadenas_familias(
+    con, "t", muestra = 3L, clave = "clave", cadenas_ausencia = "zz_sin",
+    bloque_filas = 7L
+  )
+  expect_false(isTRUE(m$reproducible))
+  expect_match(m$motivo_orden_muestra,
+               "`clave` se ordena por el valor guardado", fixed = TRUE)
+})
