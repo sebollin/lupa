@@ -1269,14 +1269,15 @@
   control C1 o todavía se lee con alguna tabla. Un control C1 que cierra una
   secuencia lo decide la regla del C1 aunque el tramo traiga un espacio duro
   en otra letra de la misma escritura (una palabra hebrea con puntos o un
-  agudo combinante rotos dos veces). Y una celda cuya salida todavía tiene
-  una corrida rota al menos dos veces —una tabla de las que usa la
+  agudo combinante rotos dos veces). El registro de `aplicar()` avisa, en la
+  justificación de la acción, cuántas celdas reparadas todavía tienen un
+  tramo que se lee como roto al menos dos veces —una tabla de las que usa la
   reparación, también KOI8-R, cp437 o MacRoman, o una de cp866, cp850,
-  Windows-1256, ISO-8859-5 e ISO-8859-7, la lee tal como está escrita
-  y lo que lee se vuelve a leer con la misma tabla, o con otra si arma texto
-  de una tabla web— queda como propuesta: una palabra hebrea rota dos veces en
-  Windows-1253 se reparaba y la palabra pegada rota dos veces con KOI8-R
-  quedaba rota en una celda publicada como `reparado`.
+  Windows-1256, ISO-8859-5 e ISO-8859-7, lo lee tal como está escrito y lo
+  que lee se vuelve a leer—, como una palabra rota dos veces con KOI8-R
+  pegada a una palabra hebrea que sí se reparó. El aviso no cambia el estado:
+  un diagrama con cuadros o una etiqueta cirílica con espacio duro se leen
+  igual. No avisa lo roto una sola vez ni lo roto con otras tablas.
   Un tramo de cuatro bytes empezado con `F4` que arma un carácter del plano 16
   detrás del mojibake queda como propuesta. Ninguna de estas reglas sube una
   celda a `reparado`: sólo la bajan, así que lo que antes salía como

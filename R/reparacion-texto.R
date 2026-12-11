@@ -3059,10 +3059,6 @@ names(.ftfy_tablas_bytes) <- c(
   resultado <- .ftfy_reparar_juzgado(x, max_iteraciones, usar_extensiones_inicial)
   resultado$unica <- NULL
   resultado$sola <- NULL
-  if (identical(resultado$estado, "reparado") &&
-      .ftfy_queda_roto(resultado$texto)) {
-    resultado$estado <- "reparado_parcialmente"
-  }
   resultado
 }
 # Tablas que la reparacion no usa pero con las que la comprobacion de lo que
@@ -3134,22 +3130,26 @@ names(.ftfy_tablas_bytes) <- c(
     973, 974, NA
   ))
 )
-# Lo que queda en la salida se mide con las mismas tablas con que se repara,
-# todas, tambien KOI8-R, cp437 y MacRoman, y con las de `.ftfy_tablas_ajenas`,
-# que la reparacion no usa pero con las que una cola pudo romperse pegada a una
-# parte que si se reparo (una palabra rota dos veces en cp866 junto a una
-# palabra hebrea): si una tabla lee un tramo de la
-# salida como secuencias UTF-8 y lo que lee se vuelve a leer, esa corrida
-# sigue rota al menos dos veces y la celda no esta reparada (una palabra rota
-# dos veces con KOI8-R pegada a una palabra hebrea que la reparacion por
-# subcadenas si decodifico). Solo cuenta lo que esta escrito: un espacio comun
-# no se repone como espacio duro (la `n`, un espacio y la `b` cirilicas rotas
-# una vez se leian, en KOI8-R y reponiendo los espacios, como una `Pi` y un
-# espacio duro). La segunda lectura vale con la misma tabla, o con otra si lo
-# que arma lo escribe alguna de las tablas web: unos cuadros de un diagrama se
-# leen con cp437 y despues con KOI8-R como una letra que ninguna escribe. Una
-# capa sola no alcanza: una letra legitima pegada a un signo (la E con agudo y
-# el guion blando) tambien se lee como otra letra.
+# Lo que queda en una salida se mide con las mismas tablas con que se repara.
+# No cambia el estado de la reparacion -cada endurecimiento encontraba texto
+# legitimo que se lee igual: diagramas con cuadros, etiquetas cirilicas con
+# espacio duro-: es un aviso que `.reparar_codificacion()` cuenta sobre lo
+# aplicado y `aplicar()` publica en la justificacion del registro. Se lee con
+# todas las tablas de la reparacion, tambien KOI8-R, cp437 y MacRoman, y con
+# las de `.ftfy_tablas_ajenas`, que la reparacion no usa pero con las que una
+# cola pudo romperse pegada a una parte que si se reparo. Si una tabla lee un
+# tramo de la salida como secuencias UTF-8 y lo que lee se vuelve a leer, esa
+# corrida sigue rota al menos dos veces (una palabra rota dos veces con KOI8-R
+# o cp866 pegada a una palabra hebrea que la reparacion por subcadenas si
+# decodifico). Solo cuenta lo que esta escrito: un espacio comun no se repone
+# como espacio duro (la `n`, un espacio y la `b` cirilicas rotas una vez se
+# leian, en KOI8-R y reponiendo los espacios, como una `Pi` y un espacio
+# duro). La segunda lectura vale con la misma tabla, o con otra si algo de lo
+# que arma lo escribe alguna de las tablas web (una `e` acentuada junto a dos
+# ideogramas): unos cuadros de un diagrama se leen con cp437 y despues con
+# KOI8-R como una letra que ninguna escribe. Una capa sola
+# no alcanza: una letra legitima pegada a un signo (la E con agudo y el guion
+# blando) tambien se lee como otra letra.
 .ftfy_queda_roto <- function(texto) {
   cps <- utf8ToInt(texto)
   n <- length(cps)
@@ -3190,7 +3190,7 @@ names(.ftfy_tablas_bytes) <- c(
         segunda <- unidades_escritas(leido, otra)$punto
         if (!length(segunda)) next
         if (identical(otra, tabla) ||
-            all(segunda < 128L |
+            any(segunda < 128L |
                   segunda %in% .ftfy_tablas_por_caracter$universo)) {
           return(TRUE)
         }

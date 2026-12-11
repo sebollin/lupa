@@ -2318,19 +2318,25 @@
 #' desaparece de
 #' la salida cuando la escritura que se pierde está en la parte legítima de la
 #' celda,
-#' fuera de las corridas de mojibake. Tampoco sale `reparado` la celda cuya
-#' salida todavía tiene una corrida rota al menos dos veces: una de las tablas
-#' que usa la reparación, también KOI8-R, cp437 o MacRoman, o una de cp866,
-#' cp850, Windows-1256, ISO-8859-5 e ISO-8859-7, la lee tal como está
-#' escrita, y lo que lee se vuelve a leer con la misma tabla, o con otra si lo
-#' que arma lo escribe una tabla web. Lo que se rompió con otra tabla
-#' (KOI8-U, Mac Cyrillic, Windows-1255, ISO-8859-8, entre otras) no se mide:
-#' una cola así, pegada a una parte que sí se reparó, sigue saliendo como
-#' reparada. Si no,
+#' fuera de las corridas de mojibake. Si no,
 #' sale `reparado_parcialmente`: no se aplica sola y la reparación entera queda
 #' como propuesta. Se aplica con `aplicar_parciales = TRUE`, después de mirarla
 #' en la evidencia: puede acertar (`MILOŠ`) o cambiar una letra bien escrita
 #' (`PÅ`).
+#' Una celda reparada puede tener todavía un tramo roto al menos dos veces:
+#' una de las tablas que usa la reparación, también KOI8-R, cp437 o
+#' MacRoman, o una de cp866, cp850, Windows-1256, ISO-8859-5 e ISO-8859-7, lo
+#' lee tal como está escrito, y lo que lee se vuelve a leer con la misma
+#' tabla, o con otra si algo de lo que arma lo escribe una tabla web (una
+#' palabra rota dos veces con KOI8-R pegada a una palabra hebrea que sí se
+#' reparó).
+#' Ese tramo no cambia el estado, porque texto legítimo como un diagrama con
+#' cuadros se lee igual: la celda se aplica, la parte reparada es correcta y
+#' el tramo queda como estaba, y el registro de `aplicar()` cuenta esas
+#' celdas en un aviso dentro de la justificación de la acción. No se avisa
+#' lo roto una sola vez, que es igual a una letra legítima pegada a un
+#' signo, ni lo roto con otras tablas (KOI8-U, Mac Cyrillic, Windows-1255,
+#' ISO-8859-8, entre otras).
 #' Unos mismos bytes pueden parecer un control: el segundo byte de una «Á» mal
 #' leída es un C1, el de una «í» un guion blando, y `c2 80` es la huella de un
 #' euro de Windows-1252 leído como latin-1. Lo que la reparación reemplaza no
@@ -3228,7 +3234,9 @@ planificar_limpieza <- function(perfil, datos = NULL,
             "Prueba las codificaciones conocidas y se detiene cuando el texto ",
             "deja de parecer mojibake.",
             detalle_parciales,
-            detalle_sin_reparacion
+            detalle_sin_reparacion,
+            " El registro de `aplicar()` cuenta las celdas reparadas que ",
+            "todav\u00eda tienen un tramo que se lee como roto."
           )
         } else {
           if (n_irreparables > 0L) {
@@ -5755,9 +5763,18 @@ rbind.plan_limpieza <- function(..., deparse.level = 1) {
   estados_aplicados <- estados
   estados_aplicados[!(estados %in% aplicables)] <- NA_character_
   estado <- .ftfy_estado_agregado(estados_aplicados)
+  # Las celdas aplicadas cuya salida todavia tiene un tramo que alguna tabla
+  # lee dos veces (`.ftfy_queda_roto()`): la parte reparada es correcta y la
+  # cola rota queda como estaba, asi que se aplican igual y el registro las
+  # cuenta en un aviso.
+  aplicados <- unique(nuevo[mascara])
+  n_tramo_roto <- if (length(aplicados)) {
+    roto <- aplicados[vapply(aplicados, .ftfy_queda_roto, logical(1L))]
+    sum(mascara & nuevo %in% roto)
+  } else 0L
   list(valor = .resultado_texto(x, nuevo), n = sum(mascara),
        n_parciales = sum(parciales), estado_reparacion = estado,
-       estados = estados)
+       estados = estados, n_tramo_roto = n_tramo_roto)
 }
 
 # El texto que `.convertir_numero_regional()` le pasa a `as.numeric()`, con
@@ -6892,9 +6909,22 @@ rbind.plan_limpieza <- function(..., deparse.level = 1) {
   if (identical(estrategia, "reparar_codificacion")) {
     cambio <- .reparar_codificacion(x, parametros)
     datos[[indice]] <- .con_atributos_de(x, cambio$valor)
+    aviso <- if (cambio$n_tramo_roto > 0L) {
+      paste0(
+        accion$justificacion[[1L]], " Aviso: ",
+        if (cambio$n_tramo_roto == 1L) {
+          "1 celda reparada todav\u00eda tiene un tramo que se lee como roto"
+        } else {
+          paste0(cambio$n_tramo_roto, " celdas reparadas todav\u00eda tienen ",
+                 "un tramo que se lee como roto")
+        },
+        " (otra capa de mojibake que la reparaci\u00f3n no sac\u00f3); ",
+        "conviene revisarlas."
+      )
+    }
     return(list(datos = datos, n = cambio$n,
                 estado_reparacion = cambio$estado_reparacion,
-                n_parciales = cambio$n_parciales))
+                n_parciales = cambio$n_parciales, justificacion = aviso))
   }
   if (identical(estrategia, "convertir_numero_regional")) {
     cambio <- .convertir_numero_regional(x, parametros)
@@ -7405,7 +7435,12 @@ aplicar <- function(plan, datos, permitir_eliminacion = FALSE,
         )
         if (!is.null(detalle_factor)) {
           ejecutada$justificacion <- paste0(
-            accion$justificacion[[1L]], detalle_factor
+            if (is.null(ejecutada$justificacion)) {
+              accion$justificacion[[1L]]
+            } else {
+              ejecutada$justificacion
+            },
+            detalle_factor
           )
         }
       }

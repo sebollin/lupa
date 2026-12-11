@@ -379,37 +379,61 @@ test_that("una subcadena parcial o un C1 cerrado no bajan una lectura unica", {
   for (roto in parciales) .armado_parcial(roto)
 })
 
-test_that("lo que queda roto dos veces en la salida no sale reparado", {
+# Planifica una columna con la celda rota y una sana, la aplica por omision y
+# comprueba el aviso del registro: las celdas reparadas que todavia tienen un
+# tramo que se lee como roto se cuentan en la justificacion de la accion.
+.armado_aviso <- function(roto, esperado, avisa) {
+  datos <- data.frame(t = c(roto, "ok"), stringsAsFactors = FALSE)
+  perfil <- suppressWarnings(
+    perfilar(datos, fecha = "2026-01-15", muestra = Inf)
+  )
+  plan <- suppressWarnings(planificar_limpieza(perfil, datos))
+  i <- which(plan$estrategia == "reparar_codificacion")
+  expect_length(i, 1L)
+  expect_identical(as.character(plan$estado_reparacion[[i]]), "reparado")
+  expect_true(plan$aplicar[[i]])
+  expect_true(grepl("El registro de `aplicar()` cuenta",
+                    plan$justificacion[[i]], fixed = TRUE))
+  aplicado <- suppressWarnings(aplicar(plan, datos))
+  expect_identical(aplicado$datos$t[[1L]], esperado)
+  registro <- aplicado$registro[
+    aplicado$registro$estrategia == "reparar_codificacion", , drop = FALSE
+  ]
+  expect_identical(grepl("Aviso: 1 celda reparada", registro$justificacion,
+                         fixed = TRUE), avisa)
+}
+
+test_that("lo que queda roto dos veces en la salida se aplica con un aviso", {
   # Una palabra hebrea con sus puntos rota dos veces en Windows-1253, pegada a
-  # `cafe` y a `nino` rotos dos veces con KOI8-R: el hebreo se repara, la cola
-  # sigue rota y la celda queda como propuesta.
-  .armado_parcial(.armado_u(0x39E, 0xA7, 0x392, 0xA0, 0x39E, 0xA6, 0x39E,
-                            0x88, 0x39E, 0xA7, 0x39E, 0x2020, 0x39E, 0xA6,
-                            0x39E, 0x201E, 0x39E, 0xA7, 0x3B2, 0x201E, 0x386,
-                            0x39E, 0xA7, 0x392, 0x9D, 0x63, 0x61, 0x66, 0x44F,
-                            0x251C, 0x411, 0x2219, 0x2264))
-  .armado_parcial(.armado_u(0x39E, 0xA7, 0x392, 0xA0, 0x39E, 0xA6, 0x39E,
-                            0x88, 0x39E, 0xA7, 0x39E, 0x2020, 0x39E, 0xA6,
-                            0x39E, 0x201E, 0x39E, 0xA7, 0x3B2, 0x201E, 0x386,
-                            0x39E, 0xA7, 0x392, 0x9D, 0x6E, 0x69, 0x44F,
-                            0x251C, 0x411, 0x2219, 0x2550, 0x6F))
-  # La misma palabra hebrea con `cafe` roto dos veces en cp866, una tabla que
-  # la reparacion no usa pero con la que se mide lo que queda.
-  .armado_parcial(.armado_u(0x39E, 0xA7, 0x392, 0xA0, 0x39E, 0xA6, 0x39E,
-                            0x88, 0x39E, 0xA7, 0x39E, 0x2020, 0x39E, 0xA6,
-                            0x39E, 0x201E, 0x39E, 0xA7, 0x3B2, 0x201E, 0x386,
-                            0x39E, 0xA7, 0x392, 0x9D, 0x63, 0x61, 0x66, 0x442,
-                            0x424, 0x42C, 0x2568, 0x2563))
-  # Una capa sola no alcanza: la E con agudo y el guion blando que quedan en
-  # `BRULEE` se leen como otra letra, pero esa lectura ya no se lee, y la
-  # reparacion sigue siendo `reparado`.
+  # `cafe` y a `nino` rotos dos veces con KOI8-R y a `cafe` roto dos veces en
+  # cp866: el hebreo se repara, la cola queda como estaba y el registro lo
+  # avisa.
+  hebreo <- .armado_u(0x5E0, 0x5B8, 0x5E2, 0x5B4, 0x5D9, 0x5DD)
+  roto_hebreo <- .armado_u(0x39E, 0xA7, 0x392, 0xA0, 0x39E, 0xA6, 0x39E, 0x88,
+                           0x39E, 0xA7, 0x39E, 0x2020, 0x39E, 0xA6, 0x39E,
+                           0x201E, 0x39E, 0xA7, 0x3B2, 0x201E, 0x386, 0x39E,
+                           0xA7, 0x392, 0x9D)
+  colas <- c(
+    .armado_u(0x63, 0x61, 0x66, 0x44F, 0x251C, 0x411, 0x2219, 0x2264),
+    .armado_u(0x6E, 0x69, 0x44F, 0x251C, 0x411, 0x2219, 0x2550, 0x6F),
+    .armado_u(0x63, 0x61, 0x66, 0x442, 0x424, 0x42C, 0x2568, 0x2563)
+  )
+  for (cola in colas) {
+    r <- .ftfy_reparar_uno(paste0(roto_hebreo, cola))
+    expect_identical(r$estado, "reparado")
+    expect_identical(r$texto, paste0(hebreo, cola))
+    expect_true(.ftfy_queda_roto(r$texto))
+    .armado_aviso(paste0(roto_hebreo, cola), paste0(hebreo, cola), TRUE)
+  }
+  # Una capa sola no se avisa: la E con agudo y el guion blando que quedan en
+  # `BRULEE` se leen como otra letra, pero esa lectura ya no se lee.
   rotos <- .armado_u(0x42, 0x52, 0xC3, 0x9B, 0x4C, 0xC3, 0x89, 0xC2, 0xAD,
                      0x45)
   verdades <- .armado_u(0x42, 0x52, 0xDB, 0x4C, 0xC9, 0xAD, 0x45)
   r <- .ftfy_reparar_uno(rotos)
   expect_identical(r$estado, "reparado")
   expect_identical(r$texto, verdades)
-  .armado_repara(rotos, verdades)
+  .armado_aviso(rotos, verdades, FALSE)
 })
 
 test_that("una letra y un espacio no se leen como una capa mas", {
@@ -443,6 +467,7 @@ test_that("una letra y un espacio no se leen como una capa mas", {
     r <- .ftfy_reparar_uno(rotos[[k]])
     expect_identical(r$estado, "reparado", info = as.character(k))
     expect_identical(r$texto, verdades[[k]], info = as.character(k))
+    .armado_aviso(rotos[[k]], verdades[[k]], FALSE)
   }
   .armado_repara(rotos, verdades)
 })

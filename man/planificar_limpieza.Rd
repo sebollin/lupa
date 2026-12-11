@@ -355,19 +355,25 @@ sola y empieza con un separador o una puntuación, ni el símbolo común que
 desaparece de
 la salida cuando la escritura que se pierde está en la parte legítima de la
 celda,
-fuera de las corridas de mojibake. Tampoco sale \code{reparado} la celda cuya
-salida todavía tiene una corrida rota al menos dos veces: una de las tablas
-que usa la reparación, también KOI8-R, cp437 o MacRoman, o una de cp866,
-cp850, Windows-1256, ISO-8859-5 e ISO-8859-7, la lee tal como está
-escrita, y lo que lee se vuelve a leer con la misma tabla, o con otra si lo
-que arma lo escribe una tabla web. Lo que se rompió con otra tabla
-(KOI8-U, Mac Cyrillic, Windows-1255, ISO-8859-8, entre otras) no se mide:
-una cola así, pegada a una parte que sí se reparó, sigue saliendo como
-reparada. Si no,
+fuera de las corridas de mojibake. Si no,
 sale \code{reparado_parcialmente}: no se aplica sola y la reparación entera queda
 como propuesta. Se aplica con \code{aplicar_parciales = TRUE}, después de mirarla
 en la evidencia: puede acertar (\code{MILOŠ}) o cambiar una letra bien escrita
 (\code{PÅ}).
+Una celda reparada puede tener todavía un tramo roto al menos dos veces:
+una de las tablas que usa la reparación, también KOI8-R, cp437 o
+MacRoman, o una de cp866, cp850, Windows-1256, ISO-8859-5 e ISO-8859-7, lo
+lee tal como está escrito, y lo que lee se vuelve a leer con la misma
+tabla, o con otra si algo de lo que arma lo escribe una tabla web (una
+palabra rota dos veces con KOI8-R pegada a una palabra hebrea que sí se
+reparó).
+Ese tramo no cambia el estado, porque texto legítimo como un diagrama con
+cuadros se lee igual: la celda se aplica, la parte reparada es correcta y
+el tramo queda como estaba, y el registro de \code{aplicar()} cuenta esas
+celdas en un aviso dentro de la justificación de la acción. No se avisa
+lo roto una sola vez, que es igual a una letra legítima pegada a un
+signo, ni lo roto con otras tablas (KOI8-U, Mac Cyrillic, Windows-1255,
+ISO-8859-8, entre otras).
 Unos mismos bytes pueden parecer un control: el segundo byte de una «Á» mal
 leída es un C1, el de una «í» un guion blando, y \verb{c2 80} es la huella de un
 euro de Windows-1252 leído como latin-1. Lo que la reparación reemplaza no
