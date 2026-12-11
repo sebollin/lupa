@@ -3062,27 +3062,35 @@ names(.ftfy_tablas_bytes) <- c(
   resultado
 }
 # Lo que queda en la salida se mide con las mismas tablas con que se repara,
-# todas, tambien KOI8-R, cp437 y MacRoman: si una tabla lee una corrida de la
-# salida como secuencias UTF-8 y lo que lee todavia forma secuencias con alguna
-# tabla, esa corrida sigue rota al menos dos veces y la celda no esta reparada
-# (una palabra rota dos veces con KOI8-R pegada a una palabra hebrea que la
-# reparacion por subcadenas si decodifico). Una capa sola no alcanza: una letra
-# legitima pegada a un signo (la E con agudo y el guion blando, la A con anillo
-# y el espacio duro) tambien se lee como otra letra, y esa lectura ya no se lee.
+# todas, tambien KOI8-R, cp437 y MacRoman: si una tabla lee un tramo de la
+# salida como secuencias UTF-8 y lo que lee se vuelve a leer, esa corrida
+# sigue rota al menos dos veces y la celda no esta reparada (una palabra rota
+# dos veces con KOI8-R pegada a una palabra hebrea que la reparacion por
+# subcadenas si decodifico). Solo cuenta lo que esta escrito: un espacio comun
+# no se repone como espacio duro (la `n`, un espacio y la `b` cirilicas rotas
+# una vez se leian, en KOI8-R y reponiendo los espacios, como una `Pi` y un
+# espacio duro). La segunda lectura vale con la misma tabla, o con otra si lo
+# que arma lo escribe alguna de las tablas web: unos cuadros de un diagrama se
+# leen con cp437 y despues con KOI8-R como una letra que ninguna escribe. Una
+# capa sola no alcanza: una letra legitima pegada a un signo (la E con agudo y
+# el guion blando) tambien se lee como otra letra.
 .ftfy_queda_roto <- function(texto) {
   cps <- utf8ToInt(texto)
   n <- length(cps)
   if (anyNA(cps) || n < 4L) return(FALSE)
+  unidades_escritas <- function(cps, tabla) {
+    unidades <- .ftfy_unidades_utf8(cps, tabla)
+    escritas <- !unidades$restaurada
+    list(inicio = unidades$inicio[escritas], fin = unidades$fin[escritas],
+         punto = unidades$punto[escritas])
+  }
   for (tabla in names(.ftfy_tablas_bytes)) {
-    # Sin un byte inicial seguido de una continuacion (o del espacio comun que
-    # `.ftfy_restaurar_a0()` vuelve espacio duro) la tabla no lee nada.
-    siguiente <- cps[-1L]
+    # Sin un byte inicial seguido de una continuacion la tabla no lee nada.
     if (!any(cps[-n] %in% .ftfy_iniciales_por_tabla[[tabla]] &
-             (siguiente %in% .ftfy_tablas_bytes[[tabla]][1:64] |
-                siguiente == 0x20L))) {
+             cps[-1L] %in% .ftfy_tablas_bytes[[tabla]][1:64])) {
       next
     }
-    unidades <- .ftfy_unidades_utf8(cps, tabla)
+    unidades <- unidades_escritas(cps, tabla)
     if (!length(unidades$inicio)) next
     orden <- order(unidades$inicio)
     inicio <- unidades$inicio[orden]
@@ -3093,7 +3101,13 @@ names(.ftfy_tablas_bytes) <- c(
       leido <- punto[tramo == k]
       if (length(leido) < 2L) next
       for (otra in names(.ftfy_tablas_bytes)) {
-        if (length(.ftfy_unidades_utf8(leido, otra)$inicio)) return(TRUE)
+        segunda <- unidades_escritas(leido, otra)$punto
+        if (!length(segunda)) next
+        if (identical(otra, tabla) ||
+            all(segunda < 128L |
+                  segunda %in% .ftfy_tablas_por_caracter$universo)) {
+          return(TRUE)
+        }
       }
     }
   }

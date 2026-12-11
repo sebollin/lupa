@@ -2320,8 +2320,12 @@
 #' celda,
 #' fuera de las corridas de mojibake. Tampoco sale `reparado` la celda cuya
 #' salida todavía tiene una corrida rota al menos dos veces: una de las tablas
-#' que usa la reparación, también KOI8-R, cp437 o MacRoman, la lee, y lo que
-#' lee todavía se lee con alguna. Si no,
+#' que usa la reparación, también KOI8-R, cp437 o MacRoman, la lee tal como
+#' está escrita, y lo que lee se vuelve a leer con la misma tabla, o con otra
+#' si lo que arma lo escribe una tabla web. Lo que se rompió con una tabla que
+#' la reparación no conoce (cp866, Windows-1256, KOI8-U, Mac Cyrillic,
+#' ISO-8859-7, entre otras) no se mide: una cola así, pegada a una parte
+#' que sí se reparó, sigue saliendo como reparada. Si no,
 #' sale `reparado_parcialmente`: no se aplica sola y la reparación entera queda
 #' como propuesta. Se aplica con `aplicar_parciales = TRUE`, después de mirarla
 #' en la evidencia: puede acertar (`MILOŠ`) o cambiar una letra bien escrita

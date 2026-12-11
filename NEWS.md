@@ -1271,8 +1271,9 @@
   en otra letra de la misma escritura (una palabra hebrea con puntos o un
   agudo combinante rotos dos veces). Y una celda cuya salida todavía tiene
   una corrida rota al menos dos veces —una tabla de las que usa la
-  reparación, también KOI8-R, cp437 o MacRoman, la lee y lo que lee todavía
-  se lee— queda como propuesta: una palabra hebrea rota dos veces en
+  reparación, también KOI8-R, cp437 o MacRoman, la lee tal como está escrita
+  y lo que lee se vuelve a leer con la misma tabla, o con otra si arma texto
+  de una tabla web— queda como propuesta: una palabra hebrea rota dos veces en
   Windows-1253 se reparaba y la palabra pegada rota dos veces con KOI8-R
   quedaba rota en una celda publicada como `reparado`.
   Un tramo de cuatro bytes empezado con `F4` que arma un carácter del plano 16
