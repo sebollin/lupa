@@ -5991,9 +5991,9 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
         vistos[[length(vistos) + 1L]] <- list(
           columna = columna, miembros = miembros, perfil = indice_perfil,
           alcanzado = en_alcanzadas(miembros),
-          nucleo = sort(unique(if (is.null(alcanzadas)) {
+          nucleo = unique(if (is.null(alcanzadas)) {
             character()
-          } else claves[!claves %in% alcanzadas]))
+          } else claves[!claves %in% alcanzadas])
         )
         next
       }
@@ -6011,7 +6011,7 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   mismo_alcanzado <- function(g) {
     any(vapply(vistos, function(otro) {
       otro$perfil != g$perfil && isTRUE(otro$alcanzado) &&
-        identical(otro$nucleo, g$nucleo)
+        setequal(otro$nucleo, g$nucleo)
     }, logical(1L)))
   }
   grupos <- character()
