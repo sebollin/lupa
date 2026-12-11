@@ -3897,6 +3897,48 @@
   "mediana", "desvio", "n_ceros", "n_negativos"
 )
 
+# Las magnitudes de una columna numerica cuyos centinelas declarados el SQL no
+# pudo excluir (`ausencia$sin_aplicar`, politica `sentinelas_numericos`):
+# contarian el centinela como un valor. Quedan `NA` y `no_disponible`, con el
+# motivo; las de `perfil_muestra` lo excluyen.
+.MAGNITUDES_CENTINELA_DBI <- c(
+  "minimo", "maximo", "media", "mediana", "desvio", "n_ceros", "n_negativos"
+)
+
+.resultados_centinelas_sin_excluir_dbi <- function(resultados, campos,
+                                                   ausencia) {
+  sin_aplicar <- ausencia$sin_aplicar
+  if (!is.data.frame(sin_aplicar) || !nrow(sin_aplicar) ||
+      !length(resultados)) {
+    return(resultados)
+  }
+  de_centinelas <- as.character(sin_aplicar$politica) == "sentinelas_numericos"
+  if (!any(de_centinelas)) return(resultados)
+  for (i in seq_along(resultados)) {
+    k <- which(de_centinelas & as.character(sin_aplicar$columna) == campos[[i]])
+    if (!length(k)) next
+    fila <- resultados[[i]]$fila
+    for (campo in intersect(.MAGNITUDES_CENTINELA_DBI, names(fila))) {
+      fila[[campo]] <- fila[[campo]][NA_integer_]
+    }
+    resultados[[i]]$fila <- fila
+    sql <- resultados[[i]]$sql
+    if (is.data.frame(sql) && all(c("metrica", "estado", "motivo") %in% names(sql))) {
+      filas <- as.character(sql$metrica) %in% .MAGNITUDES_CENTINELA_DBI &
+        !as.character(sql$estado) %in% c("no_aplica", "no_solicitado")
+      sql$estado[filas] <- "no_disponible"
+      sql$motivo[filas] <- paste0(
+        "El resumen SQL no pudo excluir los centinelas declarados de la ",
+        "columna (`sentinelas_numericos`: ", sin_aplicar$motivo[[k[[1L]]]],
+        "): sus magnitudes los contar\u00edan como valores. Las de ",
+        "`perfil_muestra`, cuando lo hay, los excluyen."
+      )
+      resultados[[i]]$sql <- sql
+    }
+  }
+  resultados
+}
+
 .resultados_sin_universo_dbi <- function(resultados, campos, ausencia) {
   sin_universo <- as.character(ausencia$sin_universo)
   if (!length(sin_universo) || !length(resultados)) return(resultados)
@@ -4185,8 +4227,19 @@
         "resumen_tabla", paste0(columna, "::", politica), "degradado",
         paste0(
           "El resumen SQL no aplic\u00f3 `", politica, "` a `", columna, "`: ",
-          motivo, " Sus magnitudes cuentan los valores declarados ausentes;",
-          " las de `perfil_muestra`, cuando lo hay, no."
+          motivo,
+          if (identical(politica, "sentinelas_numericos")) {
+            paste0(
+              " Sus magnitudes no se publican, porque contar\u00edan los",
+              " valores declarados ausentes; las de `perfil_muestra`, cuando",
+              " lo hay, los excluyen."
+            )
+          } else {
+            paste0(
+              " Sus magnitudes cuentan los valores declarados ausentes;",
+              " las de `perfil_muestra`, cuando lo hay, no."
+            )
+          }
         ),
         "Usar las cifras de `perfil_muestra` para esta columna."
       )

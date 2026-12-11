@@ -1388,9 +1388,11 @@ test_that("la matriz de afinidades de SQLite no afirma lo que la verdad desmient
   skip_on_cran()
   skip_if_not_installed("DBI")
   skip_if_not_installed("RSQLite")
-  # Por afinidad declarada, contenido y via: la muestra que se afirma
-  # reproducible es la de la tabla con la celda declarada en NULL, y el resumen
-  # no cuenta como valida la celda declarada (o no publica sus cuentas).
+  # Por afinidad declarada, contenido y via. La muestra que se afirma
+  # reproducible es la de la tabla con la celda declarada en NULL. El resumen y
+  # la coleccion publican lo que `perfilar()` en memoria publica con las mismas
+  # declaraciones (lo declarado es disfrazado, no faltante), o no lo publican;
+  # nunca una magnitud con el centinela adentro.
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
   on.exit(DBI::dbDisconnect(con))
   contenidos <- list(
@@ -1422,17 +1424,16 @@ test_that("la matriz de afinidades de SQLite no afirma lo que la verdad desmient
     x <- as.data.frame(p$perfil_muestra$columnas)
     x$media[x$columna == "importe"]
   }
-  cuentas <- function(columnas) {
+  fila_clave <- function(columnas) {
     x <- as.data.frame(columnas)
-    x <- x[x$columna == "clave", , drop = FALSE]
-    uno <- function(v) {
-      if (length(v)) suppressWarnings(as.numeric(v[[1L]])) else NA_real_
-    }
-    c(validos = uno(x$n_validos), disfrazados = uno(x$n_faltantes_disfrazados))
+    x[x$columna == "clave", , drop = FALSE]
   }
-  sin_contar_valida <- function(dato, verdad) {
-    is.na(dato[["validos"]]) || (!is.na(dato[["disfrazados"]]) &&
-      dato[["validos"]] - dato[["disfrazados"]] == verdad[["validos"]])
+  igual_o_sin_publicar <- function(dbi, memoria, campo, caso) {
+    v <- dbi[[campo]]
+    m <- memoria[[campo]]
+    if (!length(v) || is.na(v[[1L]])) return(invisible())
+    expect_equal(as.numeric(v[[1L]]), as.numeric(m[[1L]]),
+                 info = paste(caso, campo))
   }
   for (tipo in c("", "BLOB", "TEXT", "INTEGER", "NUMERIC", "REAL")) {
     for (nombre in names(contenidos)) {
@@ -1453,21 +1454,38 @@ test_that("la matriz de afinidades de SQLite no afirma lo que la verdad desmient
           expect_equal(media(pd), media(pv), info = paste(caso, via))
         }
       }
-      # El resumen, y el mismo resumen por la coleccion.
+      # El resumen y la coleccion, contra `perfilar()` en memoria sobre lo
+      # que la tabla guarda, con las mismas declaraciones: texto lo que se
+      # guarda como texto (la columna de texto, o la que mezcla un texto),
+      # numeros lo demas.
+      valores <- gsub("'", "", contenido$valores, fixed = TRUE)
+      clave_memoria <- if (identical(nombre, "numeros") &&
+                           !identical(tipo, "TEXT")) {
+        as.numeric(valores)
+      } else valores
+      memoria <- fila_clave(suppressWarnings(do.call(perfilar, c(
+        list(data.frame(clave = clave_memoria, importe = importes),
+             fecha = fecha_fija_familias, analizar_dependencias = FALSE),
+        contenido$declaracion
+      )))$columnas)
       pd <- do.call(perfil, c(list("dato", muestra = 100L), contenido$declaracion))
-      pv <- perfil("verdad", muestra = 100L)
-      expect_true(sin_contar_valida(
-        cuentas(pd$resumen_tabla$columnas), cuentas(pv$resumen_tabla$columnas)
-      ), info = paste(caso, "resumen"))
+      resumen <- fila_clave(pd$resumen_tabla$columnas)
+      for (campo in c("n_faltantes", "prop_faltantes", "n_faltantes_disfrazados",
+                      "minimo", "maximo", "media")) {
+        igual_o_sin_publicar(resumen, memoria, campo, paste(caso, "resumen"))
+      }
+      expect_false(is.na(resumen$n_faltantes), info = paste(caso, "n_faltantes"))
       cd <- suppressMessages(suppressWarnings(do.call(perfilar_coleccion, c(
         list(coleccion(con, "dato"), fecha = fecha_fija_familias,
              analizar_dependencias = FALSE, conservar_perfiles = TRUE),
         lapply(contenido$declaracion, function(d) list(dato = d))
       ))))
-      expect_true(sin_contar_valida(
-        cuentas(cd$perfiles$dato$resumen_tabla$columnas),
-        cuentas(pv$resumen_tabla$columnas)
-      ), info = paste(caso, "coleccion"))
+      coleccion_fila <- fila_clave(cd$perfiles$dato$resumen_tabla$columnas)
+      for (campo in c("n_faltantes", "prop_faltantes", "minimo", "maximo",
+                      "media")) {
+        igual_o_sin_publicar(coleccion_fila, memoria, campo,
+                             paste(caso, "coleccion"))
+      }
       # Por bloques, con la clave primaria en la columna declarada.
       crear("dato", tipo, contenido$valores, pk = TRUE)
       crear("verdad", tipo, verdad_valores, pk = TRUE)

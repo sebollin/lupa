@@ -178,10 +178,14 @@
   que ordena la fuente (su clave primaria). En SQLite la lista es cerrada: una
   columna sin afinidad (sin tipo declarado, `BLOB` o `ANY`), que se lee por lo
   que guarda cada fila, o una que mezcla un BLOB, con ausencia declarada que la
-  alcanza, no se envuelve ni se afirma reproducible, y el resumen no publica
-  sus cuentas de presencia y ausencia (`n_validos`, `n_faltantes`,
-  `prop_faltantes`, los faltantes disfrazados): quedan `no_disponible`, con el
-  motivo, en vez de contar como válida la celda declarada. Lo que no se
+  alcanza, no se envuelve ni se afirma reproducible. En el resumen, las
+  cuentas de presencia y ausencia son las de lo guardado, como en `perfilar()`
+  (lo declarado es disfrazado, no faltante); los faltantes disfrazados que el
+  resumen no puede contar (una columna así, o una de texto con más valores
+  distintos que la cota de la cuenta) salen de `perfil_muestra` escalados a
+  la tabla, con estado `estimado` y el motivo; y una columna numérica cuyos
+  centinelas declarados el SQL no puede excluir no publica sus magnitudes
+  (`no_disponible`, con el motivo) en vez de contarlos como valores. Lo que no se
   declara no cambia: una cadena no toca una columna numérica ni de fecha
   nativa, la lista de centinelas por omisión sigue sin excluir nada, y sin
   declaraciones el perfil es el mismo.

@@ -22868,6 +22868,9 @@
     campos, resultados, metricas, agregados, universo = universo
   )
   resultados <- .resultados_sin_universo_dbi(resultados, campos, ausencia)
+  resultados <- .resultados_centinelas_sin_excluir_dbi(
+    resultados, campos, ausencia
+  )
   nombres_sql_faltantes <- stats::setNames(
     campos_sql_consolidados, campos_consolidados
   )
@@ -23187,12 +23190,12 @@
       ausencia_sin_leer[[campo]] <- "sus faltantes disfrazados no se contaron"
     }
   }
-  sin_leer <- .cuentas_ausencia_sin_leer_dbi(
+  sin_leer <- .disfrazados_sin_contar_dbi(
     columnas, sql, ausencia_sin_leer, sentinelas_numericos, cadenas_ausencia
   )
   columnas <- sin_leer$columnas
   sql <- sin_leer$sql
-  list(
+  salida_resumen <- list(
     columnas = columnas,
     sql = sql,
     faltantes_disfrazados = faltantes_disfrazados,
@@ -23210,6 +23213,12 @@
     ),
     meta = meta
   )
+  # Las columnas cuyos faltantes disfrazados se completan desde la muestra
+  # (`.disfrazados_desde_muestra_dbi()`, que saca este campo): solo cuando hay.
+  if (length(ausencia_sin_leer)) {
+    salida_resumen$ausencia_sin_leer <- ausencia_sin_leer
+  }
+  salida_resumen
 }
 
 .verificar_orden_dbi <- function(conexion, tabla_sql, orden_sql, dialecto,
@@ -25638,58 +25647,129 @@
   )
 }
 
-# Las cuentas de presencia y ausencia de una columna cuya ausencia declarada el
-# resumen no lee como NULL (`ausencia_sin_leer`: la causa por columna, de
-# `.ausencia_sin_leer_sqlite_dbi()`): contarian como valida la celda declarada,
-# y la verdad -la tabla con esa celda en NULL- la cuenta como faltante. Quedan
-# `NA` y sus filas de `sql`, `no_disponible`, con el motivo.
-.CUENTAS_AUSENCIA_DBI <- c(
-  "n_validos", "n_faltantes", "prop_faltantes", "n_faltantes_disfrazados"
-)
+# El motivo de una cuenta que el resumen no pudo hacer con la ausencia
+# declarada de `columna`: que declaracion (por su argumento: el texto declarado
+# no entra en el motivo), por que, y donde esta la cifra que la cuenta.
+.motivo_ausencia_sin_contar_dbi <- function(columna, causa,
+                                            sentinelas_numericos,
+                                            cadenas_ausencia) {
+  declaradas <- c(
+    if (length(tryCatch(.cadenas_de_columna(cadenas_ausencia, columna),
+                        error = function(e) NULL))) "`cadenas_ausencia`",
+    if (length(tryCatch(.sentinelas_numericos_declarados(
+      .sentinelas_de_columna(sentinelas_numericos, columna)
+    ), error = function(e) numeric()))) "`sentinelas_numericos`"
+  )
+  paste0(
+    "El resumen no cont\u00f3 la ausencia declarada de la columna",
+    if (length(declaradas)) {
+      paste0(" (", paste(declaradas, collapse = " y "), ")")
+    } else "",
+    ": ", causa, ". La cuenta que la aplica es la de `perfil_muestra`."
+  )
+}
 
-.cuentas_ausencia_sin_leer_dbi <- function(columnas, sql, ausencia_sin_leer,
-                                           sentinelas_numericos = NULL,
-                                           cadenas_ausencia = NULL) {
+# Los faltantes disfrazados de una columna cuya ausencia declarada el resumen
+# no pudo contar (`ausencia_sin_leer`: la causa por columna). Las cuentas de
+# presencia y ausencia (`n_validos`, `n_faltantes`, `prop_faltantes`) son las
+# de lo guardado, como en `perfilar()`, que cuenta lo declarado como
+# disfrazado y no como faltante: no se tocan. El disfrazado queda `NA` y su
+# fila de `sql`, `no_disponible` con el motivo; con muestra, lo completa
+# `.disfrazados_desde_muestra_dbi()`.
+.disfrazados_sin_contar_dbi <- function(columnas, sql, ausencia_sin_leer,
+                                        sentinelas_numericos = NULL,
+                                        cadenas_ausencia = NULL) {
   salida <- list(columnas = columnas, sql = sql)
   if (!length(ausencia_sin_leer) || !is.data.frame(columnas) ||
-      !nrow(columnas)) {
+      !nrow(columnas) || !"n_faltantes_disfrazados" %in% names(columnas)) {
     return(salida)
   }
   nombres <- .nombres_para_operar(as.character(columnas$columna))
   for (columna in names(ausencia_sin_leer)) {
     i <- which(nombres == .nombres_para_operar(columna))
     if (!length(i)) next
-    for (campo in intersect(.CUENTAS_AUSENCIA_DBI, names(columnas))) {
-      columnas[[campo]][i] <- NA
-    }
+    columnas$n_faltantes_disfrazados[i] <- NA
     if (is.data.frame(sql) &&
         all(c("columna", "metrica", "estado", "motivo") %in% names(sql))) {
       filas <- .nombres_para_operar(as.character(sql$columna)) ==
         .nombres_para_operar(columna) &
-        as.character(sql$metrica) %in% .CUENTAS_AUSENCIA_DBI
+        as.character(sql$metrica) %in% "n_faltantes_disfrazados"
       filas[is.na(filas)] <- FALSE
-      # Que declaracion no se pudo contar (por su argumento: el texto
-      # declarado no entra en el motivo) y donde esta la cifra que la cuenta.
-      declaradas <- c(
-        if (length(tryCatch(.cadenas_de_columna(cadenas_ausencia, columna),
-                            error = function(e) NULL))) "`cadenas_ausencia`",
-        if (length(tryCatch(.sentinelas_numericos_declarados(
-          .sentinelas_de_columna(sentinelas_numericos, columna)
-        ), error = function(e) numeric()))) "`sentinelas_numericos`"
-      )
       sql$estado[filas] <- "no_disponible"
-      sql$motivo[filas] <- paste0(
-        "El resumen no cont\u00f3 la ausencia declarada de la columna",
-        if (length(declaradas)) {
-          paste0(" (", paste(declaradas, collapse = " y "), ")")
-        } else "",
-        ": ", ausencia_sin_leer[[columna]], ". Sus cuentas de presencia y ",
-        "ausencia contar\u00edan como v\u00e1lida la celda declarada; las de ",
-        "`perfil_muestra`, cuando lo hay, la cuentan como ausente."
+      sql$motivo[filas] <- .motivo_ausencia_sin_contar_dbi(
+        columna, ausencia_sin_leer[[columna]], sentinelas_numericos,
+        cadenas_ausencia
       )
     }
   }
   list(columnas = columnas, sql = sql)
+}
+
+# Los faltantes disfrazados que el resumen no conto (`resumen$ausencia_sin_leer`,
+# que este paso consume y saca), tomados de `perfil_muestra`, que si aplica la
+# declaracion, y escalados a las filas de la tabla: `estimado`, con el motivo,
+# o `calculado` si la muestra es la tabla entera.
+.disfrazados_desde_muestra_dbi <- function(estructura, sentinelas_numericos,
+                                           cadenas_ausencia) {
+  resumen <- estructura$resumen_tabla
+  sin_leer <- resumen$ausencia_sin_leer
+  if (is.list(resumen)) resumen$ausencia_sin_leer <- NULL
+  estructura$resumen_tabla <- resumen
+  muestra <- estructura$perfil_muestra
+  columnas <- resumen$columnas
+  sql <- resumen$sql
+  if (!length(sin_leer) || is.null(muestra) || !is.data.frame(columnas) ||
+      !"n_faltantes_disfrazados" %in% names(columnas) ||
+      !is.data.frame(muestra$columnas)) {
+    return(estructura)
+  }
+  filas_muestra <- suppressWarnings(as.numeric(muestra$general$filas))
+  filas_tabla <- suppressWarnings(as.numeric(resumen$meta$filas))
+  if (length(filas_muestra) != 1L || !is.finite(filas_muestra) ||
+      filas_muestra <= 0 || length(filas_tabla) != 1L ||
+      !is.finite(filas_tabla)) {
+    return(estructura)
+  }
+  nombres <- .nombres_para_operar(as.character(columnas$columna))
+  nombres_muestra <- .nombres_para_operar(as.character(muestra$columnas$columna))
+  completa <- isTRUE(filas_muestra >= filas_tabla)
+  for (columna in names(sin_leer)) {
+    i <- which(nombres == .nombres_para_operar(columna))
+    j <- which(nombres_muestra == .nombres_para_operar(columna))
+    if (length(i) != 1L || length(j) != 1L) next
+    en_muestra <- suppressWarnings(as.numeric(
+      muestra$columnas$n_faltantes_disfrazados[[j]]
+    ))
+    if (length(en_muestra) != 1L || is.na(en_muestra)) next
+    columnas$n_faltantes_disfrazados[i] <- if (completa) en_muestra else {
+      round(en_muestra * filas_tabla / filas_muestra)
+    }
+    if (is.data.frame(sql)) {
+      filas <- .nombres_para_operar(as.character(sql$columna)) ==
+        .nombres_para_operar(columna) &
+        as.character(sql$metrica) %in% "n_faltantes_disfrazados"
+      filas[is.na(filas)] <- FALSE
+      sql$estado[filas] <- if (completa) "calculado" else "estimado"
+      sql$motivo[filas] <- paste0(
+        if (completa) {
+          "Contada en `perfil_muestra`, que lee la tabla entera"
+        } else {
+          paste0(
+            "Estimada desde `perfil_muestra` (", format(en_muestra), " en ",
+            format(filas_muestra), " filas), escalada a las ",
+            format(filas_tabla), " de la tabla"
+          )
+        },
+        ". ", .motivo_ausencia_sin_contar_dbi(
+          columna, sin_leer[[columna]], sentinelas_numericos, cadenas_ausencia
+        )
+      )
+    }
+  }
+  resumen$columnas <- columnas
+  resumen$sql <- sql
+  estructura$resumen_tabla <- resumen
+  estructura
 }
 
 .compilar_plan_perfilado_dbi <- function(conexion, preparacion, incluir_valores,
@@ -38563,6 +38643,9 @@ perfilar_dbi <- function(conexion, tabla,
     resumen, bloque, preparacion, cadenas_ausencia
   )
   estructura <- list(resumen_tabla = resumen, perfil_muestra = bloque$perfil)
+  estructura <- .disfrazados_desde_muestra_dbi(
+    estructura, sentinelas_numericos, cadenas_ausencia
+  )
   estructura <- .declarar_nombres_sin_leer_dbi(estructura, preparacion)
   estructura <- .declarar_afirmados_sin_valor_dbi(
     estructura, preparacion, columnas_codigo = columnas_codigo
