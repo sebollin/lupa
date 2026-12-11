@@ -11453,17 +11453,41 @@
 # Una muestra con valores no nulos que quedaron todos fuera de las magnitudes:
 # no es una muestra vacia ni inestable (`muestra_inestable:...`, que tambien
 # deja sin cifra los faltantes disfrazados), sino una sin valores utilizables.
-.MOTIVO_SIN_UTILIZABLES_MUESTRA_DBI <- paste(
-  "Los valores no nulos de la muestra son todos centinelas declarados, NaN o",
-  "infinitos: ninguno entra en las magnitudes."
-)
-
-# Lo mismo en la tabla completa: la columna tiene valores no nulos, y decir
-# que no los tiene contradice su `n_validos`.
-.MOTIVO_SIN_UTILIZABLES_DBI <- paste(
-  "Los valores no nulos de la columna son todos centinelas declarados, NaN o",
-  "infinitos: ninguno entra en las magnitudes."
-)
+# El motivo de una columna (o una muestra) con valores no nulos de los que
+# ninguno entra en las magnitudes, con lo que hay en ella: faltantes
+# disfrazados, valores no finitos y textos que no se leen como numero, segun
+# corresponda (`partes`). Sin saber que hay, nombra las tres clases como
+# alternativas y no afirma ninguna.
+.motivo_sin_utilizables_dbi <- function(partes = NULL, es_muestra = FALSE) {
+  donde <- if (isTRUE(es_muestra)) "de la muestra" else "de la columna"
+  frases <- c(
+    disfrazados = paste(
+      "faltantes disfrazados (centinelas, cadenas declaradas o blancos)"
+    ),
+    no_finitos = "NaN o infinitos",
+    ilegibles = "textos que no se leen como n\u00famero",
+    no_finitos_o_ilegibles = paste(
+      "NaN, infinitos o textos que no se leen como n\u00famero"
+    )
+  )
+  partes <- intersect(names(frases), partes)
+  if (!length(partes)) {
+    return(paste0(
+      "Ninguno de los valores no nulos ", donde, " entra en las magnitudes: ",
+      "cada uno es un faltante disfrazado (centinela, cadena declarada o ",
+      "blanco), un NaN o un infinito, o un texto que no se lee como ",
+      "n\u00famero."
+    ))
+  }
+  lista <- unname(frases[partes])
+  cuerpo <- if (length(lista) == 1L) lista else paste(
+    paste(lista[-length(lista)], collapse = ", "), "y", lista[length(lista)]
+  )
+  paste0(
+    "Los valores no nulos ", donde, " son ", cuerpo,
+    ": ninguno entra en las magnitudes."
+  )
+}
 
 .MOTIVO_SIN_NO_NULOS_DBI <- "La columna no contiene valores no nulos."
 
@@ -11508,7 +11532,8 @@
   usables <- validos - numero("n_valores_excluidos_resumen")
   hechos <- data.frame(
     columna = nombres, clase = clase, n_validos = validos,
-    n_usables = usables, estado_memoria = NA_character_,
+    n_usables = usables, n_no_finitos = NA_real_,
+    estado_memoria = NA_character_,
     texto_numerico = FALSE, stringsAsFactors = FALSE
   )
   # La clase de la via vale para lo que el esquema lee como no numerico (un
@@ -11523,7 +11548,7 @@
       hechos$clase[[j]] <- as.character(h$clase)
       hechos$texto_numerico[[j]] <- identical(as.character(h$clase), "numerica")
     }
-    for (campo in c("n_validos", "n_usables")) {
+    for (campo in c("n_validos", "n_usables", "n_no_finitos")) {
       valor <- suppressWarnings(as.numeric(h[[campo]]))
       if (is.na(hechos[[campo]][[j]]) && length(valor) == 1L &&
           is.finite(valor)) {
@@ -11613,6 +11638,10 @@
         "fecha"
       } else "no_numerica",
       n_validos = validos, n_usables = usables,
+      n_no_finitos = suppressWarnings(sum(as.numeric(c(
+        campo("n_nan", j), campo("n_infinito_positivo", j),
+        campo("n_infinito_negativo", j)
+      )))),
       estado_memoria = if (length(estado) == 1L) estado else NA_character_
     )
   }
@@ -11651,6 +11680,36 @@
   usables <- hechos$n_usables[h]
   memoria <- hechos$estado_memoria[h]
   texto_numerico <- hechos$texto_numerico[h] %in% TRUE
+  no_finitos <- if ("n_no_finitos" %in% names(hechos)) {
+    hechos$n_no_finitos[h]
+  } else rep(NA_real_, length(h))
+  disfrazados <- if ("n_faltantes_disfrazados" %in% names(columnas)) {
+    suppressWarnings(as.numeric(columnas$n_faltantes_disfrazados))
+  } else rep(NA_real_, length(h))
+  # Lo que hay entre los no nulos de una columna sin valores utilizables:
+  # los faltantes disfrazados que se contaron, y el resto, que son no finitos
+  # o textos que no se leen como numero. Una columna numerica del motor no
+  # tiene textos.
+  partes_sin_utilizables <- function(j) {
+    d <- disfrazados[[j]]
+    v <- validos[[j]]
+    if (is.na(d) || is.na(v)) return(NULL)
+    partes <- if (d > 0) "disfrazados" else character()
+    resto <- v - d
+    if (resto > 0) {
+      nf <- no_finitos[[j]]
+      partes <- c(partes, if (identical(clase[[j]], "numerica") &&
+                              !texto_numerico[[j]]) {
+        "no_finitos"
+      } else if (!is.na(nf)) {
+        c(if (nf > 0) "no_finitos", if (resto - nf > 0) "ilegibles")
+      } else "no_finitos_o_ilegibles")
+    }
+    partes
+  }
+  motivo_sin_utilizables <- function(j) {
+    .motivo_sin_utilizables_dbi(partes_sin_utilizables(j), es_muestra)
+  }
   valor_presente <- function(metrica, j) {
     campos <- intersect(
       if (is.null(.CAMPOS_DEL_VALOR_DBI[[metrica]])) metrica else
@@ -11738,17 +11797,16 @@
           (e == "no_disponible" &&
              m_motivo == "muestra_inestable:sin_valores_validos")
       )) {
-        poner(k, e, if (es_muestra) .MOTIVO_SIN_UTILIZABLES_MUESTRA_DBI else
-          .MOTIVO_SIN_UTILIZABLES_DBI)
+        poner(k, e, motivo_sin_utilizables(j))
         next
       }
       if ((reclasificable || cuenta_vacia) && e != "sin_valores") {
         if (es_muestra && con_no_nulos) {
-          poner(k, "no_disponible", .MOTIVO_SIN_UTILIZABLES_MUESTRA_DBI)
+          poner(k, "no_disponible", motivo_sin_utilizables(j))
         } else if (es_muestra) {
           poner(k, "no_disponible", "muestra_inestable:sin_valores_validos")
         } else if (con_no_nulos) {
-          poner(k, "sin_valores", .MOTIVO_SIN_UTILIZABLES_DBI)
+          poner(k, "sin_valores", motivo_sin_utilizables(j))
         } else {
           poner(k, "sin_valores", .MOTIVO_SIN_NO_NULOS_DBI)
         }
@@ -14161,8 +14219,11 @@
     media = NA_real_,
     mediana = NA_real_,
     desvio = NA_real_,
-    n_ceros = NA_real_,
-    n_negativos = NA_real_
+    # Sin cifra, los conteos de signo son el `NA_integer_` de la memoria: un
+    # `NA_real_` ensanchaba a doble el conteo `integer` de otra columna al
+    # armar el resumen.
+    n_ceros = NA_integer_,
+    n_negativos = NA_integer_
   )
 }
 
@@ -32088,8 +32149,9 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #' nunca se publica con el valor ausente. Si el valor falta, el registro dice
 #' por qué: `sin_valores` cuando la columna no tiene valores no nulos en la
 #' tabla completa (en la muestra, `no_disponible` con
-#' `muestra_inestable:sin_valores_validos`; si sus valores no nulos son todos
-#' centinelas declarados, `NaN` o infinitos, el motivo lo dice); `no_aplica`
+#' `muestra_inestable:sin_valores_validos`; si tiene valores no nulos y
+#' ninguno entra en las magnitudes, el motivo dice qué hay: faltantes
+#' disfrazados, `NaN` o infinitos, o textos que no se leen como número); `no_aplica`
 #' para una métrica
 #' numérica sobre una columna que no lo es, para el desvío con menos de dos
 #' valores y para la moda cuando ningún valor de la tabla se repite;

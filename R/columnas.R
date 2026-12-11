@@ -295,15 +295,33 @@
   presentes <- texto[indices_presentes]
   if (!length(presentes)) return(NULL)
   # Lo legible que no es finito (`Inf`, `NaN`, `1e400`) queda fuera de las
-  # magnitudes y se cuenta como excluido, como en el resumen comun.
+  # magnitudes y se cuenta como excluido, como en el resumen comun, con el
+  # mismo desglose: la guarda decide solo las magnitudes que el redondeo
+  # cambia, y `n_nan` y `n_infinito_*` (y el hallazgo que los lee) no lo son.
   n_no_finitos <- 0
+  desglose <- c(n_nan = 0, n_infinito_positivo = 0, n_infinito_negativo = 0)
   if (is.logical(no_finitos) && length(no_finitos) == length(texto)) {
     afuera <- no_finitos %in% TRUE & !is.na(texto) & !(
       is.logical(mascara_ausencia) &
         length(mascara_ausencia) == length(texto) & mascara_ausencia %in% TRUE
     )
-    n_no_finitos <- if (is.null(pesos)) sum(afuera) else
-      sum(as.numeric(pesos)[afuera])
+    peso <- if (is.null(pesos)) rep(1, length(texto)) else as.numeric(pesos)
+    n_no_finitos <- sum(peso[afuera])
+    if (is.numeric(valores) && length(valores) == length(texto)) {
+      desglose <- c(
+        n_nan = sum(peso[afuera & is.nan(valores)]),
+        n_infinito_positivo = sum(peso[
+          afuera & is.infinite(valores) & valores > 0
+        ]),
+        n_infinito_negativo = sum(peso[
+          afuera & is.infinite(valores) & valores < 0
+        ])
+      )
+    }
+  }
+  if (is.null(pesos)) {
+    n_no_finitos <- as.integer(n_no_finitos)
+    desglose <- vapply(desglose, as.integer, integer(1L))
   }
   filas <- if (is.null(pesos)) {
     rep(1, length(presentes))
@@ -327,6 +345,10 @@
     indices_presentes <- indices_presentes[!centinela]
   }
   if (!length(presentes)) return(NULL)
+  # Un entero escrito que el doble lee como infinito entra como valor: los
+  # limites de Tukey no lo pueden ubicar.
+  con_desbordados <- is.numeric(valores) && length(valores) == length(texto) &&
+    any(is.infinite(valores[indices_presentes]))
   # Lo que entra en las magnitudes. Los enteros escritos sin nada mas se miran
   # por su texto; un decimal o una notacion cientifica no tiene extremos
   # exactos por texto, pero tampoco apaga la guarda de los enteros.
@@ -368,7 +390,8 @@
       n_ceros = contar(filas[leidos == 0]),
       n_negativos = contar(filas[leidos < 0]),
       centrales = centrales,
-      n_sentinelas = n_sentinelas, n_no_finitos = n_no_finitos
+      n_sentinelas = n_sentinelas, n_no_finitos = n_no_finitos,
+      desglose_no_finitos = desglose, con_desbordados = con_desbordados
     ))
   }
   filas <- filas[enteros]
@@ -422,7 +445,8 @@
     n_ceros = contar(filas[digitos == "0"]),
     n_negativos = contar(filas[negativos]),
     centrales = centrales,
-    n_sentinelas = n_sentinelas, n_no_finitos = n_no_finitos
+    n_sentinelas = n_sentinelas, n_no_finitos = n_no_finitos,
+    desglose_no_finitos = desglose, con_desbordados = con_desbordados
   )
 }
 
@@ -1821,6 +1845,50 @@
   !is.na(normalizados) & normalizados %in% numericas
 }
 
+# Los limites de Tukey y el centinela de tres senales de los valores finitos
+# del resumen: una regla, la de la rama comun y la de la guarda de precision.
+.tukey_resumen <- function(valores, sentinelas_numericos) {
+  cuartiles <- stats::quantile(
+    valores, probs = c(0.25, 0.75), na.rm = TRUE, names = FALSE, type = 7
+  )
+  # `valores` ya fue filtrado con `is.finite()`: `na.rm = TRUE` conserva la
+  # semantica del IQR anterior y tambien deja la llamada segura si este bloque
+  # vuelve a recibir valores ausentes en el futuro.
+  iqr <- cuartiles[[2L]] - cuartiles[[1L]]
+  centinela <- .centinela_por_tres_senales(
+    valores, iqr, sentinelas_numericos,
+    q1 = cuartiles[[1L]], q3 = cuartiles[[2L]]
+  )
+  if (length(valores) < 20L) {
+    n_outliers <- NA_integer_
+    estado_outliers <- "no_evaluado"
+    motivo_outliers <- paste0(
+      "No se evaluaron los l\u00edmites de Tukey: hay ", length(valores),
+      " valores finitos y se requieren al menos 20. Reunir m\u00e1s observaciones",
+      " o declarar otro criterio antes de interpretar outliers."
+    )
+  } else if (!is.finite(iqr) || iqr <= 0) {
+    n_outliers <- NA_integer_
+    estado_outliers <- "no_evaluado"
+    motivo_outliers <- paste(
+      "No se evaluaron los l\u00edmites de Tukey porque el recorrido",
+      "intercuart\u00edlico es cero; no hay una distancia distributiva que medir.",
+      "Reunir valores con variaci\u00f3n o declarar otro criterio antes de",
+      "interpretar outliers."
+    )
+  } else {
+    n_outliers <- sum(valores < cuartiles[[1L]] - 1.5 * iqr |
+      valores > cuartiles[[2L]] + 1.5 * iqr)
+    estado_outliers <- "evaluado"
+    motivo_outliers <- NA_character_
+  }
+  list(
+    cuartiles = cuartiles, iqr = iqr, centinela = centinela,
+    n_outliers = n_outliers, estado_outliers = estado_outliers,
+    motivo_outliers = motivo_outliers
+  )
+}
+
 .resumen_cuantitativo <- function(x, inferencia, formatos,
                                   meses_texto = NULL,
                                   sentinelas_numericos = NULL,
@@ -1857,29 +1925,17 @@
   }
   # La misma respuesta que `integer64` para el mismo dato escrito como texto:
   # las medidas quedan en `NA` -porque el doble no las puede sostener-, los
-  # extremos salen exactos y el estado lo declara.
-  if (!is.null(cuantitativos$fuera_de_precision)) {
-    fuera <- cuantitativos$fuera_de_precision
-    salida <- .resumen_vacio_cuantitativo("omitidos_precision")
-    salida$minimo_exacto <- fuera$minimo_exacto
-    salida$maximo_exacto <- fuera$maximo_exacto
-    salida$n_ceros <- fuera$n_ceros
-    salida$n_negativos <- fuera$n_negativos
-    # La mediana, por sus centrales, como en `integer64`. Los centinelas
-    # declarados ya salieron (`.extremos_enteros_texto_fuera_de_precision()`):
-    # los extremos, los conteos y la mediana son los de los mismos valores que
-    # en las otras ramas, y los excluidos se cuentan.
-    salida$mediana <- .mediana_centrales_exactas(fuera$centrales)
-    salida$n_valores_excluidos_resumen <- as.integer(
-      if (is.null(cuantitativos$n_valores_excluidos_resumen)) {
-        0L
-      } else {
-        cuantitativos$n_valores_excluidos_resumen
-      }
-    ) + as.integer(fuera$n_sentinelas %||% 0L) +
-      as.integer(fuera$n_no_finitos %||% 0L)
-    return(salida)
-  }
+  # extremos salen exactos y el estado lo declara. Se arma mas abajo, con los
+  # valores finitos que entran: la guarda decide solo lo que el redondeo
+  # cambia, y lo demas del resumen sale como en la rama comun.
+  fuera <- cuantitativos$fuera_de_precision
+  n_previos_guarda <- as.integer(
+    if (is.null(cuantitativos$n_valores_excluidos_resumen)) {
+      0L
+    } else {
+      cuantitativos$n_valores_excluidos_resumen
+    }
+  )
   valores_originales <- cuantitativos$valores
   # Cuantos valores PRESENTES tenia la columna antes de excluir nada, **en el
   # universo que el resumen mide**. "Presente" se define igual que en
@@ -1985,6 +2041,68 @@
   vacio$estado_resumen_cuantitativo <- if (!is.null(cuantitativos$estado)) {
     cuantitativos$estado
   } else vacio$estado_resumen_cuantitativo
+  if (!is.null(fuera)) {
+    salida <- .resumen_vacio_cuantitativo("omitidos_precision")
+    salida$minimo_exacto <- fuera$minimo_exacto
+    salida$maximo_exacto <- fuera$maximo_exacto
+    salida$n_ceros <- fuera$n_ceros
+    salida$n_negativos <- fuera$n_negativos
+    # Los no finitos que quedaron afuera, con el desglose del resumen comun
+    # (un entero escrito que el doble lee como infinito es un valor, no un
+    # infinito).
+    desglose <- fuera$desglose_no_finitos
+    if (length(desglose)) {
+      salida$n_nan <- as.integer(desglose[["n_nan"]])
+      salida$n_infinito_positivo <- as.integer(
+        desglose[["n_infinito_positivo"]]
+      )
+      salida$n_infinito_negativo <- as.integer(
+        desglose[["n_infinito_negativo"]]
+      )
+    }
+    # La mediana, por sus centrales, como en `integer64`. Los centinelas
+    # declarados ya salieron (`.extremos_enteros_texto_fuera_de_precision()`):
+    # los extremos, los conteos y la mediana son los de los mismos valores que
+    # en las otras ramas, y los excluidos se cuentan.
+    salida$mediana <- .mediana_centrales_exactas(fuera$centrales)
+    salida$n_valores_excluidos_resumen <- n_previos_guarda +
+      as.integer(fuera$n_sentinelas %||% 0L) +
+      as.integer(fuera$n_no_finitos %||% 0L)
+    # Los limites de Tukey se publican si el redondeo no los toca: los
+    # cuartiles no usan ningun valor de 2^53 o mas (con esos valores como
+    # infinitos siguen finitos), los limites quedan por debajo de 2^53 y ningun
+    # valor que entra se lee como infinito. Entonces cada valor cae del mismo
+    # lado de cada limite que su doble, y la cuenta es la exacta. Si no, se
+    # declara. La densidad de la numeracion no se mide sobre valores
+    # redondeados.
+    tukey <- .tukey_resumen(valores, sentinelas_numericos)
+    marcados <- valores
+    grandes <- abs(marcados) >= 2^53
+    marcados[grandes] <- sign(marcados[grandes]) * Inf
+    cuartiles_marcados <- if (length(marcados)) stats::quantile(
+      marcados, probs = c(0.25, 0.75), names = FALSE, type = 7
+    ) else c(NA_real_, NA_real_)
+    limites <- c(
+      cuartiles_marcados,
+      tukey$cuartiles[[1L]] - 1.5 * tukey$iqr,
+      tukey$cuartiles[[2L]] + 1.5 * tukey$iqr
+    )
+    if (!isTRUE(fuera$con_desbordados) &&
+        all(is.finite(limites) & abs(limites) < 2^53)) {
+      salida$n_outliers <- tukey$n_outliers
+      salida$estado_outliers <- tukey$estado_outliers
+      salida$motivo_outliers <- tukey$motivo_outliers
+      salida$centinela_valor <- tukey$centinela$valor
+      salida$centinela_repeticiones <- tukey$centinela$n
+    } else {
+      salida$motivo_outliers <- paste(
+        "No se evaluaron los l\u00edmites de Tukey: sus cuartiles o sus",
+        "l\u00edmites dependen de valores de 2^53 o m\u00e1s, que en un doble",
+        "se redondean."
+      )
+    }
+    return(salida)
+  }
   if (!length(valores)) {
     # Sin un solo valor utilizable no se calculo nada, y el estado que venia
     # describe la columna entera: `calculados`, o `calculados_sobre_valores` si
@@ -2034,9 +2152,6 @@
   minimo <- basicos$minimo
   maximo <- basicos$maximo
   media <- basicos$media
-  cuartiles <- stats::quantile(
-    valores, probs = c(0.25, 0.75), na.rm = TRUE, names = FALSE, type = 7
-  )
   # La mediana sigue saliendo de `median()` y no del cuantil 0,5. No son lo
   # mismo hasta el ultimo bit: `median()` promedia los dos centrales con
   # `(a + b) / 2` y `quantile(type = 7)` interpola con `a + 0,5 * (b - a)`, que
@@ -2052,37 +2167,11 @@
   # calcula, y no un `Inf` con estado `calculados`. `valores_no_finitos` sigue
   # diciendo si la columna trae infinitos de verdad.
   if (length(desvio) == 1L && is.infinite(desvio)) desvio <- NA_real_
-  # `valores` ya fue filtrado con `is.finite()`: `na.rm = TRUE` conserva la
-  # semántica del IQR anterior y también deja la llamada segura si este bloque
-  # vuelve a recibir valores ausentes en el futuro.
-  iqr <- cuartiles[[2L]] - cuartiles[[1L]]
-  centinela <- .centinela_por_tres_senales(
-    valores, iqr, sentinelas_numericos,
-    q1 = cuartiles[[1L]], q3 = cuartiles[[2L]]
-  )
-  if (length(valores) < 20L) {
-    n_outliers <- NA_integer_
-    estado_outliers <- "no_evaluado"
-    motivo_outliers <- paste0(
-      "No se evaluaron los l\u00edmites de Tukey: hay ", length(valores),
-      " valores finitos y se requieren al menos 20. Reunir m\u00e1s observaciones",
-      " o declarar otro criterio antes de interpretar outliers."
-    )
-  } else if (!is.finite(iqr) || iqr <= 0) {
-    n_outliers <- NA_integer_
-    estado_outliers <- "no_evaluado"
-    motivo_outliers <- paste(
-      "No se evaluaron los l\u00edmites de Tukey porque el recorrido",
-      "intercuart\u00edlico es cero; no hay una distancia distributiva que medir.",
-      "Reunir valores con variaci\u00f3n o declarar otro criterio antes de",
-      "interpretar outliers."
-    )
-  } else {
-    n_outliers <- sum(valores < cuartiles[[1L]] - 1.5 * iqr |
-      valores > cuartiles[[2L]] + 1.5 * iqr)
-    estado_outliers <- "evaluado"
-    motivo_outliers <- NA_character_
-  }
+  tukey <- .tukey_resumen(valores, sentinelas_numericos)
+  centinela <- tukey$centinela
+  n_outliers <- tukey$n_outliers
+  estado_outliers <- tukey$estado_outliers
+  motivo_outliers <- tukey$motivo_outliers
 
   if (identical(cuantitativos$clase, "numero")) {
     return(list(

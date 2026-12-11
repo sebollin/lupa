@@ -1805,7 +1805,8 @@ test_that("el estado de cada magnitud sale de lo que la columna es", {
                fixed = TRUE)
   for (campo in c("txt_sent_all", "num_sent_all")) {
     expect_identical(motivo(p, campo, "media"),
-                     .MOTIVO_SIN_UTILIZABLES_MUESTRA_DBI, label = campo)
+                     .motivo_sin_utilizables_dbi("disfrazados", TRUE),
+                     label = campo)
   }
   # Sin valores no hay ceros que contar, como en la memoria.
   p <- perfil()
@@ -1913,7 +1914,7 @@ test_that("una muestra de centinelas conserva los faltantes disfrazados", {
   )
   motivos <- sql$motivo[sql$columna == "x" & sql$metrica %in%
                           c("minimo", "media", "desvio")]
-  expect_true(all(motivos == .MOTIVO_SIN_UTILIZABLES_MUESTRA_DBI))
+  expect_true(all(motivos == .motivo_sin_utilizables_dbi("disfrazados", TRUE)))
 })
 
 test_that("la probabilidad del umbral con la muestra de la columna entera", {
@@ -2052,8 +2053,7 @@ test_that("el conteo de ausencias no hereda el estado de una magnitud", {
       motivo <- sql$motivo[sql$columna == col & sql$metrica == "media"]
       expect_identical(
         motivo,
-        if (via == "directa") .MOTIVO_SIN_UTILIZABLES_DBI else
-          .MOTIVO_SIN_UTILIZABLES_MUESTRA_DBI,
+        .motivo_sin_utilizables_dbi("disfrazados", via != "directa"),
         label = etiqueta
       )
     }
@@ -2129,4 +2129,130 @@ test_that("los conteos de la guarda de precision tienen la clase de la memoria",
     expect_identical(sola$dbi$resumen_tabla$columnas$n_negativos,
                      sola$memoria$columnas$n_negativos, label = nombre)
   }
+})
+
+test_that("la guarda de precision no cambia el desglose ni los hallazgos", {
+  skip_on_cran()
+  fecha <- as.POSIXct("2026-06-17 12:00:00", tz = "UTC")
+  exceso <- "9007199254740993"
+  v <- c(as.character(rep(10:49, 2L)), rep("5000", 3L), exceso, "Inf",
+         "-Inf", "NaN", "1e400")
+  x <- data.frame(lectura = v, control = replace(v, v == exceso, "99"),
+                  stringsAsFactors = FALSE)
+  p <- suppressWarnings(perfilar(x, fecha = fecha))
+  fila <- function(col) p$columnas[p$columnas$columna == col, , drop = FALSE]
+  lectura <- fila("lectura")
+  control <- fila("control")
+  expect_identical(lectura$estado_resumen_cuantitativo, "omitidos_precision")
+  expect_identical(lectura$maximo_exacto, exceso)
+  # El desglose de los no finitos es el de los valores, entre o no la guarda.
+  for (campo in c("n_nan", "n_infinito_positivo", "n_infinito_negativo",
+                  "n_valores_excluidos_resumen")) {
+    expect_identical(lectura[[campo]], control[[campo]], label = campo)
+  }
+  expect_identical(
+    c(lectura$n_nan, lectura$n_infinito_positivo,
+      lectura$n_infinito_negativo),
+    c(1L, 2L, 1L)
+  )
+  # Los limites de Tukey no dependen del entero grande: se evaluan.
+  expect_false(is.na(lectura$n_outliers))
+  hallazgos <- function(col) {
+    h <- p$hallazgos
+    sort(unique(as.character(h$tipo_hallazgo[h$columna == col])))
+  }
+  expect_true("valores_no_finitos" %in% hallazgos("lectura"))
+  expect_true("outliers" %in% hallazgos("lectura"))
+  expect_length(setdiff(hallazgos("control"), hallazgos("lectura")), 0L)
+  # Con la mitad de los valores grandes, los cuartiles dependen del redondeo y
+  # los limites se declaran.
+  grandes <- c(as.character(rep(10:49, 2L)), rep(exceso, 90L), "NaN")
+  q <- suppressWarnings(perfilar(data.frame(x = grandes), fecha = fecha))
+  expect_true(is.na(q$columnas$n_outliers))
+  expect_identical(q$columnas$n_nan, 1L)
+  # Y lo mismo en el perfil de la muestra de `perfilar_dbi()`.
+  skip_if_not_installed("RSQLite")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "t", x)
+  muestra <- suppressWarnings(perfilar_dbi(con, "t", fecha = fecha))$perfil_muestra
+  fila_m <- muestra$columnas[muestra$columnas$columna == "lectura", ]
+  expect_identical(
+    c(fila_m$n_nan, fila_m$n_infinito_positivo, fila_m$n_infinito_negativo),
+    c(1L, 2L, 1L)
+  )
+  expect_true("valores_no_finitos" %in%
+                muestra$hallazgos$tipo_hallazgo[muestra$hallazgos$columna ==
+                                                  "lectura"])
+})
+
+test_that("el motivo sin valores utilizables dice que hay en la columna", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "t", data.frame(
+    invalido = c(rep("42", 30L), rep("fuera de rango", 7L), rep(NA, 10L)),
+    sentinela = c(rep("42", 37L), rep(NA, 10L)),
+    no_finito = c(rep("42", 30L), rep("Inf", 7L), rep(NA, 10L)),
+    stringsAsFactors = FALSE
+  ))
+  esperado <- list(
+    invalido = c("disfrazados", "ilegibles"),
+    sentinela = "disfrazados",
+    no_finito = c("disfrazados", "no_finitos")
+  )
+  vias <- list(
+    directa = list(muestra = 9L),
+    con_muestra = list(universo = "muestra_motor", muestra_motor = 1000L,
+                       muestra = 9L),
+    solo_agregados = list(universo = "muestra_motor", muestra_motor = 1000L,
+                          bloque_muestra = "solo_agregados", muestra = 9L)
+  )
+  for (via in names(vias)) {
+    p <- suppressWarnings(do.call(perfilar_dbi, c(
+      list(con, "t", sentinelas_numericos = 42, cadenas_ausencia = "S/D",
+           fecha = as.POSIXct("2026-06-17 12:00:00", tz = "UTC")),
+      vias[[via]]
+    )))
+    sql <- p$resumen_tabla$sql
+    for (col in names(esperado)) {
+      expect_identical(
+        sql$motivo[sql$columna == col & sql$metrica == "media"],
+        .motivo_sin_utilizables_dbi(esperado[[col]], via != "directa"),
+        label = paste(via, col)
+      )
+    }
+  }
+  # Sin saber que hay, nombra las clases como alternativas.
+  expect_false(grepl("son todos", .motivo_sin_utilizables_dbi(NULL)))
+})
+
+test_that("la conjuncion de identificador cuenta solo las muestras que lo forman", {
+  # Diez `0018`, un `0024` y dieciocho enteros entre 200.000 filas: otro tipo
+  # tiene probabilidad 4,1e-8; contar toda muestra de hasta dos presentes
+  # daba 8,1e-7, sobre el corte.
+  valores <- c("0018", "0024", as.character(30:47), NA)
+  cuentas <- c(10, 1, rep(1, 18L), 200000 - 29)
+  decision <- .decision_tipo_pares_dbi(valores, cuentas, 100000, "")
+  expect_identical(decision$tipos, "entero")
+  expect_identical(decision$causas, character())
+})
+
+test_that("la clase de los conteos no depende de las columnas vecinas", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  recuento <- rep(c("0", "-5", "18", "9007199254740993"), each = 400L)
+  DBI::dbWriteTable(con, "t", data.frame(
+    recuento = recuento, etiqueta = rep("pendiente", length(recuento)),
+    stringsAsFactors = FALSE
+  ))
+  p <- .perfiles_texto_dbi(con, "t", cadenas_ausencia = "S/D")
+  memoria <- p$memoria$columnas
+  columnas <- p$dbi$resumen_tabla$columnas[
+    match(memoria$columna, p$dbi$resumen_tabla$columnas$columna), ]
+  expect_identical(columnas$n_ceros, memoria$n_ceros)
+  expect_identical(columnas$n_negativos, memoria$n_negativos)
 })

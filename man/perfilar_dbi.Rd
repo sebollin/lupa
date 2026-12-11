@@ -1119,8 +1119,9 @@ Un estado que afirma un valor (\code{calculado}, \code{estimado}, \code{observad
 nunca se publica con el valor ausente. Si el valor falta, el registro dice
 por qué: \code{sin_valores} cuando la columna no tiene valores no nulos en la
 tabla completa (en la muestra, \code{no_disponible} con
-\code{muestra_inestable:sin_valores_validos}; si sus valores no nulos son todos
-centinelas declarados, \code{NaN} o infinitos, el motivo lo dice); \code{no_aplica}
+\code{muestra_inestable:sin_valores_validos}; si tiene valores no nulos y
+ninguno entra en las magnitudes, el motivo dice qué hay: faltantes
+disfrazados, \code{NaN} o infinitos, o textos que no se leen como número); \code{no_aplica}
 para una métrica
 numérica sobre una columna que no lo es, para el desvío con menos de dos
 valores y para la moda cuando ningún valor de la tabla se repite;

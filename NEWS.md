@@ -55,7 +55,12 @@
   máximo es `9007199254740993`; ahora el máximo exacto va en `maximo_exacto`
   y las medidas en doble quedan sin cifra (`omitidos_precision`). Con
   decimales entre esos valores no hay extremos exactos que publicar, y todo
-  queda sin cifra. Vale también para el resumen de `perfilar_dbi()`.
+  queda sin cifra. La guarda decide solo lo que el redondeo cambia: el
+  desglose de los no finitos (`n_nan`, `n_infinito_positivo`,
+  `n_infinito_negativo`) y el hallazgo `valores_no_finitos` se conservan, y
+  los límites de Tukey (con sus hallazgos) se evalúan si sus cuartiles y
+  límites no dependen de valores de 2^53 o más. Vale también para el resumen
+  y el perfil de la muestra de `perfilar_dbi()`.
 - `perfilar_dbi()` ya no pierde el perfil de la muestra entero cuando una
   columna de `periodos` no se lee como fecha en ella (una fecha guardada como
   número en SQLite, un texto que no es fecha): cada periodo se decide por
@@ -77,8 +82,9 @@
   numérica de `columnas_codigo` que no se publican (media, mediana, desvío)
   quedan `no_aplica` con el motivo del código si la columna tiene valores; una
   columna de fechas no es un código y conserva sus cifras; una columna sin
-  valores no publica ceros ni negativos, como la memoria, y si sus valores no
-  nulos son todos centinelas el motivo lo dice; el conteo de faltantes
+  valores no publica ceros ni negativos, como la memoria, y si ninguno de sus
+  valores no nulos entra en las magnitudes el motivo dice qué hay
+  (faltantes disfrazados, no finitos o textos que no se leen como número); el conteo de faltantes
   disfrazados nunca hereda el estado de una magnitud (con `con_muestra` y
   con `solo_agregados`); la declaración se
   aplica una vez y su fila de cobertura no se repite.

@@ -1137,19 +1137,36 @@
     doble = doble
   )
   # Las dos condiciones de identificador solo se leen juntas (`tipo_de()`), y
-  # juntas se acotan: la muestra es un identificador si sus filas con
-  # estructura de identificador son el 80 % de sus `n` presentes y sus
-  # distintos el 90 %. Los distintos no pasan de las formas de identificador
-  # mas las filas sin esa estructura, asi que las dos a la vez exigen
-  # `0,8 n <= k <= formas_id + 0,1 n`, es decir `7 n <= 10 formas_id`. Si una
-  # muestra con tan pocos presentes es despreciable, la conjuncion no se
-  # cumple aunque cada condicion sola quede cerca de su umbral.
+  # juntas se acotan: la muestra es un identificador si de sus `n` presentes
+  # `k` tienen estructura de identificador (`k / n >= 0,8`) y sus distintos
+  # son el 90 %. Los distintos no pasan de las formas de identificador mas las
+  # filas sin esa estructura, asi que ademas `k <= formas_id + 0,1 n`, y con
+  # eso `7 n <= 10 formas_id`. Se suma, para cada `n` posible, la probabilidad
+  # de `n` presentes por la de un `k` en ese tramo, que dados los `n` es
+  # hipergeometrica sobre los presentes. Si es despreciable, la conjuncion no
+  # se cumple aunque cada condicion sola quede cerca de su umbral.
   if (is.na(eventos$distintos) || is.na(eventos$identificador)) {
-    tope <- floor(10 * sum(clases$estructura_id) / 7)
+    formas_id <- sum(clases$estructura_id)
+    k_id <- filas_de(clases$estructura_id)
+    tope <- min(presentes, floor(10 * formas_id / 7))
     m <- min(limite, n_filas)
-    pocos <- stats::phyper(tope, presentes, n_filas - presentes, m) -
-      stats::dhyper(0, presentes, n_filas - presentes, m)
-    if (pocos < epsilon) {
+    p_identificador <- 0
+    if (tope >= 1) {
+      n <- seq_len(tope)
+      p_n <- stats::dhyper(n, presentes, n_filas - presentes, m)
+      # El menor `k` con `k / n >= 0,8` como lo compara la memoria.
+      k_min <- ceiling(0.8 * n)
+      k_min <- ifelse((k_min - 1) / n >= 0.8, k_min - 1, k_min)
+      k_max <- pmin(n, floor(formas_id + 0.1 * n + 1e-9))
+      p_k <- ifelse(
+        k_max >= k_min,
+        stats::phyper(k_max, k_id, presentes - k_id, n) -
+          stats::phyper(k_min - 1, k_id, presentes - k_id, n),
+        0
+      )
+      p_identificador <- sum(p_n * pmax(0, p_k))
+    }
+    if (p_identificador < epsilon) {
       eventos$distintos <- FALSE
       eventos$identificador <- FALSE
     }
@@ -1371,6 +1388,7 @@
       (fuera$n_no_finitos %||% 0)
     salida$n_resumidos <- sum(w[!is.na(x)]) - n_previos - fuera$n_sentinelas -
       (fuera$n_no_finitos %||% 0)
+    salida$n_no_finitos <- fuera$n_no_finitos %||% 0
     salida$estado_resumen_cuantitativo <- "omitidos_precision"
     return(salida)
   }
@@ -1398,6 +1416,7 @@
   valores <- valores[finitos]
   pesos <- pesos[finitos]
   vacio$n_valores_excluidos_resumen <- n_excluidos
+  vacio$n_no_finitos <- sum(pesos[no_finitos])
   if (!length(valores)) {
     vacio$estado_resumen_cuantitativo <- if (n_presentes_resumen > 0) {
       "sin_valores_utilizables"
@@ -1423,6 +1442,7 @@
     n_ceros = sum(pesos[valores == 0]),
     n_negativos = sum(pesos[valores < 0]),
     n_resumidos = n, n_valores_excluidos_resumen = n_excluidos,
+    n_no_finitos = vacio$n_no_finitos,
     estado_resumen_cuantitativo = estado
   )
 }
@@ -1540,9 +1560,10 @@
     }
     pares <- .pares_texto_canonicos_dbi(valores, cuentas)
     presentes_campo <- sum(pares$cuentas[!is.na(pares$analizables)])
-    hecho <- function(clase, n_usables = NA_real_) {
+    hecho <- function(clase, n_usables = NA_real_, n_no_finitos = NA_real_) {
       hechos[[campo]] <<- list(
-        clase = clase, n_validos = presentes_campo, n_usables = n_usables
+        clase = clase, n_validos = presentes_campo, n_usables = n_usables,
+        n_no_finitos = n_no_finitos
       )
     }
     # La convencion decimal la calculo la regla de ausencia sobre los mismos
@@ -1702,7 +1723,17 @@
     resultado$excluidos_texto <- suppressWarnings(as.numeric(
       cuantitativo$n_valores_excluidos_resumen
     ))
-    hecho("numerica", n_resumidos)
+    # Cuantos de los presentes no son finitos: el motivo de una columna sin
+    # valores utilizables dice que hay en ella.
+    n_no_finitos <- if (!is.null(cuantitativo$n_no_finitos)) {
+      suppressWarnings(as.numeric(cuantitativo$n_no_finitos))
+    } else {
+      suppressWarnings(sum(as.numeric(c(
+        cuantitativo$n_nan, cuantitativo$n_infinito_positivo,
+        cuantitativo$n_infinito_negativo
+      ))))
+    }
+    hecho("numerica", n_resumidos, n_no_finitos)
     hechos[[campo]]$estado_memoria <- estado_memoria
     resultados[[i]] <- resultado
     con_magnitudes <- c(con_magnitudes, campo)
