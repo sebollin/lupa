@@ -146,15 +146,18 @@ sentinelas_naniar <- c(-9, -99, -999, -9999, 9999, 66, 77, 88)
 # marcadores: una fecha centinela con un espacio duro al borde es la misma marca.
 .centinelas_fecha_texto <- function(
     valores, minimo = .MIN_REPETICIONES_CENTINELA_FECHA, pesos = NULL) {
-  valores <- .recortar_borde_texto(as.character(valores))
+  valores <- as.character(valores)
   n <- length(valores)
   if (!n) return(rep(FALSE, n))
   # Una fecha centinela solo tiene ceros y nueves: si aparece cualquier digito
   # del 1 al 8 no puede serlo. La guarda es una sola pasada barata y evita la
   # expresion completa sobre una columna de fechas normales, donde el dia
-  # puede empezar con cero.
+  # puede empezar con cero. Va antes del recorte, que no cambia los digitos:
+  # recortar con la definicion del paquete cuesta mas que `trimws()`, y sobre
+  # cien mil valores distintos sin ninguna fecha centinela se recortaba todo.
   inicio <- !is.na(valores) & !grepl("[1-8]", valores, useBytes = TRUE)
   if (!any(inicio)) return(rep(FALSE, n))
+  valores[inicio] <- .recortar_borde_texto(valores[inicio])
   forma <- rep(FALSE, n)
   forma[inicio] <- grepl(
     paste0(
@@ -165,7 +168,10 @@ sentinelas_naniar <- c(-9, -99, -999, -9999, 9999, 66, 77, 88)
     valores[inicio], perl = TRUE, useBytes = TRUE
   )
   if (!any(forma)) return(rep(FALSE, n))
-  digitos <- gsub("[^0-9]", "", valores)
+  # Solo sobre las que tienen la forma: el resto no se recorto y puede traer
+  # bytes que la expresion no lee.
+  digitos <- rep(NA_character_, n)
+  digitos[forma] <- gsub("[^0-9]", "", valores[forma], useBytes = TRUE)
   candidato <- forma & !is.na(digitos) &
     (grepl("^0+$", digitos) | grepl("^9+$", digitos))
   if (!any(candidato)) return(rep(FALSE, n))
