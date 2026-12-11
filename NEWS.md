@@ -641,9 +641,10 @@
   marcar, porque puede ser un código de documento, salvo que sea un importe
   aislado: si los que llevan ceros de relleno son hasta un 20 % de los importes
   de la columna (el umbral de forma dominante de `inferir_tipo()`, medido en el
-  universo de `aplicabilidad` si lo hay), se convierten con los demás. La acción
-  queda recomendada y no destructiva, declara `reversible = FALSE` y cuenta esa
-  pérdida en `n_no_reversibles`, en el plan y en el registro.
+  universo de `aplicabilidad` si lo hay, cero incluido), se convierten con los
+  demás. La acción queda recomendada y no destructiva, declara
+  `reversible = FALSE`, su justificación dice cuántos importes de la columna
+  pierden los ceros y el registro los cuenta en `n_no_reversibles`.
 
 - `decidir_hallazgos()`, `guardar_decisiones()`, `leer_decisiones()`,
   `aplicar_decisiones()` e `identificar_hallazgos()` permiten decidir una vez
@@ -1401,10 +1402,10 @@
   (`-0012,50`, `+0021,75`), de la moneda (`$ 0012,50`) o con una unidad o el
   porcentaje detrás (`-0012%`, `-0012,5 kg`): sólo se miraba el comienzo del
   texto, y con signo la conversión regional salía recomendada y perdía los
-  ceros. Toda conversión que los pierde declara `reversible = FALSE` y los
-  cuenta en `n_no_reversibles`, en el plan y en el registro, también activada a
-  mano; la única que se recomienda igual es la del importe aislado con la
-  moneda delante (ver la ayuda).
+  ceros. Toda conversión que los pierde declara `reversible = FALSE`, su
+  justificación en el plan lo dice y el registro los cuenta en
+  `n_no_reversibles`, también activada a mano; la única que se recomienda igual
+  es la del importe aislado con la moneda delante (ver la ayuda).
 
 - `planificar_limpieza()` convierte en `convertir_ausencias_textuales`
   exactamente los textos que `perfilar()` decidió como faltantes disfrazados,

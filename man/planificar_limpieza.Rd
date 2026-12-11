@@ -228,10 +228,12 @@ del importe aislado: en una columna de importes con la moneda delante, los
 que llevan ceros de relleno (\verb{USD 000101}) pueden ser códigos de documento o
 importes mal escritos, y lo decide la forma dominante de la columna con el
 umbral de \code{\link[=inferir_tipo]{inferir_tipo()}}. Si son hasta un 20 \% de los importes —medido en
-el universo de \code{aplicabilidad}, si lo hay— se convierten con los demás: la
-acción queda recomendada y no destructiva, declara \code{reversible = FALSE} y
-cuenta esa pérdida en \code{n_no_reversibles}, en el plan y en el registro, y la
-justificación lo dice. Si son más, la conversión queda \code{lista} sin activar,
+el universo de \code{aplicabilidad}, si lo hay, y cero también cuenta— se
+convierten con los demás: la acción queda recomendada y no destructiva,
+declara \code{reversible = FALSE}, su justificación dice cuántos importes de la
+columna pierden los ceros —la conversión opera sobre la columna entera, los
+de fuera del universo incluidos— y el registro los cuenta en
+\code{n_no_reversibles}. Si son más, la conversión queda \code{lista} sin activar,
 destructiva, con la misma cuenta.
 
 \code{destructiva} no es sinónimo de "pierde algo": marca las acciones que el

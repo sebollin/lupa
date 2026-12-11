@@ -2247,10 +2247,12 @@
 #' que llevan ceros de relleno (`USD 000101`) pueden ser códigos de documento o
 #' importes mal escritos, y lo decide la forma dominante de la columna con el
 #' umbral de [inferir_tipo()]. Si son hasta un 20 % de los importes —medido en
-#' el universo de `aplicabilidad`, si lo hay— se convierten con los demás: la
-#' acción queda recomendada y no destructiva, declara `reversible = FALSE` y
-#' cuenta esa pérdida en `n_no_reversibles`, en el plan y en el registro, y la
-#' justificación lo dice. Si son más, la conversión queda `lista` sin activar,
+#' el universo de `aplicabilidad`, si lo hay, y cero también cuenta— se
+#' convierten con los demás: la acción queda recomendada y no destructiva,
+#' declara `reversible = FALSE`, su justificación dice cuántos importes de la
+#' columna pierden los ceros —la conversión opera sobre la columna entera, los
+#' de fuera del universo incluidos— y el registro los cuenta en
+#' `n_no_reversibles`. Si son más, la conversión queda `lista` sin activar,
 #' destructiva, con la misma cuenta.
 #'
 #' `destructiva` no es sinónimo de "pierde algo": marca las acciones que el
@@ -3425,8 +3427,13 @@ planificar_limpieza <- function(perfil, datos = NULL,
       # perdida se declara -`reversible = FALSE`, contada en
       # `n_no_reversibles`- y es la unica que la conversion acepta sin
       # activarla a mano. Cualquier otra perdida la deja destructiva.
+      # Aislado es "a lo sumo el umbral" de los importes aplicables con relleno,
+      # cero incluido: con 0 de 5 aplicables con relleno y tres fuera de la
+      # regla, exigir uno dentro del universo dejaba la conversion destructiva
+      # por tres perdidas que la regla declara. La conversion opera sobre la
+      # columna entera, y las perdidas que cuenta son las de toda la columna.
       perdida_aislada <- !is.null(contexto) && !codigo_con_ceros &&
-        contexto$moneda_con_ceros > 0L &&
+        contexto$moneda_establecida > 0L &&
         isTRUE(comprobacion_numero$ejecutable) &&
         isFALSE(comprobacion_numero$reversible) &&
         isTRUE(comprobacion_numero$n_ceros_moneda_delante > 0L) &&
