@@ -29260,6 +29260,33 @@ print.plan_perfilado_dbi <- function(x, ...) {
   moda
 }
 
+# Lo que hizo el orden de la muestra con la ausencia declarada, columna por
+# columna: la que se envolvio ordena lo declarado como `NULL`; la que el motor
+# no puede leer asi se ordena por su valor guardado, y se dice por que.
+# `` `x` <que> (<causa>), que el motor no lee como NULL ``, por cada columna de
+# `ausencia$motivos`.
+.columnas_sin_leer_ausencia_dbi <- function(ausencia, que = "") {
+  vapply(names(ausencia$motivos), function(columna) {
+    paste0(
+      "`", columna, "`", que, " (",
+      ausencia$causas[[columna]] %||% "tiene ausencia declarada",
+      "), que el motor no lee como NULL"
+    )
+  }, character(1L), USE.NAMES = FALSE)
+}
+
+.orden_con_ausencia_dbi <- function(ausencia) {
+  c(
+    vapply(names(ausencia$envolturas), function(columna) {
+      paste0(
+        "`", columna, "` ordena lo declarado ausente como NULL, en el lugar ",
+        "que el motor da a NULL"
+      )
+    }, character(1L), USE.NAMES = FALSE),
+    .columnas_sin_leer_ausencia_dbi(ausencia, " se ordena por el valor guardado")
+  )
+}
+
 .bloque_muestra_dbi <- function(conexion, tabla, tabla_sql, campos, campos_sql,
                                 muestra, muestra_motor, orden_muestra, orden_sql, dialecto,
                                 n_total, presupuesto, info_conexion,
@@ -29609,10 +29636,11 @@ print.plan_perfilado_dbi <- function(x, ...) {
       "No se aplic\u00f3 `orden_muestra`: el m\u00e9todo de muestreo por bloques o filas gobierna la selecci\u00f3n."
     } else if (length(orden_muestra) && !length(orden_para)) {
       "No se aplic\u00f3 `orden_muestra` en este subconjunto: falta una columna del orden. La muestra recuperada no es estable."
-    } else if (length(orden_para) && length(ausencia_orden$envolturas)) {
-      paste(
-        "Se aplic\u00f3 `orden_muestra`. Las celdas declaradas ausentes se",
-        "ordenan como NULL, en el lugar que el motor da a NULL."
+    } else if (length(orden_para) && (length(ausencia_orden$envolturas) ||
+                                       length(ausencia_orden$motivos))) {
+      paste0(
+        "Se aplic\u00f3 `orden_muestra`. ",
+        paste(.orden_con_ausencia_dbi(ausencia_orden), collapse = "; "), "."
       )
     } else if (length(orden_para)) {
       "Se aplic\u00f3 `orden_muestra`."
@@ -29765,11 +29793,29 @@ print.plan_perfilado_dbi <- function(x, ...) {
   } else {
     FALSE
   }
+  # Una columna de la huella o del orden con ausencia declarada que el motor no
+  # lee como `NULL` (cadenas declaradas en un texto) elige la muestra por su
+  # valor guardado: no es la muestra de la tabla con esas celdas en `NULL`, y su
+  # reproducibilidad no se afirma.
+  ausencia_sin_leer <- unique(c(
+    if (isTRUE(huella_activa)) .columnas_sin_leer_ausencia_dbi(ausencia_clave),
+    if (isTRUE(armado$orden_muestra_aplicado)) {
+      .columnas_sin_leer_ausencia_dbi(ausencia_orden)
+    }
+  ))
+  if (length(ausencia_sin_leer)) reproducible_muestra <- FALSE
   motivo_reprod_muestra <- if (!is.null(fallo_huella_en_sonda)) {
     paste0(
       "No se pudo evaluar la huella de la clave en el motor (",
       fallo_huella_en_sonda,
       "); se ley\u00f3 la muestra sin orden garantizado."
+    )
+  } else if (length(ausencia_sin_leer)) {
+    paste0(
+      "La muestra se elige por el valor guardado de ",
+      paste(ausencia_sin_leer, collapse = "; "),
+      ": no es la muestra de la tabla con esas celdas en NULL, y no se afirma ",
+      "que sea reproducible."
     )
   } else if (isTRUE(huella_activa) && isTRUE(reproducible_muestra)) {
     base_motivo <- if (isTRUE(clave_muestra_motor$garantizada_catalogo)) {
@@ -29783,17 +29829,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
     } else {
       "Reproducible en este motor (no se garantiza la misma selecci\u00f3n en otros motores)."
     }
-    nota_ausencia <- if (length(ausencia_clave$motivos)) {
-      paste0(
-        "La huella lee el valor guardado de la clave: ",
-        paste(unlist(ausencia_clave$motivos), collapse = "; "), "."
-      )
-    } else NULL
-    if (is.null(nota_ausencia)) {
-      paste(base_motivo, nota_alcance)
-    } else {
-      paste(base_motivo, nota_alcance, nota_ausencia)
-    }
+    paste(base_motivo, nota_alcance)
   } else {
     verificacion$motivo
   }
@@ -32752,7 +32788,10 @@ print.plan_perfilado_dbi <- function(x, ...) {
   # `NULL` (`.bloque_muestra_dbi()`): si la declaracion toca alguna, la
   # unicidad de lo que se lee no esta garantizada y se verifica, como la de una
   # clave que el catalogo no garantiza. Se decide aca para que el plan, la
-  # reserva del presupuesto y la muestra cuenten la misma consulta.
+  # reserva del presupuesto y la muestra cuenten la misma consulta. Una columna
+  # cuya ausencia declarada el motor no lee como `NULL` (cadenas en un texto)
+  # se lee guardada, y la garantia vale para lo que se lee; lo que no se afirma
+  # es la reproducibilidad (`.bloque_muestra_dbi()`).
   toca_ausencia_declarada <- function(columnas) {
     is.list(ausencia_declarada) && length(columnas) > 0L && length(
       .envolturas_ausencia_declarada_columnas_dbi(

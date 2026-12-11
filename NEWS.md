@@ -170,7 +170,9 @@
   `orden_muestra` leen sus columnas con la ausencia declarada en `NULL`, como
   la muestra de `perfilar()`, y si la declaración toca una de ellas la
   unicidad se verifica aunque el catálogo la garantice para los valores
-  guardados. Lo que no se
+  guardados; una columna con cadenas declaradas en un texto, que el motor no
+  lee como `NULL`, se lee guardada, el motivo lo dice columna por columna y la
+  reproducibilidad de la muestra no se afirma. Lo que no se
   declara no cambia: una cadena no toca una columna numérica ni de fecha
   nativa, la lista de centinelas por omisión sigue sin excluir nada, y sin
   declaraciones el perfil es el mismo.

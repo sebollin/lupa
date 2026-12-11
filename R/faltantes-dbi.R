@@ -3332,11 +3332,12 @@
 # Las columnas `columnas` como las lee la tabla de `perfilar()`, con su
 # ausencia declarada en `NULL`: por columna, la envoltura de
 # `.envoltura_ausencia_declarada_dbi()` (`envolturas`, `function(ref, cruda)`),
-# y el motivo de la que el motor no puede leer asi (`motivos`).
+# y el motivo de la que el motor no puede leer asi (`motivos`, y su causa sin
+# el nombre de la columna en `causas`).
 .envolturas_ausencia_declarada_columnas_dbi <- function(
     conexion, columnas, campos, prototipo, tipos_declarados, tipos_motor,
     sentinelas_numericos, cadenas_ausencia) {
-  vacio <- list(envolturas = list(), motivos = list())
+  vacio <- list(envolturas = list(), motivos = list(), causas = list())
   if (!length(columnas) ||
       (!.hay_sentinelas_declarados(sentinelas_numericos) &&
          !length(cadenas_ausencia))) {
@@ -3364,9 +3365,9 @@
       politicas[[campos[[indice]]]], sentinelas_numericos, cadenas_ausencia
     )
     if (length(resultado$motivo)) {
-      salida$motivos[[nombre]] <- paste0(
-        "la columna `", nombre, "` ", .causa_ausencia_declarada_dbi(resultado$causa)
-      )
+      causa <- .causa_ausencia_declarada_dbi(resultado$causa)
+      salida$causas[[nombre]] <- causa
+      salida$motivos[[nombre]] <- paste0("la columna `", nombre, "` ", causa)
     } else if (is.function(resultado$envoltura)) {
       salida$envolturas[[nombre]] <- resultado$envoltura
     }

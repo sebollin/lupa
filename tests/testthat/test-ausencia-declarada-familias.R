@@ -1212,3 +1212,119 @@ test_that("orden_muestra ordena la muestra del motor sin la ausencia declarada",
   }
   expect_equal(media("dato"), media("verdad"))
 })
+
+# La muestra del motor con una columna de su orden o de su clave con cadenas
+# declaradas en un texto: el motor no las lee como NULL, la muestra se elige por
+# el valor guardado, y eso se dice columna por columna sin afirmar
+# reproducibilidad.
+.muestreo_cadenas_familias <- function(con, tabla, ...) {
+  p <- suppressMessages(suppressWarnings(perfilar_dbi(
+    con, tabla, fecha = fecha_fija_familias, analizar_dependencias = FALSE, ...
+  )))
+  p$perfil_muestra$meta$origen_dbi$muestreo
+}
+
+test_that("orden_muestra sobre una celda de texto declarada no afirma reproducibilidad", {
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("RSQLite")
+  d <- data.frame(clave = sprintf("m%02d", 1:30), importe = (1:30) * 10L)
+  d$clave[1L] <- "zz_sin"
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con))
+  DBI::dbWriteTable(con, "t", d)
+  m <- .muestreo_cadenas_familias(
+    con, "t", muestra = 3L, orden_muestra = "clave", cadenas_ausencia = "zz_sin"
+  )
+  expect_false(isTRUE(m$reproducible))
+  expect_match(m$motivo_orden_muestra,
+               "`clave` se ordena por el valor guardado", fixed = TRUE)
+})
+
+test_that("orden_muestra con varias celdas de texto declaradas lo dice", {
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("RSQLite")
+  id <- seq_len(30L)
+  d <- data.frame(id = id, estado = rep(c("A", "B"), 15L), importe = id * 10)
+  d$estado[1:5] <- "SIN_DATO"
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con))
+  DBI::dbWriteTable(con, "t", d)
+  m <- .muestreo_cadenas_familias(
+    con, "t", muestra = 5L, orden_muestra = c("estado", "id"),
+    cadenas_ausencia = "SIN_DATO"
+  )
+  expect_false(isTRUE(m$reproducible))
+  expect_match(m$motivo_reproducibilidad, "valor guardado de `estado`",
+               fixed = TRUE)
+})
+
+test_that("orden_muestra sobre un texto unico enteramente declarado no afirma reproducibilidad", {
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("RSQLite")
+  d <- data.frame(estado = sprintf("SIN_DATO_%02d", 1:30), importe = (1:30)^2)
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con))
+  DBI::dbExecute(con, "CREATE TABLE t (estado TEXT UNIQUE, importe INTEGER)")
+  DBI::dbAppendTable(con, "t", d)
+  m <- .muestreo_cadenas_familias(
+    con, "t", muestra = 1L, orden_muestra = "estado",
+    cadenas_ausencia = d$estado
+  )
+  expect_false(isTRUE(m$reproducible))
+})
+
+test_that("orden_muestra con una cadena declarada no afirma reproducibilidad en DuckDB", {
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("duckdb")
+  d <- data.frame(clave = sprintf("m%02d", 1:30), importe = (1:30) * 10L)
+  d$clave[1L] <- "0_sin"
+  con <- DBI::dbConnect(duckdb::duckdb(dbdir = ":memory:"))
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE))
+  DBI::dbWriteTable(con, "t", d)
+  m <- .muestreo_cadenas_familias(
+    con, "t", muestra = 3L, orden_muestra = "clave", cadenas_ausencia = "0_sin"
+  )
+  expect_false(isTRUE(m$reproducible))
+  expect_match(m$motivo_orden_muestra,
+               "`clave` se ordena por el valor guardado", fixed = TRUE)
+})
+
+test_that("el motivo del orden dice columna por columna que se envolvio", {
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("RSQLite")
+  id <- 1:30
+  d <- data.frame(id = id, estado = rep(c("A", "B", "C"), 10),
+                  prioridad = rep(c(5L, 6L, 7L), 10), importe = id * 10)
+  d$estado[c(1L, 4L)] <- "SIN_DATO"
+  d$prioridad[c(2L, 7L)] <- -707L
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con))
+  DBI::dbWriteTable(con, "t", d)
+  m <- .muestreo_cadenas_familias(
+    con, "t", muestra = 6L, orden_muestra = c("estado", "prioridad", "id"),
+    cadenas_ausencia = "SIN_DATO",
+    sentinelas_numericos = list(prioridad = -707L)
+  )
+  expect_match(m$motivo_orden_muestra,
+               "`prioridad` ordena lo declarado ausente como NULL", fixed = TRUE)
+  expect_match(m$motivo_orden_muestra,
+               "`estado` se ordena por el valor guardado", fixed = TRUE)
+  expect_false(grepl("Las celdas declaradas ausentes se ordenan",
+                     m$motivo_orden_muestra, fixed = TRUE))
+})
+
+test_that("la huella con una clave de texto declarada no afirma reproducibilidad", {
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("RSQLite")
+  d <- data.frame(prioridad = sprintf("SIN_DATO_%02d", 1:30),
+                  importe = (1:30)^2)
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con))
+  DBI::dbWriteTable(con, "t", d)
+  m <- .muestreo_cadenas_familias(
+    con, "t", muestra = 1L, clave = "prioridad", cadenas_ausencia = d$prioridad
+  )
+  expect_false(isTRUE(m$reproducible))
+  expect_match(m$motivo_reproducibilidad, "valor guardado de `prioridad`",
+               fixed = TRUE)
+})
