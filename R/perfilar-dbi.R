@@ -21162,8 +21162,14 @@
       ),
       NA_character_, metadatos = metadatos
     )))
-  } else if (isTRUE(conteo_mediana_propio) &&
-             isTRUE(n_validos_sondeado == 0)) {
+  } else if (!es_muestreado && isTRUE(n_validos_sondeado == 0)) {
+    # El conteo de la tabla entera es cero, lo haya contado la mediana o la
+    # prueba de magnitud (`COUNT(columna)`, que tambien cuenta infinitos y
+    # `NaN`). Solo con el conteo propio, el de la prueba de magnitud -el que
+    # llega cuando se pide la mediana sin `basicos`- seguia a la via de dos
+    # consultas con un salto de -1 y la mediana salia `no_disponible` "sin un
+    # valor" en PostgreSQL, MySQL y MariaDB, donde con `"validos"` al lado
+    # salia `sin_valores`.
     registros <- c(registros, list(.registro_sql_dbi(
       columna, "mediana", "sin_valores",
       "La columna no contiene valores no nulos.", NA_character_,
