@@ -5957,8 +5957,14 @@ rbind.plan_limpieza <- function(..., deparse.level = 1) {
 # ausente una celda `14` seguida de un byte suelto: la accion salia `lista`, no
 # destructiva, y `aplicar()` escribia `NA` en su lugar. La regional ya la
 # contaba presente y quedaba bloqueada.
+# Que celda es un valor presente para una conversion de tipo: la que no es `NA`
+# ni queda vacia al recortar el borde. El borde es el del paquete, el de
+# `n_espacios_borde`, despues del recorte en bytes que tolera lo que no es UTF-8
+# valido: una celda de solo un espacio duro es un blanco para el perfil, que la
+# cuenta como faltante disfrazado, y tambien para la conversion. La usan las
+# conversiones a numero, a numero regional y a fecha.
 .presentes_para_convertir <- function(x) {
-  !is.na(x) & nzchar(.recortar_bytes(as.character(x)))
+  !is.na(x) & nzchar(.recortar_borde_texto(.recortar_bytes(as.character(x))))
 }
 
 .texto_regional_normalizado <- function(x, parametros) {
@@ -6166,7 +6172,11 @@ rbind.plan_limpieza <- function(..., deparse.level = 1) {
   # (`.parsear_fechas()`): la inferencia cuenta como fecha lo que ese lector
   # lee, y la conversion que el plan propone tiene que leer lo mismo.
   valores <- .recortar_borde_texto(.texto_legible_recortado(x))
-  presentes <- !is.na(x)
+  # Una celda vacia o de solo espacios no es un valor presente: la misma regla
+  # que la conversion a numero (`.presentes_para_convertir()`). Contada como
+  # presente, doce fechas y un blanco bloqueaban la conversion que el hallazgo
+  # declaraba sin perdida.
+  presentes <- .presentes_para_convertir(x)
   especificaciones <- .especificaciones_fecha()
   indices <- match(formatos, especificaciones$formato)
   if (anyNA(indices)) {

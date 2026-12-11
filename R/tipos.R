@@ -245,7 +245,12 @@ inferir_tipo <- function(x, umbral = 0.8, muestra = 1e5) {
 
   valores <- .texto_analizable(muestreo$valores)$valores
   valores <- trimws(valores)
+  # Un blanco no es un valor presente, con el borde del paquete: una celda de
+  # solo un espacio duro es un blanco para el perfil y para la conversion
+  # (`.presentes_para_convertir()`). Contada aca, doce fechas y un blanco daban
+  # compatibilidad 12/13 y el plan bloqueaba la conversion.
   valores <- valores[!is.na(valores) & nzchar(valores)]
+  valores <- valores[nzchar(.recortar_espacios_borde(valores))]
   n <- length(valores)
   if (!n) {
     candidatos <- data.frame(
