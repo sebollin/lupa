@@ -161,7 +161,22 @@
 # Unicode de este conjunto son exactamente los que esa accion convierte
 # (`.codigos_espacios_invisibles`); una prueba lo sostiene.
 .recortar_espacios_borde <- function(x) {
-  gsub("^[\\s\\p{Z}]+|[\\s\\p{Z}]+$", "", x, perl = TRUE)
+  recortar <- function(v) gsub("^[\\s\\p{Z}]+|[\\s\\p{Z}]+$", "", v, perl = TRUE)
+  if (!is.character(x)) return(recortar(x))
+  tocar <- .tiene_borde_posible(x)
+  if (all(tocar)) return(recortar(x))
+  if (any(tocar)) x[tocar] <- recortar(x[tocar])
+  x
+}
+
+# Que valores pueden tener un espacio al borde: los que empiezan o terminan con
+# un espacio o un control ASCII de espacio, y los que tienen algun byte fuera
+# de ASCII, donde el borde puede ser un espacio de Unicode. Es una pregunta por
+# bytes, mucho mas barata que el recorte: un texto ASCII sin espacio al borde
+# sale igual del recorte, asi que no hace falta mandarlo. `NA` no se toca.
+.tiene_borde_posible <- function(x) {
+  grepl("[^\\x01-\\x7f]|^[\\t-\\r ]|[\\t-\\r ]$", x, perl = TRUE,
+        useBytes = TRUE)
 }
 
 .resultado_validador_vector <- function(x, evaluar, recortar = TRUE) {

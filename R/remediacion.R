@@ -5556,13 +5556,22 @@ rbind.plan_limpieza <- function(..., deparse.level = 1) {
 # (`.aplicar_por_marca()` deja intacto lo demas), asi que se lee como UTF-8 para
 # reconocer sus espacios Unicode -como ya lo lee
 # `normalizar_espacios_invisibles`- y vuelve declarado `bytes`.
-.recortar_borde_texto <- function(v) .aplicar_por_marca(
-  v, .recortar_espacios_borde,
-  function(z) {
-    Encoding(z) <- "UTF-8"
-    .recortar_espacios_borde(z)
-  }
-)
+.recortar_borde_texto <- function(v) {
+  recortar <- function(w) .aplicar_por_marca(
+    w, .recortar_espacios_borde,
+    function(z) {
+      Encoding(z) <- "UTF-8"
+      .recortar_espacios_borde(z)
+    }
+  )
+  # Solo lo que puede tener borde (`.tiene_borde_posible()`): un texto ASCII
+  # sin espacio al borde sale del recorte igual, con la misma marca.
+  if (!is.character(v)) return(recortar(v))
+  tocar <- .tiene_borde_posible(v)
+  if (all(tocar)) return(recortar(v))
+  if (any(tocar)) v[tocar] <- recortar(v[tocar])
+  v
+}
 
 .recortar_texto <- function(x, proteccion = NULL) {
   if (!is.character(x) && !is.factor(x)) {
