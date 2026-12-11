@@ -2696,7 +2696,9 @@
           sql$motivo[fila_frecuencia] <- .MOTIVO_FRECUENCIA_INSTANTE_LECTURA_R_DBI
         }
         sql$estado[fila_moda] <- "no_disponible"
-        sql$motivo[fila_moda] <- .MOTIVO_MODA_INSTANTE_INEXACTO
+        sql$motivo[fila_moda] <- if (
+          .rejilla_instante_dbi(tipo, conexion) < 1e-6
+        ) .MOTIVO_MODA_INSTANTE_FRACCION_FINA else .MOTIVO_MODA_INSTANTE_INEXACTO
       }
       next
     }

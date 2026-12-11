@@ -30021,11 +30021,13 @@ print.plan_perfilado_dbi <- function(x, ...) {
   }
   remedios <- c(
     .REMEDIO_MODA_BLOB, .REMEDIO_MODA_COMPUESTA, .REMEDIO_MODA_NANOSEGUNDOS,
-    .REMEDIO_MODA_NANOSEGUNDOS, .REMEDIO_MODA_NANOSEGUNDOS
+    .REMEDIO_MODA_NANOSEGUNDOS, .REMEDIO_MODA_NANOSEGUNDOS,
+    .REMEDIO_MODA_NANOSEGUNDOS
   )
   names(remedios) <- c(
     .MOTIVO_MODA_BLOB, .MOTIVO_MODA_COMPUESTA, .MOTIVO_MODA_NANOSEGUNDOS,
-    .MOTIVO_MODA_INSTANTE_INEXACTO, .MOTIVO_MODA_INSTANTE_ILEGIBLE
+    .MOTIVO_MODA_INSTANTE_INEXACTO, .MOTIVO_MODA_INSTANTE_ILEGIBLE,
+    .MOTIVO_MODA_INSTANTE_FRACCION_FINA
   )
   cuales <- resumen$sql$metrica %in% "moda" &
     resumen$sql$motivo %in% names(remedios)
@@ -30167,6 +30169,11 @@ print.plan_perfilado_dbi <- function(x, ...) {
   if (identical(tipo, "timestamp_ms")) return(1e-3)
   if (sqlserver && identical(tipo, "smalldatetime")) return(1)
   if (sqlserver && identical(tipo, "datetime")) return(1e-3)
+  # `datetime2` y `datetimeoffset` guardan hasta 100 ns, y el controlador
+  # informa el tipo sin su precision: `datetime2(6)` llega `datetime2`. Se toma
+  # la de omision, 7 cifras; el doble de R no la distingue, y la muestra leida
+  # en R no publica la moda (la via SQL la escribe el motor).
+  if (sqlserver && tipo %in% c("datetime2", "datetimeoffset")) return(1e-7)
   1e-6
 }
 
