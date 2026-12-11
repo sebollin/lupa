@@ -36861,6 +36861,7 @@ perfilar_dbi <- function(conexion, tabla,
   hechos <- resumen$hechos_columnas
   if (!is.list(hechos)) hechos <- list()
   prefijo <- "DBI expuso la columna como `character`"
+  enteros <- list(n_ceros = integer(), n_negativos = integer())
   for (j in seq_len(nrow(columnas))) {
     campo <- as.character(columnas$columna[[j]])
     if (!is.null(hechos[[campo]][["clase"]])) next
@@ -36890,6 +36891,9 @@ perfilar_dbi <- function(conexion, tabla,
           is.finite(suppressWarnings(as.numeric(valor)))) {
         columnas[[metrica]][[j]] <- if (is.integer(valor)) valor else
           as.numeric(valor)
+        if (is.integer(valor) && metrica %in% names(enteros)) {
+          enteros[[metrica]] <- c(enteros[[metrica]], j)
+        }
         sql$estado[[k]] <- "calculado"
         sql$motivo[[k]] <- NA_character_
       } else if (sin_utilizables) {
@@ -36918,6 +36922,17 @@ perfilar_dbi <- function(conexion, tabla,
       n_usables = if (sin_utilizables) 0 else validos - excluidos,
       estado_memoria = estado
     ), as.list(bloque$desglose_sin_utilizables[[campo]]))
+  }
+  # La clase de los conteos de signo, con la regla de las filas al apilar
+  # (`.clase_conteos_signo_dbi()`): si todas las cifras de la columna son
+  # conteos `integer` de la memoria, la columna es `integer`. Las filas ya
+  # estaban apiladas, y la cifra copiada entraba en una columna doble.
+  for (campo in names(enteros)) {
+    if (!length(enteros[[campo]]) || !campo %in% names(columnas)) next
+    con_cifra <- which(!is.na(columnas[[campo]]))
+    if (all(con_cifra %in% enteros[[campo]])) {
+      columnas[[campo]] <- as.integer(columnas[[campo]])
+    }
   }
   resumen$sql <- sql
   resumen$columnas <- columnas

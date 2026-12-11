@@ -2446,3 +2446,27 @@ test_that("el motivo de la via ponderada nombra los no finitos", {
     )
   }
 })
+
+test_that("leyendo la tabla entera los signos tienen la clase de la memoria", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "t", data.frame(
+    recuento = rep(c("0", "-5", "18", "9007199254740993"), each = 400L),
+    etiqueta = "pendiente", stringsAsFactors = FALSE
+  ))
+  fecha <- as.POSIXct("2026-12-01", tz = "UTC")
+  memoria <- suppressWarnings(perfilar(
+    DBI::dbReadTable(con, "t"), fecha = fecha, cadenas_ausencia = "S/D",
+    analizar_dependencias = FALSE
+  ))$columnas
+  # Por omision (`muestra = Inf`) las cifras salen del perfil de la tabla
+  # entera, despues de apilar las filas del resumen.
+  columnas <- suppressWarnings(perfilar_dbi(
+    con, "t", fecha = fecha, cadenas_ausencia = "S/D"
+  ))$resumen_tabla$columnas
+  columnas <- columnas[match(memoria$columna, columnas$columna), ]
+  expect_identical(columnas$n_ceros, memoria$n_ceros)
+  expect_identical(columnas$n_negativos, memoria$n_negativos)
+})
