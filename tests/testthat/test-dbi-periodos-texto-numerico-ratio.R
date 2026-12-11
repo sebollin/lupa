@@ -2530,3 +2530,31 @@ test_that("leyendo la tabla entera el desvio de un solo valor dice por que", {
     sql$estado[sql$columna == "txt_dos" & sql$metrica == "desvio"], "calculado"
   )
 })
+
+test_that("los utilizables salen de lo leido tambien con bytes invalidos", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  invalido <- rawToChar(as.raw(c(0xff, 0xfe)))
+  x <- c("7", rep(invalido, 7L), rep(NA_character_, 13L))
+  Encoding(x) <- "bytes"
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "t", data.frame(x = x, stringsAsFactors = FALSE))
+  # La memoria no cuenta los invalidos como faltantes ni como excluidos: el
+  # cociente daba ocho utilizables donde hay uno.
+  vias <- list(
+    omision = list(),
+    con_muestra = list(universo = "muestra_motor", muestra_motor = 21L)
+  )
+  for (via in names(vias)) {
+    p <- suppressWarnings(do.call(perfilar_dbi, c(
+      list(con, "t", cadenas_ausencia = "S/D", sentinelas_numericos = 42,
+           fecha = as.POSIXct("2026-12-01", tz = "UTC")),
+      vias[[via]]
+    )))
+    sql <- p$resumen_tabla$sql
+    fila <- sql[sql$metrica == "desvio", ]
+    expect_identical(fila$estado, "no_aplica", label = via)
+    expect_identical(fila$motivo, .MOTIVO_DESVIO_MENOS_DE_DOS_DBI, label = via)
+  }
+})

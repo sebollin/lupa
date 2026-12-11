@@ -11623,10 +11623,24 @@
              names(perfil_columnas))) {
     return(salida)
   }
-  sin_utilizables <- which(as.character(
-    perfil_columnas$estado_resumen_cuantitativo
-  ) %in% "sin_valores_utilizables")
-  for (i in sin_utilizables) {
+  # Las columnas sin valores utilizables, y los textos que `perfilar()` lee
+  # como numero con una cadena declarada: de esos tambien se cuentan los
+  # valores que entran en las magnitudes. La memoria no cuenta como faltante
+  # ni como excluido un texto con bytes invalidos, asi que el cociente de lo
+  # publicado no los da.
+  tipos <- if ("tipo_inferido" %in% names(perfil_columnas)) {
+    as.character(perfil_columnas$tipo_inferido)
+  } else rep(NA_character_, nrow(perfil_columnas))
+  elegidas <- which(
+    as.character(perfil_columnas$estado_resumen_cuantitativo) %in%
+      "sin_valores_utilizables" |
+      (tipos %in% c("entero", "doble") & vapply(
+        as.character(perfil_columnas$columna), function(campo) {
+          length(.cadenas_de_columna(argumentos[["cadenas_ausencia"]], campo)) > 0L
+        }, logical(1L)
+      ))
+  )
+  for (i in elegidas) {
     campo <- as.character(perfil_columnas$columna[[i]])
     k <- .indice_nombre(campo, names(datos))
     if (is.na(k)) next
@@ -11641,7 +11655,11 @@
       ),
       convencion = convencion
     ), error = function(e) NULL)
-    if (length(desglose)) salida[[campo]] <- desglose
+    if (length(desglose)) {
+      salida[[campo]] <- c(
+        desglose, n_usables = sum(!is.na(datos[[k]])) - sum(desglose)
+      )
+    }
   }
   salida
 }
@@ -11687,7 +11705,7 @@
       perfil_columnas[posicion[[j]], , drop = FALSE], datos, argumentos
     )[[nombres[[j]]]]
     if (length(desglose)) {
-      salida[[nombres[[j]]]] <- c(salida[[nombres[[j]]]], as.list(desglose))
+      salida[[nombres[[j]]]][names(desglose)] <- as.list(desglose)
     }
   }
   salida
@@ -36926,11 +36944,15 @@ perfilar_dbi <- function(conexion, tabla,
     }
     validos <- suppressWarnings(as.numeric(columnas$n_validos[[j]]))
     excluidos <- suppressWarnings(as.numeric(fila$n_valores_excluidos_resumen))
-    hechos[[campo]] <- c(list(
+    hechos[[campo]] <- list(
       clase = "numerica", n_validos = validos,
       n_usables = if (sin_utilizables) 0 else validos - excluidos,
       estado_memoria = estado
-    ), as.list(bloque$desglose_sin_utilizables[[campo]]))
+    )
+    # Que hay entre los no nulos y cuantos entran en las magnitudes, contado
+    # sobre lo leido: pisa el cociente de arriba.
+    desglose <- bloque$desglose_sin_utilizables[[campo]]
+    if (length(desglose)) hechos[[campo]][names(desglose)] <- as.list(desglose)
   }
   # La clase de los conteos de signo, con la regla de las filas al apilar
   # (`.clase_conteos_signo_dbi()`): si todas las cifras de la columna son
