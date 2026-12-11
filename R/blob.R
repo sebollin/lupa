@@ -220,6 +220,12 @@
   "microsegundos y el valor no seria el de la celda;",
   "`frecuencia_moda` es la que cuenta el motor."
 )
+.MOTIVO_MODA_INSTANTE_INEXACTO <- paste(
+  "La moda de este instante no se publica: tan lejos de 1970, el doble con",
+  "que R lo lee no distingue la fracci\u00f3n de segundo que guarda el motor, y",
+  "el valor podr\u00eda no ser el de la celda; `frecuencia_moda` es la que",
+  "cuenta el motor."
+)
 .REMEDIO_MODA_NANOSEGUNDOS <- paste(
   "Para ver el valor, agruparlo en el motor (`GROUP BY`) y escribirlo como",
   "texto (`CAST(... AS VARCHAR)`)."

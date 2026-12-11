@@ -20251,11 +20251,25 @@
         # mas cifras), asi que no se publica, como la de un compuesto.
         moda_nanosegundos <- !moda_blob && !moda_compuesta &&
           .tipo_instante_nanosegundos_dbi(tipo_operacion)
+        # Un instante se escribe como la celda: la fraccion redondeada a la
+        # rejilla del tipo -microsegundos, salvo los tipos mas gruesos-, y solo
+        # si el doble que leyo R la distingue. Escrita con todas las cifras del
+        # doble, `2024-02-29 10:13:00.123456` salia `...00.12345600128173828`;
+        # y en el 2500, donde el doble no separa microsegundos, `...03.000001`
+        # salia `...03`, que el motor no encuentra.
+        moda_instante <- !moda_blob && !moda_compuesta && !moda_nanosegundos &&
+          inherits(celda$valor, "POSIXt")
         valor_moda <- if (moda_blob || moda_compuesta || moda_nanosegundos) {
           NA_character_
+        } else if (moda_instante) {
+          .texto_instante_celda_dbi(
+            celda$valor[[1L]], .rejilla_instante_dbi(tipo_operacion, conexion)
+          )
         } else {
           tryCatch(.texto_moda(celda$valor), error = function(e) e)
         }
+        moda_instante_inexacto <- moda_instante && !inherits(valor_moda, "error") &&
+          is.na(valor_moda)
         if (inherits(valor_moda, "error")) {
           moda$ok <- FALSE
           moda$motivo <- .mensaje_motor(valor_moda)
@@ -20285,6 +20299,7 @@
             if (moda_blob) moda$blob <- TRUE
             if (moda_compuesta) moda$compuesta <- TRUE
             if (moda_nanosegundos) moda$nanosegundos <- TRUE
+            if (moda_instante_inexacto) moda$instante_inexacto <- TRUE
             # Sin `n_validos` ni `n_distintos` en la fila -no se pidieron o no
             # llegaron- `.callar_moda_sin_empate()` no ve que ningun valor se
             # repite, y `metricas = "moda"` publicaba como moda el primero del
@@ -20321,7 +20336,7 @@
       if (!es_muestreado) fila$frecuencia_moda <- 0
     }
     if (isTRUE(moda$blob) || isTRUE(moda$compuesta) ||
-        isTRUE(moda$nanosegundos)) {
+        isTRUE(moda$nanosegundos) || isTRUE(moda$instante_inexacto)) {
       # Solo la moda queda `no_disponible`: `omitir()` declara el grupo entero,
       # y la frecuencia, que el motor si conto, salia con dos estados a la vez
       # -`no_disponible` y `calculado`- en `resumen_tabla$sql`.
@@ -20331,7 +20346,9 @@
           .MOTIVO_MODA_BLOB
         } else if (isTRUE(moda$compuesta)) {
           .MOTIVO_MODA_COMPUESTA
-        } else .MOTIVO_MODA_NANOSEGUNDOS
+        } else if (isTRUE(moda$nanosegundos)) {
+          .MOTIVO_MODA_NANOSEGUNDOS
+        } else .MOTIVO_MODA_INSTANTE_INEXACTO
       )
       ultimo <- registros[[length(registros)]]
       if (is.data.frame(ultimo) && "metrica" %in% names(ultimo)) {
@@ -29963,10 +29980,12 @@ print.plan_perfilado_dbi <- function(x, ...) {
     return(resultado)
   }
   remedios <- c(
-    .REMEDIO_MODA_BLOB, .REMEDIO_MODA_COMPUESTA, .REMEDIO_MODA_NANOSEGUNDOS
+    .REMEDIO_MODA_BLOB, .REMEDIO_MODA_COMPUESTA, .REMEDIO_MODA_NANOSEGUNDOS,
+    .REMEDIO_MODA_NANOSEGUNDOS
   )
   names(remedios) <- c(
-    .MOTIVO_MODA_BLOB, .MOTIVO_MODA_COMPUESTA, .MOTIVO_MODA_NANOSEGUNDOS
+    .MOTIVO_MODA_BLOB, .MOTIVO_MODA_COMPUESTA, .MOTIVO_MODA_NANOSEGUNDOS,
+    .MOTIVO_MODA_INSTANTE_INEXACTO
   )
   cuales <- resumen$sql$metrica %in% "moda" &
     resumen$sql$motivo %in% names(remedios)
@@ -29988,6 +30007,58 @@ print.plan_perfilado_dbi <- function(x, ...) {
   )
   resultado$resumen_tabla <- resumen
   resultado
+}
+
+# La rejilla de la fraccion de segundo que guarda el tipo del motor, en
+# segundos. Los controladores entregan el tipo sin su precision
+# (`timestamp(3)` llega `timestamp`), asi que se conocen solo los tipos de
+# rejilla fija: `TIMESTAMP_S` y `TIMESTAMP_MS` de DuckDB, y `smalldatetime` y
+# `datetime` de SQL Server, que guarda tercios de milesima y escribe
+# milesimas. Los demas, microsegundos: una rejilla mas gruesa cae en la de
+# microsegundos y se escribe igual.
+.rejilla_instante_dbi <- function(tipo, conexion) {
+  tipo <- if (length(tipo) == 1L && !is.na(tipo)) {
+    .minusculas_ascii(trimws(as.character(tipo)))
+  } else ""
+  sqlserver <- grepl(
+    "sql server|microsoft sql|sqlserver|mssql", .senas_conexion_dbi(conexion),
+    perl = TRUE
+  )
+  if (identical(tipo, "timestamp_s")) return(1)
+  if (identical(tipo, "timestamp_ms")) return(1e-3)
+  if (sqlserver && identical(tipo, "smalldatetime")) return(1)
+  if (sqlserver && identical(tipo, "datetime")) return(1e-3)
+  1e-6
+}
+
+# El texto de un instante como la celda del motor: el segundo en UTC y la
+# fraccion redondeada a la rejilla del tipo, sin ceros a la derecha. Solo si el
+# doble la distingue: el controlador entrega el instante con un error de hasta
+# una unidad del ultimo lugar del doble, y redondear recupera la celda cuando
+# ese error es menor que media rejilla. Con microsegundos, entre 1833 y 2106
+# (|x| < 2^32 segundos); fuera, `NA` y la moda no se publica.
+.texto_instante_celda_dbi <- function(x, rejilla = 1e-6) {
+  x <- suppressWarnings(as.numeric(x))
+  if (length(x) != 1L || !is.finite(x)) return(NA_character_)
+  ulp <- if (x == 0) 0 else 2^(floor(log2(abs(x))) - 52)
+  if (!(ulp < rejilla / 2)) return(NA_character_)
+  segundos <- floor(x)
+  por_segundo <- round(1 / rejilla)
+  pasos <- round((x - segundos) * por_segundo)
+  if (pasos >= por_segundo) {
+    segundos <- segundos + 1
+    pasos <- 0
+  }
+  texto <- format(
+    as.POSIXct(segundos, origin = "1970-01-01", tz = "UTC"),
+    "%Y-%m-%d %H:%M:%S", tz = "UTC"
+  )
+  if (pasos > 0) {
+    cifras <- as.integer(round(log10(por_segundo)))
+    fraccion <- formatC(pasos, width = cifras, flag = "0", format = "d")
+    texto <- paste0(texto, ".", sub("0+$", "", fraccion))
+  }
+  paste(texto, "UTC")
 }
 
 # Si el tipo del motor guarda instantes con nanosegundos (`TIMESTAMP_NS` de

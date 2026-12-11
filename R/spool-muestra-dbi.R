@@ -2343,6 +2343,13 @@
       sql$motivo[tocar] <- .MOTIVO_DECIMAL_ANCHO_SPOOL_DBI
     }
   }
+  alineada <- .alinear_moda_spool_dbi(
+    columnas, sql, datos_completos, campos,
+    tipos = preparacion$esquema$tipos_motor %||% preparacion$tipos,
+    conexion = conexion
+  )
+  columnas <- alineada$columnas
+  sql <- alineada$sql
   sql <- .marcar_nivel_sql_dbi(sql)
   if (!is.null(motivo)) {
     cobertura <- rbind(cobertura, .registro_cobertura_dbi(
@@ -2589,4 +2596,83 @@
   }
   resultado$resumen_tabla$columnas <- columnas
   resultado
+}
+
+# La moda que la muestra leida en R publica, con la regla de la via SQL
+# (`.moda_resumen_columna_dbi()`): la de un BLOB o una columna compuesta no se
+# publica, con su motivo, y su frecuencia se cuenta; la de un instante se
+# escribe como la celda, o no se publica. El perfil local no la sabia: dejaba
+# la moda y la frecuencia de un compuesto en `NA` y el motivo era el generico
+# ("la consulta termino sin un valor"), y escribia el instante con todas las
+# cifras del doble. La frecuencia se cuenta sobre las celdas que llegaron como
+# lista (una lista, un mapa, un BLOB); una estructura o un arreglo de largo
+# fijo llegan como tabla o matriz, donde una celda nula y una con todos sus
+# campos nulos se leen igual, y ahi no se cuenta.
+.MOTIVO_FRECUENCIA_COMPUESTA_LECTURA_R_DBI <- paste(
+  "La frecuencia de la moda de una estructura o de un arreglo de largo fijo",
+  "no se cuenta en la muestra le\u00edda en R: la lectura no distingue una",
+  "celda nula de una con todos sus campos nulos. La cuenta el motor con",
+  "`bloque_muestra = \"solo_agregados\"`."
+)
+
+.alinear_moda_spool_dbi <- function(columnas, sql, datos, campos, tipos,
+                                    conexion) {
+  sin_cambios <- list(columnas = columnas, sql = sql)
+  if (!is.data.frame(datos) || !is.data.frame(sql) || !nrow(sql) ||
+      !is.data.frame(columnas) ||
+      !all(c("moda", "frecuencia_moda") %in% names(columnas))) {
+    return(sin_cambios)
+  }
+  columna_sql <- .nombres_para_operar(as.character(sql$columna))
+  for (i in seq_along(campos)) {
+    campo <- campos[[i]]
+    posicion_datos <- .indice_nombre(campo, names(datos))
+    j <- .indice_nombre(campo, as.character(columnas$columna))
+    if (is.na(posicion_datos) || is.na(j)) next
+    propia <- columna_sql %in% .nombres_para_operar(campo)
+    fila_moda <- which(propia & sql$metrica == "moda")
+    fila_frecuencia <- which(propia & sql$metrica == "frecuencia_moda")
+    if (!length(fila_moda) ||
+        !any(sql$estado[fila_moda] %in% .ESTADOS_QUE_AFIRMAN_VALOR_DBI)) next
+    v <- datos[[posicion_datos]]
+    if (inherits(v, "POSIXt")) {
+      texto <- columnas$moda[[j]]
+      if (length(texto) != 1L || is.na(texto)) next
+      unicos <- unique(v[!is.na(v)])
+      k <- match(texto, .texto_instante_utc(unicos))
+      if (is.na(k)) next
+      tipo <- .atributo_columna_dbi(tipos, campo, i) %||% NA_character_
+      celda <- .texto_instante_celda_dbi(
+        unicos[[k]], .rejilla_instante_dbi(tipo, conexion)
+      )
+      columnas$moda[[j]] <- celda
+      if (is.na(celda)) {
+        sql$estado[fila_moda] <- "no_disponible"
+        sql$motivo[fila_moda] <- .MOTIVO_MODA_INSTANTE_INEXACTO
+      }
+      next
+    }
+    blob <- .es_columna_blob(v)
+    if (!blob && !.valor_compuesto_dbi(v)) next
+    en_lista <- is.list(v) && !is.data.frame(v) && is.null(dim(v))
+    celdas <- if (en_lista) unclass(v) else NULL
+    if (en_lista) {
+      celdas <- celdas[!vapply(celdas, is.null, logical(1L))]
+      # Sin celdas no hay moda que callar: sigue la regla de la columna vacia.
+      if (!length(celdas)) next
+    }
+    columnas$moda[[j]] <- NA_character_
+    sql$estado[fila_moda] <- "no_disponible"
+    sql$motivo[fila_moda] <- if (blob) .MOTIVO_MODA_BLOB else
+      .MOTIVO_MODA_COMPUESTA
+    if (!length(fila_frecuencia)) next
+    if (en_lista) {
+      columnas$frecuencia_moda[[j]] <- max(tabulate(match(celdas, unique(celdas))))
+    } else {
+      columnas$frecuencia_moda[[j]] <- NA_real_
+      sql$estado[fila_frecuencia] <- "no_disponible"
+      sql$motivo[fila_frecuencia] <- .MOTIVO_FRECUENCIA_COMPUESTA_LECTURA_R_DBI
+    }
+  }
+  list(columnas = columnas, sql = sql)
 }
