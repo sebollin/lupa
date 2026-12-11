@@ -551,11 +551,14 @@
   # demas- y la decision cambiaba de sentido segun el motor. Ordenados por
   # cuenta (y por el valor, para desempatar) son los mas frecuentes, el mismo
   # subconjunto en todos. El `NULL` va primero: cada motor lo ordena en otro
-  # lugar entre los empates, y quedaba adentro o afuera segun el motor. Sin
+  # lugar entre los empates, y quedaba adentro o afuera segun el motor. Se lo
+  # reconoce con un agregado -el grupo del `NULL` es el unico sin valores que
+  # contar-: MySQL, con `only_full_group_by`, rechaza una columna sin agregar
+  # en el `ORDER BY` aunque sea la del `GROUP BY` dentro de una expresion. Sin
   # cadenas declaradas la consulta no cambia.
   if (length(policy$cadenas)) {
     sql <- paste0(
-      sql, " ORDER BY CASE WHEN ", binaria, " IS NULL THEN 0 ELSE 1 END, ",
+      sql, " ORDER BY CASE WHEN COUNT(", binaria, ") = 0 THEN 0 ELSE 1 END, ",
       peso_alias, " DESC, ", raw_alias
     )
   }

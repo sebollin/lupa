@@ -1879,7 +1879,7 @@ test_that("los pares leen el NULL primero en todos los motores", {
       DBI::dbConnect(RSQLite::SQLite(), ":memory:")
     } else DBI::dbConnect(duckdb::duckdb(), ":memory:")
     DBI::dbWriteTable(con, "t", data.frame(
-      t = c("1", "2", "S/D", NA), stringsAsFactors = FALSE
+      valor_texto = c("1", "2", "2", "S/D", NA), stringsAsFactors = FALSE
     ))
     p <- suppressWarnings(perfilar_dbi(
       con, "t", cadenas_ausencia = "S/D", muestra = 2L,
@@ -1888,8 +1888,19 @@ test_that("los pares leen el NULL primero en todos los motores", {
     sentencias <- unique(p$resumen_tabla$sql$sql)
     crudos <- sentencias[grepl("lupa_fd_raw", sentencias, fixed = TRUE)]
     expect_true(length(crudos) >= 1L, label = motor)
-    expect_true(all(grepl("IS NULL THEN 0 ELSE 1 END", crudos, fixed = TRUE)),
-                label = motor)
+    for (crudo in crudos) {
+      # Fuera de un agregado, el `ORDER BY` no nombra la columna: MySQL con
+      # `only_full_group_by` rechazaba la consulta y se perdian los pares.
+      orden <- sub(".*ORDER BY ", "", crudo)
+      sin_agregados <- gsub("COUNT(\\((?:[^()]++|(?1))*\\))", "", orden,
+                            perl = TRUE)
+      expect_false(grepl("valor_texto", sin_agregados, fixed = TRUE),
+                   label = motor)
+      expect_true(grepl("COUNT(", orden, fixed = TRUE), label = motor)
+      # Y el grupo del `NULL` sale primero.
+      filas <- DBI::dbGetQuery(con, crudo)
+      expect_true(is.na(filas$lupa_fd_raw[[1L]]), label = motor)
+    }
     DBI::dbDisconnect(con, shutdown = identical(motor, "duckdb"))
   }
 })
