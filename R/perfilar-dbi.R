@@ -23187,7 +23187,9 @@
       ausencia_sin_leer[[campo]] <- "sus faltantes disfrazados no se contaron"
     }
   }
-  sin_leer <- .cuentas_ausencia_sin_leer_dbi(columnas, sql, ausencia_sin_leer)
+  sin_leer <- .cuentas_ausencia_sin_leer_dbi(
+    columnas, sql, ausencia_sin_leer, sentinelas_numericos, cadenas_ausencia
+  )
   columnas <- sin_leer$columnas
   sql <- sin_leer$sql
   list(
@@ -25645,7 +25647,9 @@
   "n_validos", "n_faltantes", "prop_faltantes", "n_faltantes_disfrazados"
 )
 
-.cuentas_ausencia_sin_leer_dbi <- function(columnas, sql, ausencia_sin_leer) {
+.cuentas_ausencia_sin_leer_dbi <- function(columnas, sql, ausencia_sin_leer,
+                                           sentinelas_numericos = NULL,
+                                           cadenas_ausencia = NULL) {
   salida <- list(columnas = columnas, sql = sql)
   if (!length(ausencia_sin_leer) || !is.data.frame(columnas) ||
       !nrow(columnas)) {
@@ -25664,11 +25668,24 @@
         .nombres_para_operar(columna) &
         as.character(sql$metrica) %in% .CUENTAS_AUSENCIA_DBI
       filas[is.na(filas)] <- FALSE
+      # Que declaracion no se pudo contar (por su argumento: el texto
+      # declarado no entra en el motivo) y donde esta la cifra que la cuenta.
+      declaradas <- c(
+        if (length(tryCatch(.cadenas_de_columna(cadenas_ausencia, columna),
+                            error = function(e) NULL))) "`cadenas_ausencia`",
+        if (length(tryCatch(.sentinelas_numericos_declarados(
+          .sentinelas_de_columna(sentinelas_numericos, columna)
+        ), error = function(e) numeric()))) "`sentinelas_numericos`"
+      )
       sql$estado[filas] <- "no_disponible"
       sql$motivo[filas] <- paste0(
-        "La columna tiene ausencia declarada que el resumen no lee como ",
-        "NULL (", ausencia_sin_leer[[columna]], "): sus cuentas de presencia ",
-        "y ausencia contarian como valida la celda declarada."
+        "El resumen no cont\u00f3 la ausencia declarada de la columna",
+        if (length(declaradas)) {
+          paste0(" (", paste(declaradas, collapse = " y "), ")")
+        } else "",
+        ": ", ausencia_sin_leer[[columna]], ". Sus cuentas de presencia y ",
+        "ausencia contar\u00edan como v\u00e1lida la celda declarada; las de ",
+        "`perfil_muestra`, cuando lo hay, la cuentan como ausente."
       )
     }
   }
