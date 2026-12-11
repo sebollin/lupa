@@ -471,3 +471,94 @@ test_that("una letra y un espacio no se leen como una capa mas", {
   }
   .armado_repara(rotos, verdades)
 })
+
+# Una palabra hebrea rota dos veces en Windows-1253 pegada a `cafe` roto dos
+# veces con KOI8-R: se repara el hebreo y la cola queda rota, con aviso.
+.armado_cola <- function() {
+  .armado_u(0x39E, 0xA7, 0x392, 0xA0, 0x39E, 0xA6, 0x39E, 0x88, 0x39E, 0xA7,
+            0x39E, 0x2020, 0x39E, 0xA6, 0x39E, 0x201E, 0x39E, 0xA7, 0x3B2,
+            0x201E, 0x386, 0x39E, 0xA7, 0x392, 0x9D, 0x63, 0x61, 0x66, 0x44F,
+            0x251C, 0x411, 0x2219, 0x2264)
+}
+
+.armado_registro <- function(datos, ...) {
+  perfil <- suppressWarnings(
+    perfilar(datos, fecha = "2026-01-15", muestra = Inf, ...)
+  )
+  plan <- suppressWarnings(planificar_limpieza(perfil, datos))
+  i <- which(plan$estrategia == "reparar_codificacion")
+  expect_length(i, 1L)
+  plan$aplicar[[i]] <- TRUE
+  aplicado <- suppressWarnings(aplicar(plan, datos))
+  aplicado$registro[
+    aplicado$registro$estrategia == "reparar_codificacion", , drop = FALSE
+  ]
+}
+
+test_that("el aviso cuenta solo lo que la accion cambio en su aplicabilidad", {
+  # Dos `cafe` rotos una vez dentro del universo y tres celdas con cola rota
+  # fuera (dos con `activo = FALSE` y una con `NA`): se reparan los dos `cafe`
+  # y ninguna celda cambiada tiene cola, asi que no hay aviso.
+  cafe <- .armado_u(0x63, 0x61, 0x66, 0xC3, 0xA9)
+  datos <- data.frame(
+    texto = c(cafe, cafe, .armado_cola(), .armado_cola(), .armado_cola()),
+    activo = c(TRUE, TRUE, FALSE, NA, FALSE),
+    stringsAsFactors = FALSE
+  )
+  registro <- .armado_registro(datos, aplicabilidad = list(texto = ~ activo))
+  expect_identical(registro$estado, "ejecutada")
+  expect_identical(registro$n_cambiadas, 2)
+  expect_false(grepl("Aviso", registro$justificacion, fixed = TRUE))
+})
+
+test_that("un valor que no es UTF-8 en otra fila no hace fallar el aviso", {
+  # La cola rota junto a un byte FF suelto marcado `bytes`, `latin1` o sin
+  # marca, a un `NA`, a una cadena vacia, y la misma columna como factor: la
+  # accion se ejecuta, cambia la celda reparable y avisa una.
+  ff <- rawToChar(as.raw(0xFF))
+  con_marca <- function(marca) {
+    x <- ff
+    Encoding(x) <- marca
+    x
+  }
+  otros <- list(con_marca("bytes"), con_marca("latin1"), con_marca("unknown"),
+                NA_character_, "")
+  for (k in seq_along(otros)) {
+    datos <- data.frame(texto = I(c(.armado_cola(), otros[[k]])))
+    datos$texto <- as.character(datos$texto)
+    registro <- .armado_registro(datos)
+    expect_identical(registro$estado, "ejecutada", info = as.character(k))
+    expect_identical(registro$n_cambiadas, 1, info = as.character(k))
+    expect_true(grepl("Aviso: 1 celda reparada", registro$justificacion,
+                      fixed = TRUE), info = as.character(k))
+  }
+  niveles <- c(.armado_cola(), con_marca("bytes"))
+  datos <- data.frame(texto = factor(niveles, levels = niveles))
+  registro <- .armado_registro(datos)
+  expect_identical(registro$estado, "ejecutada")
+  expect_true(grepl("Aviso: 1 celda reparada", registro$justificacion,
+                    fixed = TRUE))
+})
+
+test_that("la prosa rusa con espacio duro despues de una letra no se avisa", {
+  # `Marshrut A dnevnoi, a T - nochnoi`, con un espacio duro despues de cada
+  # palabra de una letra, roto una vez en Windows-1252: `a`, el espacio duro y
+  # `T` no son un caracter roto.
+  roto <- .armado_u(0xD0, 0x153, 0xD0, 0xB0, 0xD1, 0x20AC, 0xD1, 0x2C6, 0xD1,
+                    0x20AC, 0xD1, 0x192, 0xD1, 0x201A, 0xC2, 0xA0, 0xD0, 0x90,
+                    0xC2, 0xA0, 0xD0, 0xB4, 0xD0, 0xBD, 0xD0, 0xB5, 0xD0, 0xB2,
+                    0xD0, 0xBD, 0xD0, 0xBE, 0xD0, 0xB9, 0x2C, 0xC2, 0xA0, 0xD0,
+                    0xB0, 0xC2, 0xA0, 0xD0, 0xA2, 0xC2, 0xA0, 0xE2, 0x20AC,
+                    0x201D, 0xC2, 0xA0, 0xD0, 0xBD, 0xD0, 0xBE, 0xD1, 0x2021,
+                    0xD0, 0xBD, 0xD0, 0xBE, 0xD0, 0xB9, 0x2E)
+  verdad <- .armado_u(0x41C, 0x430, 0x440, 0x448, 0x440, 0x443, 0x442, 0xA0,
+                      0x410, 0xA0, 0x434, 0x43D, 0x435, 0x432, 0x43D, 0x43E,
+                      0x439, 0x2C, 0xA0, 0x430, 0xA0, 0x422, 0xA0, 0x2014,
+                      0xA0, 0x43D, 0x43E, 0x447, 0x43D, 0x43E, 0x439, 0x2E)
+  r <- .ftfy_reparar_uno(roto)
+  expect_identical(r$estado, "reparado")
+  expect_identical(r$texto, verdad)
+  expect_false(.ftfy_queda_roto(r$texto))
+  .armado_aviso(roto, verdad, FALSE)
+})
+

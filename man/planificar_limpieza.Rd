@@ -363,14 +363,17 @@ en la evidencia: puede acertar (\code{MILOŠ}) o cambiar una letra bien escrita
 Una celda reparada puede tener todavía un tramo roto al menos dos veces:
 una de las tablas que usa la reparación, también KOI8-R, cp437 o
 MacRoman, o una de cp866, cp850, Windows-1256, ISO-8859-5 e ISO-8859-7, lo
-lee tal como está escrito, y lo que lee se vuelve a leer con la misma
+lee tal como está escrito, sin tomar un espacio duro escrito como parte
+de un carácter roto (en ruso tipografiado va después de cada palabra de
+una letra), y lo que lee se vuelve a leer con la misma
 tabla, o con otra si algo de lo que arma lo escribe una tabla web (una
 palabra rota dos veces con KOI8-R pegada a una palabra hebrea que sí se
 reparó).
 Ese tramo no cambia el estado, porque texto legítimo como un diagrama con
 cuadros se lee igual: la celda se aplica, la parte reparada es correcta y
-el tramo queda como estaba, y el registro de \code{aplicar()} cuenta esas
-celdas en un aviso dentro de la justificación de la acción. No se avisa
+el tramo queda como estaba, y el registro de \code{aplicar()} cuenta, en un
+aviso dentro de la justificación de la acción, las celdas que la acción
+cambió, ya restringida a su aplicabilidad. No se avisa
 lo roto una sola vez, que es igual a una letra legítima pegada a un
 signo, ni lo roto con otras tablas (KOI8-U, Mac Cyrillic, Windows-1255,
 ISO-8859-8, entre otras).

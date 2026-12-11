@@ -2326,14 +2326,17 @@
 #' Una celda reparada puede tener todavía un tramo roto al menos dos veces:
 #' una de las tablas que usa la reparación, también KOI8-R, cp437 o
 #' MacRoman, o una de cp866, cp850, Windows-1256, ISO-8859-5 e ISO-8859-7, lo
-#' lee tal como está escrito, y lo que lee se vuelve a leer con la misma
+#' lee tal como está escrito, sin tomar un espacio duro escrito como parte
+#' de un carácter roto (en ruso tipografiado va después de cada palabra de
+#' una letra), y lo que lee se vuelve a leer con la misma
 #' tabla, o con otra si algo de lo que arma lo escribe una tabla web (una
 #' palabra rota dos veces con KOI8-R pegada a una palabra hebrea que sí se
 #' reparó).
 #' Ese tramo no cambia el estado, porque texto legítimo como un diagrama con
 #' cuadros se lee igual: la celda se aplica, la parte reparada es correcta y
-#' el tramo queda como estaba, y el registro de `aplicar()` cuenta esas
-#' celdas en un aviso dentro de la justificación de la acción. No se avisa
+#' el tramo queda como estaba, y el registro de `aplicar()` cuenta, en un
+#' aviso dentro de la justificación de la acción, las celdas que la acción
+#' cambió, ya restringida a su aplicabilidad. No se avisa
 #' lo roto una sola vez, que es igual a una letra legítima pegada a un
 #' signo, ni lo roto con otras tablas (KOI8-U, Mac Cyrillic, Windows-1255,
 #' ISO-8859-8, entre otras).
@@ -5763,18 +5766,41 @@ rbind.plan_limpieza <- function(..., deparse.level = 1) {
   estados_aplicados <- estados
   estados_aplicados[!(estados %in% aplicables)] <- NA_character_
   estado <- .ftfy_estado_agregado(estados_aplicados)
-  # Las celdas aplicadas cuya salida todavia tiene un tramo que alguna tabla
-  # lee dos veces (`.ftfy_queda_roto()`): la parte reparada es correcta y la
-  # cola rota queda como estaba, asi que se aplican igual y el registro las
-  # cuenta en un aviso.
-  aplicados <- unique(nuevo[mascara])
-  n_tramo_roto <- if (length(aplicados)) {
-    roto <- aplicados[vapply(aplicados, .ftfy_queda_roto, logical(1L))]
-    sum(mascara & nuevo %in% roto)
-  } else 0L
   list(valor = .resultado_texto(x, nuevo), n = sum(mascara),
        n_parciales = sum(parciales), estado_reparacion = estado,
-       estados = estados, n_tramo_roto = n_tramo_roto)
+       estados = estados)
+}
+
+# El aviso del registro de `reparar_codificacion`: las celdas que la accion
+# cambio de verdad -despues de restringirla a su aplicabilidad- cuya salida
+# todavia tiene un tramo que alguna tabla lee dos veces
+# (`.ftfy_queda_roto()`). La parte reparada es correcta y la cola rota queda
+# como estaba, asi que se aplican igual. Solo se miran las celdas cambiadas,
+# que son salidas de la reparacion: una celda de otra fila con bytes que no son
+# UTF-8 no se compara ni se traduce, y no puede hacer fallar la accion.
+.aviso_tramo_roto <- function(antes, despues) {
+  if (is.null(antes) || is.null(despues) || length(antes) != length(despues)) {
+    return(NULL)
+  }
+  cambiadas <- which(.celdas_cambiadas(antes, despues))
+  if (!length(cambiadas)) return(NULL)
+  valores <- as.character(despues)[cambiadas]
+  rotos <- vapply(valores, function(v) {
+    isTRUE(tryCatch(.ftfy_queda_roto(v), error = function(e) FALSE))
+  }, logical(1L))
+  n <- sum(rotos)
+  if (!n) return(NULL)
+  paste0(
+    " Aviso: ",
+    if (n == 1L) {
+      "1 celda reparada todav\u00eda tiene un tramo que se lee como roto"
+    } else {
+      paste0(n, " celdas reparadas todav\u00eda tienen un tramo que se lee ",
+             "como roto")
+    },
+    " (otra capa de mojibake que la reparaci\u00f3n no sac\u00f3); conviene ",
+    "revisarlas."
+  )
 }
 
 # El texto que `.convertir_numero_regional()` le pasa a `as.numeric()`, con
@@ -6909,22 +6935,9 @@ rbind.plan_limpieza <- function(..., deparse.level = 1) {
   if (identical(estrategia, "reparar_codificacion")) {
     cambio <- .reparar_codificacion(x, parametros)
     datos[[indice]] <- .con_atributos_de(x, cambio$valor)
-    aviso <- if (cambio$n_tramo_roto > 0L) {
-      paste0(
-        accion$justificacion[[1L]], " Aviso: ",
-        if (cambio$n_tramo_roto == 1L) {
-          "1 celda reparada todav\u00eda tiene un tramo que se lee como roto"
-        } else {
-          paste0(cambio$n_tramo_roto, " celdas reparadas todav\u00eda tienen ",
-                 "un tramo que se lee como roto")
-        },
-        " (otra capa de mojibake que la reparaci\u00f3n no sac\u00f3); ",
-        "conviene revisarlas."
-      )
-    }
     return(list(datos = datos, n = cambio$n,
                 estado_reparacion = cambio$estado_reparacion,
-                n_parciales = cambio$n_parciales, justificacion = aviso))
+                n_parciales = cambio$n_parciales))
   }
   if (identical(estrategia, "convertir_numero_regional")) {
     cambio <- .convertir_numero_regional(x, parametros)
@@ -7429,6 +7442,15 @@ aplicar <- function(plan, datos, permitir_eliminacion = FALSE,
       ejecutada <- .restringir_a_aplicabilidad(ejecutada, salida, accion, datos)
     }
     if (is.null(ejecutada$error)) {
+      # El aviso de lo que queda roto se cuenta sobre lo que la accion cambio
+      # de verdad, ya restringida a su aplicabilidad.
+      if (identical(accion$estrategia[[1L]], "reparar_codificacion")) {
+        aviso <- .aviso_tramo_roto(estado_previo[[accion$columna[[1L]]]],
+                                   ejecutada$datos[[accion$columna[[1L]]]])
+        if (!is.null(aviso)) {
+          ejecutada$justificacion <- paste0(accion$justificacion[[1L]], aviso)
+        }
+      }
       if (.estrategia_por_celda(accion$estrategia[[1L]])) {
         detalle_factor <- .justificacion_factor_resultado(
           estado_previo, ejecutada$datos, accion$columna[[1L]]

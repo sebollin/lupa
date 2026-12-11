@@ -3161,7 +3161,14 @@ names(.ftfy_tablas_bytes) <- c(
     } else {
       .ftfy_unidades_utf8(cps, mapa = .ftfy_tablas_ajenas[[tabla]])
     }
-    escritas <- !unidades$restaurada
+    # Tampoco un espacio duro escrito hace de continuacion: en ruso
+    # tipografiado va despues de cada palabra de una letra, y `a`, un espacio
+    # duro y `T` se leian en ISO-8859-5 como una `R` cirilica.
+    escritas <- !unidades$restaurada & vapply(
+      seq_along(unidades$inicio), function(k) {
+        !any(cps[(unidades$inicio[[k]] + 1L):unidades$fin[[k]]] == 0xA0L)
+      }, logical(1L)
+    )
     list(inicio = unidades$inicio[escritas], fin = unidades$fin[escritas],
          punto = unidades$punto[escritas])
   }
