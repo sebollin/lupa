@@ -19584,7 +19584,7 @@
     motivo_tipo_sin_agregados, decisiones_costo, moda_entero_doble,
     moda_guardian, moda_precalculada, fila, registros, registrar, omitir,
     motivo_no_pedida, motivo_privacidad,
-    moda_instante = inherits(prototipo, "POSIXt")
+    moda_instante = .es_instante_dbi(prototipo, tipo_operacion, conexion)
   )
   fila <- moda_columna$fila
   registros <- moda_columna$registros
@@ -22260,7 +22260,8 @@
       } else NULL
     )
     texto_instante_sql <- .valor_instante_moda_dbi(
-      conexion, inherits(prototipo_campo, "POSIXt")
+      conexion,
+      .es_instante_dbi(prototipo_campo, tipo_motor_de(campo), conexion)
     )
     guardian_moda <- moda_guardian
     modas[[campo]] <- if (isTRUE(is.na(valor_moda_sql))) {
@@ -30041,6 +30042,29 @@ print.plan_perfilado_dbi <- function(x, ...) {
   )
   resultado$resumen_tabla <- resumen
   resultado
+}
+
+# Si la columna guarda instantes: la regla es una, para la via por columna y la
+# de lotes. Lo dice el prototipo que leyo el controlador (`POSIXt`) o, si el
+# prototipo no lo trae -el de MariaDB no lo trae aunque una lectura lo
+# devuelva `POSIXct`-, el tipo del motor, anclado al comienzo:
+# `timestamp`, `timestamptz`, `timestamp with time zone`, `TIMESTAMP_MS`,
+# `datetime`, `datetime2`, `datetimeoffset`, `smalldatetime`. `date`, `time`,
+# `timetz` e `interval` no son instantes. En SQLite el tipo declarado no hace al
+# valor: un `TIMESTAMP` guarda un numero o un texto, y decide el prototipo.
+.es_instante_dbi <- function(prototipo, tipo, conexion) {
+  if (inherits(prototipo, "POSIXt")) return(TRUE)
+  if (grepl("sqlite", .senas_conexion_dbi(conexion), fixed = TRUE,
+            useBytes = TRUE)) {
+    return(FALSE)
+  }
+  .tipo_instante_motor_dbi(tipo)
+}
+
+.tipo_instante_motor_dbi <- function(tipo) {
+  length(tipo) == 1L && !is.na(tipo) &&
+    grepl("^(timestamp|datetime|smalldatetime)",
+          .minusculas_ascii(trimws(as.character(tipo))), useBytes = TRUE)
 }
 
 # La moda de un instante se pide escrita por el motor, en la misma sentencia:

@@ -189,3 +189,45 @@ test_that("en SQLite la moda de un instante es el numero que guarda", {
                  info = nombre)
   }
 })
+
+test_that("es instante lo dice el prototipo o el tipo del motor, salvo en SQLite", {
+  # El prototipo de MariaDB no trae `POSIXct`: sin el tipo del motor, la moda
+  # de un `datetime` no se pedia escrita por el motor y el `9999-12-31` lejano
+  # quedaba sin publicar. La regla es una, anclada al comienzo del tipo.
+  instantes <- c(
+    "timestamp", "timestamp(3)", "timestamp without time zone",
+    "timestamp with time zone", "timestamptz", "TIMESTAMP", "TIMESTAMP_S",
+    "TIMESTAMP_MS", "TIMESTAMP_NS", "TIMESTAMP WITH TIME ZONE", "datetime",
+    "datetime(6)", "DATETIME", "datetime2", "datetime2(7)", "datetimeoffset",
+    "smalldatetime"
+  )
+  no_instantes <- c(
+    "date", "DATE", "time", "time(6)", "TIME", "timetz",
+    "time with time zone", "TIME WITH TIME ZONE", "interval", "INTERVAL",
+    "year", "text", "varchar(20)", "my_timestamp", "uptimestamp", NA
+  )
+  for (tipo in instantes) {
+    expect_true(lupa:::.tipo_instante_motor_dbi(tipo), info = tipo)
+  }
+  for (tipo in no_instantes) {
+    expect_false(lupa:::.tipo_instante_motor_dbi(tipo), info = tipo)
+  }
+  testthat::local_mocked_bindings(
+    .senas_conexion_dbi = function(conexion) conexion, .package = "lupa"
+  )
+  mariadb <- "mariadbconnection rmariadb 11.8"
+  sqlite <- "sqliteconnection rsqlite"
+  expect_true(lupa:::.es_instante_dbi(character(), "datetime", mariadb))
+  expect_identical(
+    lupa:::.valor_instante_moda_dbi(
+      mariadb, lupa:::.es_instante_dbi(character(), "datetime", mariadb)
+    ),
+    "CAST(%s AS CHAR)"
+  )
+  expect_false(lupa:::.es_instante_dbi(character(), "date", mariadb))
+  # En SQLite el tipo declarado no decide; el prototipo si.
+  expect_false(lupa:::.es_instante_dbi(numeric(), "TIMESTAMP", sqlite))
+  expect_true(lupa:::.es_instante_dbi(
+    as.POSIXct(character(), tz = "UTC"), "TIMESTAMP", sqlite
+  ))
+})
