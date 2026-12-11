@@ -27,7 +27,10 @@
   declaran `no_disponible` con esa causa. Cada condición se decide con la
   probabilidad del muestreo sin reposición, exacta o acotada, y no con una
   aproximación; las dos de un identificador (estructura y distintos) se
-  acotan juntas. El signo de un cero (`-0` frente a `0`) en el mínimo, el
+  acotan juntas. Con `muestra = Inf`, la lectura por omisión, la tabla
+  entera ya está en el perfil de la muestra: las magnitudes de un texto
+  numérico con `cadenas_ausencia` declaradas salen de ese perfil, como en la
+  muestra del motor, en lugar de quedar en el `no_aplica` del controlador. El signo de un cero (`-0` frente a `0`) en el mínimo, el
   máximo o la mediana puede diferir del de `perfilar()`, que conserva el del
   primer cero en el orden de las filas; el valor es el mismo. La decisión supone que la muestra de `perfilar()` no depende
   de los valores de la columna: `perfilar()` la elige por la huella de la

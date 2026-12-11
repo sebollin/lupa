@@ -11608,6 +11608,41 @@
   salida
 }
 
+# Que hay entre los no nulos de cada columna que `perfilar()` dejo sin valores
+# utilizables (`sin_valores_utilizables`), contado sobre los datos que perfilo
+# con sus declaraciones (`.desglose_sin_utilizables_texto_dbi()`). Lo usan la
+# muestra del motor y la via directa cuando lee la tabla entera.
+.desglose_sin_utilizables_perfil_dbi <- function(perfil_columnas, datos,
+                                                 argumentos) {
+  salida <- list()
+  if (!is.data.frame(perfil_columnas) || !is.data.frame(datos) ||
+      !all(c("columna", "estado_resumen_cuantitativo") %in%
+             names(perfil_columnas))) {
+    return(salida)
+  }
+  sin_utilizables <- which(as.character(
+    perfil_columnas$estado_resumen_cuantitativo
+  ) %in% "sin_valores_utilizables")
+  for (i in sin_utilizables) {
+    campo <- as.character(perfil_columnas$columna[[i]])
+    k <- .indice_nombre(campo, names(datos))
+    if (is.na(k)) next
+    convencion <- if ("numero_texto_convencion" %in% names(perfil_columnas)) {
+      as.character(perfil_columnas$numero_texto_convencion[[i]])
+    } else ""
+    desglose <- tryCatch(.desglose_sin_utilizables_texto_dbi(
+      datos[[k]],
+      cadenas = .cadenas_de_columna(argumentos[["cadenas_ausencia"]], campo),
+      sentinelas = .sentinelas_de_columna(
+        argumentos[["sentinelas_numericos"]], campo
+      ),
+      convencion = convencion
+    ), error = function(e) NULL)
+    if (length(desglose)) salida[[campo]] <- desglose
+  }
+  salida
+}
+
 # Lo que la muestra del motor sabe de cada columna, del perfil de `perfilar()`
 # sobre lo que materializo: el tipo que infiere para un texto y los valores
 # que entraron en las magnitudes.
@@ -11645,25 +11680,11 @@
       n_validos = validos, n_usables = usables,
       estado_memoria = if (length(estado) == 1L) estado else NA_character_
     )
-    # Sin valores utilizables, que hay entre los no nulos de la muestra, con
-    # la misma clasificacion que la via directa.
-    if (identical(estado, "sin_valores_utilizables") && is.data.frame(datos)) {
-      k <- .indice_nombre(nombres[[j]], names(datos))
-      if (!is.na(k)) {
-        desglose <- tryCatch(.desglose_sin_utilizables_texto_dbi(
-          datos[[k]],
-          cadenas = .cadenas_de_columna(
-            argumentos[["cadenas_ausencia"]], nombres[[j]]
-          ),
-          sentinelas = .sentinelas_de_columna(
-            argumentos[["sentinelas_numericos"]], nombres[[j]]
-          ),
-          convencion = as.character(campo("numero_texto_convencion", j))
-        ), error = function(e) NULL)
-        if (length(desglose)) {
-          salida[[nombres[[j]]]] <- c(salida[[nombres[[j]]]], as.list(desglose))
-        }
-      }
+    desglose <- .desglose_sin_utilizables_perfil_dbi(
+      perfil_columnas[posicion[[j]], , drop = FALSE], datos, argumentos
+    )[[nombres[[j]]]]
+    if (length(desglose)) {
+      salida[[nombres[[j]]]] <- c(salida[[nombres[[j]]]], as.list(desglose))
     }
   }
   salida
@@ -29629,7 +29650,13 @@ print.plan_perfilado_dbi <- function(x, ...) {
        valores_protegidos = valores_protegidos,
        columnas_de_fechas = columnas_de_fechas,
        rellenos = rellenos, rellenos_detalle = rellenos_detalle,
-       aplicabilidad_no_logica = resuelto$reglas)
+       aplicabilidad_no_logica = resuelto$reglas,
+       desglose_sin_utilizables = tryCatch(
+         .desglose_sin_utilizables_perfil_dbi(
+           perfil$columnas, datos_muestra, argumentos
+         ),
+         error = function(e) list()
+       ))
 }
 
 # Que candidatos a relleno de la muestra lo son en la TABLA ENTERA, con la regla
@@ -32201,6 +32228,10 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #' Las magnitudes de una columna de texto numérico con `cadenas_ausencia`
 #' declaradas reusan la lectura de valores crudos de la regla de ausencia y
 #' publican `metodo = "texto_numerico"` con el `consulta_id` de esa lectura.
+#' Con `muestra = Inf`, la lectura por omisión, la tabla entera ya está en el
+#' perfil de la muestra y la regla de ausencia no manda esa lectura: las
+#' magnitudes salen del perfil de [perfilar()] sobre todas las filas, con
+#' `metodo = "perfil_muestra"`, como en la muestra del motor.
 #' Sus estados son los de una columna numérica: `calculado`, `estimado` u
 #' `observado_muestra` según el universo, `no_solicitado` para lo no pedido en
 #' `metricas`, `sin_valores` sin valores y `no_aplica` para el desvío con menos
@@ -34322,7 +34353,8 @@ perfilar_dbi <- function(conexion, tabla,
     preparacion = preparacion, incluir_valores = incluir_valores,
     columnas_codigo = columnas_codigo,
     columnas_opcionales = columnas_opcionales, aplicabilidad = aplicabilidad,
-    sentinelas_numericos = sentinelas_numericos, texto_previo = texto_previo
+    sentinelas_numericos = sentinelas_numericos, texto_previo = texto_previo,
+    cadenas_ausencia = argumentos_muestra[["cadenas_ausencia"]]
   )
   con_fecha(estructura)
   }, max_consultas = max_consultas)
@@ -36793,15 +36825,118 @@ perfilar_dbi <- function(conexion, tabla,
 }
 
 # El resultado armado, con sus declaraciones, coberturas, guardas y sello.
+# Las magnitudes de una columna que el motor entrega como texto cuando la
+# muestra es la tabla entera (`muestra = Inf`, la lectura por omision): ahi la
+# regla de ausencia se cuenta sobre el perfil de `perfilar()` y no se manda la
+# consulta de pares de la que salen las del texto numerico, y el resumen
+# conservaba el `no_aplica` del controlador aunque `perfilar()` lea la columna
+# como numero sobre todas sus filas. Es la regla de la muestra del motor: lo
+# que se leyo es todo, asi que las cifras y el estado de la columna son los de
+# `perfilar()` sobre lo leido. Como en la consulta de pares, solo para las
+# columnas con una cadena de ausencia declarada, y solo toca las magnitudes que
+# siguen en el `no_aplica` del controlador; lo no pedido y lo privado ya tienen
+# su estado.
+# Los hechos de la columna (clase, validos, utilizables y que hay entre los no
+# nulos) los lee despues la funcion de estados.
+.texto_numerico_desde_perfil_dbi <- function(resumen, bloque, preparacion,
+                                             cadenas_ausencia = NULL) {
+  if (!is.list(resumen) || !is.data.frame(resumen$sql) ||
+      !is.data.frame(resumen$columnas) || !is.list(bloque) ||
+      !identical(as.character(preparacion$universo), "tabla_completa")) {
+    return(resumen)
+  }
+  perfil <- bloque$perfil
+  if (!is.list(perfil) || !is.data.frame(perfil$columnas) ||
+      !"tipo_inferido" %in% names(perfil$columnas)) {
+    return(resumen)
+  }
+  total <- suppressWarnings(as.numeric(.numero_dbi(preparacion$n_total)))
+  leidas <- suppressWarnings(as.numeric(perfil$meta$filas_analizadas))
+  if (length(total) != 1L || length(leidas) != 1L || !is.finite(total) ||
+      !isTRUE(leidas == total) || isTRUE(perfil$meta$muestreo)) {
+    return(resumen)
+  }
+  sql <- resumen$sql
+  columnas <- resumen$columnas
+  hechos <- resumen$hechos_columnas
+  if (!is.list(hechos)) hechos <- list()
+  prefijo <- "DBI expuso la columna como `character`"
+  for (j in seq_len(nrow(columnas))) {
+    campo <- as.character(columnas$columna[[j]])
+    if (!is.null(hechos[[campo]][["clase"]])) next
+    # Como en la consulta de pares: solo las columnas con una cadena de
+    # ausencia declarada, que `perfilar()` excluye de su resumen numerico.
+    if (!length(.cadenas_de_columna(cadenas_ausencia, campo))) next
+    i <- .indice_nombre(campo, as.character(perfil$columnas$columna))
+    if (is.na(i)) next
+    fila <- perfil$columnas[i, , drop = FALSE]
+    tipo <- as.character(fila$tipo_inferido)
+    if (!tipo %in% c("entero", "doble")) next
+    filas_sql <- which(
+      as.character(sql$columna) == campo &
+        as.character(sql$metrica) %in% .METRICAS_DE_MAGNITUD_DBI &
+        as.character(sql$estado) == "no_aplica" &
+        startsWith(ifelse(is.na(sql$motivo), "", as.character(sql$motivo)),
+                   prefijo)
+    )
+    if (!length(filas_sql)) next
+    estado <- as.character(fila$estado_resumen_cuantitativo)
+    sin_utilizables <- length(estado) == 1L && !is.na(estado) &&
+      startsWith(estado, "sin_valores")
+    for (k in filas_sql) {
+      metrica <- as.character(sql$metrica[[k]])
+      valor <- if (metrica %in% names(fila)) fila[[metrica]][[1L]] else NA
+      if (length(valor) == 1L && !is.na(valor) &&
+          is.finite(suppressWarnings(as.numeric(valor)))) {
+        columnas[[metrica]][[j]] <- if (is.integer(valor)) valor else
+          as.numeric(valor)
+        sql$estado[[k]] <- "calculado"
+        sql$motivo[[k]] <- NA_character_
+      } else if (sin_utilizables) {
+        sql$estado[[k]] <- "sin_valores"
+        sql$motivo[[k]] <- .MOTIVO_SIN_NO_NULOS_DBI
+      } else if (length(estado) == 1L && !is.na(estado) &&
+                 !startsWith(estado, "calculado")) {
+        sql$estado[[k]] <- "no_disponible"
+        sql$motivo[[k]] <- paste0(
+          "La memoria no publica `", metrica, "` para esta columna (estado `",
+          estado, "`); no se publica una cifra distinta."
+        )
+      }
+    }
+    sql$metodo[filas_sql[as.character(sql$estado[filas_sql]) != "no_aplica"]] <-
+      "perfil_muestra"
+    if ("n_valores_excluidos_resumen" %in% names(columnas) &&
+        "n_valores_excluidos_resumen" %in% names(fila)) {
+      columnas$n_valores_excluidos_resumen[[j]] <-
+        as.numeric(fila$n_valores_excluidos_resumen[[1L]])
+    }
+    validos <- suppressWarnings(as.numeric(columnas$n_validos[[j]]))
+    excluidos <- suppressWarnings(as.numeric(fila$n_valores_excluidos_resumen))
+    hechos[[campo]] <- c(list(
+      clase = "numerica", n_validos = validos,
+      n_usables = if (sin_utilizables) 0 else validos - excluidos,
+      estado_memoria = estado
+    ), as.list(bloque$desglose_sin_utilizables[[campo]]))
+  }
+  resumen$sql <- sql
+  resumen$columnas <- columnas
+  resumen$hechos_columnas <- hechos
+  resumen
+}
+
 # La fecha y el resumen de fechas se los agrega despues la principal
 # (`con_fecha()`).
 .estructura_perfilar_dbi <- function(resumen, bloque, conexion, tabla,
                                      preparacion, incluir_valores,
                                      columnas_codigo, columnas_opcionales,
                                      aplicabilidad, sentinelas_numericos,
-                                     texto_previo) {
+                                     texto_previo, cadenas_ausencia = NULL) {
   resumen <- .politica_sin_reglas_no_logicas_dbi(
     resumen, bloque$aplicabilidad_no_logica
+  )
+  resumen <- .texto_numerico_desde_perfil_dbi(
+    resumen, bloque, preparacion, cadenas_ausencia
   )
   estructura <- list(resumen_tabla = resumen, perfil_muestra = bloque$perfil)
   estructura <- .declarar_nombres_sin_leer_dbi(estructura, preparacion)

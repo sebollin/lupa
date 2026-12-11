@@ -2363,3 +2363,75 @@ test_that("sin la guarda los signos del resumen tienen la clase de la memoria", 
   expect_identical(typeof(columnas$n_ceros), typeof(memoria$n_ceros))
   expect_identical(typeof(columnas$n_negativos), typeof(memoria$n_negativos))
 })
+
+test_that("leyendo la tabla entera el texto numerico toma las cifras del perfil", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  fecha <- as.POSIXct("2026-12-01", tz = "UTC")
+  presentes <- c(rep("0018", 10L), "0024", as.character(30:47))
+  DBI::dbWriteTable(con, "t", data.frame(
+    x = c(presentes, rep(NA_character_, 200000L - length(presentes))),
+    stringsAsFactors = FALSE
+  ))
+  memoria <- suppressWarnings(perfilar(
+    DBI::dbReadTable(con, "t"), fecha = fecha, cadenas_ausencia = "S/D",
+    analizar_dependencias = FALSE
+  ))$columnas
+  # Por omision (`muestra = Inf`) la regla de ausencia sale del perfil de la
+  # tabla entera y no se mandaba la consulta de pares: quedaba `no_aplica`.
+  p <- suppressWarnings(perfilar_dbi(con, "t", fecha = fecha,
+                                     cadenas_ausencia = "S/D"))
+  sql <- p$resumen_tabla$sql
+  expect_identical(sql$estado[sql$metrica == "media"], "calculado")
+  expect_identical(p$resumen_tabla$columnas$media, memoria$media)
+  expect_identical(p$resumen_tabla$columnas$mediana, memoria$mediana)
+  # Sin una cadena declarada, como con la consulta de pares, no cambia nada.
+  q <- suppressWarnings(perfilar_dbi(con, "t", fecha = fecha))
+  expect_identical(q$resumen_tabla$sql$estado[q$resumen_tabla$sql$metrica ==
+                                                "media"], "no_aplica")
+  # Y una columna sin valores utilizables dice que hay en ella.
+  DBI::dbWriteTable(con, "u", data.frame(
+    x = c(rep("42", 30L), rep("fuera de rango", 7L), rep(NA, 10L)),
+    stringsAsFactors = FALSE
+  ))
+  u <- suppressWarnings(perfilar_dbi(con, "u", fecha = fecha,
+                                     sentinelas_numericos = 42,
+                                     cadenas_ausencia = "S/D"))
+  sql <- u$resumen_tabla$sql
+  expect_identical(sql$estado[sql$metrica == "media"], "sin_valores")
+  expect_identical(sql$motivo[sql$metrica == "media"],
+                   .motivo_sin_utilizables_dbi(c("disfrazados", "ilegibles")))
+})
+
+test_that("el motivo de la via ponderada nombra los no finitos", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "t", data.frame(
+    x = c(rep("888", 100000L), rep("Inf", 10000L), rep("NaN", 5000L),
+          rep("S/D", 5000L)),
+    stringsAsFactors = FALSE
+  ))
+  vias <- list(
+    directa = list(muestra = 100L),
+    solo_agregados = list(universo = "muestra_motor", muestra_motor = 120000L,
+                          bloque_muestra = "solo_agregados")
+  )
+  for (via in names(vias)) {
+    p <- suppressWarnings(do.call(perfilar_dbi, c(
+      list(con, "t", sentinelas_numericos = 888, cadenas_ausencia = "S/D",
+           fecha = as.POSIXct("2026-12-01", tz = "UTC")),
+      vias[[via]]
+    )))
+    sql <- p$resumen_tabla$sql
+    expect_identical(
+      sql$motivo[sql$metrica == "media"],
+      .motivo_sin_utilizables_dbi(c("disfrazados", "no_finitos"),
+                                  via != "directa"),
+      label = via
+    )
+  }
+})
