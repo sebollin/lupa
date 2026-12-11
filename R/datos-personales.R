@@ -2220,7 +2220,7 @@
     texto <- unique(.caracter_por_omision(x))
     texto <- texto[!is.na(texto)]
     forma <- .forma_de_fecha(texto)
-    vacios <- !nzchar(.recortar_bytes(texto))
+    vacios <- !nzchar(.recortar_borde_texto(.recortar_bytes(texto)))
     any(!vacios) && mean(forma[!vacios]) >= 0.5
   }, error = function(e) FALSE)
 }
@@ -2247,7 +2247,13 @@
 # tambien escrita como numero real: SQLite devuelve "19950116.0" al leer como
 # texto una columna REAL.
 .forma_de_fecha <- function(valores) {
-  valores <- .recortar_bytes(.caracter_por_omision(valores))
+  # El borde del lector de fechas (`.parsear_fechas()`), despues del recorte en
+  # bytes que tolera lo que no es UTF-8 valido: con el ASCII solo, una columna
+  # de fechas con un espacio duro al borde no era "de fechas" aunque el lector
+  # la leia entera.
+  valores <- .recortar_borde_texto(
+    .recortar_bytes(.caracter_por_omision(valores))
+  )
   dia <- "(0?[1-9]|[12][0-9]|3[01])"
   mes <- "(0?[1-9]|1[0-2])"
   dos_cifras <- paste0(

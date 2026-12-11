@@ -78,3 +78,17 @@ test_that("una fecha declarada con un espacio de Unicode al borde se acepta y cu
   ))
   expect_equal(p$columnas$n_fechas_centinela_declaradas, esperado)
 })
+
+test_that("la columna de fechas de la proteccion usa el mismo borde", {
+  # `.columna_de_fechas()` decide que valores salen del piso de la proteccion:
+  # recortaba solo el borde ASCII, y una columna de fechas con espacio duro al
+  # borde no era "de fechas" aunque el lector la leia entera.
+  dias <- as.character(as.Date("2020-01-01") + 0:9)
+  for (cp in c(0xa0, 0x202f, 0x205f)) {
+    x <- .fbi_borde(dias, cp)
+    expect_true(lupa:::.columna_de_fechas(x), info = sprintf("U+%04X", cp))
+    expect_true(all(lupa:::.forma_de_fecha(x)), info = sprintf("U+%04X", cp))
+  }
+  # Lo que no es borde no se recorta: U+200B sigue sin forma de fecha.
+  expect_false(lupa:::.columna_de_fechas(.fbi_borde(dias, 0x200b)))
+})
