@@ -2749,7 +2749,7 @@
   texto <- trimws(as.character(texto))
   texto <- texto[!is.na(texto) & nzchar(texto)]
   if (!length(texto)) return(NULL)
-  con_punto <- grepl(".", texto, fixed = TRUE)
+  con_punto <- grepl(".", texto, fixed = TRUE, useBytes = TRUE)
   texto[con_punto] <- sub("[.]$", "", sub("0+$", "", texto[con_punto]))
   cifras <- gsub("[^0-9]", "", texto)
   cifras <- sub("0+$", "", sub("^0+", "", cifras))
@@ -2760,6 +2760,6 @@
     return(list(moda = NA_character_, frecuencia = as.numeric(maximo)))
   }
   candidatos <- names(cuentas)[cuentas == maximo]
-  orden <- order(suppressWarnings(as.numeric(candidatos)), candidatos)
+  orden <- .orden_por_bytes(suppressWarnings(as.numeric(candidatos)), candidatos)
   list(moda = candidatos[[orden[[1L]]]], frecuencia = as.numeric(maximo))
 }
