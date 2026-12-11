@@ -1274,13 +1274,15 @@
   tramo que se lee como roto al menos dos veces —una tabla de las que usa la
   reparación, también KOI8-R, cp437 o MacRoman, o una de cp866, cp850,
   Windows-1256, ISO-8859-5 e ISO-8859-7, lo lee tal como está escrito, sin
-  tomar un espacio duro como parte de un carácter roto, y lo que lee se
-  vuelve a leer—, como una palabra rota dos veces con KOI8-R
+  tomar un espacio duro escrito en la salida como parte de un carácter roto,
+  y lo que lee se vuelve a leer sin armar un control C1—, como una palabra
+  rota dos veces con KOI8-R
   pegada a una palabra hebrea que sí se reparó. El aviso no cambia el estado:
   un diagrama con cuadros o una etiqueta cirílica con espacio duro se leen
   igual, y la prosa rusa con espacio duro después de las palabras de una letra
   no se avisa. Cuenta las celdas que la acción cambió, ya restringida a su
-  aplicabilidad, y un valor que no es UTF-8 en otra fila no la hace fallar.
+  aplicabilidad, una vez por valor distinto, y un valor que no es UTF-8 en
+  otra fila no la hace fallar.
   No avisa lo roto una sola vez ni lo roto con otras tablas.
   Un tramo de cuatro bytes empezado con `F4` que arma un carácter del plano 16
   detrás del mojibake queda como propuesta. Ninguna de estas reglas sube una

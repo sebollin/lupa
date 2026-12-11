@@ -562,3 +562,52 @@ test_that("la prosa rusa con espacio duro despues de una letra no se avisa", {
   .armado_aviso(roto, verdad, FALSE)
 })
 
+test_that("el aviso mira una vez cada valor distinto de la salida", {
+  # Mil celdas con la misma cola rota y mil `cafe` iguales: la comprobacion
+  # corre una vez por valor distinto, no por celda.
+  llamadas <- 0L
+  local_mocked_bindings(.ftfy_queda_roto = function(texto) {
+    llamadas <<- llamadas + 1L
+    FALSE
+  })
+  cafe <- .armado_u(0x63, 0x61, 0x66, 0xC3, 0xA9)
+  datos <- data.frame(texto = rep(c(.armado_cola(), cafe), 1000L),
+                      stringsAsFactors = FALSE)
+  registro <- .armado_registro(datos)
+  expect_identical(registro$n_cambiadas, 2000)
+  expect_lte(llamadas, 2L)
+})
+
+test_that("una segunda lectura que arma un control C1 no se avisa", {
+  # Una etiqueta griega con `Xi`, comilla, `Beta` y comilla escritos en el
+  # original, rota una vez en Windows-1252: Windows-1253 lee `Beta` y un C1, e
+  # ISO-8859-7 lee otro C1. Un control no es texto.
+  roto <- .armado_u(0xCE, 0x161, 0xCF, 0x2030, 0xCE, 0xB4, 0xCE, 0xB9, 0xCE,
+                    0xBA, 0xCF, 0x152, 0xCF, 0x201A, 0x20, 0xCE, 0x17E, 0xE2,
+                    0x20AC, 0x2122, 0xCE, 0x2019, 0xE2, 0x20AC, 0x2122)
+  verdad <- .armado_u(0x39A, 0x3C9, 0x3B4, 0x3B9, 0x3BA, 0x3CC, 0x3C2, 0x20,
+                      0x39E, 0x2019, 0x392, 0x2019)
+  r <- .ftfy_reparar_uno(roto)
+  expect_identical(r$estado, "reparado")
+  expect_identical(r$texto, verdad)
+  expect_false(.ftfy_queda_roto(r$texto))
+  .armado_aviso(roto, verdad, FALSE)
+})
+
+test_that("el espacio duro que aparece al leer la cola si continua", {
+  # La palabra hebrea con una `a` con grave rota con latin-1 y despues con
+  # KOI8-R: la cola se lee primero como `A` con tilde y un espacio duro, que
+  # no estaba escrito en la salida. Se repara el hebreo y la cola se avisa.
+  hebreo <- .armado_u(0x5E0, 0x5B8, 0x5E2, 0x5B4, 0x5D9, 0x5DD)
+  cola <- .armado_u(0x446, 0x2510, 0x431, 0x2550)
+  roto <- paste0(.armado_u(0x39E, 0xA7, 0x392, 0xA0, 0x39E, 0xA6, 0x39E, 0x88,
+                           0x39E, 0xA7, 0x39E, 0x2020, 0x39E, 0xA6, 0x39E,
+                           0x201E, 0x39E, 0xA7, 0x3B2, 0x201E, 0x386, 0x39E,
+                           0xA7, 0x392, 0x9D), cola)
+  r <- .ftfy_reparar_uno(roto)
+  expect_identical(r$estado, "reparado")
+  expect_identical(r$texto, paste0(hebreo, cola))
+  expect_true(.ftfy_queda_roto(r$texto))
+  .armado_aviso(roto, paste0(hebreo, cola), TRUE)
+})
+

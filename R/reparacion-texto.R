@@ -3133,8 +3133,9 @@ names(.ftfy_tablas_bytes) <- c(
 # Lo que queda en una salida se mide con las mismas tablas con que se repara.
 # No cambia el estado de la reparacion -cada endurecimiento encontraba texto
 # legitimo que se lee igual: diagramas con cuadros, etiquetas cirilicas con
-# espacio duro-: es un aviso que `.reparar_codificacion()` cuenta sobre lo
-# aplicado y `aplicar()` publica en la justificacion del registro. Se lee con
+# espacio duro-: es un aviso que `aplicar()` cuenta sobre lo que la accion
+# cambio (`.aviso_tramo_roto()`) y publica en la justificacion del registro.
+# Se lee con
 # todas las tablas de la reparacion, tambien KOI8-R, cp437 y MacRoman, y con
 # las de `.ftfy_tablas_ajenas`, que la reparacion no usa pero con las que una
 # cola pudo romperse pegada a una parte que si se reparo. Si una tabla lee un
@@ -3144,31 +3145,37 @@ names(.ftfy_tablas_bytes) <- c(
 # decodifico). Solo cuenta lo que esta escrito: un espacio comun no se repone
 # como espacio duro (la `n`, un espacio y la `b` cirilicas rotas una vez se
 # leian, en KOI8-R y reponiendo los espacios, como una `Pi` y un espacio
-# duro). La segunda lectura vale con la misma tabla, o con otra si algo de lo
-# que arma lo escribe alguna de las tablas web (una `e` acentuada junto a dos
-# ideogramas): unos cuadros de un diagrama se leen con cp437 y despues con
-# KOI8-R como una letra que ninguna escribe. Una capa sola
-# no alcanza: una letra legitima pegada a un signo (la E con agudo y el guion
+# duro), y un espacio duro escrito en la salida no hace de continuacion (en
+# ruso tipografiado va despues de cada palabra de una letra, y `a`, un espacio
+# duro y `T` se leian en ISO-8859-5 como una `R` cirilica). El espacio duro que
+# aparece al leer, en cambio, si continua: la `a` con grave rota con latin-1 y
+# despues con KOI8-R se lee primero como `A` con tilde y un espacio duro. La
+# segunda lectura vale con la misma tabla, o con otra si algo de lo que arma lo
+# escribe alguna de las tablas web (una `e` acentuada junto a dos ideogramas):
+# unos cuadros de un diagrama se leen con cp437 y despues con KOI8-R como una
+# letra que ninguna escribe. Y no vale si arma un control C1, que no es texto
+# (una etiqueta griega `Xi`, comilla, `Beta`, comilla). Una capa sola no
+# alcanza: una letra legitima pegada a un signo (la E con agudo y el guion
 # blando) tambien se lee como otra letra.
 .ftfy_queda_roto <- function(texto) {
   cps <- utf8ToInt(texto)
   n <- length(cps)
   if (anyNA(cps) || n < 4L) return(FALSE)
   tablas <- c(names(.ftfy_tablas_bytes), names(.ftfy_tablas_ajenas))
-  unidades_escritas <- function(cps, tabla) {
+  unidades_escritas <- function(cps, tabla, visible) {
     unidades <- if (tabla %in% names(.ftfy_tablas_bytes)) {
       .ftfy_unidades_utf8(cps, tabla)
     } else {
       .ftfy_unidades_utf8(cps, mapa = .ftfy_tablas_ajenas[[tabla]])
     }
-    # Tampoco un espacio duro escrito hace de continuacion: en ruso
-    # tipografiado va despues de cada palabra de una letra, y `a`, un espacio
-    # duro y `T` se leian en ISO-8859-5 como una `R` cirilica.
-    escritas <- !unidades$restaurada & vapply(
-      seq_along(unidades$inicio), function(k) {
-        !any(cps[(unidades$inicio[[k]] + 1L):unidades$fin[[k]]] == 0xA0L)
-      }, logical(1L)
-    )
+    escritas <- !unidades$restaurada
+    if (visible) {
+      escritas <- escritas & vapply(
+        seq_along(unidades$inicio), function(k) {
+          !any(cps[(unidades$inicio[[k]] + 1L):unidades$fin[[k]]] == 0xA0L)
+        }, logical(1L)
+      )
+    }
     list(inicio = unidades$inicio[escritas], fin = unidades$fin[escritas],
          punto = unidades$punto[escritas])
   }
@@ -3183,7 +3190,7 @@ names(.ftfy_tablas_bytes) <- c(
              cps[-1L] %in% mapa[1:64])) {
       next
     }
-    unidades <- unidades_escritas(cps, tabla)
+    unidades <- unidades_escritas(cps, tabla, TRUE)
     if (!length(unidades$inicio)) next
     orden <- order(unidades$inicio)
     inicio <- unidades$inicio[orden]
@@ -3194,8 +3201,8 @@ names(.ftfy_tablas_bytes) <- c(
       leido <- punto[tramo == k]
       if (length(leido) < 2L) next
       for (otra in tablas) {
-        segunda <- unidades_escritas(leido, otra)$punto
-        if (!length(segunda)) next
+        segunda <- unidades_escritas(leido, otra, FALSE)$punto
+        if (!length(segunda) || any(segunda >= 0x80L & segunda <= 0x9fL)) next
         if (identical(otra, tabla) ||
             any(segunda < 128L |
                   segunda %in% .ftfy_tablas_por_caracter$universo)) {

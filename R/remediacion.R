@@ -2005,6 +2005,11 @@
     nuevo <- .con_atributos_de(original[[columna]], nuevo)
   }
   ejecutada$datos[[columna]] <- nuevo
+  # Las celdas que la accion dice haber cambiado tampoco incluyen las
+  # restauradas (`reparar_codificacion` las usa para su aviso).
+  if (length(ejecutada$cambiadas) == length(fuera)) {
+    ejecutada$cambiadas[fuera] <- FALSE
+  }
   # Tambien cuenta la celda ausente que paso a tener valor: es el cambio de la
   # imputacion, y `.celdas_cambiadas()` solo mira las que tenian valor. Sin esto
   # la imputacion recortada a su universo contaba 0 y quedaba `fallida` con la
@@ -2326,12 +2331,12 @@
 #' Una celda reparada puede tener todavía un tramo roto al menos dos veces:
 #' una de las tablas que usa la reparación, también KOI8-R, cp437 o
 #' MacRoman, o una de cp866, cp850, Windows-1256, ISO-8859-5 e ISO-8859-7, lo
-#' lee tal como está escrito, sin tomar un espacio duro escrito como parte
-#' de un carácter roto (en ruso tipografiado va después de cada palabra de
-#' una letra), y lo que lee se vuelve a leer con la misma
-#' tabla, o con otra si algo de lo que arma lo escribe una tabla web (una
-#' palabra rota dos veces con KOI8-R pegada a una palabra hebrea que sí se
-#' reparó).
+#' lee tal como está escrito, sin tomar un espacio duro escrito en la
+#' salida como parte de un carácter roto (en ruso tipografiado va después
+#' de cada palabra de una letra), y lo que lee se vuelve a leer con la misma
+#' tabla, o con otra si algo de lo que arma lo escribe una tabla web, sin
+#' armar un control C1 (una palabra rota dos veces con KOI8-R pegada a una
+#' palabra hebrea que sí se reparó).
 #' Ese tramo no cambia el estado, porque texto legítimo como un diagrama con
 #' cuadros se lee igual: la celda se aplica, la parte reparada es correcta y
 #' el tramo queda como estaba, y el registro de `aplicar()` cuenta, en un
@@ -5768,27 +5773,30 @@ rbind.plan_limpieza <- function(..., deparse.level = 1) {
   estado <- .ftfy_estado_agregado(estados_aplicados)
   list(valor = .resultado_texto(x, nuevo), n = sum(mascara),
        n_parciales = sum(parciales), estado_reparacion = estado,
-       estados = estados)
+       estados = estados, cambiadas = mascara)
 }
 
 # El aviso del registro de `reparar_codificacion`: las celdas que la accion
-# cambio de verdad -despues de restringirla a su aplicabilidad- cuya salida
-# todavia tiene un tramo que alguna tabla lee dos veces
-# (`.ftfy_queda_roto()`). La parte reparada es correcta y la cola rota queda
-# como estaba, asi que se aplican igual. Solo se miran las celdas cambiadas,
-# que son salidas de la reparacion: una celda de otra fila con bytes que no son
-# UTF-8 no se compara ni se traduce, y no puede hacer fallar la accion.
-.aviso_tramo_roto <- function(antes, despues) {
-  if (is.null(antes) || is.null(despues) || length(antes) != length(despues)) {
+# cambio -`cambiadas`, ya restringida a su aplicabilidad- cuya salida todavia
+# tiene un tramo que alguna tabla lee dos veces (`.ftfy_queda_roto()`). La
+# parte reparada es correcta y la cola rota queda como estaba, asi que se
+# aplican igual. Solo se miran las celdas cambiadas, que son salidas de la
+# reparacion: una celda de otra fila con bytes que no son UTF-8 no se compara
+# ni se traduce, y no puede hacer fallar la accion. Y se mira una vez por
+# valor distinto, como decide el resto de la reparacion: una columna de cien
+# mil celdas con la misma reparacion se mira una vez.
+.aviso_tramo_roto <- function(despues, cambiadas) {
+  if (is.null(despues) || is.null(cambiadas) ||
+      length(despues) != length(cambiadas)) {
     return(NULL)
   }
-  cambiadas <- which(.celdas_cambiadas(antes, despues))
-  if (!length(cambiadas)) return(NULL)
-  valores <- as.character(despues)[cambiadas]
-  rotos <- vapply(valores, function(v) {
+  valores <- as.character(despues)[cambiadas %in% TRUE]
+  if (!length(valores)) return(NULL)
+  distintos <- unique(valores)
+  rotos <- distintos[vapply(distintos, function(v) {
     isTRUE(tryCatch(.ftfy_queda_roto(v), error = function(e) FALSE))
-  }, logical(1L))
-  n <- sum(rotos)
+  }, logical(1L))]
+  n <- sum(valores %in% rotos)
   if (!n) return(NULL)
   paste0(
     " Aviso: ",
@@ -6937,7 +6945,7 @@ rbind.plan_limpieza <- function(..., deparse.level = 1) {
     datos[[indice]] <- .con_atributos_de(x, cambio$valor)
     return(list(datos = datos, n = cambio$n,
                 estado_reparacion = cambio$estado_reparacion,
-                n_parciales = cambio$n_parciales))
+                n_parciales = cambio$n_parciales, cambiadas = cambio$cambiadas))
   }
   if (identical(estrategia, "convertir_numero_regional")) {
     cambio <- .convertir_numero_regional(x, parametros)
@@ -7445,8 +7453,8 @@ aplicar <- function(plan, datos, permitir_eliminacion = FALSE,
       # El aviso de lo que queda roto se cuenta sobre lo que la accion cambio
       # de verdad, ya restringida a su aplicabilidad.
       if (identical(accion$estrategia[[1L]], "reparar_codificacion")) {
-        aviso <- .aviso_tramo_roto(estado_previo[[accion$columna[[1L]]]],
-                                   ejecutada$datos[[accion$columna[[1L]]]])
+        aviso <- .aviso_tramo_roto(ejecutada$datos[[accion$columna[[1L]]]],
+                                   ejecutada$cambiadas)
         if (!is.null(aviso)) {
           ejecutada$justificacion <- paste0(accion$justificacion[[1L]], aviso)
         }
