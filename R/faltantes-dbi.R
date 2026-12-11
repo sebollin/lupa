@@ -3447,7 +3447,9 @@
     if (!length(salida[[campo]]$sql)) next
     sin_leer <- intersect(leidas_por[[j]], names(motivos))
     if (length(sin_leer)) {
-      salida[[campo]] <- list(motivo = motivos[[sin_leer[[1L]]]])
+      salida[[campo]] <- list(
+        motivo = motivos[[sin_leer[[1L]]]], por_ausencia_declarada = TRUE
+      )
     }
   }
   attr(salida, "retraducir") <- NULL
@@ -3497,7 +3499,8 @@
     reglas = list(),
     publica_excluidos = FALSE,
     opcionales = character(), aplicadas = character(),
-    con_universo = FALSE, sin_aplicar = sin_aplicar
+    con_universo = FALSE, sin_aplicar = sin_aplicar,
+    sin_universo = character()
   )
   declara_sentinelas <- .hay_sentinelas_declarados(sentinelas_numericos)
   opcionales <- campos[.nombres_presentes(campos, columnas_opcionales)]
@@ -3557,6 +3560,13 @@
         salida$sin_aplicar[nrow(salida$sin_aplicar) + 1L, ] <- list(
           "aplicabilidad", campo, motivo
         )
+        # La regla no se traduce porque lee una columna cuya ausencia declarada
+        # el motor no lee como `NULL`: sus cifras sobre todas las filas serian
+        # de otro universo que el de la muestra de la misma corrida, que la
+        # aplica. No se publican (`.resultados_sin_universo_dbi()`).
+        if (is.list(traducida) && isTRUE(traducida$por_ausencia_declarada)) {
+          salida$sin_universo <- c(salida$sin_universo, campo)
+        }
       }
     }
   }
@@ -3862,8 +3872,58 @@
         (aplicables - validos[[i]]) / aplicables
       } else NA_real_
     }
+    # Sin la regla, el universo de la columna no se conoce.
+    for (campo in as.character(ausencia$sin_universo)) {
+      i <- match(campo, nombres)
+      if (is.na(i)) next
+      columnas$n_aplicables[[i]] <- NA_real_
+      columnas$n_no_aplica[[i]] <- NA_real_
+      columnas$n_aplicabilidad_indeterminada[[i]] <- NA_real_
+    }
   }
   columnas
+}
+
+# Las cifras de una columna cuya regla de `aplicabilidad` el resumen no aplica
+# porque lee una columna con ausencia declarada que el motor no lee como
+# `NULL` (`ausencia$sin_universo`): quedan `no_disponible`, con el motivo, en
+# vez de contar todas las filas. Publicar una cifra sobre otro universo que el
+# de la regla, y que el de `perfil_muestra` en la misma corrida, es peor que
+# no publicarla. `n` sigue: cuenta la tabla.
+.CAMPOS_UNIVERSO_RESUMEN_DBI <- c(
+  "n_validos", "n_faltantes", "prop_faltantes", "n_distintos",
+  "tasa_distintos", "moda", "frecuencia_moda", "minimo", "maximo", "media",
+  "mediana", "desvio", "n_ceros", "n_negativos"
+)
+
+.resultados_sin_universo_dbi <- function(resultados, campos, ausencia) {
+  sin_universo <- as.character(ausencia$sin_universo)
+  if (!length(sin_universo) || !length(resultados)) return(resultados)
+  motivos <- ausencia$sin_aplicar
+  for (i in seq_along(resultados)) {
+    campo <- campos[[i]]
+    if (!campo %in% sin_universo) next
+    fila <- resultados[[i]]$fila
+    for (k in intersect(.CAMPOS_UNIVERSO_RESUMEN_DBI, names(fila))) {
+      fila[[k]] <- fila[[k]][NA_integer_]
+    }
+    resultados[[i]]$fila <- fila
+    sql <- resultados[[i]]$sql
+    if (is.data.frame(sql) && all(c("metrica", "estado", "motivo") %in% names(sql))) {
+      motivo <- motivos$motivo[
+        as.character(motivos$politica) == "aplicabilidad" &
+          as.character(motivos$columna) == campo
+      ]
+      filas <- as.character(sql$metrica) %in% .CAMPOS_UNIVERSO_RESUMEN_DBI
+      sql$estado[filas] <- "no_disponible"
+      sql$motivo[filas] <- paste0(
+        "El resumen SQL no aplic\u00f3 la regla de `aplicabilidad` de la ",
+        "columna (", motivo[1L], ") y no publica cifras sobre todas las filas."
+      )
+      resultados[[i]]$sql <- sql
+    }
+  }
+  resultados
 }
 
 # La expresion de una columna con su regla de `aplicabilidad` adentro: fuera
@@ -4067,18 +4127,25 @@
 # aplico y, por columna, lo que no se pudo aplicar y por que. Es lo que leen la
 # cobertura, la corroboracion entre bloques y la comparacion entre corridas.
 .meta_politica_ausencia_dbi <- function(ausencia) {
-  list(
+  salida <- list(
     sentinelas_numericos = names(ausencia$columnas_medibles),
     columnas_opcionales = as.character(ausencia$opcionales),
     aplicabilidad = as.character(ausencia$aplicadas),
     sin_aplicar = ausencia$sin_aplicar
   )
+  # Las columnas sin cifras en el resumen porque su regla no se aplico
+  # (`.resultados_sin_universo_dbi()`); solo cuando las hay.
+  if (length(ausencia$sin_universo)) {
+    salida$sin_universo <- as.character(ausencia$sin_universo)
+  }
+  salida
 }
 
 # La cobertura de lo que el resumen no pudo aplicar de la politica de ausencia:
 # una fila por columna y politica, con el motivo. `elemento` es
 # `columna::politica`.
-.cobertura_politica_sin_aplicar_dbi <- function(sin_aplicar) {
+.cobertura_politica_sin_aplicar_dbi <- function(sin_aplicar,
+                                                sin_universo = character()) {
   if (!is.data.frame(sin_aplicar) || !nrow(sin_aplicar)) {
     return(.cobertura_dbi_vacia())
   }
@@ -4091,9 +4158,20 @@
         "resumen_tabla", paste0(columna, "::", politica), "degradado",
         paste0(
           "El resumen SQL no aplic\u00f3 la regla de `aplicabilidad` de `",
-          columna, "`: ", motivo, ". Sus cifras cuentan todas las filas; las",
-          " de `perfil_muestra`, cuando lo hay, s\u00f3lo las filas donde la",
-          " regla se cumple."
+          columna, "`: ", motivo, ".",
+          if (columna %in% as.character(sin_universo)) {
+            paste0(
+              " Sus cifras no se publican, porque contar\u00edan todas las",
+              " filas; las de `perfil_muestra`, cuando lo hay, cuentan s\u00f3lo",
+              " las filas donde la regla se cumple."
+            )
+          } else {
+            paste0(
+              " Sus cifras cuentan todas las filas; las",
+              " de `perfil_muestra`, cuando lo hay, s\u00f3lo las filas donde la",
+              " regla se cumple."
+            )
+          }
         ),
         paste(
           "Usar las cifras de `perfil_muestra` para esta columna, o escribir",

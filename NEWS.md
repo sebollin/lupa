@@ -127,7 +127,10 @@
   `perfilar_dbi()`. Una columna de `columnas_opcionales` sigue aplicando
   donde la celda está guardada: su celda declarada es un faltante disfrazado.
   `perfilar_dbi()` traduce ese predicado leyendo el centinela declarado como
-  `NULL` (o lo declara sin aplicar cuando no puede), y sus lecturas por
+  `NULL` (o lo declara sin aplicar cuando no puede: con una cadena declarada
+  en la columna que lee, las cifras de la columna de la regla en el resumen
+  quedan `no_disponible`, con el motivo, en vez de contar todas las filas
+  mientras `perfil_muestra` cuenta las de la regla), y sus lecturas por
   bloques de fechas y períodos llevan la declaración, como `perfil_muestra`. `perfilar_por()` pone en el grupo `"(ausente)"` las celdas
   declaradas de `por`; `analizar()` calcula distribuciones, asociaciones y el
   análisis temporal sin ellas; `comparar_perfiles()` no afirma un cambio de

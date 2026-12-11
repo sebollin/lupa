@@ -11479,7 +11479,9 @@
   # (`meta$politica_ausencia`): se declara solo lo que no pudo, por columna y
   # con su motivo. Sin esa resolucion se declara la politica entera.
   if (is.list(politica_ausencia)) {
-    return(.cobertura_politica_sin_aplicar_dbi(politica_ausencia$sin_aplicar))
+    return(.cobertura_politica_sin_aplicar_dbi(
+      politica_ausencia$sin_aplicar, politica_ausencia$sin_universo
+    ))
   }
   politicas <- character()
   if (!is.null(aplicabilidad) && length(aplicabilidad)) {
@@ -22864,6 +22866,7 @@
   resultados <- .valores_ausentes_por_cuenta_dbi(
     campos, resultados, metricas, agregados, universo = universo
   )
+  resultados <- .resultados_sin_universo_dbi(resultados, campos, ausencia)
   nombres_sql_faltantes <- stats::setNames(
     campos_sql_consolidados, campos_consolidados
   )

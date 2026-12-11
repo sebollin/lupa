@@ -522,8 +522,9 @@ test_that("el resumen SQL cuenta con el mismo predicado el universo y las cifras
     expect_equal(fila_sql[[campo]], fila_mem[[campo]], info = campo)
   }
   expect_equal(fila_mem$minimo, 70)
-  # Una regla que lee cadenas declaradas no se aplica en el resumen: se declara
-  # y la columna cuenta todas las filas, no las de la regla sin la ausencia.
+  # Una regla que lee cadenas declaradas no se aplica en el resumen: se declara,
+  # y la columna no publica cifras, que contarian todas las filas y no las de
+  # la regla sin la ausencia.
   texto <- data.frame(
     g = c("a", "NS", "b", "a", NA, "NS", "a", "b", "a"),
     x = c(1, 2, NA, 4, 5, 6, NA, 8, 9)
@@ -538,8 +539,8 @@ test_that("el resumen SQL cuenta con el mismo predicado el universo y las cifras
   expect_true("x" %in% sin_aplicar$columna[sin_aplicar$politica == "aplicabilidad"])
   fila_x <- r$resumen_tabla$columnas
   fila_x <- fila_x[fila_x$columna == "x", ]
-  expect_equal(fila_x$n_aplicables, 9)
-  expect_equal(fila_x$n_faltantes, 2)
+  expect_true(is.na(fila_x$n_aplicables))
+  expect_true(is.na(fila_x$n_faltantes))
 })
 
 test_that("una columna sin resumen cuantitativo no publica excluidos por la ausencia declarada", {
@@ -1089,4 +1090,44 @@ test_that("el motivo de los duplicados del motor dice que se declaro", {
   expect_match(motivo, "centinelas numéricos declarados escritos como texto",
                fixed = TRUE)
   expect_false(grepl("cadenas de ausencia", motivo, fixed = TRUE))
+})
+
+test_that("el resumen SQL no publica sobre todas las filas una regla que no lee la ausencia declarada", {
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("RSQLite")
+  # La regla lee `st`, con una cadena declarada que el motor no lee como NULL:
+  # el resumen no la aplica, y sus cifras contarian las 100 filas mientras la
+  # muestra de la misma corrida cuenta 47 aplicables.
+  st <- rep(c("activo", "inactivo"), 50L)
+  st[c(7L, 23L, 41L)] <- "SIN_ESTADO"
+  d <- data.frame(st = st, val = seq_len(100L) * 3L)
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con))
+  DBI::dbWriteTable(con, "u", d)
+  argumentos <- list(
+    fecha = fecha_fija_familias, cadenas_ausencia = "SIN_ESTADO",
+    aplicabilidad = list(val = ~ st == "activo")
+  )
+  p <- suppressMessages(suppressWarnings(do.call(
+    perfilar_dbi, c(list(con, "u", muestra = 100L), argumentos)
+  )))
+  fila <- as.data.frame(p$resumen_tabla$columnas)
+  fila <- fila[fila$columna == "val", , drop = FALSE]
+  cifras <- c("n_aplicables", "n_no_aplica", "n_aplicabilidad_indeterminada",
+              "n_validos", "minimo", "maximo", "media")
+  expect_true(all(is.na(unlist(fila[cifras]))))
+  expect_identical(as.numeric(fila$n), 100)
+  sql <- p$resumen_tabla$sql
+  estados <- sql$estado[sql$columna == "val" &
+                          sql$metrica %in% c("n_validos", "minimo", "media")]
+  expect_true(length(estados) > 0L && all(estados == "no_disponible"))
+  muestra <- as.data.frame(p$perfil_muestra$columnas)
+  muestra <- muestra[muestra$columna == "val", , drop = FALSE]
+  memoria <- as.data.frame(suppressWarnings(do.call(
+    perfilar, c(list(d), argumentos)
+  ))$columnas)
+  memoria <- memoria[memoria$columna == "val", , drop = FALSE]
+  universo <- c("n_aplicables", "n_no_aplica", "n_aplicabilidad_indeterminada")
+  expect_equal(unlist(muestra[universo]), c(47, 50, 3), ignore_attr = TRUE)
+  expect_equal(unlist(memoria[universo]), c(47, 50, 3), ignore_attr = TRUE)
 })
