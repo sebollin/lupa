@@ -678,7 +678,7 @@ test_that("la sonda CTE de ventanas es barata y prueba la construccion impresa",
   expect_match(sql, "AVG\\([^)]* \\* 1\\.0\\)")
   expect_false(grepl("FROM datos", sql, fixed = TRUE))
 
-  control_negativo <- sub(
+  control_negativo <- gsub(
     "AVG\\(", "FUNCION_INVALIDA_LUPA(", sql, fixed = FALSE
   )
   expect_match(control_negativo, "FUNCION_INVALIDA_LUPA", fixed = TRUE)
