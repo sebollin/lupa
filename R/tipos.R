@@ -613,9 +613,13 @@ print.inferencia_tipo <- function(x, ...) {
 # la coma decimal (`-0,50`) no es relleno.
 #
 # Un importe con la moneda DELANTE (`USD 000101`, `$ -000101`) no se decide
-# aca: puede ser un codigo de documento, y el plan lo resuelve por la forma que
-# domina en la columna (`.celdas_con_moneda_y_ceros()`); con la moneda detras
-# decide el comienzo del texto, como antes.
+# aca, y es una decision de alcance: puede ser un codigo de documento o un
+# importe mal escrito, y lo que lo dice es la columna. El plan lo resuelve por
+# la forma que domina (`.celdas_con_moneda_y_ceros()`): un importe aislado con
+# relleno entre muchos importes sin relleno se convierte con los demas -pierde
+# los ceros, como un importe-; si dominan los que llevan relleno, la conversion
+# queda sin activar (`test-importes-unidades-y-centinelas-exactos.R`). Con la
+# moneda detras decide el comienzo del texto, como antes.
 #
 # Es la unica regla: la usan el plan (`.evaluar_conversion()`) y la evidencia
 # del perfil (`.riesgos_conversion_tipo()`), que tienen que contar lo mismo.
