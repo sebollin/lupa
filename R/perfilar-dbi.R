@@ -30175,10 +30175,19 @@ print.plan_perfilado_dbi <- function(x, ...) {
       all(estado_entrada[k] %in% c("calculado", "garantizado")) &&
       isTRUE(numero("n_distintos", j) == 0)
   }
+  # Un extremo `sin_valores` porque la columna no tiene valores FINITOS no dice
+  # que no tenga valores: `c(-Inf, Inf)` tiene dos. Leido como columna vacia,
+  # `metricas = c("moda", "basicos")` declaraba la moda de los polos
+  # `sin_valores`, y con `"validos"` al lado `no_aplica`.
+  motivo_entrada <- if ("motivo" %in% names(sql)) {
+    as.character(sql$motivo)
+  } else rep(NA_character_, nrow(sql))
+  solo_sin_finitos <- !is.na(motivo_entrada) &
+    startsWith(motivo_entrada, "La columna no contiene valores finitos")
   sin_valor <- function(nombre, j) {
     k <- which(fila == j & metrica == nombre)
     length(k) > 0L && (
-      any(estado_entrada[k] == "sin_valores") ||
+      any(estado_entrada[k] == "sin_valores" & !solo_sin_finitos[k]) ||
         (any(estado_entrada[k] %in% .ESTADOS_QUE_AFIRMAN_VALOR_DBI) &&
            !valor_presente(nombre, j))
     )

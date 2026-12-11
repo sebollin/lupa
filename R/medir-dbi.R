@@ -1515,7 +1515,15 @@
       any(startsWith(class(error), "lupa_"))) {
     .detener(error)
   }
-  intentar <- function(sql) tryCatch(consultar(sql), error = function(e) e)
+  # Un error propio -el presupuesto de `max_consultas` agotado, una conexion
+  # perdida- sigue como vino: tragado aca, la tabla se declaraba "no
+  # disponible" cuando lo que faltaba era saldo.
+  intentar <- function(sql) tryCatch(consultar(sql), error = function(e) {
+    if (.es_interrupcion_dbi(e) || any(startsWith(class(e), "lupa_"))) {
+      .detener(e)
+    }
+    e
+  })
   nombres <- intentar(paste0("SELECT column_name FROM (DESCRIBE ", q, ")"))
   if (inherits(nombres, "error") || !is.data.frame(nombres) ||
       !nrow(nombres)) {
