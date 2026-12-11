@@ -3192,7 +3192,7 @@ names(.ftfy_tablas_bytes) <- c(
     }
     unidades <- unidades_escritas(cps, tabla, TRUE)
     if (!length(unidades$inicio)) next
-    orden <- order(unidades$inicio)
+    orden <- .orden_por_bytes(unidades$inicio)
     inicio <- unidades$inicio[orden]
     fin <- unidades$fin[orden]
     punto <- unidades$punto[orden]
