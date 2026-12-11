@@ -1383,3 +1383,100 @@ test_that("la muestra por bloques lee la ausencia declarada del orden de su fuen
   expect_match(m$motivo_orden_muestra,
                "`clave` se ordena por el valor guardado", fixed = TRUE)
 })
+
+test_that("la matriz de afinidades de SQLite no afirma lo que la verdad desmiente", {
+  skip_on_cran()
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("RSQLite")
+  # Por afinidad declarada, contenido y via: la muestra que se afirma
+  # reproducible es la de la tabla con la celda declarada en NULL, y el resumen
+  # no cuenta como valida la celda declarada (o no publica sus cuentas).
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con))
+  contenidos <- list(
+    texto = list(valores = c("'m01'", "'m02'", "'zz_sin'", "'m04'", "'m05'"),
+                 declaracion = list(cadenas_ausencia = "zz_sin")),
+    mezcla = list(valores = c("1", "2", "'zz_sin'", "4", "5"),
+                  declaracion = list(cadenas_ausencia = "zz_sin")),
+    numeros = list(valores = c("1", "2", "999", "4", "5"),
+                   declaracion = list(sentinelas_numericos = 999))
+  )
+  importes <- c(10L, 20L, 30L, 40L, 50L)
+  crear <- function(tabla, tipo, valores, pk = FALSE) {
+    DBI::dbExecute(con, paste0("DROP TABLE IF EXISTS ", tabla))
+    if (pk && identical(tipo, "INTEGER")) tipo <- "INT"
+    DBI::dbExecute(con, paste0(
+      "CREATE TABLE ", tabla, " (clave ", tipo,
+      if (pk) " PRIMARY KEY" else "", ", importe INTEGER)"
+    ))
+    DBI::dbExecute(con, paste0(
+      "INSERT INTO ", tabla, " VALUES ",
+      paste0("(", valores, ", ", importes, ")", collapse = ", ")
+    ))
+  }
+  perfil <- function(tabla, ...) suppressMessages(suppressWarnings(
+    perfilar_dbi(con, tabla, fecha = fecha_fija_familias,
+                 analizar_dependencias = FALSE, ...)
+  ))
+  media <- function(p) {
+    x <- as.data.frame(p$perfil_muestra$columnas)
+    x$media[x$columna == "importe"]
+  }
+  cuentas <- function(columnas) {
+    x <- as.data.frame(columnas)
+    x <- x[x$columna == "clave", , drop = FALSE]
+    uno <- function(v) {
+      if (length(v)) suppressWarnings(as.numeric(v[[1L]])) else NA_real_
+    }
+    c(validos = uno(x$n_validos), disfrazados = uno(x$n_faltantes_disfrazados))
+  }
+  sin_contar_valida <- function(dato, verdad) {
+    is.na(dato[["validos"]]) || (!is.na(dato[["disfrazados"]]) &&
+      dato[["validos"]] - dato[["disfrazados"]] == verdad[["validos"]])
+  }
+  for (tipo in c("", "BLOB", "TEXT", "INTEGER", "NUMERIC", "REAL")) {
+    for (nombre in names(contenidos)) {
+      contenido <- contenidos[[nombre]]
+      verdad_valores <- contenido$valores
+      verdad_valores[[3L]] <- "NULL"
+      caso <- paste0("[", tipo, "] ", nombre)
+      crear("dato", tipo, contenido$valores)
+      crear("verdad", tipo, verdad_valores)
+      vias <- list(
+        orden = list(muestra = 2L, orden_muestra = "clave"),
+        clave = list(muestra = 1L, clave = "clave")
+      )
+      for (via in names(vias)) {
+        pd <- do.call(perfil, c(list("dato"), vias[[via]], contenido$declaracion))
+        pv <- do.call(perfil, c(list("verdad"), vias[[via]]))
+        if (isTRUE(pd$perfil_muestra$meta$origen_dbi$muestreo$reproducible)) {
+          expect_equal(media(pd), media(pv), info = paste(caso, via))
+        }
+      }
+      # El resumen, y el mismo resumen por la coleccion.
+      pd <- do.call(perfil, c(list("dato", muestra = 100L), contenido$declaracion))
+      pv <- perfil("verdad", muestra = 100L)
+      expect_true(sin_contar_valida(
+        cuentas(pd$resumen_tabla$columnas), cuentas(pv$resumen_tabla$columnas)
+      ), info = paste(caso, "resumen"))
+      cd <- suppressMessages(suppressWarnings(do.call(perfilar_coleccion, c(
+        list(coleccion(con, "dato"), fecha = fecha_fija_familias,
+             analizar_dependencias = FALSE, conservar_perfiles = TRUE),
+        lapply(contenido$declaracion, function(d) list(dato = d))
+      ))))
+      expect_true(sin_contar_valida(
+        cuentas(cd$perfiles$dato$resumen_tabla$columnas),
+        cuentas(pv$resumen_tabla$columnas)
+      ), info = paste(caso, "coleccion"))
+      # Por bloques, con la clave primaria en la columna declarada.
+      crear("dato", tipo, contenido$valores, pk = TRUE)
+      crear("verdad", tipo, verdad_valores, pk = TRUE)
+      pd <- do.call(perfil, c(list("dato", muestra = 2L, bloque_filas = 2L),
+                              contenido$declaracion))
+      pv <- perfil("verdad", muestra = 2L, bloque_filas = 2L)
+      if (isTRUE(pd$perfil_muestra$meta$origen_dbi$muestreo$reproducible)) {
+        expect_equal(media(pd), media(pv), info = paste(caso, "bloques"))
+      }
+    }
+  }
+})

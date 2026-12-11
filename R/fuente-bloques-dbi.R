@@ -2851,7 +2851,8 @@
         NULL
       } else if (identical(fuente$metodo_orden, "pk")) {
         as.character(fuente$pk)
-      } else character()
+      } else character(),
+      almacenamiento_sqlite = preparacion$almacenamiento_sqlite
     )
     perfil_muestra <- bloque_muestra$perfil
     if (!is.null(perfil_muestra) && nrow(resumen$cobertura)) {

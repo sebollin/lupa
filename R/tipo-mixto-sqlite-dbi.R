@@ -282,6 +282,71 @@
   prototipo
 }
 
+# Las columnas de SQLite cuya ausencia declarada el motor no lee como NULL por
+# como se leen, con la causa. Una lista cerrada: la columna sin afinidad (sin
+# tipo declarado, `BLOB` o `ANY`) se lee por lo que guarda cada fila, y eso se
+# sabe en la corrida, no en la preparacion ni en el plan; ahi lo declarado no
+# se envuelve ni se afirma. Tampoco en la que mezcla un BLOB, que se lee como
+# BLOB. La declaracion alcanza a la columna si declara una cadena o un
+# centinela para ella y la columna guarda texto o BLOB, o un centinela y
+# guarda numeros; lo que no se midio (la deteccion no corrio) alcanza siempre.
+# `almacenamiento`: columna, afinidad y la suma de los tipos que guarda (`NA`
+# si no se midio), de `.preparar_dbi()`. Devuelve la causa por columna de
+# `columnas`, con sus nombres.
+.ausencia_sin_leer_sqlite_dbi <- function(columnas, almacenamiento, tipo_mixto,
+                                          sentinelas_numericos,
+                                          cadenas_ausencia) {
+  salida <- character()
+  if (!length(columnas) || !is.data.frame(almacenamiento) ||
+      !nrow(almacenamiento) ||
+      (!.hay_sentinelas_declarados(sentinelas_numericos) &&
+         !length(cadenas_ausencia))) {
+    return(salida)
+  }
+  claves <- .nombres_para_operar(as.character(almacenamiento$columna))
+  mezcla_blob <- if (NROW(tipo_mixto) && "clase" %in% names(tipo_mixto)) {
+    .nombres_para_operar(as.character(
+      tipo_mixto$columna[as.character(tipo_mixto$clase) %in% "blob"]
+    ))
+  } else character()
+  for (columna in unique(as.character(columnas))) {
+    k <- match(.nombres_para_operar(columna), claves)
+    if (is.na(k)) next
+    declarados <- tryCatch(
+      .sentinelas_numericos_declarados(
+        .sentinelas_de_columna(sentinelas_numericos, columna)
+      ),
+      error = function(e) numeric()
+    )
+    cadenas <- tryCatch(
+      .cadenas_de_columna(cadenas_ausencia, columna), error = function(e) NULL
+    )
+    if (!length(declarados) && !length(cadenas)) next
+    afinidad <- as.character(almacenamiento$afinidad[[k]])
+    mascara <- suppressWarnings(as.integer(almacenamiento$mascara[[k]]))
+    tiene <- function(bit) !is.na(mascara) && bitwAnd(mascara, bit) > 0L
+    numeros <- tiene(1L) || tiene(2L) || tiene(16L) || tiene(32L) ||
+      tiene(64L)
+    causa <- if (.nombres_para_operar(columna) %in% mezcla_blob) {
+      "guarda valores de tipos distintos con un BLOB, y se lee como BLOB"
+    } else if (afinidad %in% c("ninguna", "desconocida")) {
+      if (is.na(mascara)) {
+        paste(
+          "no declara tipo en SQLite y no se midio que guarda: se lee por lo",
+          "que guarda cada fila"
+        )
+      } else if (tiene(4L) || tiene(8L) || (numeros && length(declarados))) {
+        paste(
+          "no declara tipo en SQLite: se lee por lo que guarda cada fila, y",
+          "eso no se conoce antes de leerla"
+        )
+      } else NA_character_
+    } else NA_character_
+    if (!is.na(causa)) salida[[columna]] <- causa
+  }
+  salida
+}
+
 .lectura_tipo_mixto_vacia_dbi <- function() {
   data.frame(
     columna = character(), clase = character(), ancho = logical(),
@@ -388,9 +453,17 @@
                                             campos_sql, afinidad, consultar,
                                             nombres_tabla = campos,
                                             tipo_declarado_sql = NULL,
-                                            temporales = character()) {
+                                            temporales = character(),
+                                            con_almacenamiento = FALSE) {
   salida <- .lectura_tipo_mixto_vacia_dbi()
   attr(salida, "ok") <- TRUE
+  # `con_almacenamiento`: tambien lo que guarda cada columna medida, mezclada o
+  # no (`attr(, "almacenamiento")`: columna, afinidad y la suma de tipos), para
+  # quien decide como se lee la ausencia declarada de una columna sin afinidad.
+  almacen <- data.frame(
+    columna = character(), afinidad = character(), mascara = integer(),
+    stringsAsFactors = FALSE
+  )
   medir <- if (is.null(afinidad)) rep(TRUE, length(campos)) else {
     !is.na(as.character(afinidad))
   }
@@ -428,6 +501,9 @@
       } else .afinidad_sqlite_dbi(as.character(declarado[[1L]]))
     }
     if (is.na(afinidad_i)) next
+    almacen[nrow(almacen) + 1L, ] <- list(
+      as.character(campos[[i]]), afinidad_i, mascara
+    )
     # La condicion de la lectura de texto, una vez por columna
     # (`.lee_texto_sqlite_dbi()`), queda en la fila: la leen todos.
     lee_texto_i <- .lee_texto_sqlite_dbi(
@@ -459,6 +535,7 @@
   attr(salida, "ok") <- TRUE
   attr(salida, "sql") <- sql
   attr(salida, "entero_minimo") <- entero_minimo
+  if (isTRUE(con_almacenamiento)) attr(salida, "almacenamiento") <- almacen
   salida
 }
 
@@ -738,6 +815,7 @@
     conexion, tabla_sql, campos, campos_sql,
     afinidad = afinidad,
     temporales = .columnas_temporales_dbi(prototipo, campos),
+    con_almacenamiento = TRUE,
     consultar = function(sql) {
       respuesta <- .consultar_dbi(
         conexion, sql, presupuesto, etapa = "tipos_mezclados"

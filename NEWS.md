@@ -175,7 +175,13 @@
   reproducibilidad de la muestra no se afirma. Es texto lo que la muestra lee
   como texto: en SQLite también una columna de tipo declarado numérico, o sin
   tipo, que guarda texto; y con `bloque_filas` cuentan las columnas por las
-  que ordena la fuente (su clave primaria). Lo que no se
+  que ordena la fuente (su clave primaria). En SQLite la lista es cerrada: una
+  columna sin afinidad (sin tipo declarado, `BLOB` o `ANY`), que se lee por lo
+  que guarda cada fila, o una que mezcla un BLOB, con ausencia declarada que la
+  alcanza, no se envuelve ni se afirma reproducible, y el resumen no publica
+  sus cuentas de presencia y ausencia (`n_validos`, `n_faltantes`,
+  `prop_faltantes`, los faltantes disfrazados): quedan `no_disponible`, con el
+  motivo, en vez de contar como válida la celda declarada. Lo que no se
   declara no cambia: una cadena no toca una columna numérica ni de fecha
   nativa, la lista de centinelas por omisión sigue sin excluir nada, y sin
   declaraciones el perfil es el mismo.

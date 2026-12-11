@@ -22300,7 +22300,8 @@
                                 contador_estabilidad = NULL,
                                 bloque_muestra = NULL,
                                 aplicabilidad_sql = NULL,
-                                texto_guardado = character()) {
+                                texto_guardado = character(),
+                                ausencia_sin_leer = character()) {
   if (is.null(dialecto)) dialecto <- .dialectos_dbi()$limit
   if (is.null(campos_consolidados)) campos_consolidados <- campos
   if (is.null(campos_sql_consolidados)) {
@@ -23140,6 +23141,55 @@
   if (isTRUE(ausencia$activa)) {
     meta$politica_ausencia <- .meta_politica_ausencia_dbi(ausencia)
   }
+  # La columna cuya ausencia declarada el resumen no lee como NULL
+  # (`.ausencia_sin_leer_sqlite_dbi()`) no publica sus cuentas de presencia y
+  # ausencia: contarian como valida la celda declarada.
+  # Tambien la que la declaracion alcanza (una cadena o un centinela en un
+  # texto, un centinela en un numero) y cuyos faltantes disfrazados este
+  # resumen no conto: sin ellos, la celda declarada quedaba contada como
+  # valida (la coleccion, que no cuenta disfrazados, publicaba una tabla
+  # completa).
+  if (.hay_sentinelas_declarados(sentinelas_numericos) ||
+      length(cadenas_ausencia)) {
+    politicas_alcance <- if (isTRUE(contar_faltantes)) {
+      politicas_faltantes
+    } else {
+      tryCatch(.politicas_faltantes_dbi(
+        conexion, campos, prototipo, tipos_declarados, tipos_motor,
+        es_numerico_faltantes, sentinelas_numericos, cadenas_ausencia,
+        texto_guardado = texto_guardado
+      ), error = function(e) list())
+    }
+    disfrazados_contados <- if ("n_faltantes_disfrazados" %in% names(columnas)) {
+      stats::setNames(
+        suppressWarnings(as.numeric(columnas$n_faltantes_disfrazados)),
+        as.character(columnas$columna)
+      )
+    } else numeric()
+    for (campo in campos) {
+      policy <- politicas_alcance[[campo]]
+      if (!is.list(policy) || campo %in% names(ausencia_sin_leer)) next
+      cadenas_campo <- tryCatch(
+        .cadenas_de_columna(cadenas_ausencia, campo), error = function(e) NULL
+      )
+      centinelas_campo <- tryCatch(
+        .sentinelas_numericos_declarados(
+          .sentinelas_de_columna(sentinelas_numericos, campo)
+        ),
+        error = function(e) numeric()
+      )
+      alcanza <- (identical(policy$clase, "textual") &&
+                    (length(cadenas_campo) || length(centinelas_campo))) ||
+        (identical(policy$clase, "numerica") && length(centinelas_campo))
+      if (!isTRUE(alcanza)) next
+      contado <- disfrazados_contados[campo]
+      if (length(contado) == 1L && !is.na(contado)) next
+      ausencia_sin_leer[[campo]] <- "sus faltantes disfrazados no se contaron"
+    }
+  }
+  sin_leer <- .cuentas_ausencia_sin_leer_dbi(columnas, sql, ausencia_sin_leer)
+  columnas <- sin_leer$columnas
+  sql <- sin_leer$sql
   list(
     columnas = columnas,
     sql = sql,
@@ -25586,6 +25636,45 @@
   )
 }
 
+# Las cuentas de presencia y ausencia de una columna cuya ausencia declarada el
+# resumen no lee como NULL (`ausencia_sin_leer`: la causa por columna, de
+# `.ausencia_sin_leer_sqlite_dbi()`): contarian como valida la celda declarada,
+# y la verdad -la tabla con esa celda en NULL- la cuenta como faltante. Quedan
+# `NA` y sus filas de `sql`, `no_disponible`, con el motivo.
+.CUENTAS_AUSENCIA_DBI <- c(
+  "n_validos", "n_faltantes", "prop_faltantes", "n_faltantes_disfrazados"
+)
+
+.cuentas_ausencia_sin_leer_dbi <- function(columnas, sql, ausencia_sin_leer) {
+  salida <- list(columnas = columnas, sql = sql)
+  if (!length(ausencia_sin_leer) || !is.data.frame(columnas) ||
+      !nrow(columnas)) {
+    return(salida)
+  }
+  nombres <- .nombres_para_operar(as.character(columnas$columna))
+  for (columna in names(ausencia_sin_leer)) {
+    i <- which(nombres == .nombres_para_operar(columna))
+    if (!length(i)) next
+    for (campo in intersect(.CUENTAS_AUSENCIA_DBI, names(columnas))) {
+      columnas[[campo]][i] <- NA
+    }
+    if (is.data.frame(sql) &&
+        all(c("columna", "metrica", "estado", "motivo") %in% names(sql))) {
+      filas <- .nombres_para_operar(as.character(sql$columna)) ==
+        .nombres_para_operar(columna) &
+        as.character(sql$metrica) %in% .CUENTAS_AUSENCIA_DBI
+      filas[is.na(filas)] <- FALSE
+      sql$estado[filas] <- "no_disponible"
+      sql$motivo[filas] <- paste0(
+        "La columna tiene ausencia declarada que el resumen no lee como ",
+        "NULL (", ausencia_sin_leer[[columna]], "): sus cuentas de presencia ",
+        "y ausencia contarian como valida la celda declarada."
+      )
+    }
+  }
+  list(columnas = columnas, sql = sql)
+}
+
 .compilar_plan_perfilado_dbi <- function(conexion, preparacion, incluir_valores,
                                          sentinelas_numericos,
                                          cadenas_ausencia, columnas_opcionales,
@@ -25646,6 +25735,10 @@
         ),
         texto_guardado = .columnas_texto_guardado_perfil_dbi(
           preparacion$tipo_mixto
+        ),
+        ausencia_sin_leer = .ausencia_sin_leer_sqlite_dbi(
+          preparacion$campos, preparacion$almacenamiento_sqlite,
+          preparacion$tipo_mixto, sentinelas_numericos, cadenas_ausencia
         )
       ),
       error = function(e) {
@@ -29305,7 +29398,8 @@ print.plan_perfilado_dbi <- function(x, ...) {
                                 clave_muestra_motor = NULL,
                                 tipo_mixto = NULL, fechas_marcadas = NULL,
                                 bits = NULL,
-                                columnas_orden = NULL) {
+                                columnas_orden = NULL,
+                                almacenamiento_sqlite = NULL) {
   cobertura <- .cobertura_dbi_vacia()
   # Una columna enmascarada (DDM de SQL Server) no entra en la muestra: sus
   # valores son la mascara -`xxxx`, `1900-01-01`, `0`- y la muestra publicaba
@@ -29403,11 +29497,28 @@ print.plan_perfilado_dbi <- function(x, ...) {
   prototipo_lectura <- .prototipo_lectura_tipo_mixto_dbi(
     prototipo, campos, tipo_mixto
   )
-  ausencia_clave <- .envolturas_ausencia_declarada_columnas_dbi(
+  # Lista cerrada: una columna de SQLite sin afinidad, o que mezcla un BLOB,
+  # con ausencia declarada que la alcanza no se envuelve ni se afirma
+  # (`.ausencia_sin_leer_sqlite_dbi()`).
+  cerrar_ausencia <- function(ausencia, columnas) {
+    causas <- .ausencia_sin_leer_sqlite_dbi(
+      columnas, almacenamiento_sqlite, tipo_mixto,
+      argumentos[["sentinelas_numericos"]], argumentos[["cadenas_ausencia"]]
+    )
+    for (columna in names(causas)) {
+      ausencia$envolturas[[columna]] <- NULL
+      ausencia$causas[[columna]] <- causas[[columna]]
+      ausencia$motivos[[columna]] <- paste0(
+        "la columna `", columna, "` ", causas[[columna]]
+      )
+    }
+    ausencia
+  }
+  ausencia_clave <- cerrar_ausencia(.envolturas_ausencia_declarada_columnas_dbi(
     conexion, clave_huella_cols, campos, prototipo_lectura, tipos_declarados,
     tipos_motor, argumentos[["sentinelas_numericos"]],
     argumentos[["cadenas_ausencia"]]
-  )
+  ), clave_huella_cols)
   envolver_clave <- function(refs) {
     if (!length(ausencia_clave$envolturas)) return(refs)
     vapply(seq_along(refs), function(k) {
@@ -29424,11 +29535,11 @@ print.plan_perfilado_dbi <- function(x, ...) {
   columnas_orden <- if (is.null(columnas_orden)) orden_muestra else {
     as.character(columnas_orden)
   }
-  ausencia_orden <- .envolturas_ausencia_declarada_columnas_dbi(
+  ausencia_orden <- cerrar_ausencia(.envolturas_ausencia_declarada_columnas_dbi(
     conexion, columnas_orden, campos, prototipo_lectura, tipos_declarados,
     tipos_motor, argumentos[["sentinelas_numericos"]],
     argumentos[["cadenas_ausencia"]]
-  )
+  ), columnas_orden)
   envolver_orden <- function(refs) {
     if (!length(ausencia_orden$envolturas) ||
         length(refs) != length(columnas_orden)) {
@@ -32913,6 +33024,30 @@ print.plan_perfilado_dbi <- function(x, ...) {
     presupuesto = presupuesto, prototipo = prototipo,
     ejecutar = medir_tipos
   )
+  # Lo que guarda cada columna de SQLite, con su afinidad (`NA` donde no se
+  # midio: el plan, o una deteccion que no corrio). Lo lee quien decide si la
+  # ausencia declarada de una columna sin afinidad se lee como NULL
+  # (`.ausencia_sin_leer_sqlite_dbi()`). No viaja en `tipo_mixto`, que se
+  # publica.
+  medido_sqlite <- attr(tipo_mixto, "almacenamiento", exact = TRUE)
+  attr(tipo_mixto, "almacenamiento") <- NULL
+  almacenamiento_sqlite <- if (.es_sqlite_tipo_mixto_dbi(conexion) &&
+                               length(campos)) {
+    posicion_medida <- if (is.data.frame(medido_sqlite)) {
+      match(
+        .nombres_para_operar(as.character(campos)),
+        .nombres_para_operar(as.character(medido_sqlite$columna))
+      )
+    } else rep(NA_integer_, length(campos))
+    data.frame(
+      columna = as.character(campos),
+      afinidad = .afinidades_sqlite_dbi(tipos_pragma, campos, prototipo),
+      mascara = if (is.data.frame(medido_sqlite)) {
+        as.integer(medido_sqlite$mascara[posicion_medida])
+      } else rep(NA_integer_, length(campos)),
+      stringsAsFactors = FALSE
+    )
+  } else NULL
   proyeccion_binaria <- .proyeccion_binaria_muestra_dbi(
     conexion, campos, lectura$proyeccion_sql,
     tipos_declarados = tipos_declarados,
@@ -32996,6 +33131,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
     campos_sql_proyeccion = lectura$proyeccion_sql,
     campos_sql_bloques = proyeccion_binaria$campos_sql,
     tipo_mixto = tipo_mixto, fechas_marcadas = fechas_marcadas, bits = bits,
+    almacenamiento_sqlite = almacenamiento_sqlite,
     columnas_binarias_bloques = proyeccion_binaria$columnas_binarias,
     columnas_binarias_bloques_prefijo =
       proyeccion_binaria$columnas_binarias_prefijo,
@@ -37077,7 +37213,12 @@ perfilar_dbi <- function(conexion, tabla,
     aplicabilidad_sql = .aplicabilidad_sql_resumen_dbi(
       conexion, preparacion, aplicabilidad
     ),
-    texto_guardado = .columnas_texto_guardado_perfil_dbi(preparacion$tipo_mixto)
+    texto_guardado = .columnas_texto_guardado_perfil_dbi(preparacion$tipo_mixto),
+    ausencia_sin_leer = .ausencia_sin_leer_sqlite_dbi(
+      preparacion$campos, preparacion$almacenamiento_sqlite,
+      preparacion$tipo_mixto, sentinelas_numericos,
+      argumentos_muestra[["cadenas_ausencia"]]
+    )
   )
 }
 
@@ -37876,7 +38017,8 @@ perfilar_dbi <- function(conexion, tabla,
         preparacion$clave_muestra_motor
       } else NULL,
       tipo_mixto = preparacion$tipo_mixto,
-      fechas_marcadas = preparacion$fechas_marcadas, bits = preparacion$bits
+      fechas_marcadas = preparacion$fechas_marcadas, bits = preparacion$bits,
+      almacenamiento_sqlite = preparacion$almacenamiento_sqlite
     )
   } else {
     .registrar_etapa_dbi(
