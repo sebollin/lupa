@@ -2093,3 +2093,40 @@ test_that("las posiciones de la muestra pueden caer en el mismo bloque", {
   expect_true(all(posiciones >= 1 & posiciones <= 2^33))
   expect_gt(sum(duplicated(floor((posiciones - 1) / 2))), 0)
 })
+
+test_that("los conteos de la guarda de precision tienen la clase de la memoria", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  grande <- c(rep("20", 700L), rep("9007199254740993", 200L),
+              rep("-9007199254740995", 200L), "0")
+  casos <- list(
+    entero = list(c(grande, "S/D"), cadenas_ausencia = "S/D"),
+    doble = list(c(grande, rep("10.1", 100L)), cadenas_ausencia = "10.1"),
+    mixta = list(c(grande, rep("0.5", 100L)), cadenas_ausencia = "S/D")
+  )
+  for (nombre in names(casos)) {
+    caso <- casos[[nombre]]
+    DBI::dbWriteTable(con, "t", data.frame(
+      x = caso[[1L]], y = c(rep(1.5, length(caso[[1L]]) - 1L), 0),
+      stringsAsFactors = FALSE
+    ), overwrite = TRUE)
+    p <- do.call(.perfiles_texto_dbi, c(list(con, "t"), caso[-1L]))
+    memoria <- p$memoria$columnas
+    columnas <- p$dbi$resumen_tabla$columnas
+    fila <- match(memoria$columna, columnas$columna)
+    expect_identical(columnas$n_ceros[fila], memoria$n_ceros, label = nombre)
+    expect_identical(columnas$n_negativos[fila], memoria$n_negativos,
+                     label = nombre)
+    # Y la columna sola, donde la clase no se mezcla con la de otra.
+    DBI::dbWriteTable(con, "s", data.frame(x = caso[[1L]],
+                                           stringsAsFactors = FALSE),
+                      overwrite = TRUE)
+    sola <- do.call(.perfiles_texto_dbi, c(list(con, "s"), caso[-1L]))
+    expect_identical(sola$dbi$resumen_tabla$columnas$n_ceros,
+                     sola$memoria$columnas$n_ceros, label = nombre)
+    expect_identical(sola$dbi$resumen_tabla$columnas$n_negativos,
+                     sola$memoria$columnas$n_negativos, label = nombre)
+  }
+})

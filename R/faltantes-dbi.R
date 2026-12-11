@@ -1357,8 +1357,16 @@
     # columna, no excluidos.
     salida <- vacio
     salida$mediana <- .mediana_centrales_exactas(fuera$centrales)
-    salida$n_ceros <- fuera$n_ceros
-    salida$n_negativos <- fuera$n_negativos
+    # Los conteos en la clase de la memoria, que en esta rama los da `integer`;
+    # con las cuentas como pesos salen en doble, y quedan en doble solo si no
+    # caben en un `integer`, una tabla que la memoria no puede tener.
+    entero_si_cabe <- function(v) {
+      if (length(v) == 1L && is.finite(v) && v <= .Machine$integer.max) {
+        as.integer(v)
+      } else v
+    }
+    salida$n_ceros <- entero_si_cabe(fuera$n_ceros)
+    salida$n_negativos <- entero_si_cabe(fuera$n_negativos)
     salida$n_valores_excluidos_resumen <- n_previos + fuera$n_sentinelas +
       (fuera$n_no_finitos %||% 0)
     salida$n_resumidos <- sum(w[!is.na(x)]) - n_previos - fuera$n_sentinelas -
@@ -1611,7 +1619,7 @@
       if (length(resumenes) > 1L &&
           !identical(resumenes[[1L]], resumenes[[2L]])) {
         # `entero` y `doble` son los dos posibles y no dan las mismas cifras
-        # (la guarda de precision solo vale para `entero`).
+        # (la lectura de cada valor depende del tipo).
         decision$causas <- union(decision$causas, "decimal")
         hecho(NA_character_)
         resultados[[i]] <- declarar(
@@ -1666,7 +1674,9 @@
       finito <- !is.null(valor) && length(valor) == 1L && !is.na(valor) &&
         is.finite(suppressWarnings(as.numeric(valor)))
       if (finito) {
-        resultado$fila[[nombre]] <- as.numeric(valor)
+        # Un conteo `integer` de la memoria conserva su clase.
+        resultado$fila[[nombre]] <- if (is.integer(valor)) valor else
+          as.numeric(valor)
         resultado <- .estado_magnitud_texto_dbi(
           resultado, campo, nombre, "calculado", NA_character_,
           metadatos_campo, base, n_resumidos, es_muestreado, n_total
