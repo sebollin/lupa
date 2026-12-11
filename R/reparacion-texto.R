@@ -3055,7 +3055,49 @@ names(.ftfy_tablas_bytes) <- c(
   resultado <- .ftfy_reparar_juzgado(x, max_iteraciones, usar_extensiones_inicial)
   resultado$unica <- NULL
   resultado$sola <- NULL
+  if (identical(resultado$estado, "reparado") &&
+      .ftfy_queda_roto(resultado$texto)) {
+    resultado$estado <- "reparado_parcialmente"
+  }
   resultado
+}
+# Lo que queda en la salida se mide con las mismas tablas con que se repara,
+# todas, tambien KOI8-R, cp437 y MacRoman: si una tabla lee una corrida de la
+# salida como secuencias UTF-8 y lo que lee todavia forma secuencias con alguna
+# tabla, esa corrida sigue rota al menos dos veces y la celda no esta reparada
+# (una palabra rota dos veces con KOI8-R pegada a una palabra hebrea que la
+# reparacion por subcadenas si decodifico). Una capa sola no alcanza: una letra
+# legitima pegada a un signo (la E con agudo y el guion blando, la A con anillo
+# y el espacio duro) tambien se lee como otra letra, y esa lectura ya no se lee.
+.ftfy_queda_roto <- function(texto) {
+  cps <- utf8ToInt(texto)
+  n <- length(cps)
+  if (anyNA(cps) || n < 4L) return(FALSE)
+  for (tabla in names(.ftfy_tablas_bytes)) {
+    # Sin un byte inicial seguido de una continuacion (o del espacio comun que
+    # `.ftfy_restaurar_a0()` vuelve espacio duro) la tabla no lee nada.
+    siguiente <- cps[-1L]
+    if (!any(cps[-n] %in% .ftfy_iniciales_por_tabla[[tabla]] &
+             (siguiente %in% .ftfy_tablas_bytes[[tabla]][1:64] |
+                siguiente == 0x20L))) {
+      next
+    }
+    unidades <- .ftfy_unidades_utf8(cps, tabla)
+    if (!length(unidades$inicio)) next
+    orden <- order(unidades$inicio)
+    inicio <- unidades$inicio[orden]
+    fin <- unidades$fin[orden]
+    punto <- unidades$punto[orden]
+    tramo <- cumsum(c(TRUE, inicio[-1L] != fin[-length(fin)] + 1L))
+    for (k in unique(tramo)) {
+      leido <- punto[tramo == k]
+      if (length(leido) < 2L) next
+      for (otra in names(.ftfy_tablas_bytes)) {
+        if (length(.ftfy_unidades_utf8(leido, otra)$inicio)) return(TRUE)
+      }
+    }
+  }
+  FALSE
 }
 .ftfy_estado_agregado <- function(estados) {
   estados <- estados[!is.na(estados)]

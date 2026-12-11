@@ -355,7 +355,10 @@ sola y empieza con un separador o una puntuación, ni el símbolo común que
 desaparece de
 la salida cuando la escritura que se pierde está en la parte legítima de la
 celda,
-fuera de las corridas de mojibake. Si no,
+fuera de las corridas de mojibake. Tampoco sale \code{reparado} la celda cuya
+salida todavía tiene una corrida rota al menos dos veces: una de las tablas
+que usa la reparación, también KOI8-R, cp437 o MacRoman, la lee, y lo que
+lee todavía se lee con alguna. Si no,
 sale \code{reparado_parcialmente}: no se aplica sola y la reparación entera queda
 como propuesta. Se aplica con \code{aplicar_parciales = TRUE}, después de mirarla
 en la evidencia: puede acertar (\code{MILOŠ}) o cambiar una letra bien escrita

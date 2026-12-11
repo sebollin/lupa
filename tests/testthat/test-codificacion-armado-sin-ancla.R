@@ -378,3 +378,29 @@ test_that("una subcadena parcial o un C1 cerrado no bajan una lectura unica", {
   )
   for (roto in parciales) .armado_parcial(roto)
 })
+
+test_that("lo que queda roto dos veces en la salida no sale reparado", {
+  # Una palabra hebrea con sus puntos rota dos veces en Windows-1253, pegada a
+  # `cafe` y a `nino` rotos dos veces con KOI8-R: el hebreo se repara, la cola
+  # sigue rota y la celda queda como propuesta.
+  .armado_parcial(.armado_u(0x39E, 0xA7, 0x392, 0xA0, 0x39E, 0xA6, 0x39E,
+                            0x88, 0x39E, 0xA7, 0x39E, 0x2020, 0x39E, 0xA6,
+                            0x39E, 0x201E, 0x39E, 0xA7, 0x3B2, 0x201E, 0x386,
+                            0x39E, 0xA7, 0x392, 0x9D, 0x63, 0x61, 0x66, 0x44F,
+                            0x251C, 0x411, 0x2219, 0x2264))
+  .armado_parcial(.armado_u(0x39E, 0xA7, 0x392, 0xA0, 0x39E, 0xA6, 0x39E,
+                            0x88, 0x39E, 0xA7, 0x39E, 0x2020, 0x39E, 0xA6,
+                            0x39E, 0x201E, 0x39E, 0xA7, 0x3B2, 0x201E, 0x386,
+                            0x39E, 0xA7, 0x392, 0x9D, 0x6E, 0x69, 0x44F,
+                            0x251C, 0x411, 0x2219, 0x2550, 0x6F))
+  # Una capa sola no alcanza: la E con agudo y el guion blando que quedan en
+  # `BRULEE` se leen como otra letra, pero esa lectura ya no se lee, y la
+  # reparacion sigue siendo `reparado`.
+  rotos <- .armado_u(0x42, 0x52, 0xC3, 0x9B, 0x4C, 0xC3, 0x89, 0xC2, 0xAD,
+                     0x45)
+  verdades <- .armado_u(0x42, 0x52, 0xDB, 0x4C, 0xC9, 0xAD, 0x45)
+  r <- .ftfy_reparar_uno(rotos)
+  expect_identical(r$estado, "reparado")
+  expect_identical(r$texto, verdades)
+  .armado_repara(rotos, verdades)
+})
