@@ -153,7 +153,8 @@
   `comparar_perfiles()`, cuando la declaración de ausencia cambió y alcanza
   celdas, no afirma los hallazgos de la tabla que la declaración puede haber
   cambiado (los que trazan filas con celdas declaradas, o un grupo de columnas
-  iguales con una columna alcanzada, decidido grupo por grupo) ni las cifras
+  iguales con una columna alcanzada en alguno de los dos perfiles, decidido
+  grupo por grupo) ni las cifras
   de las columnas alcanzadas que leen sus valores, también cuando la cadena
   declarada es una que el paquete ya reconocía; una fila vacía, un nombre de
   columna o un grupo de columnas iguales que no tocan siguen afirmándose. En
@@ -165,8 +166,11 @@
   tocar los literales de la regla, reconoce el centinela sobre la columna
   guardada (en DuckDB un `BIGINT` exacto ya no se compara después de pasarlo a
   doble, que confundía 2^53 con 2^53 + 1) y recorta tabulaciones y saltos de
-  línea como `trimws()`; la huella de la muestra con `clave` lee la clave con
-  la ausencia declarada en `NULL`, como la muestra de `perfilar()`. Lo que no se
+  línea como `trimws()`; la huella de la muestra con `clave` y el orden de
+  `orden_muestra` leen sus columnas con la ausencia declarada en `NULL`, como
+  la muestra de `perfilar()`, y si la declaración toca una de ellas la
+  unicidad se verifica aunque el catálogo la garantice para los valores
+  guardados. Lo que no se
   declara no cambia: una cadena no toca una columna numérica ni de fecha
   nativa, la lista de centinelas por omisión sigue sin excluir nada, y sin
   declaraciones el perfil es el mismo.

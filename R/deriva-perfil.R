@@ -5918,12 +5918,14 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
 #   clave) lo cambio si alguna de sus filas es de la mascara; si no traza sus
 #   filas enteras, o las de la mascara no se saben enteras, puede.
 # * Uno sin columna que no traza filas no lee celdas (un nombre de columna).
-# * Un grupo de columnas iguales lo cambio si alguna de sus columnas esta
-#   alcanzada: la celda en `NA` puede hacer iguales dos columnas. Tambien el
-#   grupo del otro perfil que comparte una columna con uno cambiado: la mascara
-#   puede sumar una columna a un grupo y cambiar la que lo nombra. Se decide
-#   grupo por grupo; uno que no lee ninguna celda alcanzada se compara como
-#   siempre.
+# * Un grupo de columnas iguales lo cambio si la mascara pudo cambiar su
+#   pertenencia: la mascara solo cambia si una columna alcanzada es igual a
+#   otra, asi que un grupo lo cambio si tiene una columna alcanzada, en este
+#   perfil o en el otro. "El mismo grupo" en el otro perfil es el que tiene las
+#   mismas columnas no alcanzadas: la mascara puede sumarle o sacarle una
+#   alcanzada y cambiar la columna que lo nombra. Un grupo cuyas columnas no
+#   alcanzadas cambiaron es otro grupo, por un cambio de los datos, y se
+#   compara como siempre aunque comparta una columna con un grupo alcanzado.
 # Devuelve los tipos de los hallazgos sin columna (`tabla`) y las columnas que
 # nombran los grupos cambiados (`grupos`, como `.nombres_para_operar()`);
 # `grupos_sin_columna` si uno cambiado no nombra ninguna.
@@ -5970,7 +5972,9 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   }
   tabla <- character()
   vistos <- list()
-  for (perfil in list(anterior, actual)) {
+  perfiles <- list(anterior, actual)
+  for (indice_perfil in seq_along(perfiles)) {
+    perfil <- perfiles[[indice_perfil]]
     h <- perfil$hallazgos
     if (!is.data.frame(h) || !nrow(h)) next
     tipos <- as.character(h$tipo_hallazgo)
@@ -5983,10 +5987,13 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
         columna <- as.character(h$columna[[i]])
         if (is.null(miembros)) miembros <- columna
         miembros <- as.character(miembros[!is.na(miembros)])
+        claves <- .nombres_para_operar(miembros)
         vistos[[length(vistos) + 1L]] <- list(
-          columna = columna, miembros = miembros,
+          columna = columna, miembros = miembros, perfil = indice_perfil,
           alcanzado = en_alcanzadas(miembros),
-          claves = .nombres_para_operar(miembros)
+          nucleo = sort(unique(if (is.null(alcanzadas)) {
+            character()
+          } else claves[!claves %in% alcanzadas]))
         )
         next
       }
@@ -6001,13 +6008,16 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
       }
     }
   }
-  cambiadas <- unique(unlist(lapply(vistos, function(g) {
-    if (isTRUE(g$alcanzado)) g$claves
-  })))
+  mismo_alcanzado <- function(g) {
+    any(vapply(vistos, function(otro) {
+      otro$perfil != g$perfil && isTRUE(otro$alcanzado) &&
+        identical(otro$nucleo, g$nucleo)
+    }, logical(1L)))
+  }
   grupos <- character()
   sin_columna <- FALSE
   for (g in vistos) {
-    if (!isTRUE(g$alcanzado) && !any(g$claves %in% cambiadas)) next
+    if (!isTRUE(g$alcanzado) && !mismo_alcanzado(g)) next
     if (!length(g$columna) || is.na(g$columna[[1L]])) {
       sin_columna <- TRUE
     } else {

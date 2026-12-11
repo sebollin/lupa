@@ -29381,6 +29381,24 @@ print.plan_perfilado_dbi <- function(x, ...) {
       if (is.function(envoltura)) envoltura(refs[[k]], refs[[k]]) else refs[[k]]
     }, character(1L))
   }
+  # El orden de `orden_muestra` lee sus columnas igual: lo declarado ordena
+  # como `NULL`, en el lugar que el motor le da a `NULL`, como una tabla que
+  # guarda `NULL` en esas celdas.
+  ausencia_orden <- .envolturas_ausencia_declarada_columnas_dbi(
+    conexion, orden_muestra, campos, prototipo, tipos_declarados,
+    tipos_motor, argumentos[["sentinelas_numericos"]],
+    argumentos[["cadenas_ausencia"]]
+  )
+  envolver_orden <- function(refs) {
+    if (!length(ausencia_orden$envolturas) ||
+        length(refs) != length(orden_muestra)) {
+      return(refs)
+    }
+    vapply(seq_along(refs), function(k) {
+      envoltura <- ausencia_orden$envolturas[[orden_muestra[[k]]]]
+      if (is.function(envoltura)) envoltura(refs[[k]], refs[[k]]) else refs[[k]]
+    }, character(1L))
+  }
   clave_huella_sql <- if (length(clave_huella_cols)) {
     envolver_clave(vapply(clave_huella_cols, function(col) {
       .citar_identificador_dbi(conexion, col)
@@ -29392,7 +29410,9 @@ print.plan_perfilado_dbi <- function(x, ...) {
       motivo = "La unicidad de `orden_muestra` est\u00e1 garantizada por el cat\u00e1logo del motor."
     )
   } else if (length(orden_sql)) {
-    .verificar_orden_dbi(conexion, tabla_sql, orden_sql, dialecto, presupuesto)
+    .verificar_orden_dbi(
+      conexion, tabla_sql, envolver_orden(orden_sql), dialecto, presupuesto
+    )
   } else if (length(clave_huella_sql) &&
              isTRUE(clave_muestra_motor$requiere_verificacion) &&
              is.finite(muestra)) {
@@ -29463,9 +29483,9 @@ print.plan_perfilado_dbi <- function(x, ...) {
   } else {
     paste0(tabla_sql, dialecto$alias_tabla(alias_orden))
   }
-  orden_sql_orden <- if (nzchar(alias_orden)) {
+  orden_sql_orden <- envolver_orden(if (nzchar(alias_orden)) {
     paste0(alias_orden, ".", orden_sql)
-  } else orden_sql
+  } else orden_sql)
   clave_huella_sql_orden <- if (isTRUE(usa_huella_motor)) {
     if (nzchar(alias_orden)) {
       envolver_clave(paste0(
@@ -29589,6 +29609,11 @@ print.plan_perfilado_dbi <- function(x, ...) {
       "No se aplic\u00f3 `orden_muestra`: el m\u00e9todo de muestreo por bloques o filas gobierna la selecci\u00f3n."
     } else if (length(orden_muestra) && !length(orden_para)) {
       "No se aplic\u00f3 `orden_muestra` en este subconjunto: falta una columna del orden. La muestra recuperada no es estable."
+    } else if (length(orden_para) && length(ausencia_orden$envolturas)) {
+      paste(
+        "Se aplic\u00f3 `orden_muestra`. Las celdas declaradas ausentes se",
+        "ordenan como NULL, en el lugar que el motor da a NULL."
+      )
     } else if (length(orden_para)) {
       "Se aplic\u00f3 `orden_muestra`."
     } else {
@@ -32722,6 +32747,36 @@ print.plan_perfilado_dbi <- function(x, ...) {
     tipos_motor = esquema$tipos_motor,
     tipos_declarados = esquema$tipos
   )
+  # Lo que el catalogo garantiza vale para los valores guardados. La muestra
+  # lee las columnas de su orden y de su clave con la ausencia declarada en
+  # `NULL` (`.bloque_muestra_dbi()`): si la declaracion toca alguna, la
+  # unicidad de lo que se lee no esta garantizada y se verifica, como la de una
+  # clave que el catalogo no garantiza. Se decide aca para que el plan, la
+  # reserva del presupuesto y la muestra cuenten la misma consulta.
+  toca_ausencia_declarada <- function(columnas) {
+    is.list(ausencia_declarada) && length(columnas) > 0L && length(
+      .envolturas_ausencia_declarada_columnas_dbi(
+        conexion, columnas, campos, prototipo, tipos_declarados,
+        esquema$tipos_motor, ausencia_declarada$sentinelas_numericos,
+        ausencia_declarada$cadenas_ausencia
+      )$envolturas
+    ) > 0L
+  }
+  if (isTRUE(orden_garantizado_unico) &&
+      toca_ausencia_declarada(orden_muestra)) {
+    orden_garantizado_unico <- FALSE
+  }
+  if (is.list(clave_muestra_motor) &&
+      isTRUE(clave_muestra_motor$garantizada_catalogo) &&
+      toca_ausencia_declarada(clave_muestra_motor$columnas)) {
+    clave_muestra_motor$garantizada_catalogo <- FALSE
+    clave_muestra_motor$requiere_verificacion <- TRUE
+    clave_muestra_motor$motivo <- paste(
+      "El cat\u00e1logo garantiza la unicidad de la clave guardada; la",
+      "muestra la lee con la ausencia declarada en NULL, y se verifica su",
+      "unicidad antes de declarar reproducibilidad."
+    )
+  }
   columnas_distintos_ejecucion <- .columnas_distintos_ejecucion_dbi(
     metricas, estrategia_distintos, campos,
     fuentes_cardinalidad_costo, politica_costo,

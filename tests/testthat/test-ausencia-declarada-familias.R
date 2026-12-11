@@ -1131,3 +1131,84 @@ test_that("el resumen SQL no publica sobre todas las filas una regla que no lee 
   expect_equal(unlist(muestra[universo]), c(47, 50, 3), ignore_attr = TRUE)
   expect_equal(unlist(memoria[universo]), c(47, 50, 3), ignore_attr = TRUE)
 })
+
+test_that("comparar_perfiles() congela un grupo de columnas iguales solo si la declaracion pudo cambiarlo", {
+  p <- function(x, dias, ...) suppressMessages(suppressWarnings(perfilar(
+    x, nombre = "t", fecha = fecha_fija_familias + dias * 86400, ...
+  )))
+  grupo <- function(deriva, columna) {
+    as.character(deriva$cambio[
+      deriva$aspecto == "hallazgo" & deriva$columna == columna &
+        (deriva$valor_actual %in% "columnas_duplicadas" |
+           deriva$valor_anterior %in% "columnas_duplicadas")
+    ])
+  }
+  # `a = b` en la primera entrega; en la segunda `c` copia a `b` y se declara
+  # -707 solo en `a`. El grupo nuevo `b = c` no lee ninguna celda declarada.
+  i <- seq_len(42L)
+  antes <- data.frame(a = 2L * i, b = 2L * i, c = 7L * i + 3L)
+  antes$a[4L] <- antes$b[4L] <- -707L
+  despues <- antes
+  despues$c <- despues$b
+  deriva <- comparar_perfiles(
+    p(antes, 0), p(despues, 1, sentinelas_numericos = list(a = -707L))
+  )
+  expect_identical(grupo(deriva, "b"), "aparecido")
+  expect_identical(grupo(deriva, "a"), "no_comparable")
+  # La declaracion suma `b` al grupo `c = d` y cambia la columna que lo nombra:
+  # es el mismo grupo, y no se afirma que `c = d` se resolvio ni que `b = c = d`
+  # aparecio.
+  antes <- data.frame(b = i, c = i, d = i)
+  antes$b[3L] <- -707L
+  antes$c[3L] <- antes$d[3L] <- NA_integer_
+  deriva <- comparar_perfiles(
+    p(antes, 0), p(antes, 1, sentinelas_numericos = list(b = -707L))
+  )
+  expect_false(any(grupo(deriva, "c") %in% c("aparecido", "resuelto")))
+  expect_identical(grupo(deriva, "b"), "no_comparable")
+})
+
+test_that("la huella no hereda la garantia del catalogo cuando la ausencia declarada toca la clave", {
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("RSQLite")
+  d <- data.frame(prioridad = 701:730, importe = (1:30)^2L)
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con))
+  DBI::dbExecute(
+    con, "CREATE TABLE t (prioridad INT PRIMARY KEY NOT NULL, importe INTEGER)"
+  )
+  DBI::dbAppendTable(con, "t", d)
+  p <- suppressMessages(suppressWarnings(perfilar_dbi(
+    con, "t", fecha = fecha_fija_familias, muestra = 1L, clave = "prioridad",
+    sentinelas_numericos = list(prioridad = d$prioridad)
+  )))
+  muestreo <- p$perfil_muestra$meta$origen_dbi$muestreo
+  expect_false(isTRUE(muestreo$reproducible))
+  expect_false(is.na(muestreo$sql_verificacion_orden))
+  expect_match(muestreo$sql_verificacion_orden, "THEN NULL", fixed = TRUE)
+})
+
+test_that("orden_muestra ordena la muestra del motor sin la ausencia declarada", {
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("duckdb")
+  set.seed(95112L)
+  id <- seq_len(36L)
+  d <- data.frame(id = id, prioridad = sample(id), importe = id^2)
+  d$prioridad[c(31L, 32L)] <- c(-707L, -808L)
+  verdad <- d
+  verdad$prioridad[c(31L, 32L)] <- NA_integer_
+  con <- DBI::dbConnect(duckdb::duckdb(dbdir = ":memory:"))
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE))
+  DBI::dbWriteTable(con, "dato", d)
+  DBI::dbWriteTable(con, "verdad", verdad)
+  media <- function(tabla) {
+    p <- suppressMessages(suppressWarnings(perfilar_dbi(
+      con, tabla, fecha = fecha_fija_familias, muestra = 5L,
+      orden_muestra = c("prioridad", "id"),
+      sentinelas_numericos = list(prioridad = c(-707L, -808L))
+    )))
+    m <- as.data.frame(p$perfil_muestra$columnas)
+    m$media[m$columna == "importe"]
+  }
+  expect_equal(media("dato"), media("verdad"))
+})
