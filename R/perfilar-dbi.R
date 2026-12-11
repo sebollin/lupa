@@ -16733,7 +16733,11 @@
 .media_columna_escalada_dbi <- function(
     conexion, tabla_sql, columna_sql, alias, escala, presupuesto = NULL) {
   escala_sql <- .literal_escala_desvio_dbi(escala)
-  tipo_flotante <- if (.es_mysql_dbi(.senas_conexion_dbi(conexion))) {
+  senas <- .senas_conexion_dbi(conexion)
+  # `FLOAT` es doble en SQL Server, PostgreSQL y SQLite, pero en DuckDB es de
+  # precision simple: 1.6e308 no entra.
+  tipo_flotante <- if (.es_mysql_dbi(senas) ||
+                       grepl("duckdb", senas, fixed = TRUE, useBytes = TRUE)) {
     "DOUBLE"
   } else {
     "FLOAT"
@@ -20508,10 +20512,37 @@
     # descartar minimo, maximo ni los conteos: los extremos ya llegaron y
     # permiten elegir el mismo repliegue, sin una sonda adicional.
     max_abs_previo <- max_abs_basicos
+    # Un `AVG` infinito con el minimo y el maximo finitos no es una columna que
+    # guarda infinitos -el motor los cuenta en `MIN` y `MAX`-: es la suma que
+    # desbordo el doble (`1.6e308`, `1.65e308`, `1.7e308`). Leido como
+    # infinitos, `metricas = "basicos"` se llevaba el minimo, el maximo, los
+    # conteos, la mediana y el desvio, que pedidos sin `basicos` salian
+    # calculados. Se pide la media escalada, como en MySQL; si tampoco sale,
+    # solo la media queda afuera, con el motivo del desborde.
+    media_cruda <- .valor_campo_dbi(basicos$datos, "media")
+    extremos_finitos <- all(vapply(c("minimo", "maximo"), function(campo) {
+      celda <- .valor_campo_dbi(basicos$datos, campo)
+      isTRUE(celda$ok) && is.numeric(celda$valor) &&
+        !inherits(celda$valor, "integer64") &&
+        isTRUE(is.finite(celda$valor[[1L]]))
+    }, logical(1L)))
+    media_desbordada_finita <- isTRUE(media_cruda$ok) &&
+      .es_infinito_motor_dbi(media_cruda$valor) && extremos_finitos &&
+      is.finite(max_abs_previo)
+    if (media_desbordada_finita) {
+      basicos$datos[["media"]][[1L]] <- NA
+      basicos$media_desbordada <- list(
+        ok = FALSE, sql = basicos$sql, metadatos = metadatos,
+        motivo = .MOTIVO_MEDIA_DESBORDADA_DBI
+      )
+    }
     if ((isTRUE(.es_mysql_dbi(.senas_conexion_dbi(conexion))) ||
-         (motor_sqlserver && !is.finite(fila$media))) &&
+         (motor_sqlserver && !is.finite(fila$media)) ||
+         media_desbordada_finita) &&
         is.finite(max_abs_previo)) {
-      escala_media <- .escala_desvio_dbi(max_abs_previo)
+      escala_media <- .escala_desvio_dbi(
+        max_abs_previo, forzar = media_desbordada_finita
+      )
       if (!is.null(escala_media) && es_muestreado) {
         # El repliegue es otra sentencia, que bajo la muestra del motor
         # sortearia otra muestra (como el desvio escalado).
