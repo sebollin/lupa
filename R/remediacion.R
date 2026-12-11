@@ -1336,6 +1336,7 @@
     verificable = TRUE, ejecutable = TRUE,
     reversible = evaluacion$reversible,
     n_no_reversibles = evaluacion$n_no_reversibles,
+    n_ceros_moneda_delante = evaluacion$n_ceros_moneda_delante,
     justificacion = justificacion, error = NULL
   )
 }
@@ -1504,11 +1505,21 @@
     }
   }
   riesgos <- colisionados | ceros | redondeados
+  # Las que solo pierden los ceros de un importe con la moneda delante: el plan
+  # decide por la columna si se aceptan (ver `.ceros_de_relleno()`), y la
+  # perdida se cuenta igual.
+  moneda_delante <- attr(ceros, "moneda_delante")
+  if (!is.logical(moneda_delante) || length(moneda_delante) != length(ceros)) {
+    moneda_delante <- rep(FALSE, length(ceros))
+  }
   list(
     inyectiva = !any(colisionados),
     reversible = !any(riesgos),
     n_no_reversibles = as.integer(sum(riesgos)),
     n_ceros_iniciales = as.integer(sum(ceros)),
+    n_ceros_moneda_delante = as.integer(sum(
+      ceros & moneda_delante & !colisionados & !redondeados
+    )),
     n_colisionados = as.integer(sum(colisionados)),
     n_redondeados = as.integer(sum(redondeados))
   )
@@ -1634,6 +1645,38 @@
 # una columna ambigua que solo espera configuracion no destruye nada.
 .perdida_medida <- function(comprobacion) {
   isTRUE(comprobacion$ejecutable) && isFALSE(comprobacion$reversible)
+}
+
+# Las filas de `datos` a las que se aplica `columna` segun la regla de
+# `aplicabilidad` que el perfil registro; todas si no hay regla o no se puede
+# evaluar (el plan decide entonces sobre la columna entera, como antes).
+.universo_aplicable_plan <- function(perfil, datos, columna) {
+  todas <- rep(TRUE, NROW(datos))
+  reglas <- perfil$meta$reglas_aplicabilidad
+  if (!length(reglas) || is.null(names(reglas)) ||
+      !columna %in% names(reglas)) {
+    return(todas)
+  }
+  mascara <- tryCatch(
+    .mascara_aplicabilidad_accion(
+      datos, columna, list(aplicabilidad = reglas[[columna]])
+    ),
+    error = function(e) NULL
+  )
+  if (!is.logical(mascara) || length(mascara) != NROW(datos)) todas else mascara
+}
+
+# La frase del importe aislado con relleno que la conversion recomendada
+# convierte con los demas: dice cuantos pierden los ceros.
+.nota_importe_aislado_con_ceros <- function(n) {
+  paste0(
+    " ", n,
+    if (n == 1L) " importe lleva" else " importes llevan",
+    " la moneda delante y ceros a la izquierda (`USD 000101`) entre importes ",
+    "que no los llevan: se ", if (n == 1L) "convierte" else "convierten",
+    " con los dem\u00e1s y ", if (n == 1L) "pierde" else "pierden",
+    " los ceros, que `n_no_reversibles` cuenta."
+  )
 }
 
 # Lo que la conversion regional hace ademas de cambiar el tipo. Un `%` se
@@ -3340,23 +3383,52 @@ planificar_limpieza <- function(perfil, datos = NULL,
           !identical(unidad_columna, "%") & partes$unidad != "%" &
           .celdas_con_unidad_pegada(texto_columna)
         ceros <- partes$compatible & .celdas_con_moneda_y_ceros(texto_columna)
+        # Con `aplicabilidad`, la forma de los importes se mide en las filas a
+        # las que la columna se aplica, como cuenta el perfil: cuatro importes
+        # con relleno que son todo el universo no eran una minoria por estar
+        # junto a ocho filas de fuera.
+        universo <- .universo_aplicable_plan(perfil, datos, columna)
         list(
           unidad_pegada = sum(pegada),
           unidad_establecida = sum(partes$compatible & !pegada),
-          moneda_con_ceros = sum(ceros),
-          moneda_establecida = sum(partes$compatible & !ceros)
+          moneda_con_ceros = sum(ceros & universo),
+          moneda_establecida = sum(partes$compatible & !ceros & universo)
         )
       }
       unidad_pegada <- !is.null(contexto) && length(unidad_columna) == 1L &&
         !is.na(unidad_columna) && nzchar(unidad_columna) &&
         contexto$unidad_pegada > 0L &&
         contexto$unidad_pegada > contexto$unidad_establecida
+      # Un importe con moneda y relleno es un importe mal escrito solo si esta
+      # AISLADO: los importes sin relleno son la forma dominante de la columna
+      # con el mismo umbral con que `inferir_tipo()` decide la forma dominante
+      # (`umbral`, el 80 %). La mayoria simple dejaba convertir hasta la mitad:
+      # tres importes con relleno entre seis perdian sus ceros por omision.
+      umbral_dominante <- eval(formals(inferir_tipo)[["umbral"]])
       codigo_con_ceros <- !is.null(contexto) && contexto$moneda_con_ceros > 0L &&
-        contexto$moneda_con_ceros > contexto$moneda_establecida
+        contexto$moneda_establecida < umbral_dominante *
+          (contexto$moneda_con_ceros + contexto$moneda_establecida)
       conversion_ambigua <- unidad_desconocida || unidad_pegada ||
         codigo_con_ceros
+      # El importe aislado se convierte con los demas y pierde sus ceros: la
+      # perdida se declara -`reversible = FALSE`, contada en
+      # `n_no_reversibles`- y es la unica que la conversion acepta sin
+      # activarla a mano. Cualquier otra perdida la deja destructiva.
+      perdida_aislada <- !is.null(contexto) && !codigo_con_ceros &&
+        contexto$moneda_con_ceros > 0L &&
+        isTRUE(comprobacion_numero$ejecutable) &&
+        isFALSE(comprobacion_numero$reversible) &&
+        isTRUE(comprobacion_numero$n_ceros_moneda_delante > 0L) &&
+        isTRUE(comprobacion_numero$n_no_reversibles ==
+                 comprobacion_numero$n_ceros_moneda_delante)
+      # Con todos o casi todos los importes con relleno la conversion queda sin
+      # activar por ambigua; su perdida tambien es solo la de los ceros.
+      perdida_de_moneda <- isTRUE(comprobacion_numero$n_ceros_moneda_delante > 0L) &&
+        isTRUE(comprobacion_numero$n_no_reversibles ==
+                 comprobacion_numero$n_ceros_moneda_delante)
       conversion_numero_segura <- seguro && !identificador &&
-        !conversion_ambigua && isTRUE(comprobacion_numero$reversible)
+        !conversion_ambigua &&
+        (isTRUE(comprobacion_numero$reversible) || perdida_aislada)
       # Una conversion que el plan sabe que no se puede ejecutar sobre estos
       # datos no sale `lista`: sobre una columna que no es texto su propio
       # `motivo_no_reversible` decia "requiere una columna de texto", el
@@ -3384,10 +3456,14 @@ planificar_limpieza <- function(perfil, datos = NULL,
             "La columna usa una convenci\u00f3n decimal coherente (",
             fila$numero_texto_convencion[[1L]],
             ") y puede convertirse sin elegir entre interpretaciones.",
+            if (perdida_aislada) .nota_importe_aislado_con_ceros(
+              comprobacion_numero$n_ceros_moneda_delante
+            ) else "",
             .nota_unidad_numero(parametros_numero)
           )
         } else if (seguro && conversion_ambigua &&
-                   isTRUE(comprobacion_numero$reversible)) {
+                   (isTRUE(comprobacion_numero$reversible) ||
+                      (codigo_con_ceros && perdida_de_moneda))) {
           paste0(
             if (unidad_desconocida) {
               "El sufijo de los valores no es una unidad de medida conocida y la conversi\u00f3n lo descartar\u00eda."
@@ -3426,8 +3502,10 @@ planificar_limpieza <- function(perfil, datos = NULL,
           motivo_no_reversible = motivo_numero
         )),
         unidad_conteo = "valor",
-        destructiva = (seguro && !isTRUE(comprobacion_numero$reversible)) ||
-          .perdida_medida(comprobacion_numero),
+        destructiva = !perdida_aislada && (
+          (seguro && !isTRUE(comprobacion_numero$reversible)) ||
+            .perdida_medida(comprobacion_numero)
+        ),
         orden = 320L
       ))
     } else if (identical(tipo, "formato_fecha_ambiguo")) {

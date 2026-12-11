@@ -605,32 +605,36 @@ print.inferencia_tipo <- function(x, ...) {
 #
 # La regla miraba solo el comienzo del texto, `^0[0-9]`, y el signo lo
 # escondia: `-0012,50` y `+0021,75` salian de la conversion regional
-# recomendada, reversible y sin sus ceros, mientras `0012,50` se bloqueaba. El
-# signo no cambia nada, y tampoco lo que va despues del numero -una unidad, el
-# porcentaje- ni el espacio del borde: `-0012%` y `-0012,5 kg` pierden los
-# ceros igual. Con la convencion decimal de la columna se mira ademas el numero
-# sin separadores de miles (`0.012,50`). Un cero solo (`0`, `-0`) o delante de
-# la coma decimal (`-0,50`) no es relleno.
+# recomendados, reversibles y sin sus ceros, mientras `0012,50` se bloqueaba. El
+# signo no cambia nada, y tampoco lo que va antes o despues del numero -una
+# moneda, una unidad, el porcentaje- ni el espacio del borde: `USD 000101`,
+# `-0012%` y `-0012,5 kg` pierden los ceros igual. Se mira la escritura y el
+# cuerpo del numero (`.componentes_numero_texto()`), y con la convencion
+# decimal de la columna tambien el numero sin separadores de miles
+# (`0.012,50`). Un cero solo (`0`, `-0`) o delante de la coma decimal (`-0,50`)
+# no es relleno.
 #
-# Un importe con la moneda DELANTE (`USD 000101`, `$ -000101`) no se decide
-# aca, y es una decision de alcance: puede ser un codigo de documento o un
-# importe mal escrito, y lo que lo dice es la columna. El plan lo resuelve por
-# la forma que domina (`.celdas_con_moneda_y_ceros()`): un importe aislado con
-# relleno entre muchos importes sin relleno se convierte con los demas -pierde
-# los ceros, como un importe-; si dominan los que llevan relleno, la conversion
-# queda sin activar (`test-importes-unidades-y-centinelas-exactos.R`). Con la
-# moneda detras decide el comienzo del texto, como antes.
+# El atributo `moneda_delante` marca los que llevan la moneda delante
+# (`USD 000101`, `$ -0012,50`): el plan decide por la columna si son codigos de
+# documento o importes mal escritos (ver `.celdas_con_moneda_y_ceros()`), pero
+# la perdida se cuenta siempre.
 #
-# Es la unica regla: la usan el plan (`.evaluar_conversion()`) y la evidencia
-# del perfil (`.riesgos_conversion_tipo()`), que tienen que contar lo mismo.
+# Es la unica regla: la usan el plan y el registro (`.evaluar_conversion()`) y
+# la evidencia del perfil (`.riesgos_conversion_tipo()`), que tienen que contar
+# lo mismo.
 .ceros_de_relleno <- function(texto, convencion = NULL) {
   texto <- as.character(texto)
   salida <- rep(FALSE, length(texto))
-  # Solo un texto con algun cero puede tenerlos.
+  delante <- rep(FALSE, length(texto))
+  # Solo un texto con algun cero puede tenerlos: la descomposicion no corre
+  # sobre el resto de la columna.
   candidatos <- which(
     !is.na(texto) & grepl("0", texto, fixed = TRUE, useBytes = TRUE)
   )
-  if (!length(candidatos)) return(salida)
+  if (!length(candidatos)) {
+    attr(salida, "moneda_delante") <- delante
+    return(salida)
+  }
   forma <- function(v) {
     !is.na(v) & grepl(
       "^[+-]?[[:space:]]*0[0-9]", .recortar_bytes(v),
@@ -639,27 +643,35 @@ print.inferencia_tipo <- function(x, ...) {
   }
   crudo <- texto[candidatos]
   relleno <- forma(crudo)
+  delante_candidatos <- rep(FALSE, length(crudo))
   if (length(convencion) == 1L && !is.na(convencion)) {
     convencion <- as.character(convencion)
     if (identical(convencion, "es-UY")) convencion <- "decimal_coma"
   }
-  # Los separadores de miles solo se pueden quitar sabiendo cual es el decimal.
   # La descomposicion lee texto: lo que no es UTF-8 valido se decide solo por
   # su escritura.
-  if (length(convencion) == 1L && !is.na(convencion) &&
-      convencion %in% c("decimal_coma", "decimal_punto")) {
-    legible <- .texto_analizable(crudo)$valores
-    revisar <- which(!relleno & !is.na(legible))
-    if (length(revisar)) {
-      partes <- .componentes_numero_texto(legible[revisar])
-      cuerpo <- as.character(partes$cuerpo)
-      cuerpo[!(partes$compatible %in% TRUE) |
-               nzchar(as.character(partes$moneda))] <- NA_character_
-      relleno[revisar] <- forma(
+  legible <- .texto_analizable(crudo)$valores
+  revisar <- which(!relleno & !is.na(legible))
+  if (length(revisar)) {
+    partes <- .componentes_numero_texto(legible[revisar])
+    cuerpo <- as.character(partes$cuerpo)
+    cuerpo[!(partes$compatible %in% TRUE)] <- NA_character_
+    en_cuerpo <- forma(cuerpo)
+    if (length(convencion) == 1L && !is.na(convencion) &&
+        convencion %in% c("decimal_coma", "decimal_punto")) {
+      en_cuerpo <- en_cuerpo | forma(
         .normalizar_separadores_numero(cuerpo, convencion)
       )
     }
+    relleno[revisar] <- en_cuerpo
+    # Lo que no empieza con el numero y trae moneda la lleva delante.
+    delante_candidatos[revisar] <- en_cuerpo &
+      nzchar(as.character(partes$moneda)) &
+      !grepl("^[+-]?[[:space:]]*[0-9]", .recortar_bytes(crudo[revisar]),
+             perl = TRUE, useBytes = TRUE)
   }
   salida[candidatos] <- relleno
+  delante[candidatos] <- delante_candidatos
+  attr(salida, "moneda_delante") <- delante
   salida
 }
