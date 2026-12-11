@@ -15789,6 +15789,11 @@
   # con `AVG(v * 1.0)` sola sumaba en el motor `1.7e308 + 1.7e308` y SQLite
   # devolvia `Inf`, que se publicaba calculado cuando `basicos` traia el conteo
   # y el repliegue no tenia con que contar; pedida sola, la mediana salia bien.
+  # El `CASE` no se simplifica a `AVG(v * 1.0)`: el `AVG` de dos dobles cercanos
+  # al maximo desborda. Decide con los datos del motor, en la misma sentencia y
+  # sobre las dos filas centrales, sin depender de que el perfil conozca la
+  # magnitud por otra via; elegir la forma afuera era una regla escrita dos
+  # veces, y si esa via fallaba volvia el `Inf` sin aviso.
   paste0(
     "CASE WHEN MAX(ABS(", valor, " * 1.0)) > 1e150 THEN AVG(", valor,
     " * 0.5) * 2 ELSE AVG(", valor, " * 1.0) END"
