@@ -1668,6 +1668,19 @@
 
 # La frase del importe aislado con relleno que la conversion recomendada
 # convierte con los demas: dice cuantos pierden los ceros.
+# La frase de la conversion que dentro del universo aplicable no pierde nada y
+# fuera si: la cambia entera, y lo de afuera se cuenta.
+.nota_perdida_fuera_universo <- function(n) {
+  paste0(
+    " Dentro del universo aplicable la conversi\u00f3n no pierde nada, pero ",
+    "cambia la columna entera: por los valores de fuera, ", n,
+    if (identical(as.integer(n), 1L)) " valor no se conserva" else
+      " valores no se conservan",
+    " (ceros de relleno o escrituras que se vuelven iguales), y ",
+    "`n_no_reversibles` los cuenta."
+  )
+}
+
 .nota_importe_aislado_con_ceros <- function(n) {
   paste0(
     " ", n,
@@ -2253,7 +2266,11 @@
 #' columna pierden los ceros —la conversión opera sobre la columna entera, los
 #' de fuera del universo incluidos— y el registro los cuenta en
 #' `n_no_reversibles`. Si son más, la conversión queda `lista` sin activar,
-#' destructiva, con la misma cuenta.
+#' destructiva, con la misma cuenta. Con `aplicabilidad`, la conversión regional
+#' se decide igual dentro del universo aplicable: si ahí no pierde nada y sólo
+#' pierde fuera —ceros de relleno o escrituras que se vuelven iguales—, queda
+#' recomendada y no destructiva, declara `reversible = FALSE` y cuenta esas
+#' pérdidas.
 #'
 #' `destructiva` no es sinónimo de "pierde algo": marca las acciones que el
 #' usuario tiene que activar a mano —las que retiran filas o columnas y las
@@ -3439,6 +3456,26 @@ planificar_limpieza <- function(perfil, datos = NULL,
         isTRUE(comprobacion_numero$n_ceros_moneda_delante > 0L) &&
         isTRUE(comprobacion_numero$n_no_reversibles ==
                  comprobacion_numero$n_ceros_moneda_delante)
+      # La decision se mide en el universo aplicable, como la forma de los
+      # importes (`contexto`): con `aplicabilidad`, dos `USD 000101` fuera de la
+      # regla colisionaban con los `USD 101` de adentro y bloqueaban una
+      # conversion que dentro del universo no pierde nada. La conversion cambia
+      # la columna entera, asi que lo de afuera se declara igual
+      # (`reversible = FALSE`, contado en `n_no_reversibles`).
+      universo_numero <- if (is.null(texto_columna)) NULL else {
+        .universo_aplicable_plan(perfil, datos, columna)
+      }
+      perdida_fuera_universo <- FALSE
+      if (!perdida_aislada && length(universo_numero) == NROW(datos) &&
+          any(universo_numero) && any(!universo_numero) &&
+          .perdida_medida(comprobacion_numero)) {
+        comprobacion_universo <- .comprobar_reversibilidad_accion(
+          datos[universo_numero, , drop = FALSE], columna,
+          "convertir_numero_regional", parametros_numero
+        )
+        perdida_fuera_universo <- isTRUE(comprobacion_universo$ejecutable) &&
+          isTRUE(comprobacion_universo$reversible)
+      }
       # Con todos o casi todos los importes con relleno la conversion queda sin
       # activar por ambigua; su perdida tambien es solo la de los ceros.
       perdida_de_moneda <- isTRUE(comprobacion_numero$n_ceros_moneda_delante > 0L) &&
@@ -3446,7 +3483,8 @@ planificar_limpieza <- function(perfil, datos = NULL,
                  comprobacion_numero$n_ceros_moneda_delante)
       conversion_numero_segura <- seguro && !identificador &&
         !conversion_ambigua &&
-        (isTRUE(comprobacion_numero$reversible) || perdida_aislada)
+        (isTRUE(comprobacion_numero$reversible) || perdida_aislada ||
+           perdida_fuera_universo)
       # Una conversion que el plan sabe que no se puede ejecutar sobre estos
       # datos no sale `lista`: sobre una columna que no es texto su propio
       # `motivo_no_reversible` decia "requiere una columna de texto", el
@@ -3476,6 +3514,8 @@ planificar_limpieza <- function(perfil, datos = NULL,
             ") y puede convertirse sin elegir entre interpretaciones.",
             if (perdida_aislada) .nota_importe_aislado_con_ceros(
               comprobacion_numero$n_ceros_moneda_delante
+            ) else if (perdida_fuera_universo) .nota_perdida_fuera_universo(
+              comprobacion_numero$n_no_reversibles
             ) else "",
             .nota_unidad_numero(parametros_numero)
           )
@@ -3520,7 +3560,7 @@ planificar_limpieza <- function(perfil, datos = NULL,
           motivo_no_reversible = motivo_numero
         )),
         unidad_conteo = "valor",
-        destructiva = !perdida_aislada && (
+        destructiva = !perdida_aislada && !perdida_fuera_universo && (
           (seguro && !isTRUE(comprobacion_numero$reversible)) ||
             .perdida_medida(comprobacion_numero)
         ),

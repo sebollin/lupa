@@ -234,7 +234,11 @@ declara \code{reversible = FALSE}, su justificación dice cuántos importes de l
 columna pierden los ceros —la conversión opera sobre la columna entera, los
 de fuera del universo incluidos— y el registro los cuenta en
 \code{n_no_reversibles}. Si son más, la conversión queda \code{lista} sin activar,
-destructiva, con la misma cuenta.
+destructiva, con la misma cuenta. Con \code{aplicabilidad}, la conversión regional
+se decide igual dentro del universo aplicable: si ahí no pierde nada y sólo
+pierde fuera —ceros de relleno o escrituras que se vuelven iguales—, queda
+recomendada y no destructiva, declara \code{reversible = FALSE} y cuenta esas
+pérdidas.
 
 \code{destructiva} no es sinónimo de "pierde algo": marca las acciones que el
 usuario tiene que activar a mano —las que retiran filas o columnas y las
