@@ -26,7 +26,10 @@
   distintos de un código cerca de la de un identificador), las magnitudes se
   declaran `no_disponible` con esa causa. Cada condición se decide con la
   probabilidad del muestreo sin reposición, exacta o acotada, y no con una
-  aproximación. La decisión supone que la muestra de `perfilar()` no depende
+  aproximación; las dos de un identificador (estructura y distintos) se
+  acotan juntas. El signo de un cero (`-0` frente a `0`) en el mínimo, el
+  máximo o la mediana puede diferir del de `perfilar()`, que conserva el del
+  primer cero en el orden de las filas; el valor es el mismo. La decisión supone que la muestra de `perfilar()` no depende
   de los valores de la columna: `perfilar()` la elige por la huella de la
   tabla entera, y una tabla construida para inclinar esa huella (con otra
   columna cuyos valores eligen qué filas entran) puede llevar a que el motor
@@ -42,12 +45,17 @@
   magnitudes pedidas sean privadas (la columna numérica la deja en `NA` donde
   el motor no la puede establecer). Las filas privadas no llevan sentencia ni
   identificador de consulta.
-- `perfilar()`: una cadena de ausencia declarada (`S/D`) u otro texto que no
-  se lee como número ya no apaga la guarda de los enteros escritos como texto
-  que un doble no representa. Con un `S/D` en la columna se publicaba
-  `9007199254740992` como máximo de una columna cuyo máximo es
-  `9007199254740993`; ahora el máximo exacto va en `maximo_exacto` y las
-  medidas en doble quedan sin cifra, como sin la cadena.
+- `perfilar()`: la guarda de los enteros escritos como texto que un doble no
+  representa mira los valores que entran en las magnitudes, sin importar el
+  tipo inferido ni lo que se excluyó. Una cadena de ausencia declarada
+  (`S/D`), un decimal declarado como ausencia (`10.1` en `cadenas_ausencia` o
+  en `sentinelas_numericos`, que hacía inferir `doble`), un texto que no se
+  lee como número o un valor que no es finito (`Inf`, `NaN`, `1e400`) ya no
+  la apagan. Se publicaba `9007199254740992` como máximo de una columna cuyo
+  máximo es `9007199254740993`; ahora el máximo exacto va en `maximo_exacto`
+  y las medidas en doble quedan sin cifra (`omitidos_precision`). Con
+  decimales entre esos valores no hay extremos exactos que publicar, y todo
+  queda sin cifra. Vale también para el resumen de `perfilar_dbi()`.
 - `perfilar_dbi()` ya no pierde el perfil de la muestra entero cuando una
   columna de `periodos` no se lee como fecha en ella (una fecha guardada como
   número en SQLite, un texto que no es fecha): cada periodo se decide por
@@ -69,7 +77,10 @@
   numérica de `columnas_codigo` que no se publican (media, mediana, desvío)
   quedan `no_aplica` con el motivo del código si la columna tiene valores; una
   columna de fechas no es un código y conserva sus cifras; una columna sin
-  valores no publica ceros ni negativos, como la memoria; la declaración se
+  valores no publica ceros ni negativos, como la memoria, y si sus valores no
+  nulos son todos centinelas el motivo lo dice; el conteo de faltantes
+  disfrazados nunca hereda el estado de una magnitud (con `con_muestra` y
+  con `solo_agregados`); la declaración se
   aplica una vez y su fila de cobertura no se repite.
 - `print()` de un plan de `plan_perfilado_dbi()` con `bloque_filas` ya no
   aborta: el plan por bloques no guardaba cuántas columnas perfila ni el

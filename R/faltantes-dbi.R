@@ -697,7 +697,10 @@
     lote <- ceiling((tamano - length(elegidas)) * 1.1) + 16
     ids <- seq.int(siguiente, length.out = lote)
     siguiente <- siguiente + lote
-    alto <- .hash_lsh(ids, 1009L)
+    # Los 32 bits altos no pueden ser un solo hash: cada hash es una
+    # permutacion de los ids, y con 2^33 posiciones la muestra nunca tomaba
+    # dos del mismo bloque de dos. La suma de dos hashes ya no lo es.
+    alto <- (.hash_lsh(ids, 1009L) + .hash_lsh(ids, 3001L)) %% 2^32
     bajo <- .hash_lsh(ids, 2003L)
     u <- (alto * 2^21 + floor(bajo / 2^11)) / 2^53
     elegidas <- unique(c(elegidas, floor(u * total) + 1))
@@ -1133,6 +1136,24 @@
     entero = entero,
     doble = doble
   )
+  # Las dos condiciones de identificador solo se leen juntas (`tipo_de()`), y
+  # juntas se acotan: la muestra es un identificador si sus filas con
+  # estructura de identificador son el 80 % de sus `n` presentes y sus
+  # distintos el 90 %. Los distintos no pasan de las formas de identificador
+  # mas las filas sin esa estructura, asi que las dos a la vez exigen
+  # `0,8 n <= k <= formas_id + 0,1 n`, es decir `7 n <= 10 formas_id`. Si una
+  # muestra con tan pocos presentes es despreciable, la conjuncion no se
+  # cumple aunque cada condicion sola quede cerca de su umbral.
+  if (is.na(eventos$distintos) || is.na(eventos$identificador)) {
+    tope <- floor(10 * sum(clases$estructura_id) / 7)
+    m <- min(limite, n_filas)
+    pocos <- stats::phyper(tope, presentes, n_filas - presentes, m) -
+      stats::dhyper(0, presentes, n_filas - presentes, m)
+    if (pocos < epsilon) {
+      eventos$distintos <- FALSE
+      eventos$identificador <- FALSE
+    }
+  }
   tipo_de <- function(ev) {
     if (!isTRUE(ev$presentes)) return("desconocido")
     .tipo_por_condiciones(
@@ -1338,8 +1359,10 @@
     salida$mediana <- .mediana_centrales_exactas(fuera$centrales)
     salida$n_ceros <- fuera$n_ceros
     salida$n_negativos <- fuera$n_negativos
-    salida$n_valores_excluidos_resumen <- n_previos + fuera$n_sentinelas
-    salida$n_resumidos <- sum(w[!is.na(x)]) - n_previos - fuera$n_sentinelas
+    salida$n_valores_excluidos_resumen <- n_previos + fuera$n_sentinelas +
+      (fuera$n_no_finitos %||% 0)
+    salida$n_resumidos <- sum(w[!is.na(x)]) - n_previos - fuera$n_sentinelas -
+      (fuera$n_no_finitos %||% 0)
     salida$estado_resumen_cuantitativo <- "omitidos_precision"
     return(salida)
   }

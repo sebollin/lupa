@@ -264,11 +264,28 @@
 # ausencia como `S/D`, un texto suelto- quedan fuera de las magnitudes y se
 # cuentan como excluidos en otro lado: no pueden apagar la guarda de los que
 # si son enteros. Con un `S/D` declarado se publicaba `9007199254740992` como
-# maximo de una columna cuyo maximo es `9007199254740993`.
+# maximo de una columna cuyo maximo es `9007199254740993`. Lo legible que no es
+# finito (`Inf`, `NaN`, `1e400`) tampoco entra: `no_finitos` lo marca, y se
+# cuenta como excluido.
+#
+# La guarda mira lo que entra en las magnitudes, sea cual sea el tipo inferido:
+# un decimal declarado como ausencia hacia inferir `doble` y la apagaba. Con
+# decimales entre los valores que entran, los extremos no se pueden sacar del
+# texto y quedan sin cifra; la mediana y los conteos salen de `valores` (los
+# dobles leidos), y la mediana se publica si sus centrales caben exactas.
 .extremos_enteros_texto_fuera_de_precision <- function(
     texto, tipo, sentinelas_numericos = numeric(), mascara_ausencia = NULL,
-    pesos = NULL, legibles = NULL) {
-  if (!identical(as.character(tipo)[1L], "entero")) return(NULL)
+    pesos = NULL, legibles = NULL, no_finitos = NULL, valores = NULL) {
+  # La compuerta no lee el tipo inferido: un decimal declarado como ausencia
+  # hacia inferir `doble` y apagaba la guarda de los enteros que si entran en
+  # las magnitudes. Vale para toda columna numerica.
+  if (!as.character(tipo)[1L] %in% c("entero", "doble")) return(NULL)
+  # Sin ninguna lectura que llegue a 2^53 no hay nada que mirar: el redondeo es
+  # monotono, y un entero escrito que pasa de 2^53 - 1 se lee como 2^53 o mas.
+  if (is.numeric(valores) && length(valores) == length(texto) &&
+      !any(!is.nan(valores) & abs(valores) >= 2^53, na.rm = TRUE)) {
+    return(NULL)
+  }
   leido <- if (is.logical(legibles) && length(legibles) == length(texto)) {
     legibles | (is.logical(mascara_ausencia) &
                   length(mascara_ausencia) == length(texto) &
@@ -277,37 +294,47 @@
   indices_presentes <- which(!is.na(texto) & nzchar(texto) & leido)
   presentes <- texto[indices_presentes]
   if (!length(presentes)) return(NULL)
-  # Solo enteros escritos sin nada mas: si la columna trae decimales, notacion
-  # cientifica o separadores, no es este caso y no se toca.
-  if (!all(grepl("^[+-]?[0-9]+$", presentes))) return(NULL)
-  partes <- .partes_entero_texto(presentes)
-  negativos <- partes$negativos
-  digitos <- partes$digitos
+  # Lo legible que no es finito (`Inf`, `NaN`, `1e400`) queda fuera de las
+  # magnitudes y se cuenta como excluido, como en el resumen comun.
+  n_no_finitos <- 0
+  if (is.logical(no_finitos) && length(no_finitos) == length(texto)) {
+    afuera <- no_finitos %in% TRUE & !is.na(texto) & !(
+      is.logical(mascara_ausencia) &
+        length(mascara_ausencia) == length(texto) & mascara_ausencia %in% TRUE
+    )
+    n_no_finitos <- if (is.null(pesos)) sum(afuera) else
+      sum(as.numeric(pesos)[afuera])
+  }
   filas <- if (is.null(pesos)) {
     rep(1, length(presentes))
   } else as.numeric(pesos)[indices_presentes]
   # Las cuentas de una fila por valor son `integer`, como siempre; con pesos
   # se cuentan en doble: pasan de 2^31 en una tabla de miles de millones.
   contar <- if (is.null(pesos)) function(v) as.integer(sum(v)) else sum
+  # Los centinelas y las cadenas numericas declaradas salen antes de mirar la
+  # forma de los valores: son ausencia, y no entran en las magnitudes.
   n_sentinelas <- 0L
-  if (is.logical(mascara_ausencia) &&
-      length(mascara_ausencia) == length(texto)) {
-    centinela <- mascara_ausencia[indices_presentes]
-    n_sentinelas <- contar(filas[centinela])
-    negativos <- negativos[!centinela]
-    digitos <- digitos[!centinela]
-    filas <- filas[!centinela]
-    if (!length(digitos)) return(NULL)
+  centinela <- if (is.logical(mascara_ausencia) &&
+                   length(mascara_ausencia) == length(texto)) {
+    mascara_ausencia[indices_presentes] %in% TRUE
   } else if (length(sentinelas_numericos)) {
-    centinela <- !is.na(.identidades_sentinelas_texto(
-      presentes, sentinelas_numericos
-    ))
+    !is.na(.identidades_sentinelas_texto(presentes, sentinelas_numericos))
+  } else rep(FALSE, length(presentes))
+  if (any(centinela)) {
     n_sentinelas <- contar(filas[centinela])
-    negativos <- negativos[!centinela]
-    digitos <- digitos[!centinela]
+    presentes <- presentes[!centinela]
     filas <- filas[!centinela]
-    if (!length(digitos)) return(NULL)
+    indices_presentes <- indices_presentes[!centinela]
   }
+  if (!length(presentes)) return(NULL)
+  # Lo que entra en las magnitudes. Los enteros escritos sin nada mas se miran
+  # por su texto; un decimal o una notacion cientifica no tiene extremos
+  # exactos por texto, pero tampoco apaga la guarda de los enteros.
+  enteros <- grepl("^[+-]?[0-9]+$", presentes)
+  if (!any(enteros)) return(NULL)
+  partes <- .partes_entero_texto(presentes[enteros])
+  negativos <- partes$negativos
+  digitos <- partes$digitos
   limite <- "9007199254740991"
   largo <- nchar(digitos)
   excede <- any(largo > nchar(limite))
@@ -320,6 +347,31 @@
     }
   }
   if (!excede) return(NULL)
+  # Con valores que no son enteros escritos la guarda corre igual, pero los
+  # extremos, la mediana y los conteos no se pueden sacar del texto: todo queda
+  # sin cifra, con el estado `omitidos_precision`.
+  if (!all(enteros)) {
+    leidos <- if (is.numeric(valores) && length(valores) == length(texto)) {
+      as.numeric(valores)[indices_presentes]
+    } else suppressWarnings(as.numeric(presentes))
+    # El redondeo es monotono: el orden de los dobles es el de los valores, y
+    # las centrales leidas son el redondeo de las exactas.
+    orden <- .orden_por_bytes(leidos)
+    acumuladas <- cumsum(filas[orden])
+    n <- acumuladas[length(acumuladas)]
+    posicion <- function(k) leidos[orden][which(acumuladas >= k)[[1L]]]
+    centrales <- if (n %% 2 == 1) {
+      posicion((n + 1) %/% 2)
+    } else c(posicion(n %/% 2), posicion(n %/% 2 + 1))
+    return(list(
+      minimo_exacto = NA_character_, maximo_exacto = NA_character_,
+      n_ceros = contar(filas[leidos == 0]),
+      n_negativos = contar(filas[leidos < 0]),
+      centrales = centrales,
+      n_sentinelas = n_sentinelas, n_no_finitos = n_no_finitos
+    ))
+  }
+  filas <- filas[enteros]
   mayor_magnitud <- function(v) {
     v[.orden_por_bytes(nchar(v), v, method = "radix", decreasing = TRUE)][[1L]]
   }
@@ -370,7 +422,7 @@
     n_ceros = contar(filas[digitos == "0"]),
     n_negativos = contar(filas[negativos]),
     centrales = centrales,
-    n_sentinelas = n_sentinelas
+    n_sentinelas = n_sentinelas, n_no_finitos = n_no_finitos
   )
 }
 
@@ -492,6 +544,12 @@
       n_excluidas <- as.integer(sum(
         !is.na(x) & is.na(valores) & !is.nan(valores)
       ))
+      # Un entero escrito que el doble lee como infinito es un valor de la
+      # columna, y su texto lo da exacto: entra en la guarda de precision.
+      # `1e400` no es un entero escrito y queda fuera, como `Inf`.
+      desbordados <- if (any(is.infinite(valores))) {
+        is.infinite(valores) & grepl("^[+-]?[0-9]+$", texto)
+      } else rep(FALSE, length(valores))
       return(list(valores = valores, clase = "numero",
                   n_fechas_resumidas = NA_integer_,
                   n_fechas_excluidas_granularidad = NA_integer_,
@@ -502,7 +560,10 @@
                       texto, inferencia$tipo, sentinelas_numericos,
                       mascara_ausencia = mascara_sentinelas_texto,
                       pesos = pesos,
-                      legibles = !is.na(valores) | is.nan(valores)
+                      legibles = is.finite(valores) | desbordados,
+                      no_finitos = (!is.na(valores) & !is.finite(valores) |
+                        is.nan(valores)) & !desbordados,
+                      valores = valores
                     ),
                   estado = if (n_excluidas > 0L) {
                     "calculados_sobre_valores"
@@ -1623,6 +1684,14 @@
     if (!isTRUE(all(exactas))) return(NA_real_)
     return(stats::median(as.numeric(centrales)))
   }
+  # Las centrales ya leidas (la guarda con decimales entre los valores): el
+  # doble es el valor si queda por debajo de 2^53.
+  if (is.double(centrales)) {
+    if (!all(is.finite(centrales) & abs(centrales) < .MAX_ENTERO_EXACTO_DBI)) {
+      return(NA_real_)
+    }
+    return(stats::median(centrales))
+  }
   # Texto de un entero: el doble que lee R es el valor si este queda por debajo
   # de 2^53 en valor absoluto, y desde ahi el redondeo es monotono -nunca cae
   # por debajo de 2^53-, asi que el mismo umbral sobre lo leido decide.
@@ -1807,7 +1876,8 @@
       } else {
         cuantitativos$n_valores_excluidos_resumen
       }
-    ) + as.integer(fuera$n_sentinelas %||% 0L)
+    ) + as.integer(fuera$n_sentinelas %||% 0L) +
+      as.integer(fuera$n_no_finitos %||% 0L)
     return(salida)
   }
   valores_originales <- cuantitativos$valores

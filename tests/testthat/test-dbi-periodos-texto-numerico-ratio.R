@@ -1929,3 +1929,167 @@ test_that("la probabilidad del umbral con la muestra de la columna entera", {
   expect_identical(.probabilidad_umbral_dbi(0, 10, 10, 1000, 0.8),
                    c(debajo = 1, alcanza = 0))
 })
+
+test_that("la guarda del maximo exacto mira lo que entra en las magnitudes", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  base <- rep(c("20", "9007199254740993", "-9007199254740995"),
+              times = c(1000L, 200L, 200L))
+  # Un decimal declarado como ausencia hacia inferir `doble`, y un valor que
+  # no es finito quedaba fuera de lo legible: los dos apagaban la guarda.
+  casos <- list(
+    cadena = list(c(base, rep("10.1", 101L)), cadenas_ausencia = "10.1"),
+    centinela = list(c(base, rep("10.1", 101L)), sentinelas_numericos = 10.1,
+                     cadenas_ausencia = "S/D"),
+    inf = list(c(base, rep("Inf", 101L)), cadenas_ausencia = "S/D"),
+    nan = list(c(base, rep("NaN", 101L)), cadenas_ausencia = "S/D"),
+    enorme = list(c(base, rep("1e400", 101L)), cadenas_ausencia = "S/D")
+  )
+  for (nombre in names(casos)) {
+    caso <- casos[[nombre]]
+    DBI::dbWriteTable(con, "t", data.frame(x = caso[[1L]],
+                                           stringsAsFactors = FALSE),
+                      overwrite = TRUE)
+    p <- do.call(.perfiles_texto_dbi, c(list(con, "t"), caso[-1L]))
+    memoria <- p$memoria$columnas
+    expect_identical(memoria$estado_resumen_cuantitativo, "omitidos_precision",
+                     label = nombre)
+    expect_identical(as.character(memoria$maximo_exacto), "9007199254740993",
+                     label = nombre)
+    expect_identical(as.character(memoria$minimo_exacto), "-9007199254740995",
+                     label = nombre)
+    expect_identical(memoria$mediana, 20, label = nombre)
+    expect_identical(as.numeric(memoria$n_valores_excluidos_resumen), 101,
+                     label = nombre)
+    columnas <- p$dbi$resumen_tabla$columnas
+    expect_true(is.na(columnas$maximo), label = nombre)
+    expect_true(is.na(columnas$minimo), label = nombre)
+    expect_true(is.na(columnas$media), label = nombre)
+    expect_identical(columnas$mediana, 20, label = nombre)
+    expect_identical(as.numeric(columnas$n_valores_excluidos_resumen), 101,
+                     label = nombre)
+  }
+  # Con decimales que entran, los extremos no salen del texto y quedan sin
+  # cifra; la mediana y los conteos salen de lo leido.
+  DBI::dbWriteTable(con, "t", data.frame(x = c(base, rep("0.5", 101L)),
+                                         stringsAsFactors = FALSE),
+                    overwrite = TRUE)
+  p <- .perfiles_texto_dbi(con, "t", cadenas_ausencia = "S/D")
+  memoria <- p$memoria$columnas
+  expect_identical(memoria$estado_resumen_cuantitativo, "omitidos_precision")
+  expect_true(is.na(memoria$maximo))
+  expect_identical(memoria$mediana, 20)
+  expect_identical(as.numeric(memoria$n_negativos), 200)
+  columnas <- p$dbi$resumen_tabla$columnas
+  expect_true(is.na(columnas$maximo))
+  expect_identical(columnas$mediana, 20)
+  expect_identical(as.numeric(columnas$n_negativos), 200)
+})
+
+test_that("la guarda del maximo exacto corre en la muestra del motor", {
+  skip_on_cran()
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(duckdb::duckdb(), ":memory:")
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  DBI::dbWriteTable(con, "t", data.frame(
+    x = c(rep("9007199254740993", 900L), rep("Inf", 100L)),
+    stringsAsFactors = FALSE
+  ))
+  for (bloque in c("con_muestra", "solo_agregados")) {
+    p <- suppressWarnings(perfilar_dbi(
+      con, "t", universo = "muestra_motor", muestra_motor = 100000L,
+      bloque_muestra = bloque, cadenas_ausencia = "S/D",
+      fecha = as.POSIXct("2026-06-01 12:00:00", tz = "UTC")
+    ))
+    columnas <- p$resumen_tabla$columnas
+    expect_true(is.na(columnas$maximo), label = bloque)
+    expect_true(is.na(columnas$media), label = bloque)
+    expect_true(is.na(columnas$mediana), label = bloque)
+  }
+})
+
+test_that("el conteo de ausencias no hereda el estado de una magnitud", {
+  skip_on_cran()
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(duckdb::duckdb(), ":memory:")
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  DBI::dbWriteTable(con, "t", data.frame(
+    numero_aus = c(rep(-999, 20L), rep(NA, 10L)),
+    texto_aus = c(rep("-999", 20L), rep(NA, 10L)),
+    control = c(1:20, rep(NA, 10L)),
+    stringsAsFactors = FALSE
+  ))
+  fecha <- as.POSIXct("2026-06-01 12:00:00", tz = "UTC")
+  vias <- list(
+    directa = list(muestra = 1000L),
+    con_muestra = list(universo = "muestra_motor", muestra_motor = 1000L,
+                       bloque_muestra = "con_muestra"),
+    solo_agregados = list(universo = "muestra_motor", muestra_motor = 1000L,
+                          bloque_muestra = "solo_agregados")
+  )
+  for (via in names(vias)) {
+    p <- suppressWarnings(do.call(perfilar_dbi, c(
+      list(con, "t", fecha = fecha, sentinelas_numericos = -999,
+           cadenas_ausencia = "S/D"),
+      vias[[via]]
+    )))
+    columnas <- p$resumen_tabla$columnas
+    sql <- p$resumen_tabla$sql
+    for (col in c("numero_aus", "texto_aus")) {
+      etiqueta <- paste(via, col)
+      expect_identical(
+        as.numeric(columnas$n_faltantes_disfrazados[columnas$columna == col]),
+        20, label = etiqueta
+      )
+      expect_identical(
+        sql$estado[sql$columna == col &
+                     sql$metrica == "n_faltantes_disfrazados"],
+        "calculado", label = etiqueta
+      )
+      # La columna tiene veinte valores no nulos: el motivo no puede negarlos.
+      motivo <- sql$motivo[sql$columna == col & sql$metrica == "media"]
+      expect_identical(
+        motivo,
+        if (via == "directa") .MOTIVO_SIN_UTILIZABLES_DBI else
+          .MOTIVO_SIN_UTILIZABLES_MUESTRA_DBI,
+        label = etiqueta
+      )
+    }
+  }
+})
+
+test_that("las dos condiciones de identificador se acotan juntas", {
+  # Un identificador exige que `0008` sea el 80 % de los presentes y que los
+  # distintos sean el 90 %: juntas solo con un presente, que con 40 de
+  # 200.000 filas y 100.000 en la muestra tiene probabilidad 1,8e-11.
+  valores <- c("0008", as.character(10:29), NA)
+  cuentas <- c(20, rep(1, 20L), 200000 - 40)
+  decision <- .decision_tipo_pares_dbi(valores, cuentas, 100000, "")
+  expect_identical(decision$tipos, "entero")
+  expect_identical(decision$causas, character())
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "t", data.frame(
+    x = c(rep("0008", 20L), as.character(10:29), rep(NA, 200000L - 40L)),
+    stringsAsFactors = FALSE
+  ))
+  p <- suppressWarnings(perfilar_dbi(
+    con, "t", muestra = 100L, cadenas_ausencia = "S/D",
+    fecha = as.POSIXct("2026-06-01 12:00:00", tz = "UTC")
+  ))
+  expect_identical(p$resumen_tabla$columnas$media, 13.75)
+})
+
+test_that("las posiciones de la muestra pueden caer en el mismo bloque", {
+  # Con 2^33 posiciones los 32 bits altos eran un solo hash, una permutacion
+  # de los ids: nunca salian dos posiciones del mismo bloque de dos, y una
+  # muestra uniforme de 300.000 tiene unas cinco.
+  posiciones <- .posiciones_uniformes_dbi(2^33, 300000)
+  expect_identical(length(unique(posiciones)), 300000L)
+  expect_true(all(posiciones >= 1 & posiciones <= 2^33))
+  expect_gt(sum(duplicated(floor((posiciones - 1) / 2))), 0)
+})

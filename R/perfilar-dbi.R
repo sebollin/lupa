@@ -11458,6 +11458,15 @@
   "infinitos: ninguno entra en las magnitudes."
 )
 
+# Lo mismo en la tabla completa: la columna tiene valores no nulos, y decir
+# que no los tiene contradice su `n_validos`.
+.MOTIVO_SIN_UTILIZABLES_DBI <- paste(
+  "Los valores no nulos de la columna son todos centinelas declarados, NaN o",
+  "infinitos: ninguno entra en las magnitudes."
+)
+
+.MOTIVO_SIN_NO_NULOS_DBI <- "La columna no contiene valores no nulos."
+
 # La clase de una columna segun el esquema que leyo DBI: `fecha` (una fecha,
 # fecha-hora u hora de R), `numerica` o `no_numerica`. Es lo que la memoria
 # ve al leer la tabla, salvo un texto con numeros, que decide cada via.
@@ -11721,13 +11730,27 @@
       # memoria los deja sin cifra.
       cuenta_vacia <- con_valor && e %in% afirman &&
         m %in% c("n_ceros", "n_negativos")
+      con_no_nulos <- isTRUE(validos[[j]] > 0)
+      # Con valores no nulos que quedaron todos afuera, el motivo lo dice:
+      # "no contiene valores no nulos" contradice su `n_validos`.
+      if (con_no_nulos && !is.na(m_motivo) && (
+        (e == "sin_valores" && m_motivo == .MOTIVO_SIN_NO_NULOS_DBI) ||
+          (e == "no_disponible" &&
+             m_motivo == "muestra_inestable:sin_valores_validos")
+      )) {
+        poner(k, e, if (es_muestra) .MOTIVO_SIN_UTILIZABLES_MUESTRA_DBI else
+          .MOTIVO_SIN_UTILIZABLES_DBI)
+        next
+      }
       if ((reclasificable || cuenta_vacia) && e != "sin_valores") {
-        if (es_muestra && isTRUE(validos[[j]] > 0)) {
+        if (es_muestra && con_no_nulos) {
           poner(k, "no_disponible", .MOTIVO_SIN_UTILIZABLES_MUESTRA_DBI)
         } else if (es_muestra) {
           poner(k, "no_disponible", "muestra_inestable:sin_valores_validos")
+        } else if (con_no_nulos) {
+          poner(k, "sin_valores", .MOTIVO_SIN_UTILIZABLES_DBI)
         } else {
-          poner(k, "sin_valores", "La columna no contiene valores no nulos.")
+          poner(k, "sin_valores", .MOTIVO_SIN_NO_NULOS_DBI)
         }
         if (cuenta_vacia) vaciar[[length(vaciar) + 1L]] <- list(j = j, m = m)
       }
@@ -30343,9 +30366,13 @@ print.plan_perfilado_dbi <- function(x, ...) {
       resumen$sql$columna[as.character(resumen$sql$metrica) ==
                             "n_faltantes_disfrazados"]
     ))) {
+      # Solo lo que describe el universo de la columna: el estado de una
+      # magnitud (una muestra cuyos valores son todos centinelas no tiene
+      # valores que resumir) no dice nada de cuantas ausencias hay en ella.
       motivos_universo <- as.character(resumen$sql$motivo[
         as.character(resumen$sql$columna) == campo &
-          as.character(resumen$sql$metrica) != "n_faltantes_disfrazados"
+          as.character(resumen$sql$metrica) != "n_faltantes_disfrazados" &
+          !as.character(resumen$sql$metrica) %in% .METRICAS_DE_MAGNITUD_DBI
       ])
       candidatos <- c(motivos_universo, motivo_materializacion)
       candidatos <- candidatos[!is.na(candidatos) & nzchar(candidatos)]
@@ -32078,7 +32105,11 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #' de dos valores. Una columna que la memoria no lee como número conserva su
 #' `no_aplica`. Cada valor distinto se lee y se agrega como en [perfilar()]: la
 #' media y el desvío son el doble más cercano de los exactos, y un entero que
-#' un doble no sostiene deja sus cifras sin publicar (`omitidos_precision`).
+#' un doble no sostiene, entre los valores que entran en las magnitudes, deja
+#' sus cifras sin publicar (`omitidos_precision`) aunque la columna se lea
+#' como `doble` o tenga valores no finitos. El signo de un cero (`-0` frente a
+#' `0`) en el mínimo, el máximo o la mediana puede diferir del de
+#' [perfilar()], que conserva el del primer cero en el orden de las filas.
 #' Con más filas que las que [perfilar()] usa para inferir el tipo, lo decide
 #' su inferencia sobre una muestra uniforme de filas de ese tamaño, sacada de
 #' los valores y sus cuentas; si con las cuentas la decisión puede cambiar

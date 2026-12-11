@@ -1136,7 +1136,11 @@ Sus estados son los de una columna numérica: \code{calculado}, \code{estimado} 
 de dos valores. Una columna que la memoria no lee como número conserva su
 \code{no_aplica}. Cada valor distinto se lee y se agrega como en \code{\link[=perfilar]{perfilar()}}: la
 media y el desvío son el doble más cercano de los exactos, y un entero que
-un doble no sostiene deja sus cifras sin publicar (\code{omitidos_precision}).
+un doble no sostiene, entre los valores que entran en las magnitudes, deja
+sus cifras sin publicar (\code{omitidos_precision}) aunque la columna se lea
+como \code{doble} o tenga valores no finitos. El signo de un cero (\code{-0} frente a
+\code{0}) en el mínimo, el máximo o la mediana puede diferir del de
+\code{\link[=perfilar]{perfilar()}}, que conserva el del primer cero en el orden de las filas.
 Con más filas que las que \code{\link[=perfilar]{perfilar()}} usa para inferir el tipo, lo decide
 su inferencia sobre una muestra uniforme de filas de ese tamaño, sacada de
 los valores y sus cuentas; si con las cuentas la decisión puede cambiar
