@@ -30105,11 +30105,12 @@ print.plan_perfilado_dbi <- function(x, ...) {
     "(?:[.]([0-9]+))? ?(Z|[+-][0-9]{2}(?::?[0-9]{2})?)?$"
   ), texto, perl = TRUE))[[1L]]
   if (!length(partes)) return(NA_character_)
-  base <- as.POSIXct(
+  # Por el lector del paquete (`.strptime_utc()`), que fija `LC_NUMERIC`.
+  base <- as.POSIXct(.strptime_utc(
     paste0(partes[[2L]], "-", partes[[3L]], "-", partes[[4L]], " ",
            partes[[5L]], ":", partes[[6L]], ":", partes[[7L]]),
-    format = "%Y-%m-%d %H:%M:%S", tz = "UTC"
-  )
+    "%Y-%m-%d %H:%M:%S"
+  ))
   if (is.na(base)) return(NA_character_)
   desfase <- partes[[9L]]
   if (nzchar(desfase) && !identical(desfase, "Z")) {
