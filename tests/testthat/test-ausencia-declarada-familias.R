@@ -1076,7 +1076,7 @@ test_that("el motivo de los duplicados del motor dice que se declaro", {
   )
   d <- data.frame(k = c(1L, 1L, 2L, 3L), x = c("-707", "-707", "5", "6"))
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
-  on.exit(DBI::dbDisconnect(con))
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
   DBI::dbWriteTable(con, "t", d)
   p <- suppressMessages(suppressWarnings(perfilar_dbi(
     con, "t", fecha = fecha_fija_familias,
@@ -1521,7 +1521,7 @@ test_that("el resumen no publica magnitudes con un centinela declarado que no pu
   d <- data.frame(id = 1:5,
                   x = c(1700000000L, 1700000100L, -999L, 1700000300L, 1700000400L))
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
-  on.exit(DBI::dbDisconnect(con))
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
   DBI::dbWriteTable(con, "t", d)
   p <- suppressMessages(suppressWarnings(perfilar_dbi(
     con, "t", fecha = fecha_fija_familias, sentinelas_numericos = list(x = -999)
