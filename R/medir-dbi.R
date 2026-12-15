@@ -1924,7 +1924,10 @@
   }
   if (.columna_como_epoca_dbi(esq, columna, motor)) {
     ref <- if (identical(motor, "postgresql")) {
-      paste0("EXTRACT(EPOCH FROM ", ref, ")")
+      .epoca_con_infinitos_dbi(
+        paste0("EXTRACT(EPOCH FROM ", ref, ")"), ref, motor,
+        version = esq$sesion$version_num
+      )
     } else {
       paste0(
         "(CAST(DATEDIFF_BIG(microsecond, ",
@@ -3025,13 +3028,18 @@
           identical(motor, "sqlserver"))
         seg <- if (usa_epoca) x else switch(
           motor,
-          duckdb = if (identical(clase, "fecha")) {
-            paste0("epoch(CAST(", x, " AS TIMESTAMP))")
-          } else {
-            paste0("epoch(", x, ")")
-          },
+          duckdb = .epoca_con_infinitos_dbi(
+            if (identical(clase, "fecha")) {
+              paste0("epoch(CAST(", x, " AS TIMESTAMP))")
+            } else {
+              paste0("epoch(", x, ")")
+            }, x, motor
+          ),
           sqlite = if (identical(clase, "fecha")) paste0("(", x, " * 86400)") else x,
-          postgresql = paste0("extract(epoch from ", x, ")"),
+          postgresql = .epoca_con_infinitos_dbi(
+            paste0("extract(epoch from ", x, ")"), x, motor,
+            version = esq$sesion$version_num
+          ),
           mysql = , mariadb = if (identical(clase, "fecha")) {
             paste0("(DATEDIFF(", x, ", '1970-01-01') * 86400)")
           } else {
@@ -4834,6 +4842,17 @@
     nueva
   }
   cols_sql <- .proyeccion_tipo_mixto_dbi(conexion, cols, cols_sql, tipo_mixto)
+  # Las fechas que el controlador no sabe leer (`infinity`) llegan con lo que
+  # guarda el motor: ver `.fechas_marcadas_dbi()`.
+  fechas_marcadas <- .fechas_marcadas_dbi(
+    conexion, cols, esq$prototipo, esq$tipos_base %||% esq$tipos,
+    nombres_tabla = esq$campos
+  )
+  cols_sql <- .proyeccion_fechas_marcadas_dbi(
+    conexion, cols, cols_sql, fechas_marcadas
+  )
+  fechas_previas <- .fijar_fechas_marcadas_dbi(fechas_marcadas)
+  on.exit(.restaurar_fechas_marcadas_dbi(fechas_previas), add = TRUE)
   lectura_mixta_previa <- .fijar_lectura_tipo_mixto_dbi(tipo_mixto)
   on.exit(.restaurar_lectura_tipo_mixto_dbi(lectura_mixta_previa), add = TRUE)
   sql_base <- paste0("SELECT ", paste(cols_sql, collapse = ", "), " FROM ", esq$sql)

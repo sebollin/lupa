@@ -107,3 +107,12 @@ test_that("un instante sin zona queda en el huso con que lo lee el controlador",
   expect_equal(as.numeric(leer(segundos, TRUE, "UTC")), segundos)
   expect_identical(as.numeric(leer(-Inf, TRUE, huso)), -Inf)
 })
+
+test_that("la epoca de un infinito tiene su signo donde el motor no se lo da", {
+  duckdb <- .epoca_con_infinitos_dbi("epoch(x)", "x", "duckdb")
+  expect_match(duckdb, "ELSE epoch(x) END", fixed = TRUE)
+  vieja <- .epoca_con_infinitos_dbi("E", "x", "postgresql", version = 90325)
+  expect_match(vieja, "CAST('-Infinity' AS DOUBLE PRECISION)", fixed = TRUE)
+  expect_identical(.epoca_con_infinitos_dbi("E", "x", "postgresql", version = 160004), "E")
+  expect_identical(.epoca_con_infinitos_dbi("E", "x", "mysql"), "E")
+})

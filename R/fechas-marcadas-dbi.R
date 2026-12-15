@@ -255,3 +255,18 @@
   if (is.null(ilegible)) return(x)
   paste0("(CASE WHEN ", ilegible, " THEN NULL ELSE ", x, " END)")
 }
+
+# Los segundos desde 1970 de una fecha con sus infinitos. `epoca` es la
+# expresion que los calcula: `epoch()` de DuckDB da nulo para un infinito, y
+# `EXTRACT(EPOCH)` de PostgreSQL daba 0 antes de la 9.6.
+.epoca_con_infinitos_dbi <- function(epoca, x, motor, version = NA_real_) {
+  tipo <- if (identical(motor, "duckdb")) "DOUBLE" else if (
+    identical(motor, "postgresql") &&
+      !(length(version) == 1L && !is.na(version) && version >= 90600)
+  ) "DOUBLE PRECISION" else return(epoca)
+  paste0(
+    "(CASE WHEN ", x, " = 'infinity' THEN CAST('Infinity' AS ", tipo,
+    ") WHEN ", x, " = '-infinity' THEN CAST('-Infinity' AS ", tipo,
+    ") ELSE ", epoca, " END)"
+  )
+}
