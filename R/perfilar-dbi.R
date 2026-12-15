@@ -30269,11 +30269,10 @@ print.plan_perfilado_dbi <- function(x, ...) {
 # Como ordena el motor un numero escrito. La via SQL desempata la moda de un
 # decimal por su texto (`.orden_moda_dbi()`), con la intercalacion de la base: en
 # bytes, `1.5` va antes que `12.5`; con la de una base PostgreSQL en
-# `en_US.UTF-8` o `es_UY.UTF-8`, que mira primero las cifras, despues; y con una
-# de Windows en SQL Server no pesa el guion, pero si el punto. La muestra trae
-# las tres respuestas en una columna constante: si el guion pesa (4), si pesa el
-# punto (2) y si, a igualdad de lo demas, el guion va antes (1). `NULL` donde el
-# texto se compara por sus bytes.
+# `en_US.UTF-8` o `es_UY.UTF-8`, que mira primero las cifras, despues. La
+# muestra trae tres respuestas de la base en una columna constante: si el guion
+# pesa (4), si pesa el punto (2) y si, a igualdad de lo demas, el guion va antes
+# (1). `NULL` donde el texto se compara por sus bytes.
 .sonda_orden_numeros_dbi <- function(conexion) {
   senas <- .senas_conexion_dbi(conexion)
   texto <- if (grepl("postgres|pqconnection", senas, perl = TRUE)) {
@@ -30293,14 +30292,14 @@ print.plan_perfilado_dbi <- function(x, ...) {
 }
 
 # El orden de unos numeros escritos segun el motor, como lo da `order()`, con lo
-# que respondio `.sonda_orden_numeros_dbi()`; sin respuesta, el de los bytes.
+# que respondio `.sonda_orden_numeros_dbi()`. Solo se imita un orden verificado
+# contra un motor: el de los bytes (7) y el que mira primero las cifras (1, las
+# intercalaciones de glibc). Con otra respuesta, o sin ninguna, la clave es fija
+# -los bytes-, y la ayuda de `perfilar_dbi()` lo dice: suponer un orden publicaria
+# otra de las modas empatadas como si fuera la de la via SQL.
 .orden_numeros_escritos <- function(textos, sonda = NULL) {
   sonda <- suppressWarnings(as.integer(as.character(sonda)[1L]))
-  if (is.na(sonda)) sonda <- 7L
-  principal <- textos
-  if (bitwAnd(sonda, 4L) == 0L) principal <- sub("^-", "", principal)
-  if (bitwAnd(sonda, 2L) == 0L) principal <- gsub("[.]", "", principal)
-  if (bitwAnd(sonda, 1L) == 0L) textos <- sub("^-", "~", textos)
+  principal <- if (sonda %in% 1L) gsub("[-.]", "", textos) else textos
   .orden_por_bytes(principal, textos)
 }
 
@@ -33230,6 +33229,13 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #'   distintos en el resumen SQL, con la moda y la frecuencia que de ahí se
 #'   siguen, o una moda empatada que cada lado desempata con su orden—: la deja
 #'   en una fila `no_corroborada` con ese motivo.
+#'   Entre decimales empatados, el resumen SQL publica como moda el primero en
+#'   el orden de texto de la base, y el de la muestra leída en R
+#'   (`bloque_muestra = "con_muestra"`) elige el mismo: la consulta de la
+#'   muestra le pregunta a la base cómo ordena los números escritos. Si la
+#'   respuesta no es la de un orden conocido, la muestra elige el primero byte
+#'   a byte, y su moda puede ser otra de las empatadas, con la misma
+#'   frecuencia.
 #'   En SQL Server, el resumen SQL aplica la igualdad de texto que ignora los
 #'   espacios finales; la vía por bloques compara en R los valores que recibió
 #'   y, por eso, puede contar `"A1"` y `"A1 "` como distintos en

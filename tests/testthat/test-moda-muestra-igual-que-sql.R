@@ -268,11 +268,10 @@ test_that("el desempate por texto sigue la intercalacion del motor", {
     "1.25", "12.5", "125", "1.5", "15", "-4", "4", "-4.5", "-45", "4.5", "45",
     "45.1", "-5", "5"
   ))
-  # El de las intercalaciones de Windows: el punto pesa, el guion no.
-  expect_identical(ordenar(2), c(
-    "1.25", "1.5", "12.5", "125", "15", "4", "-4", "4.5", "-4.5", "45", "-45",
-    "45.1", "5", "-5"
-  ))
+  # Una respuesta que no es la de un orden verificado: la clave fija.
+  for (sonda in c(0, 2, 3, 4, 5, 6)) {
+    expect_identical(ordenar(sonda), por_bytes, info = sonda)
+  }
   # La moda empatada, con cada una.
   moda <- function(sonda) {
     lupa:::.moda_numero_escrito_dbi(rep(c("1.50", "12.50"), 2L), "texto", sonda)$moda
