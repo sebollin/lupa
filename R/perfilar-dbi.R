@@ -12704,6 +12704,40 @@
   FALSE
 }
 
+# Si el `NA` de la muestra en una metrica se explica por lo que la muestra leyo:
+# sin ningun valor no hay media ni extremos, con uno solo no hay desvio y sin
+# valores repetidos no hay moda. Con una muestra parcial eso es muestreo -una
+# columna rala suele caer asi-, y no un camino que fallo. Se decide por las
+# cuentas de la propia muestra; un `NA` que esas cuentas no explican -la muestra
+# trajo con que calcularla- sigue siendo una divergencia. Tampoco lo explica una
+# muestra con mas faltantes que la tabla entera (`resumen`), que no es una
+# submuestra suya: es un controlador que perdio los valores. Los infinitos
+# cuentan como presentes y no entran en ninguna magnitud (ver `perfilar()`).
+.na_explicado_por_muestra_dbi <- function(metrica, columnas, columna,
+                                          resumen = NULL) {
+  leer <- function(campo, de = columnas) {
+    .numero_corroboracion_dbi(.valor_corroboracion_dbi(de, columna, campo))
+  }
+  aplicables <- leer("n_aplicables")
+  if (!is.finite(aplicables)) aplicables <- leer("n")
+  faltantes <- leer("n_faltantes")
+  presentes <- aplicables - faltantes
+  if (!is.finite(presentes)) return(FALSE)
+  en_tabla <- if (is.null(resumen)) NA_real_ else leer("n_faltantes", resumen)
+  if (is.finite(en_tabla) && en_tabla < faltantes) return(FALSE)
+  infinitos <- c(leer("n_infinito_positivo"), leer("n_infinito_negativo"))
+  con_valor <- presentes - sum(infinitos[is.finite(infinitos)])
+  distintos <- leer("n_distintos")
+  isTRUE(switch(
+    metrica,
+    media = , mediana = , minimo = , maximo = , n_ceros = ,
+    n_negativos = con_valor == 0,
+    desvio = con_valor <= 1,
+    moda = presentes == 0 || (is.finite(distintos) && distintos == presentes),
+    FALSE
+  ))
+}
+
 .cobertura_corroboracion_bloques_dbi <- function(
     resumen, perfil, protegidas = character(), columnas_codigo = character(),
     columnas_opcionales = character(), aplicabilidad = NULL,
@@ -12777,8 +12811,10 @@
     paste(
       "La muestra cubre menos del 100%: las diferencias ordinarias de",
       "momentos, mediana, moda y conteos se atribuyen al muestreo y no se",
-      "declaran. S\u00f3lo se declaran valores NA en un lado o contradicciones",
-      "unilaterales imposibles para una submuestra."
+      "declaran, y tampoco un NA de la muestra que se explica por lo que ley\u00f3",
+      "(sin valores, con uno solo o sin valores repetidos). S\u00f3lo se declaran",
+      "los dem\u00e1s valores NA en un lado y las contradicciones unilaterales",
+      "imposibles para una submuestra."
     )
   }
   nombres <- intersect(
@@ -12793,6 +12829,8 @@
   # filas-. La regla de no llamarlas divergencia es correcta y se conserva; lo
   # que faltaba era decir que hubo diferencias que no se pudieron corroborar.
   no_corroboradas <- list()
+  # De ellas, las que la muestra no trajo con que calcular.
+  sin_valores_muestra <- 0L
   # Lo que `meta$criterio_comparacion` declara esperable no se llama
   # divergencia. El resumen SQL agrupa y ordena con el cotejamiento del motor y
   # el perfil de muestra compara byte a byte: sobre una columna `COLLATE NOCASE`
@@ -12918,7 +12956,12 @@
       difiere <- if (completa) {
         isTRUE(comparacion$difiere)
       } else if (identical(comparacion$motivo, "faltante_un_lado")) {
-        TRUE
+        explicado <- .es_na_corroboracion_dbi(b_crudo) &&
+          .na_explicado_por_muestra_dbi(
+            metrica, perfil$columnas, columna, resumen$columnas
+          )
+        if (explicado) sin_valores_muestra <- sin_valores_muestra + 1L
+        !explicado
       } else if (es_numerica && !is.na(comparacion$delta)) {
         .contradiccion_muestra_corroboracion_dbi(
           metrica,
@@ -13014,7 +13057,13 @@
         " de ", format(total, scientific = FALSE, trim = TRUE),
         if (total == 1L) " fila, y una diferencia ordinaria de momentos, mediana, moda o " else
           " filas, y una diferencia ordinaria de momentos, mediana, moda o ",
-        "conteos es esperable en una submuestra."
+        "conteos es esperable en una submuestra.",
+        if (sin_valores_muestra > 0L) paste0(
+          if (sin_valores_muestra == 1L) " En 1 de ellas" else
+            paste0(" En ", sin_valores_muestra, " de ellas"),
+          " la muestra no trajo con qu\u00e9 calcularla: la columna no ten\u00eda ",
+          "valores en esas filas, ten\u00eda uno solo o no repet\u00eda ninguno."
+        )
       ),
       paste(
         "Repetir con `muestra = Inf` para cubrir el 100% y decidir si la",
@@ -33701,7 +33750,12 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #'   compara, y un valor guardado como texto en una columna numérica también:
 #'   es la diferencia del motor que la corroboración existe para declarar. Lo que
 #'   no se comparó queda en `resumen_tabla$meta$corroboracion_bloques$no_comparadas`,
-#'   una fila por columna y métrica con su causa. La tolerancia está en
+#'   una fila por columna y métrica con su causa. Con una muestra que no cubre
+#'   la tabla, una métrica que la muestra no tiene porque no trajo con qué
+#'   calcularla —ningún valor, uno solo para el `desvio`, ninguno repetido para la
+#'   moda— no es una divergencia: se cuenta con las que no se pudieron
+#'   corroborar. Un `NA` que las cuentas de la muestra no explican sí lo es. La
+#'   tolerancia está en
 #'   `meta$corroboracion_bloques$tolerancia`: `1e-10` absoluta más `64` épsilon
 #'   de máquina relativos para los valores leídos —`minimo`, `maximo`,
 #'   `mediana`, la moda—, y `1e-10` relativa para `media` y `desvio`, que cada

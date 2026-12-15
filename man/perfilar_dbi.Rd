@@ -1678,7 +1678,12 @@ publicado, y una relectura daría lo mismo. Un \code{NaN} o un infinito sí se
 compara, y un valor guardado como texto en una columna numérica también:
 es la diferencia del motor que la corroboración existe para declarar. Lo que
 no se comparó queda en \code{resumen_tabla$meta$corroboracion_bloques$no_comparadas},
-una fila por columna y métrica con su causa. La tolerancia está en
+una fila por columna y métrica con su causa. Con una muestra que no cubre
+la tabla, una métrica que la muestra no tiene porque no trajo con qué
+calcularla —ningún valor, uno solo para el \code{desvio}, ninguno repetido para la
+moda— no es una divergencia: se cuenta con las que no se pudieron
+corroborar. Un \code{NA} que las cuentas de la muestra no explican sí lo es. La
+tolerancia está en
 \code{meta$corroboracion_bloques$tolerancia}: \code{1e-10} absoluta más \code{64} épsilon
 de máquina relativos para los valores leídos —\code{minimo}, \code{maximo},
 \code{mediana}, la moda—, y \code{1e-10} relativa para \code{media} y \code{desvio}, que cada
