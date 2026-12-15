@@ -139,9 +139,9 @@ test_that("un NA que la muestra no explica sigue siendo una divergencia, y al re
   )))
 })
 
-test_that("una muestra al azar que llega sin los valores de la tabla diverge", {
+.cmr_muestra_perdida <- function(motor) {
   skip_if_not_installed("DBI")
-  con <- .cmr_con("duckdb")
+  con <- .cmr_con(motor)
   on.exit(DBI::dbDisconnect(con), add = TRUE)
   # Cien faltantes en mil filas: la muestra perdida no tiene mas que la tabla.
   DBI::dbWriteTable(con, "t", data.frame(
@@ -179,6 +179,14 @@ test_that("una muestra al azar que llega sin los valores de la tabla diverge", {
   expect_identical(.cmr_divergen(correr(1L, clave = "id")), "x::desvio")
   # Las primeras cuarenta de un orden son todas nulas en la tabla misma.
   expect_identical(.cmr_divergen(correr(NULL, orden_muestra = "id")), character())
+}
+
+test_that("una muestra al azar que llega sin los valores de la tabla diverge", {
+  .cmr_muestra_perdida("sqlite")
+})
+
+test_that("una muestra elegida por MD5 que llega sin los valores diverge", {
+  .cmr_muestra_perdida("duckdb")
 })
 
 test_that("una clave que se repite no es un sorteo y no acusa", {
@@ -198,18 +206,33 @@ test_that("una clave que se repite no es un sorteo y no acusa", {
   expect_identical(.cmr_divergen(r), character())
 })
 
-test_that("solo el MD5 de una clave unica cuenta como sorteo", {
-  con_huella <- function(funcion) {
-    .muestra_por_md5_dbi(list(meta = list(muestra_huella = list(funcion_hash = funcion))))
+test_that("una columna llena solo en un tramo no diverge por la muestra", {
+  skip_if_not_installed("DBI")
+  # Claves seguidas, guardadas como `REAL` y como entero, y la columna con valores
+  # solo al principio, en el medio o al final: la muestra trae los que tocan.
+  n <- 10000L
+  for (motor in c("sqlite", "duckdb")) {
+    con <- .cmr_con(motor)
+    for (id in list(16000000 + seq_len(n), 20240100L + seq_len(n))) {
+      en <- function(desde, hasta) ifelse(seq_len(n) %in% seq(desde, hasta), 5, NA)
+      DBI::dbWriteTable(con, "t", data.frame(
+        id = id, principio = en(1, 3000), medio = en(4000, 9000), final = en(9001, n),
+        decena = ifelse(seq_len(n) %% 10L == 0L, 5, NA)
+      ), overwrite = TRUE)
+      for (muestra in c(40L, 200L)) {
+        r <- .cmr_perfil(con, muestra = muestra)
+        expect_identical(.cmr_divergen(r), character(),
+                         label = paste(motor, class(id), muestra))
+        columnas <- r$perfil_muestra$columnas
+        # Con 200 filas, cada una trae cerca de su parte.
+        if (muestra == 200L) {
+          trajo <- 1 - (columnas$n_faltantes / columnas$n)[-1L]
+          expect_true(all(abs(trajo - c(0.3, 0.5, 0.1, 0.1)) < 0.15))
+        }
+      }
+    }
+    if (motor == "duckdb") DBI::dbDisconnect(con, shutdown = TRUE) else DBI::dbDisconnect(con)
   }
-  # Las de `.funcion_hash_motor_dbi()`.
-  motores <- c("postgresql", "duckdb", "mysql", "sqlserver", "sqlite")
-  expect_identical(
-    vapply(motores, function(m) con_huella(.funcion_hash_motor_dbi(m)), TRUE,
-           USE.NAMES = FALSE),
-    c(TRUE, TRUE, TRUE, TRUE, FALSE)
-  )
-  expect_false(.muestra_por_md5_dbi(list(meta = list())))
 })
 
 test_that("el azar decide con cuantos valores tiene la tabla", {
