@@ -207,6 +207,38 @@ test_that("sin la escritura del motor, un instante lejano no se publica y dice p
   expect_identical(ninguna$frecuencia, 1L)
 })
 
+test_that("un desfase con segundos no corre la moda de un timestamptz", {
+  # RPostgres lee `1900-06-15 04:45:09-03:44:51` sin los 51 segundos del desfase:
+  # el doble distingue la fraccion y no es la celda. Decide el texto del motor.
+  testthat::local_mocked_bindings(
+    .senas_conexion_dbi = function(conexion) conexion, .package = "lupa"
+  )
+  leido <- as.POSIXct(c("1900-06-15 08:29:09", "1900-06-15 08:29:09",
+                        "2020-01-01 00:00:00"), tz = "UTC")
+  moda <- lupa:::.moda_instante_muestra_dbi(
+    leido, c(rep("1900-06-15 04:45:09-03:44:51", 2L), NA), "timestamptz",
+    "pqconnection postgres"
+  )
+  expect_identical(moda$moda, "1900-06-15 08:30:00 UTC")
+  expect_identical(moda$frecuencia, 2L)
+  # La muestra lo pide solo donde hace falta: PostgreSQL y tipos con zona.
+  escrito <- function(tipo, motor) {
+    lupa:::.instante_escrito_muestra_dbi(motor, "x", leido, tipo)
+  }
+  pg <- "pqconnection postgres"
+  for (tipo in c("timestamptz", "timestamp with time zone")) {
+    expect_match(escrito(tipo, pg), "EXTRACT(TIMEZONE FROM x)", fixed = TRUE,
+                 info = tipo)
+  }
+  expect_no_match(escrito("timestamp", pg), "TIMEZONE", fixed = TRUE)
+  expect_no_match(escrito("timestamp without time zone", pg), "TIMEZONE",
+                  fixed = TRUE)
+  expect_no_match(escrito("datetimeoffset", "microsoft sql server"), "TIMEZONE",
+                  fixed = TRUE)
+  expect_no_match(escrito("TIMESTAMP WITH TIME ZONE", "duckdb_connection duckdb"),
+                  "TIMEZONE", fixed = TRUE)
+})
+
 test_that("la moda de un decimal de la muestra es la celda en toda magnitud", {
   con <- .mms_duckdb()
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
@@ -268,6 +300,17 @@ test_that("el desempate por texto sigue la intercalacion del motor", {
     "1.25", "12.5", "125", "1.5", "15", "-4", "4", "-4.5", "-45", "4.5", "45",
     "45.1", "-5", "5"
   ))
+  # El de SQL Server con `Modern_Spanish_CI_AS` y las demas de Windows: el punto
+  # pesa y el guion solo desempata.
+  expect_identical(ordenar(2), c(
+    "1.25", "1.5", "12.5", "125", "15", "4", "-4", "4.5", "-4.5", "45", "-45",
+    "45.1", "5", "-5"
+  ))
+  # El de PostgreSQL sobre una glibc anterior a la 2.28.
+  expect_identical(ordenar(0), c(
+    "125", "1.25", "12.5", "15", "1.5", "4", "-4", "45", "-45", "-4.5", "4.5",
+    "45.1", "5", "-5"
+  ))
   # Una respuesta que no es la de un orden verificado: la clave fija.
   for (sonda in c(3, 4, 5, 6)) {
     expect_identical(ordenar(sonda), por_bytes, info = sonda)
@@ -300,17 +343,6 @@ test_that("la moda de la muestra cuenta las filas a las que la columna aplica", 
       d = c(rep("1234567890123456.78", 3L), rep("2234567890123456.11", 2L), "3"),
       f = c(rep("'9999-12-31 23:59:59'", 3L),
             rep("'2500-01-01 00:00:00.000001'", 2L), "'2000-01-01'"),
-  # El de SQL Server con `Modern_Spanish_CI_AS` y las demas de Windows: el punto
-  # pesa y el guion solo desempata.
-  expect_identical(ordenar(2), c(
-    "1.25", "1.5", "12.5", "125", "15", "4", "-4", "4.5", "-4.5", "45", "-45",
-    "45.1", "5", "-5"
-  ))
-  # El de PostgreSQL sobre una glibc anterior a la 2.28.
-  expect_identical(ordenar(0), c(
-    "125", "1.25", "12.5", "15", "1.5", "4", "-4", "45", "-45", "-4.5", "4.5",
-    "45.1", "5", "-5"
-  ))
       vale = c("false", "false", "false", "true", "true", "true")
     )
   )

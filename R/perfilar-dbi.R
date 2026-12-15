@@ -30244,6 +30244,10 @@ print.plan_perfilado_dbi <- function(x, ...) {
 # escribirlo o si el doble alcanza para todo el rango del tipo -milisegundos o
 # segundos-; un instante con nanosegundos no llega entero a R y tiene su regla
 # (`.tipo_instante_nanosegundos_dbi()`).
+#
+# En PostgreSQL, tambien los instantes con zona cuyo desfase tiene segundos, como
+# el `-03:44:51` de Montevideo hasta 1920: RPostgres lee el desfase sin ellos y
+# el instante llega corrido. Ningun otro motor escribe un desfase con segundos.
 .instante_escrito_muestra_dbi <- function(conexion, expr, prototipo, tipo) {
   plantilla <- .valor_instante_moda_dbi(
     conexion, .es_instante_dbi(prototipo, tipo, conexion)
@@ -30260,9 +30264,17 @@ print.plan_perfilado_dbi <- function(x, ...) {
                "datetimeoffset") {
     paste0("SWITCHOFFSET(", expr, ", '+00:00')")
   } else expr
+  desfase <- if (grepl("postgres|pqconnection", .senas_conexion_dbi(conexion),
+                       perl = TRUE) &&
+                 grepl("^timestamptz|with time zone",
+                       .minusculas_ascii(trimws(as.character(tipo)[1L])),
+                       perl = TRUE)) {
+    paste0(" OR MOD(CAST(EXTRACT(TIMEZONE FROM ", expr,
+           ") AS integer), 60) <> 0")
+  } else ""
   paste0(
     "CASE WHEN ", expr, " < '", limites[[1L]], "' OR ", expr, " >= '",
-    limites[[2L]], "' THEN ", sprintf(plantilla, valor), " END"
+    limites[[2L]], "'", desfase, " THEN ", sprintf(plantilla, valor), " END"
   )
 }
 

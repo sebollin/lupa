@@ -2753,11 +2753,12 @@
 )
 
 # La moda de un instante de la muestra leida en R, con la regla de la via SQL:
-# la celda mas repetida y, entre las empatadas, la primera en el tiempo. Donde el
-# doble distingue la celda (`.doble_distingue_instante_dbi()`) decide el doble;
-# donde no, lo que escribio el motor: dos celdas que R lee iguales se cuentan
-# aparte, y un `9999-12-31 23:59:59` -el "sin fecha de fin" de tantas tablas- se
-# publica. Sin esa escritura, la moda y su frecuencia quedan sin publicar, con
+# la celda mas repetida y, entre las empatadas, la primera en el tiempo. Donde la
+# muestra trae la escritura del motor (`.instante_escrito_muestra_dbi()`) decide
+# ella: dos celdas que R lee iguales se cuentan aparte, y un `9999-12-31 23:59:59`
+# -el "sin fecha de fin" de tantas tablas- se publica. En las demas decide el
+# doble, si distingue la celda (`.doble_distingue_instante_dbi()`); si no la
+# distingue, la moda y su frecuencia quedan sin publicar, con
 # su motivo. En SQLite la celda es el numero que guarda, y el doble es ese
 # numero (`.texto_instante_doble_dbi()`).
 .moda_instante_muestra_dbi <- function(v, escrito, tipo, conexion) {
@@ -2772,7 +2773,7 @@
   escrito <- if (length(escrito) == length(v)) {
     as.character(escrito)[presentes]
   } else rep(NA_character_, length(x))
-  por_texto <- lejos & !is.na(escrito)
+  por_texto <- !sqlite & !is.na(escrito)
   # La primera celda igual a cada una, por lo que la distingue.
   primera <- integer(length(x))
   iguales <- function(cuales, clave) cuales[match(clave[cuales], clave[cuales])]
