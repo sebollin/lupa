@@ -136,6 +136,9 @@
   }
   if (is.na(candidato)) return(TRUE)
   base <- .minusculas_ascii(trimws(candidato))
+  # En SQLite no hay tipos compuestos: `list` es la clase de R con que RSQLite
+  # entrega un `BLOB`, que la huella lee como a cualquier otro valor.
+  if (identical(motor_hash, "sqlite")) return(TRUE)
   if (identical(motor_hash, "sqlserver") &&
       isTRUE(.tipo_sqlserver_sin_agregados_dbi(candidato))) {
     return(FALSE)
@@ -644,13 +647,17 @@
 # clave, seguidas: la muestra eran las primeras filas de la tabla.
 #
 # Un numero entra como numero, asi `5` guardado como `INTEGER` o como `REAL` da la
-# misma huella. Un texto entra por su hexadecimal, de a 18 cifras que SQLite lee
-# como un entero: las letras A a F se escriben 10 a 15 para que el `CAST` no se
-# corte en ellas. Hasta 216 cifras, con sumandos fijos; lo que sigue, con una
-# consulta recursiva. La suma es lineal, y con claves seguidas una cuenta lineal
-# elige filas a distancias regulares: la quinta potencia del final rompe eso y, en
-# este primo, no junta dos valores distintos. El sumando suelto evita que el cero y
-# el texto vacio tengan la huella mas chica y salgan en toda muestra.
+# misma huella. Un texto o un `BLOB` entra por su hexadecimal, de a 18 cifras que
+# SQLite lee como un entero: para que el `CAST` no se corte en las letras, el 9 se
+# escribe 90 y de la A a la F, 91 a 96. Asi cada escritura vuelve a un solo valor;
+# con A como 10, `X'AB'` y `X'1011'` eran la misma. Hasta 216 cifras, con sumandos
+# fijos; lo que sigue, con una consulta recursiva. La suma es lineal, y con claves
+# seguidas una cuenta lineal elige filas a distancias regulares: la quinta potencia
+# del final rompe eso y, en este primo, no junta dos valores distintos. En una clave
+# compuesta pasa por ella cada parte antes de sumar la siguiente: si no, dos
+# columnas que varian juntas (`a` sube lo que `b` baja) podian compensarse. El
+# sumando suelto evita que el cero y el texto vacio tengan la huella mas chica y
+# salgan en toda muestra.
 .REGLA_HUELLA_SQLITE_DBI <- "sqlite_v2"
 
 # Con que regla se eligieron las filas: dos muestras de la misma tabla con la misma
@@ -694,8 +701,9 @@
   )
   de_columna <- function(columna) {
     texto <- paste0("hex(", columna, ")")
-    for (k in 1:6) {
-      texto <- paste0("replace(", texto, ", '", LETTERS[[k]], "', '", 9L + k, "')")
+    for (k in 0:6) {
+      cifra <- if (k) LETTERS[[k]] else "9"
+      texto <- paste0("replace(", texto, ", '", cifra, "', '", 90L + k, "')")
     }
     entero <- paste0("CAST(", columna, " AS INTEGER)")
     # Las consultas sin `FROM` calculan el valor una vez: escrito en cada uso se
@@ -709,17 +717,21 @@
       " ELSE ", texto, " END ELSE ", texto, " END AS lupa_v))"
     )
   }
-  suma <- de_columna(cols_sql[[1L]])
-  for (columna in cols_sql[-1L]) {
-    suma <- paste0(suma, " % ", p, " * ", m$columna, " + ", de_columna(columna))
-    suma <- paste0("(", suma, ")")
-  }
   cuadrado <- paste0("(lupa_x * lupa_x % ", p, ")")
-  paste0(
-    "(SELECT (", cuadrado, " * ", cuadrado, " % ", p, " * lupa_x + 1) % ", p,
-    " FROM (SELECT (", suma, " % ", p, " + ", p, " + ", m$suelto, ") % ", p,
-    " AS lupa_x))"
-  )
+  mezclar <- function(suma) {
+    paste0(
+      "(SELECT (", cuadrado, " * ", cuadrado, " % ", p, " * lupa_x + 1) % ", p,
+      " FROM (SELECT (", suma, " % ", p, " + ", p, " + ", m$suelto, ") % ", p,
+      " AS lupa_x))"
+    )
+  }
+  huella <- mezclar(de_columna(cols_sql[[1L]]))
+  for (columna in cols_sql[-1L]) {
+    huella <- mezclar(paste0(
+      "(", huella, " * ", m$columna, " + ", de_columna(columna), ")"
+    ))
+  }
+  huella
 }
 
 # Umbral sobremuestreado a 6 desviaciones estandar para el prefiltro WHERE:
