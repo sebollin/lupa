@@ -263,8 +263,8 @@ no afirma que los valores guardados sean iguales y tampoco oculta la causa
 de la coincidencia bajo \code{duplicados_aproximados}.
 
 Una fila cuyos valores en las columnas comparadas son \strong{todos} ausentes,
-cadena vacía o solo blancos —espacios, tabulaciones, saltos de línea; lo que
-\code{\link[=perfilar]{perfilar()}} cuenta en \code{n_blancos}— no entra en la comparación, con o sin
+cadena vacía o solo blancos —espacios, también los de Unicode como el espacio
+duro, tabulaciones, saltos de línea— no entra en la comparación, con o sin
 normalización: no hay texto que medir, y dos filas
 vacías no son un duplicado sino dos ausencias. \code{alcance$n_filas_validas}
 cuenta las que sí entraron —contra \code{n_filas_total}— y, si no quedan dos,

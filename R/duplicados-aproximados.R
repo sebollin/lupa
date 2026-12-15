@@ -1785,9 +1785,10 @@
     # Un valor hecho solo de blancos no tiene texto que medir, igual que la cadena
     # vacia: la normalizacion por omision lo recorta despues y `"   "`, `" "` y
     # `"\t"` se comparaban como `""` a distancia 0 -tres pares
-    # `exacto_normalizado` entre filas sin texto, medido-. Es el
-    # mismo criterio con que `perfilar()` los cuenta juntos en `n_blancos`.
-    presentes <- !is.na(legible) & nzchar(trimws(legible))
+    # `exacto_normalizado` entre filas sin texto, medido-. El borde es el que
+    # recorta la normalizacion: con el de `trimws()`, dos celdas de solo un
+    # espacio duro -las que deja una planilla- seguian siendo un par.
+    presentes <- .presentes_para_convertir(legible)
     salida[is.na(legible) | is.na(salida)] <- ""
     list(
       valores = .normalizacion_aplicar(
@@ -2610,8 +2611,8 @@
 #' de la coincidencia bajo `duplicados_aproximados`.
 #'
 #' Una fila cuyos valores en las columnas comparadas son **todos** ausentes,
-#' cadena vacía o solo blancos —espacios, tabulaciones, saltos de línea; lo que
-#' [perfilar()] cuenta en `n_blancos`— no entra en la comparación, con o sin
+#' cadena vacía o solo blancos —espacios, también los de Unicode como el espacio
+#' duro, tabulaciones, saltos de línea— no entra en la comparación, con o sin
 #' normalización: no hay texto que medir, y dos filas
 #' vacías no son un duplicado sino dos ausencias. `alcance$n_filas_validas`
 #' cuenta las que sí entraron —contra `n_filas_total`— y, si no quedan dos,
