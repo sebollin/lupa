@@ -1514,9 +1514,16 @@
   }
   # Por debajo de 2^53 las magnitudes valen, pero un decimal de mas de quince
   # cifras se junta con su vecino: los distintos y la moda, contados en R, no
-  # (`.celdas_exactas_dbi()`).
-  if (.tipo_decimal_o_moneda_dbi(tipo_campo) && is.double(extremos) &&
-      any(.celdas_exactas_dbi(extremos, tipo_campo, conexion) %in% FALSE)) {
+  # (`.celdas_exactas_dbi()`). Se mira lo contado y no solo los extremos: un
+  # centinela declarado sale de ellos y sigue entre los distintos, y con `999...99`
+  # declarado su vecino contaba como el. Un infinito guardado es uno solo.
+  juntas <- function(valores) {
+    is.double(valores) && any(.celdas_exactas_dbi(
+      valores[is.finite(valores)], tipo_campo, conexion
+    ) %in% FALSE)
+  }
+  if ((entero_ancho || .tipo_decimal_o_moneda_dbi(tipo_campo)) &&
+      (juntas(extremos) || (is.data.frame(mapa) && juntas(mapa$representante)))) {
     contadas <- c(
       "n_distintos", "tasa_distintos",
       if (!isTRUE(moda_precalculada$ok)) c("moda", "frecuencia_moda")
