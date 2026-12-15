@@ -4850,9 +4850,16 @@
           as.character(motivos$columna) == campo
       ]
       # Lo que el resumen no midio (`no_aplica`, `no_solicitado`, un costo
-      # omitido) sigue con su estado: no tenia cifra que retirar.
+      # omitido) sigue con su estado: no tenia cifra que retirar. Que no haya
+      # valores si se retira cuando la regla entro en el SQL y la lectura no la
+      # confirmo: se concluyo sobre las filas de esa regla, que no son las de
+      # `perfilar()`.
+      retirables <- c(
+        .ESTADOS_MEDIDOS_DBI,
+        if (campo %in% names(ausencia$por_comprobar)) "sin_valores"
+      )
       filas <- as.character(sql$metrica) %in% .CAMPOS_UNIVERSO_RESUMEN_DBI &
-        as.character(sql$estado) %in% .ESTADOS_MEDIDOS_DBI
+        as.character(sql$estado) %in% retirables
       sql$estado[filas] <- "no_disponible"
       sql$motivo[filas] <- paste0(
         .PREFIJO_SIN_UNIVERSO_DBI, " (", motivo[1L],

@@ -208,3 +208,42 @@ test_that("una regla que lee un texto con cadenas declaradas se comprueba al lee
     DBI::dbDisconnect(con)
   }
 })
+
+test_that("una regla que la lectura no confirma no deja conclusiones", {
+  skip_if_not_installed("RSQLite")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  # El SQL no reconoce `999.0` ni `nA`: con su lectura ninguna fila cumple la
+  # regla, y decia que las columnas no tienen valores. Cumplen tres.
+  datos <- data.frame(
+    n = c("999.0", "999.0", "1", "2", "999.0"), g = c("nA", "nA", "b", "c", "nA"),
+    v = c(5, 5, 7, 8, 6), w = c("x", "x", "y", "z", "x")
+  )
+  vacias <- transform(datos, n = replace(n, n == "999.0", NA),
+                      g = replace(g, g == "nA", NA))
+  DBI::dbWriteTable(con, "t", datos)
+  DBI::dbWriteTable(con, "vacias", vacias)
+  declaracion <- list(cadenas_ausencia = list(g = "na"),
+                      sentinelas_numericos = list(n = 999))
+  leer <- function(p) {
+    s <- p$resumen_tabla$sql
+    s <- s[s$columna %in% c("v", "w"), ]
+    list(estados = stats::setNames(s$estado, paste(s$columna, s$metrica)),
+         columnas = p$resumen_tabla$columnas[3:4, c(
+           "n_validos", "moda", "frecuencia_moda", "minimo", "media", "mediana"
+         )])
+  }
+  for (regla in list(~ is.na(n), ~ is.na(g), ~ !is.na(n), ~ g == "b")) {
+    reglas <- list(aplicabilidad = list(v = regla, w = regla))
+    info <- deparse(regla)
+    x <- leer(do.call(perfil_bordes, c(list(con, "t"), declaracion, reglas)))
+    verdad <- leer(do.call(perfil_bordes, c(list(con, "vacias"), reglas)))
+    expect_identical(x$estados, verdad$estados[names(x$estados)], info = info)
+    expect_equal(x$columnas, verdad$columnas, ignore_attr = TRUE, info = info)
+    # Con una parte de la tabla no hay de donde tomarlas, y no se concluye nada.
+    parte <- leer(do.call(perfil_bordes, c(
+      list(con, "t", muestra = 2), declaracion, reglas
+    )))
+    expect_false("sin_valores" %in% parte$estados, info = info)
+  }
+})
