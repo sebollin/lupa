@@ -104,6 +104,11 @@
   la cifra quedaba `no_disponible`, y un `\x41` escrito en el texto contaba como
   `A`. Ahora compara los bytes del UTF-8 con `encode()`, como `medir_dbi()`.
 
+- `perfilar_dbi()` no aborta con una columna numérica de SQLite que guarda
+  también texto con bytes que no son UTF-8: el máximo de la columna, o su moda en
+  la muestra leída en R, podía ser ese texto, y la corrida terminaba en
+  `invalid multibyte string`.
+
 - Una celda declarada ausencia (`cadenas_ausencia`, global o por columna, y
   `sentinelas_numericos`) no es un valor en ninguna familia de `perfilar()`: el
   perfil se calcula sobre la tabla con esas celdas en `NA` y solo una lista

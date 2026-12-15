@@ -457,7 +457,9 @@
   raw <- crudos$valores[!is.na(crudos$valores)]
   declarados <- .sentinelas_numericos_declarados(policy$numericos)
   if (!length(declarados)) return(TRUE)
-  reconocidas <- trimws(raw) %in% .formas_centinelas_texto(declarados)
+  # Un texto con bytes invalidos no es ningun centinela, y `trimws()` aborta.
+  reconocidas <- trimws(.texto_analizable(raw)$valores) %in%
+    .formas_centinelas_texto(declarados)
   if (isTRUE(policy$texto_guardado)) {
     numero <- grepl(
       "^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$", raw,
