@@ -3535,9 +3535,14 @@ estimar_costo_coleccion <- function(coleccion, pares = NULL,
       return(guardar(sin_conversion, tipos_lectura))
     }
     campos_sql <- citar(campos)
+    # Las columnas `BIT` de MySQL y MariaDB: ver `.columnas_bit_dbi()`.
+    bits <- .columnas_bit_dbi(
+      conexion, campos, esquema$datos, esquema$tipos,
+      info_de(identificador)$tipos_motor
+    )
     convertida <- .lectura_convertida_dbi(
       conexion, campos, campos_sql, esquema$tipos_motor,
-      tipos = esquema$tipos
+      tipos = esquema$tipos, bits = bits
     )
     cambia <- convertida$campos_sql != campos_sql
     # Las fechas que el controlador no sabe leer (`infinity`) se leen con lo que
@@ -3557,7 +3562,8 @@ estimar_costo_coleccion <- function(coleccion, pares = NULL,
     guardar(list(
       seleccion_sql = paste(proyeccion, collapse = ", "),
       expresiones = stats::setNames(convertida$campos_sql[cambia], campos[cambia]),
-      convertidas = convertida$convertidas, fechas_marcadas = marcadas
+      convertidas = convertida$convertidas, fechas_marcadas = marcadas,
+      bits = bits
     ), tipos_lectura)
   }
   expresion_de <- function(identificador, nombre, columna_sql) {
@@ -3942,6 +3948,8 @@ estimar_costo_coleccion <- function(coleccion, pares = NULL,
       on.exit(.restaurar_lectura_tipo_mixto_dbi(lectura_mixta_previa), add = TRUE)
       fechas_previas <- .fijar_fechas_marcadas_dbi(lectura_local$fechas_marcadas)
       on.exit(.restaurar_fechas_marcadas_dbi(fechas_previas), add = TRUE)
+      bits_previos <- .fijar_bits_logicos_dbi(conexion, lectura_local$bits)
+      on.exit(.restaurar_bits_logicos_dbi(bits_previos), add = TRUE)
       seleccion_local <- lectura_local$seleccion_sql
       orden_local <- if (length(columnas_orden) && isTRUE(aplicar_orden)) {
         paste0(

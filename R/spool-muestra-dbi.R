@@ -902,7 +902,8 @@
     preparacion$prototipo, preparacion$tipos, preparacion$dialecto,
     tipos_motor = preparacion$esquema$tipos_motor,
     tipo_mixto = preparacion$tipo_mixto,
-    con_moda = TRUE, fechas_marcadas = preparacion$fechas_marcadas
+    con_moda = TRUE, fechas_marcadas = preparacion$fechas_marcadas,
+    bits = preparacion$bits
   )
   fuente <- if (!is.null(candidato)) {
     captura <- .capturar_fuente_muestreada_dbi(
@@ -1078,7 +1079,8 @@
       "max_largo_valor_vocabulario"
     ]] %||% .MAX_LARGO_VALOR_CASI_DUPLICADOS,
     tipo_mixto = preparacion$tipo_mixto,
-    con_moda = TRUE, fechas_marcadas = preparacion$fechas_marcadas
+    con_moda = TRUE, fechas_marcadas = preparacion$fechas_marcadas,
+    bits = preparacion$bits
   )
   estimacion_bytes$bytes_por_fila_max <- proyeccion_muestra$bytes_por_fila_max
   estimacion_bytes$columnas_texto_largo <- proyeccion_muestra$columnas_texto_largo
@@ -1302,7 +1304,8 @@
           max_celdas_muestra = Inf, max_bytes_muestra = Inf,
           enmascaradas = preparacion$enmascaradas,
           tipo_mixto = preparacion$tipo_mixto,
-          fechas_marcadas = preparacion$fechas_marcadas
+          fechas_marcadas = preparacion$fechas_marcadas,
+          bits = preparacion$bits
         ),
         error = function(e) {
           .repropagar_transaccion_dbi(e)

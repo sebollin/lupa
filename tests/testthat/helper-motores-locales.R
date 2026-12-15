@@ -1,14 +1,19 @@
 # Una conexion de prueba a cada motor, con el controlador que usa la gente. Se
-# saltea si falta el paquete, la clave o el servidor.
+# saltea si falta el paquete, la clave o el servidor. `mysql_rmariadb` es el
+# servidor MySQL por RMariaDB: su clase se llama como la de RMySQL, y con los dos
+# paquetes cargados los metodos del otro toman el despacho.
 .mlo_conectar <- function(motor) {
   skip_if_not_installed("DBI")
   paquete <- switch(
     motor, sqlite = "RSQLite", duckdb = "duckdb", pg = , pg93 = "RPostgres",
-    mysql = "RMySQL", mariadb = "RMariaDB", mssql = "odbc"
+    mysql = "RMySQL", mariadb = , mysql_rmariadb = "RMariaDB", mssql = "odbc"
   )
   skip_if_not_installed(paquete)
+  if (motor == "mysql_rmariadb" && isNamespaceLoaded("RMySQL")) {
+    skip("RMySQL ya esta cargado: correr el archivo solo")
+  }
   clave <- switch(
-    motor, mysql = Sys.getenv("LUPA_MYSQL_PWD"),
+    motor, mysql = , mysql_rmariadb = Sys.getenv("LUPA_MYSQL_PWD"),
     mariadb = Sys.getenv("LUPA_MARIADB_PWD"),
     mssql = Sys.getenv("LUPA_MSSQL_PWD"),
     pg = , pg93 = Sys.getenv("LUPA_PG_PASSWORD", "lupa"), "ninguna"
@@ -28,6 +33,12 @@
     ),
     mysql = DBI::dbConnect(
       RMySQL::MySQL(), host = Sys.getenv("LUPA_MYSQL_HOST", "127.0.0.1"),
+      port = as.integer(Sys.getenv("LUPA_MYSQL_PORT", "33307")),
+      dbname = Sys.getenv("LUPA_MYSQL_NAME", "lupa"),
+      username = Sys.getenv("LUPA_MYSQL_USER", "root"), password = clave
+    ),
+    mysql_rmariadb = DBI::dbConnect(
+      RMariaDB::MariaDB(), host = Sys.getenv("LUPA_MYSQL_HOST", "127.0.0.1"),
       port = as.integer(Sys.getenv("LUPA_MYSQL_PORT", "33307")),
       dbname = Sys.getenv("LUPA_MYSQL_NAME", "lupa"),
       username = Sys.getenv("LUPA_MYSQL_USER", "root"), password = clave

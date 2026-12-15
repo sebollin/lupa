@@ -1334,6 +1334,12 @@ cuenta como fecha, y el resto de la columna se perfila como fechas mientras
 esas celdas sean pocas, como cualquier texto con fechas. Un periodo contado
 en el motor sobre una columna con fechas cero o incompletas queda
 \code{no_disponible}, con cuántas filas las tienen.
+\item \strong{\code{BIT} en MySQL y MariaDB.} Una columna \code{BIT(1)} es un lógico y una de más
+bits, el número entero que guarda, con cualquiera de los dos controladores:
+se leen con \verb{CAST(columna AS UNSIGNED)} (\code{resumen_tabla$meta$lectura_convertida}
+nombra las columnas). Sin eso RMySQL entrega \code{0} en todo \code{BIT(1)} y los bytes
+como texto en los demás, y RMariaDB un BLOB. Más de 53 bits siguen las reglas
+de un \verb{BIGINT UNSIGNED}.
 \item \strong{Fechas infinitas en PostgreSQL y DuckDB.} \code{infinity} y \code{-infinity} —el
 «sin fecha de fin» de muchas tablas— se leen como \code{Inf} y \code{-Inf}, y se
 cuentan como en \code{perfilar()}: en \code{n_infinito_positivo} y

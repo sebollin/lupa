@@ -1800,9 +1800,9 @@
     )
     return(.normalizar_blob_ausentes(.fecha_cero_del_controlador_dbi(
       conexion, .texto_del_controlador_dbi(
-        conexion, .armar_fechas_marcadas_dbi(
+        conexion, .armar_bits_logicos_dbi(.armar_fechas_marcadas_dbi(
           .armar_tipo_mixto_sqlite_dbi(conexion, valor)
-        )
+        ))
       )
     )))
   }
@@ -2067,9 +2067,9 @@
   # las fechas que el controlador lee mal llevan lo que guarda el motor (ver
   # `.armar_fechas_marcadas_dbi()`).
   .normalizar_blob_ausentes(.texto_del_controlador_dbi(
-    conexion, .armar_fechas_marcadas_dbi(
+    conexion, .armar_bits_logicos_dbi(.armar_fechas_marcadas_dbi(
       .armar_tipo_mixto_sqlite_dbi(conexion, datos)
-    )
+    ))
   ))
 }
 
@@ -19675,7 +19675,9 @@
     motivo_no_pedida, motivo_privacidad,
     moda_instante = .moda_que_escribe_el_motor_dbi(
       prototipo, tipo_operacion, conexion
-    )
+    ),
+    moda_logica = is.logical(prototipo) &&
+      .minusculas_ascii(as.character(tipo_declarado)[1L]) %in% "bit(1)"
   )
   fila <- moda_columna$fila
   registros <- moda_columna$registros
@@ -20271,7 +20273,8 @@
                                       moda_guardian, moda_precalculada, fila,
                                       registros, registrar, omitir,
                                       motivo_no_pedida, motivo_privacidad,
-                                      moda_instante = FALSE) {
+                                      moda_instante = FALSE,
+                                      moda_logica = FALSE) {
   if (!("moda" %in% metricas)) {
     registros <- omitir(registros, "moda", "no_solicitado", motivo_no_pedida)
   } else if (!incluir_valores) {
@@ -20382,6 +20385,12 @@
           .texto_instante_doble_dbi(celda$valor[[1L]], tipo_operacion, conexion)
         } else {
           tryCatch(.texto_moda(celda$valor), error = function(e) e)
+        }
+        # Un `BIT(1)` que el motor agrupo como numero: la moda es el logico que
+        # lee la muestra (ver `.columnas_bit_dbi()`).
+        if (isTRUE(moda_logica) && is.character(valor_moda) &&
+            valor_moda %in% c("0", "1")) {
+          valor_moda <- as.character(valor_moda == "1")
         }
         moda_instante_inexacto <- moda_instante && !inherits(valor_moda, "error") &&
           is.na(valor_moda)
@@ -23293,6 +23302,100 @@
   )
 }
 
+# ---- BIT de MySQL y MariaDB ------------------------------------------------
+#
+# RMySQL lee los bytes de un `BIT` como si fueran las cifras de un numero: un
+# `BIT(1)` llega siempre como `0` -una columna con 15 unos y 5 ceros se publicaba
+# constante, con moda `0`-, y uno de mas bits, como un texto con esos bytes
+# (`49` es `"1"`). RMariaDB entrega `BIT(1)` como logico y uno de mas bits como
+# un BLOB. Se leen los dos igual: `BIT(1)` es un logico y uno de mas bits, el
+# numero que guarda, `CAST(x AS UNSIGNED)`, con las reglas de un `BIGINT UNSIGNED`
+# -hasta 64 bits no entran en un doble-.
+
+# RMySQL no nombra el tipo de un `BIT` (`<unknown>`), pero da su ancho en bits y
+# lo entrega como entero hasta 7 bits y como texto desde 8. Los otros tipos que
+# no nombra son `DECIMAL`, que entrega como doble, y los de texto largo (`JSON`).
+.tipos_bit_rmysql_dbi <- function(conexion, informacion, tipos) {
+  if (!identical(.controlador_dbi(conexion), "RMySQL") ||
+      !is.data.frame(informacion) ||
+      !all(c("Sclass", "length") %in% names(informacion)) ||
+      length(tipos) != nrow(informacion)) {
+    return(tipos)
+  }
+  ancho <- suppressWarnings(as.numeric(informacion$length))
+  bit <- tipos %in% "<unknown>" & is.finite(ancho) & ancho >= 1 & ancho <= 64 &
+    as.character(informacion$Sclass) %in% c("integer", "character")
+  tipos[bit] <- paste0("BIT(", ancho[bit], ")")
+  tipos
+}
+
+# Que columnas son `BIT`, por el tipo que informa el controlador (RMySQL, ver
+# `.tipos_bit_rmysql_dbi()`) o por el del catalogo: `"uno"` las de un bit,
+# `"varios"` las demas, `NA` el resto. RMariaDB entrega como logico solo `BIT(1)`.
+.columnas_bit_dbi <- function(conexion, campos, prototipo, tipos = NULL,
+                              tipos_motor = NULL) {
+  salida <- stats::setNames(
+    rep(NA_character_, length(campos)), as.character(campos)
+  )
+  if (!length(campos) || !.es_mysql_dbi(.senas_conexion_dbi(conexion))) {
+    return(salida)
+  }
+  for (i in seq_along(campos)) {
+    leer <- function(x) {
+      tipo <- .atributo_columna_dbi(x, campos[[i]], i) %||% NA_character_
+      .minusculas_ascii(trimws(as.character(tipo)[1L]))
+    }
+    declarado <- leer(tipos)
+    if (!grepl("^bit", declarado) %in% TRUE && !leer(tipos_motor) %in% "bit") next
+    es_uno <- declarado %in% "bit(1)" ||
+      is.logical(.atributo_columna_dbi(prototipo, campos[[i]], i))
+    salida[[i]] <- if (es_uno) "uno" else "varios"
+  }
+  salida
+}
+
+# El prototipo y los tipos con que se resumen las columnas `BIT`: lo que se lee
+# de ellas, y no lo que da el controlador.
+.esquema_bit_dbi <- function(bits, prototipo, tipos, tipos_motor) {
+  uno <- which(bits %in% "uno")
+  varios <- which(bits %in% "varios")
+  for (i in uno) prototipo[[i]] <- logical()
+  for (i in varios) prototipo[[i]] <- numeric()
+  if (length(tipos) == length(bits)) {
+    tipos[uno] <- "BIT(1)"
+    tipos[varios] <- "BIGINT UNSIGNED"
+  }
+  if (length(tipos_motor) == length(bits)) tipos_motor[varios] <- "bigint unsigned"
+  list(prototipo = prototipo, tipos = tipos, tipos_motor = tipos_motor)
+}
+
+# Las columnas `BIT(1)` de la lectura en curso que RMySQL entrega como `0` y `1`
+# (ya con el `CAST`): salen de la lectura como logicas, como las de RMariaDB. Las
+# fija quien arma la proyeccion, como las de `.fijar_fechas_marcadas_dbi()`.
+.fijar_bits_logicos_dbi <- function(conexion, bits) {
+  previos <- .CONTEXTO_MOTOR$bits_logicos
+  .CONTEXTO_MOTOR$bits_logicos <- if (
+    any(bits %in% "uno") && identical(.controlador_dbi(conexion), "RMySQL")
+  ) names(bits)[bits %in% "uno"] else NULL
+  invisible(previos)
+}
+
+.restaurar_bits_logicos_dbi <- function(previos) {
+  .CONTEXTO_MOTOR$bits_logicos <- previos
+  invisible(NULL)
+}
+
+.armar_bits_logicos_dbi <- function(datos) {
+  bits <- .CONTEXTO_MOTOR$bits_logicos
+  if (is.null(bits) || !is.data.frame(datos)) return(datos)
+  for (columna in intersect(bits, names(datos))) {
+    if (is.numeric(datos[[columna]])) {
+      datos[[columna]] <- as.logical(datos[[columna]])
+    }
+  }
+  datos
+}
+
 # La lectura sin filas de RMariaDB pierde la clase de las columnas de tiempo: un
 # `DATETIME` llega como `numeric(0)`, aunque con filas es un `POSIXct`, y quien
 # mira el prototipo lo toma por un numero. `dbColumnInfo()` si dice la clase con
@@ -23344,6 +23447,7 @@
     } else {
       NULL
     }
+    tipos <- .tipos_bit_rmysql_dbi(conexion, informacion, tipos)
     prototipo <- .prototipo_temporal_dbi(conexion, prototipo, tipos)
     # El nombre del tipo EN EL MOTOR, cuando el controlador lo da: RPostgres lo
     # publica en `.typname` (`money`, `float4`), y su `type` -la clase de R,
@@ -23801,7 +23905,8 @@
 # cambia de nombres. `tipos_motor` sale de `dbColumnInfo()$.typname`, que solo
 # RPostgres publica: con otro controlador no se convierte nada.
 .lectura_convertida_dbi <- function(conexion, campos, campos_sql, tipos_motor,
-                                    tipos = NULL, presupuesto = NULL) {
+                                    tipos = NULL, presupuesto = NULL,
+                                    bits = NULL) {
   vacia <- data.frame(
     columna = character(), tipo_motor = character(), lectura = character(),
     stringsAsFactors = FALSE
@@ -23836,8 +23941,15 @@
   doble <- if (es_postgres) {
     !is.na(tipo) & tipo %in% c("float8", "double precision")
   } else rep(FALSE, length(tipo))
-  if (!any(fijo | money | real | doble)) return(salida)
+  # Un `BIT` se lee como el numero que guarda (ver `.columnas_bit_dbi()`); el de
+  # un bit, solo con RMySQL: RMariaDB ya lo entrega como logico.
+  bit <- bits %in% "varios" |
+    (bits %in% "uno" & identical(.controlador_dbi(conexion), "RMySQL"))
+  if (length(bit) != length(campos_sql)) bit <- rep(FALSE, length(campos_sql))
+  fijo <- fijo & !bit
+  if (!any(fijo | money | real | doble | bit)) return(salida)
   expresiones <- campos_sql
+  expresiones[bit] <- paste0("CAST(", campos_sql[bit], " AS UNSIGNED)")
   expresiones[fijo] <- paste0("RTRIM(", campos_sql[fijo], ")")
   cambia <- money | real | doble
   expresiones[money] <- paste0("CAST(", campos_sql[money], " AS NUMERIC)")
@@ -23877,7 +23989,7 @@
   # Lleva alias la expresion que PostgreSQL o SQL Server no nombran como la
   # columna: el `RTRIM()` de un `char(n)` y el doble reconstruido (un `CASE`).
   proyeccion <- expresiones
-  con_alias <- fijo | doble_convertido
+  con_alias <- fijo | doble_convertido | bit
   if (any(con_alias)) {
     alias_dobles <- vapply(campos[con_alias], function(campo) {
       tryCatch(
@@ -23892,12 +24004,12 @@
       expresiones[con_alias], " AS ", alias_dobles
     )
   }
-  cambia <- money | real | doble_convertido
+  cambia <- money | real | doble_convertido | bit
   salida$campos_sql <- lecturas
   salida$proyeccion_sql <- proyeccion
   salida$convertidas <- data.frame(
     columna = as.character(campos[fijo | cambia]),
-    tipo_motor = tipo[fijo | cambia],
+    tipo_motor = ifelse(bit, "bit", tipo)[fijo | cambia],
     lectura = lecturas[fijo | cambia], stringsAsFactors = FALSE
   )
   salida
@@ -28141,7 +28253,8 @@ print.plan_perfilado_dbi <- function(x, ...) {
     conexion, campos, campos_sql, prototipo, tipos_declarados, dialecto,
     tipos_motor = NULL, version_sqlserver = NA_real_,
     max_largo_valor_vocabulario = .MAX_LARGO_VALOR_CASI_DUPLICADOS,
-    tipo_mixto = NULL, con_moda = FALSE, fechas_marcadas = NULL) {
+    tipo_mixto = NULL, con_moda = FALSE, fechas_marcadas = NULL,
+    bits = NULL) {
   # Una columna de SQLite que guarda tipos distintos se lee por la forma que
   # decidio la medicion en el motor (`.detectar_tipo_mixto_sqlite_dbi()`), y una
   # de fecha, con lo que el controlador no sabe leer al lado
@@ -28179,8 +28292,14 @@ print.plan_perfilado_dbi <- function(x, ...) {
   expresiones <- campos_sql
   if (any(castadas)) {
     expresiones[castadas] <- vapply(which(castadas), function(i) {
+      # Una que ya se lee con una expresion trae su alias (un `BIT`).
+      con_alias <- !is.na(.atributo_columna_dbi(bits, campos[[i]], i) %||% NA)
+      alias <- if (con_alias) .citar_identificador_dbi(conexion, campos[[i]]) else
+        campos_sql[[i]]
       dialecto$cast_entero_ancho_texto(
-        campos_sql[[i]], campos_sql[[i]], conexion,
+        if (con_alias) sub(paste0(" AS ", alias), "", campos_sql[[i]], fixed = TRUE) else
+          campos_sql[[i]],
+        alias, conexion,
         tipo = .atributo_columna_dbi(tipos_motor, campos[[i]], i) %||%
           NA_character_
       )
@@ -28841,7 +28960,8 @@ print.plan_perfilado_dbi <- function(x, ...) {
                                 tipos_pragma = NULL,
                                 duplicados_sql = NULL,
                                 clave_muestra_motor = NULL,
-                                tipo_mixto = NULL, fechas_marcadas = NULL) {
+                                tipo_mixto = NULL, fechas_marcadas = NULL,
+                                bits = NULL) {
   cobertura <- .cobertura_dbi_vacia()
   # Una columna enmascarada (DDM de SQL Server) no entra en la muestra: sus
   # valores son la mascara -`xxxx`, `1900-01-01`, `0`- y la muestra publicaba
@@ -28990,7 +29110,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
     conexion, campos, campos_sql, prototipo, tipos_declarados, dialecto,
     tipos_motor = tipos_motor,
     version_sqlserver = .version_servidor_sqlserver_dbi(conexion),
-    tipo_mixto = tipo_mixto, fechas_marcadas = fechas_marcadas
+    tipo_mixto = tipo_mixto, fechas_marcadas = fechas_marcadas, bits = bits
   )
   campos_sql_muestra <- proyeccion_muestra$campos_sql
   columnas_castadas <- proyeccion_muestra$columnas_castadas
@@ -31738,6 +31858,15 @@ print.plan_perfilado_dbi <- function(x, ...) {
     campos, prototipo = prototipo, tipos = esquema$tipos,
     tipos_motor = esquema$tipos_motor
   )
+  # Las columnas `BIT` de MySQL y MariaDB: ver `.columnas_bit_dbi()`.
+  bits <- .columnas_bit_dbi(
+    conexion, campos, atributos$prototipo, atributos$tipos, atributos$tipos_motor
+  )
+  if (any(!is.na(bits))) {
+    atributos <- .esquema_bit_dbi(
+      bits, atributos$prototipo, atributos$tipos, atributos$tipos_motor
+    )
+  }
   prototipo <- atributos$prototipo
   esquema$prototipo <- prototipo
   esquema$tipos <- atributos$tipos
@@ -32345,7 +32474,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
   # que nombra los agregados sobre la tabla de lectura.
   lectura <- .lectura_convertida_dbi(
     conexion, campos, esquema$campos_sql, esquema$tipos_motor,
-    tipos = esquema$tipos, presupuesto = presupuesto
+    tipos = esquema$tipos, presupuesto = presupuesto, bits = bits
   )
   if (!is.null(esquema$tipos_motor)) names(esquema$tipos_motor) <- campos
   # SQLite: las columnas que guardan valores de tipos distintos, con o sin
@@ -32411,7 +32540,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
     campos = campos, campos_sql = lectura$campos_sql,
     campos_sql_proyeccion = lectura$proyeccion_sql,
     campos_sql_bloques = proyeccion_binaria$campos_sql,
-    tipo_mixto = tipo_mixto, fechas_marcadas = fechas_marcadas,
+    tipo_mixto = tipo_mixto, fechas_marcadas = fechas_marcadas, bits = bits,
     columnas_binarias_bloques = proyeccion_binaria$columnas_binarias,
     columnas_binarias_bloques_prefijo =
       proyeccion_binaria$columnas_binarias_prefijo,
@@ -33228,6 +33357,12 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #'   esas celdas sean pocas, como cualquier texto con fechas. Un periodo contado
 #'   en el motor sobre una columna con fechas cero o incompletas queda
 #'   `no_disponible`, con cuántas filas las tienen.
+#' * **`BIT` en MySQL y MariaDB.** Una columna `BIT(1)` es un lógico y una de más
+#'   bits, el número entero que guarda, con cualquiera de los dos controladores:
+#'   se leen con `CAST(columna AS UNSIGNED)` (`resumen_tabla$meta$lectura_convertida`
+#'   nombra las columnas). Sin eso RMySQL entrega `0` en todo `BIT(1)` y los bytes
+#'   como texto en los demás, y RMariaDB un BLOB. Más de 53 bits siguen las reglas
+#'   de un `BIGINT UNSIGNED`.
 #' * **Fechas infinitas en PostgreSQL y DuckDB.** `infinity` y `-infinity` —el
 #'   «sin fecha de fin» de muchas tablas— se leen como `Inf` y `-Inf`, y se
 #'   cuentan como en `perfilar()`: en `n_infinito_positivo` y
@@ -34787,6 +34922,8 @@ perfilar_dbi <- function(conexion, tabla,
   # Y las de sus fechas: ver `.armar_fechas_marcadas_dbi()`.
   fechas_previas <- .fijar_fechas_marcadas_dbi(preparacion$fechas_marcadas)
   on.exit(.restaurar_fechas_marcadas_dbi(fechas_previas), add = TRUE)
+  bits_previos <- .fijar_bits_logicos_dbi(conexion, preparacion$bits)
+  on.exit(.restaurar_bits_logicos_dbi(bits_previos), add = TRUE)
   centros_previos <- .activar_centros_motor()
   on.exit(.fijar_centros_motor(centros_previos), add = TRUE)
   trazador <- .trazador_tiempos_dbi(preparacion$instrumentar)
@@ -37261,7 +37398,7 @@ perfilar_dbi <- function(conexion, tabla,
         preparacion$clave_muestra_motor
       } else NULL,
       tipo_mixto = preparacion$tipo_mixto,
-      fechas_marcadas = preparacion$fechas_marcadas
+      fechas_marcadas = preparacion$fechas_marcadas, bits = preparacion$bits
     )
   } else {
     .registrar_etapa_dbi(
