@@ -129,6 +129,24 @@
   expresiones
 }
 
+# Las auxiliares de los extremos (`MIN`, `MAX`) de las columnas de fecha de una
+# tabla: `marcadas` es la de la tabla, `columnas` las que se miden y `alias` el
+# nombre de cada extremo, primero los minimos y despues los maximos.
+.fechas_marcadas_rango_dbi <- function(marcadas, columnas, alias) {
+  if (!NROW(marcadas)) return(NULL)
+  filas <- match(
+    .nombres_para_operar(as.character(columnas)),
+    .nombres_para_operar(marcadas$columna)
+  )
+  filas <- c(filas, filas)
+  if (all(is.na(filas))) return(NULL)
+  salida <- marcadas[filas[!is.na(filas)], , drop = FALSE]
+  salida$columna <- alias[!is.na(filas)]
+  salida$auxiliar <- paste0(.PREFIJO_FECHA_MARCADA_DBI, seq_len(nrow(salida)))
+  rownames(salida) <- NULL
+  salida
+}
+
 # Una expresion de la lista SELECT y, detras, la auxiliar de la fila `k`.
 .con_fecha_marcada_dbi <- function(conexion, expresion, x, marcadas, k) {
   paste0(

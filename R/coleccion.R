@@ -3391,6 +3391,7 @@ estimar_costo_coleccion <- function(coleccion, pares = NULL,
   cache_lectura <- new.env(parent = emptyenv())
   cache_relleno <- new.env(parent = emptyenv())
   cache_tipos <- new.env(parent = emptyenv())
+  cache_marcadas <- new.env(parent = emptyenv())
   todo_texto_relleno <- identical(
     .motor_permisos_columnas_dbi(conexion), "sqlserver"
   )
@@ -3503,7 +3504,8 @@ estimar_costo_coleccion <- function(coleccion, pares = NULL,
         podar = .podar_tipo_mixto_dbi(mixtas), tipo_mixto = mixtas
       )))
     }
-    if (is.na(tabla_sql) || !.lectura_puede_convertir_dbi(conexion)) {
+    if (is.na(tabla_sql) || (!.lectura_puede_convertir_dbi(conexion) &&
+                             is.na(.motor_fecha_marcada_dbi(conexion)))) {
       return(guardar(sin_conversion))
     }
     esquema <- .leer_esquema_dbi(
@@ -3538,12 +3540,24 @@ estimar_costo_coleccion <- function(coleccion, pares = NULL,
       tipos = esquema$tipos
     )
     cambia <- convertida$campos_sql != campos_sql
-    if (!any(cambia)) return(guardar(sin_conversion, tipos_lectura))
-    proyeccion <- convertida$proyeccion_sql
+    # Las fechas que el controlador no sabe leer (`infinity`) se leen con lo que
+    # guarda el motor: ver `.fechas_marcadas_dbi()`.
+    marcadas <- .fechas_marcadas_dbi(
+      conexion, campos, esquema$datos, tipos_para_conversion,
+      nombres_tabla = c(campos, campos_de(identificador))
+    )
+    if (!any(cambia) && is.null(marcadas)) {
+      return(guardar(sin_conversion, tipos_lectura))
+    }
+    proyeccion <- .proyeccion_fechas_marcadas_dbi(
+      conexion, campos, convertida$proyeccion_sql, marcadas
+    )
+    assign(.clave_cache_coleccion(identificador), marcadas,
+           envir = cache_marcadas)
     guardar(list(
       seleccion_sql = paste(proyeccion, collapse = ", "),
       expresiones = stats::setNames(convertida$campos_sql[cambia], campos[cambia]),
-      convertidas = convertida$convertidas
+      convertidas = convertida$convertidas, fechas_marcadas = marcadas
     ), tipos_lectura)
   }
   expresion_de <- function(identificador, nombre, columna_sql) {
@@ -3568,6 +3582,13 @@ estimar_costo_coleccion <- function(coleccion, pares = NULL,
       return(get(cache_key, envir = cache_tipos, inherits = FALSE))
     }
     character()
+  }
+
+  marcadas_de <- function(identificador) {
+    cache_key <- .clave_cache_coleccion(identificador)
+    if (exists(cache_key, envir = cache_marcadas, inherits = FALSE)) {
+      get(cache_key, envir = cache_marcadas, inherits = FALSE)
+    } else NULL
   }
 
   rangos_universo <- function(identificador, datos) {
@@ -3645,11 +3666,29 @@ estimar_costo_coleccion <- function(coleccion, pares = NULL,
     if (length(medibles)) {
       alias_minimos <- paste0("lupa_rango_", seq_along(medibles), "_min")
       alias_maximos <- paste0("lupa_rango_", seq_along(medibles), "_max")
+      # Un extremo puede ser una fecha que el controlador no sabe leer: lleva su
+      # auxiliar, como la columna (`.fechas_marcadas_dbi()`).
+      marcadas_rango <- .fechas_marcadas_rango_dbi(
+        marcadas_de(identificador), nombres[medibles],
+        c(alias_minimos, alias_maximos)
+      )
+      fechas_previas <- .fijar_fechas_marcadas_dbi(marcadas_rango)
+      on.exit(.restaurar_fechas_marcadas_dbi(fechas_previas), add = TRUE)
+      extremo <- function(funcion, columna_sql, alias) {
+        valor <- paste0(funcion, "(", columna_sql, ")")
+        k <- match(alias, marcadas_rango$columna)
+        if (is.na(k) || !NROW(marcadas_rango)) {
+          return(paste0(valor, " AS ", alias))
+        }
+        .con_fecha_marcada_dbi(
+          conexion, paste0(valor, " AS ", alias), valor, marcadas_rango, k
+        )
+      }
       expresiones <- unlist(lapply(seq_along(medibles), function(k) {
         columna_sql <- expresiones_rango[[k]]
         c(
-          paste0("MIN(", columna_sql, ") AS ", alias_minimos[[k]]),
-          paste0("MAX(", columna_sql, ") AS ", alias_maximos[[k]])
+          extremo("MIN", columna_sql, alias_minimos[[k]]),
+          extremo("MAX", columna_sql, alias_maximos[[k]])
         )
       }))
       sql_rangos <- paste0(
@@ -3901,6 +3940,8 @@ estimar_costo_coleccion <- function(coleccion, pares = NULL,
         lectura_local$tipo_mixto, comparar = TRUE
       )
       on.exit(.restaurar_lectura_tipo_mixto_dbi(lectura_mixta_previa), add = TRUE)
+      fechas_previas <- .fijar_fechas_marcadas_dbi(lectura_local$fechas_marcadas)
+      on.exit(.restaurar_fechas_marcadas_dbi(fechas_previas), add = TRUE)
       seleccion_local <- lectura_local$seleccion_sql
       orden_local <- if (length(columnas_orden) && isTRUE(aplicar_orden)) {
         paste0(
