@@ -273,9 +273,17 @@
 # decimales entre los valores que entran, los extremos no se pueden sacar del
 # texto y quedan sin cifra; la mediana y los conteos salen de `valores` (los
 # dobles leidos), y la mediana se publica si sus centrales caben exactas.
+#
+# Y mira el numero, no como esta escrito: `9007199254740993.0` es el mismo entero
+# que `9007199254740993`, y con la parte decimal no entraba en la guarda: se
+# publicaba `9007199254740992` como `calculados`. Un decimal que pasa de 2^53
+# tampoco cabe, porque ahi el doble no distingue ni las unidades. La notacion
+# cientifica queda afuera: no dice todas sus cifras. `convencion` es la decimal de
+# la columna.
 .extremos_enteros_texto_fuera_de_precision <- function(
     texto, tipo, sentinelas_numericos = numeric(), mascara_ausencia = NULL,
-    pesos = NULL, legibles = NULL, no_finitos = NULL, valores = NULL) {
+    pesos = NULL, legibles = NULL, no_finitos = NULL, valores = NULL,
+    convencion = NULL) {
   # La compuerta no lee el tipo inferido: un decimal declarado como ausencia
   # hacia inferir `doble` y apagaba la guarda de los enteros que si entran en
   # las magnitudes. Vale para toda columna numerica.
@@ -345,15 +353,16 @@
     indices_presentes <- indices_presentes[!centinela]
   }
   if (!length(presentes)) return(NULL)
-  # Lo que entra en las magnitudes. Los enteros escritos sin nada mas se miran
-  # por su texto; un decimal o una notacion cientifica no tiene extremos
-  # exactos por texto, pero tampoco apaga la guarda de los enteros.
-  enteros <- grepl("^[+-]?[0-9]+$", presentes)
-  if (!any(enteros)) return(NULL)
-  partes <- .partes_entero_texto(presentes[enteros])
+  # Lo que entra en las magnitudes. Los numeros escritos con todas sus cifras se
+  # miran por su texto; una fraccion o una notacion cientifica no tiene extremos
+  # exactos por texto, pero tampoco apaga la guarda.
+  escritos <- .partes_numero_escrito(presentes, convencion)
+  if (!any(escritos$completo)) return(NULL)
+  limite <- "9007199254740991"
+  partes <- .partes_entero_texto(escritos$entera[escritos$completo])
+  enteros <- escritos$completo & !escritos$con_fraccion
   negativos <- partes$negativos
   digitos <- partes$digitos
-  limite <- "9007199254740991"
   largo <- nchar(digitos)
   excede <- any(largo > nchar(limite))
   if (!excede) {
@@ -443,6 +452,19 @@
     centrales = centrales,
     n_sentinelas = n_sentinelas, n_no_finitos = n_no_finitos,
     desglose_no_finitos = desglose
+  )
+}
+
+# Un numero escrito con todas sus cifras, leido con la convencion de la columna:
+# `completo` si lo es (sin exponente), su parte `entera` con el signo, y si tiene
+# una fraccion que no es cero.
+.partes_numero_escrito <- function(texto, convencion = NULL) {
+  normalizado <- .normalizar_numeros_texto(texto, convencion, recortado = TRUE)
+  completo <- !is.na(normalizado) &
+    grepl("^[+-]?[0-9]+(?:[.][0-9]+)?$", normalizado, perl = TRUE)
+  list(
+    completo = completo, entera = sub("[.].*$", "", normalizado),
+    con_fraccion = completo & grepl("[.]0*[1-9]", normalizado, perl = TRUE)
   )
 }
 
@@ -568,7 +590,9 @@
       # columna, y su texto lo da exacto: entra en la guarda de precision.
       # `1e400` no es un entero escrito y queda fuera, como `Inf`.
       desbordados <- if (any(is.infinite(valores))) {
-        is.infinite(valores) & grepl("^[+-]?[0-9]+$", texto)
+        is.infinite(valores) & .partes_numero_escrito(
+          texto, inferencia[["convencion_numero_texto"]]
+        )$completo
       } else rep(FALSE, length(valores))
       return(list(valores = valores, clase = "numero",
                   n_fechas_resumidas = NA_integer_,
@@ -582,6 +606,7 @@
                   fuera_de_precision =
                     .extremos_enteros_texto_fuera_de_precision(
                       texto, inferencia$tipo, sentinelas_numericos,
+                      convencion = inferencia[["convencion_numero_texto"]],
                       mascara_ausencia = mascara_sentinelas_texto,
                       pesos = pesos,
                       legibles = is.finite(valores) | desbordados,
