@@ -117,7 +117,7 @@ test_that("el fin abierto de una vigencia se publica por la muestra", {
       # El mismo nombre que la muestra le pondria a la escritura del motor.
       lupa_instante_1 = c("'9999-12-31 23:59:59'", "'9999-12-31 23:59:59'",
                           "'1750-01-01 00:00:00'", "NULL"),
-      # `infinity` no es una fecha y hora: no se publica, con su motivo.
+      # `infinity` se publica tal cual: es la celda.
       infinito = c("'infinity'", "'infinity'", "'2024-01-01 00:00:00'", "NULL")
     )
   )

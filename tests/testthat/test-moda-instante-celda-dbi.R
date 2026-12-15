@@ -100,8 +100,10 @@ test_that("la escritura del motor de un instante se lee con su desfase", {
   # Antes de la hora legal, PostgreSQL escribe el desfase con segundos.
   expect_identical(escribir("1750-06-15 04:45:09.5-03:44:51"),
                    "1750-06-15 08:30:00.5 UTC")
-  expect_true(is.na(escribir("infinity")))
-  expect_true(is.na(escribir("0044-03-15 00:00:00 BC")))
+  # Lo que no es una fecha del calendario queda como lo escribio el motor.
+  expect_identical(escribir("infinity"), "infinity")
+  expect_identical(escribir("0000-00-00 00:00:00"), "0000-00-00 00:00:00")
+  expect_true(is.na(escribir(NA)))
 })
 
 test_that("la muestra leida en R calla la moda de un compuesto con el motivo de la via SQL", {

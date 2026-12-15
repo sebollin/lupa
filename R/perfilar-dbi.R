@@ -19594,7 +19594,9 @@
     motivo_tipo_sin_agregados, decisiones_costo, moda_entero_doble,
     moda_guardian, moda_precalculada, fila, registros, registrar, omitir,
     motivo_no_pedida, motivo_privacidad,
-    moda_instante = .es_instante_dbi(prototipo, tipo_operacion, conexion)
+    moda_instante = .moda_que_escribe_el_motor_dbi(
+      prototipo, tipo_operacion, conexion
+    )
   )
   fila <- moda_columna$fila
   registros <- moda_columna$registros
@@ -20290,7 +20292,8 @@
           .valor_campo_dbi(moda$datos, "valor_texto")
         } else list(ok = FALSE)
         moda_instante <- !moda_blob && !moda_compuesta && !moda_nanosegundos &&
-          inherits(celda$valor, "POSIXt")
+          (inherits(celda$valor, "POSIXt") ||
+             (inherits(celda$valor, "Date") && isTRUE(texto_motor$ok)))
         instante_escrito <- moda_instante && isTRUE(texto_motor$ok)
         valor_moda <- if (moda_blob || moda_compuesta || moda_nanosegundos) {
           NA_character_
@@ -20332,11 +20335,7 @@
             if (moda_blob) moda$blob <- TRUE
             if (moda_compuesta) moda$compuesta <- TRUE
             if (moda_nanosegundos) moda$nanosegundos <- TRUE
-            if (moda_instante_inexacto) {
-              if (instante_escrito) {
-                moda$instante_ilegible <- TRUE
-              } else moda$instante_inexacto <- TRUE
-            }
+            if (moda_instante_inexacto) moda$instante_inexacto <- TRUE
             # Sin `n_validos` ni `n_distintos` en la fila -no se pidieron o no
             # llegaron- `.callar_moda_sin_empate()` no ve que ningun valor se
             # repite, y `metricas = "moda"` publicaba como moda el primero del
@@ -20373,8 +20372,7 @@
       if (!es_muestreado) fila$frecuencia_moda <- 0
     }
     if (isTRUE(moda$blob) || isTRUE(moda$compuesta) ||
-        isTRUE(moda$nanosegundos) || isTRUE(moda$instante_inexacto) ||
-        isTRUE(moda$instante_ilegible)) {
+        isTRUE(moda$nanosegundos) || isTRUE(moda$instante_inexacto)) {
       # Solo la moda queda `no_disponible`: `omitir()` declara el grupo entero,
       # y la frecuencia, que el motor si conto, salia con dos estados a la vez
       # -`no_disponible` y `calculado`- en `resumen_tabla$sql`.
@@ -20386,8 +20384,6 @@
           .MOTIVO_MODA_COMPUESTA
         } else if (isTRUE(moda$nanosegundos)) {
           .MOTIVO_MODA_NANOSEGUNDOS
-        } else if (isTRUE(moda$instante_ilegible)) {
-          .MOTIVO_MODA_INSTANTE_ILEGIBLE
         } else .MOTIVO_MODA_INSTANTE_INEXACTO
       )
       ultimo <- registros[[length(registros)]]
@@ -22271,7 +22267,9 @@
     )
     texto_instante_sql <- .valor_instante_moda_dbi(
       conexion,
-      .es_instante_dbi(prototipo_campo, tipo_motor_de(campo), conexion)
+      .moda_que_escribe_el_motor_dbi(
+        prototipo_campo, tipo_motor_de(campo), conexion
+      )
     )
     guardian_moda <- moda_guardian
     modas[[campo]] <- if (isTRUE(is.na(valor_moda_sql))) {
@@ -30064,11 +30062,11 @@ print.plan_perfilado_dbi <- function(x, ...) {
   }
   remedios <- c(
     .REMEDIO_MODA_BLOB, .REMEDIO_MODA_COMPUESTA, .REMEDIO_MODA_NANOSEGUNDOS,
-    .REMEDIO_MODA_NANOSEGUNDOS, .REMEDIO_MODA_NANOSEGUNDOS
+    .REMEDIO_MODA_NANOSEGUNDOS
   )
   names(remedios) <- c(
     .MOTIVO_MODA_BLOB, .MOTIVO_MODA_COMPUESTA, .MOTIVO_MODA_NANOSEGUNDOS,
-    .MOTIVO_MODA_INSTANTE_INEXACTO, .MOTIVO_MODA_INSTANTE_ILEGIBLE
+    .MOTIVO_MODA_INSTANTE_INEXACTO
   )
   cuales <- resumen$sql$metrica %in% "moda" &
     resumen$sql$motivo %in% names(remedios)
@@ -30146,40 +30144,97 @@ print.plan_perfilado_dbi <- function(x, ...) {
   NULL
 }
 
-# El texto con que el motor escribio el instante, como el paquete escribe uno
-# (`.texto_instante_utc()`): el segundo en UTC -con el desfase que el motor
-# haya escrito ya aplicado- y la fraccion tal cual, sin ceros a la derecha.
-# `NA` si el texto no tiene esa forma (un `infinity`, un ano antes de Cristo).
+# Una fecha con un infinito posible: `DATE` de PostgreSQL y de DuckDB guarda
+# `infinity` y `-infinity` -el "sin fecha de fin" de tantas tablas-, y ninguno de
+# los dos controladores los entrega. DuckDB da el ultimo dia que cabe en 32 bits
+# (`5881580-07-11`); RPostgres lee las letras como cifras y da una fecha que no
+# existe en la columna, y no siempre la misma (`63849-01-20`, y `3432-06-30` para
+# `-infinity`). La moda de esas columnas la escribe el motor, como la de un
+# instante.
+.es_fecha_con_infinito_dbi <- function(tipo, conexion) {
+  length(tipo) == 1L && !is.na(tipo) &&
+    identical(.minusculas_ascii(trimws(as.character(tipo))), "date") &&
+    grepl("postgres|pqconnection|duckdb", .senas_conexion_dbi(conexion),
+          perl = TRUE)
+}
+
+.moda_que_escribe_el_motor_dbi <- function(prototipo, tipo, conexion) {
+  .es_instante_dbi(prototipo, tipo, conexion) ||
+    .es_fecha_con_infinito_dbi(tipo, conexion)
+}
+
+# Las fechas y los instantes escritos por el motor, leidos: los segundos desde
+# 1970 en UTC -con el desfase ya aplicado, e infinitos para `infinity`-, las
+# cifras de la fraccion y si traen hora. Acepta los anos de mas de cuatro cifras
+# y los de antes de Cristo, que DuckDB marca con `(BC)` despues de la fecha y
+# PostgreSQL con `BC` al final: `strptime()` no lee ni unos ni otros, y la cuenta
+# de dias es la del calendario gregoriano proleptico de los dos motores. Lee
+# tambien los anos como los escribe R (`900-01-01`, `-44-03-15`), sin `UTC`.
+# `NA` si el texto no es una fecha (`0000-00-00` de MySQL).
+.leer_instante_motor_dbi <- function(texto) {
+  texto <- trimws(as.character(texto))
+  infinitos <- match(.minusculas_ascii(texto), c("infinity", "-infinity"))
+  texto[is.na(texto)] <- ""
+  partes <- regmatches(texto, regexec(paste0(
+    "^(-?[0-9]+)-([0-9]{2})-([0-9]{2})( [(]BC[)])?",
+    "(?:[ T]([0-9]{2}):([0-9]{2}):([0-9]{2})(?:[.]([0-9]+))?",
+    " ?(Z|[+-][0-9]{2}(?::?[0-9]{2}(?::?[0-9]{2})?)?)?)?( BC)?$"
+  ), texto, perl = TRUE))
+  partes <- vapply(partes, function(p) {
+    if (length(p)) p else rep(NA_character_, 11L)
+  }, character(11L))
+  numero <- function(i) {
+    valor <- suppressWarnings(as.numeric(partes[i, ]))
+    valor[partes[i, ] %in% ""] <- 0
+    valor
+  }
+  anio <- numero(2L)
+  antes <- partes[5L, ] %in% " (BC)" | partes[11L, ] %in% " BC"
+  anio[antes] <- 1 - anio[antes]
+  mes <- numero(3L)
+  dia <- numero(4L)
+  validos <- mes %in% 1:12 & dia %in% 1:31
+  # Los dias desde 1970-01-01, con el ano empezado en marzo.
+  anio <- anio - (mes <= 2)
+  del_anio <- (153 * ((mes + 9) %% 12) + 2) %/% 5 + dia - 1
+  dias <- 365 * anio + anio %/% 4 - anio %/% 100 + anio %/% 400 + del_anio -
+    719468
+  # El desfase, con segundos antes de la hora legal (`-03:44:51`).
+  zona <- partes[10L, ]
+  zona[is.na(zona)] <- ""
+  cifras <- gsub("[^0-9]", "", zona)
+  cifras <- paste0(cifras, strrep("0", pmax(0, 6 - nchar(cifras))))
+  desfase <- ifelse(startsWith(zona, "-"), -1, 1) * (
+    as.numeric(substr(cifras, 1L, 2L)) * 3600 +
+      as.numeric(substr(cifras, 3L, 4L)) * 60 +
+      as.numeric(substr(cifras, 5L, 6L))
+  )
+  segundos <- dias * 86400 + numero(6L) * 3600 + numero(7L) * 60 + numero(8L) -
+    desfase
+  segundos[!validos] <- NA_real_
+  segundos[!is.na(infinitos)] <- c(Inf, -Inf)[infinitos[!is.na(infinitos)]]
+  fraccion <- sub("0+$", "", partes[9L, ])
+  fraccion[is.na(fraccion)] <- ""
+  list(segundos = segundos, fraccion = fraccion,
+       con_hora = partes[6L, ] %in% "" %in% FALSE)
+}
+
+# El texto con que el motor escribio una fecha o un instante, como el paquete
+# escribe uno (`.texto_valor()`): el segundo en UTC y la fraccion tal cual, sin
+# ceros a la derecha. Lo que no es una fecha del calendario -`infinity`- queda
+# como lo escribio el motor: es la celda.
 .texto_instante_motor_dbi <- function(texto) {
   texto <- trimws(as.character(texto))
   if (length(texto) != 1L || is.na(texto)) return(NA_character_)
-  partes <- regmatches(texto, regexec(paste0(
-    "^([0-9]{4,})-([0-9]{2})-([0-9]{2})[ T]([0-9]{2}):([0-9]{2}):([0-9]{2})",
-    "(?:[.]([0-9]+))? ?(Z|[+-][0-9]{2}(?::?[0-9]{2}(?::?[0-9]{2})?)?)?$"
-  ), texto, perl = TRUE))[[1L]]
-  if (!length(partes)) return(NA_character_)
-  # Por el lector del paquete (`.strptime_utc()`), que fija `LC_NUMERIC`.
-  base <- as.POSIXct(.strptime_utc(
-    paste0(partes[[2L]], "-", partes[[3L]], "-", partes[[4L]], " ",
-           partes[[5L]], ":", partes[[6L]], ":", partes[[7L]]),
-    "%Y-%m-%d %H:%M:%S"
-  ))
-  if (is.na(base)) return(NA_character_)
-  desfase <- partes[[9L]]
-  if (nzchar(desfase) && !identical(desfase, "Z")) {
-    signo <- if (startsWith(desfase, "-")) -1 else 1
-    cifras <- gsub("[^0-9]", "", desfase)
-    # Antes de la hora legal el desfase lleva segundos: PostgreSQL escribe un
-    # `timestamptz` de 1750 en Montevideo con `-03:44:51`.
-    partes_desfase <- as.numeric(substring(
-      paste0(cifras, strrep("0", 6L - nchar(cifras))), c(1L, 3L, 5L), c(2L, 4L, 6L)
-    ))
-    base <- base - signo * sum(partes_desfase * c(3600, 60, 1))
+  leido <- .leer_instante_motor_dbi(texto)
+  if (!is.finite(leido$segundos)) return(texto)
+  if (!leido$con_hora) {
+    return(.texto_valor(as.Date(leido$segundos / 86400, origin = "1970-01-01")))
   }
-  fraccion <- sub("0+$", "", partes[[8L]])
   paste0(
-    format(base, "%Y-%m-%d %H:%M:%S", tz = "UTC"),
-    if (nzchar(fraccion)) paste0(".", fraccion), " UTC"
+    format(as.POSIXct(leido$segundos, origin = "1970-01-01", tz = "UTC"),
+           "%Y-%m-%d %H:%M:%S", tz = "UTC"),
+    if (nzchar(leido$fraccion)) paste0(".", leido$fraccion), " UTC"
   )
 }
 
@@ -30249,6 +30304,14 @@ print.plan_perfilado_dbi <- function(x, ...) {
 # el `-03:44:51` de Montevideo hasta 1920: RPostgres lee el desfase sin ellos y
 # el instante llega corrido. Ningun otro motor escribe un desfase con segundos.
 .instante_escrito_muestra_dbi <- function(conexion, expr, prototipo, tipo) {
+  # Una fecha, solo las que el controlador no lee: los infinitos, y en
+  # PostgreSQL los anos de antes de Cristo y los de mas de cuatro cifras.
+  if (.es_fecha_con_infinito_dbi(tipo, conexion)) {
+    return(paste0(
+      "CASE WHEN ", expr, " < '0001-01-01' OR ", expr, " > '9999-12-31' THEN ",
+      sprintf(.valor_instante_moda_dbi(conexion, TRUE), expr), " END"
+    ))
+  }
   plantilla <- .valor_instante_moda_dbi(
     conexion, .es_instante_dbi(prototipo, tipo, conexion)
   )

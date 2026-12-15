@@ -226,11 +226,6 @@
   "el valor podr\u00eda no ser el de la celda; `frecuencia_moda` es la que",
   "cuenta el motor."
 )
-.MOTIVO_MODA_INSTANTE_ILEGIBLE <- paste(
-  "La moda de este instante no se publica: el texto con que el motor escribe",
-  "la celda no se pudo leer como fecha y hora; `frecuencia_moda` es la que",
-  "cuenta el motor."
-)
 .REMEDIO_MODA_NANOSEGUNDOS <- paste(
   "Para ver el valor, agruparlo en el motor (`GROUP BY`) y escribirlo como",
   "texto (`CAST(... AS VARCHAR)`)."

@@ -2690,7 +2690,8 @@
     cuentan <- function() !is.na(v) & !no_aplica(campo, v)
     moda <- if (!contada) {
       NULL
-    } else if (inherits(v, "POSIXt")) {
+    } else if (inherits(v, "POSIXt") ||
+               (inherits(v, "Date") && !is.null(instantes[[campo]]))) {
       .moda_instante_muestra_dbi(
         v[cuentan()], instantes[[campo]][cuentan()], tipo, conexion
       )
@@ -2763,16 +2764,18 @@
 # numero (`.texto_instante_doble_dbi()`).
 .moda_instante_muestra_dbi <- function(v, escrito, tipo, conexion) {
   presentes <- !is.na(v)
-  x <- as.numeric(v)[presentes]
-  if (!length(x)) return(NULL)
-  sqlite <- grepl("sqlite", .senas_conexion_dbi(conexion), fixed = TRUE,
-                  useBytes = TRUE)
-  lejos <- !sqlite & !.doble_distingue_instante_dbi(
-    x, .rejilla_instante_dbi(tipo, conexion)
-  )
   escrito <- if (length(escrito) == length(v)) {
     as.character(escrito)[presentes]
-  } else rep(NA_character_, length(x))
+  } else rep(NA_character_, sum(presentes))
+  v <- v[presentes]
+  x <- as.numeric(v)
+  if (!length(x)) return(NULL)
+  es_fecha <- inherits(v, "Date")
+  sqlite <- grepl("sqlite", .senas_conexion_dbi(conexion), fixed = TRUE,
+                  useBytes = TRUE)
+  lejos <- !sqlite & !es_fecha & !.doble_distingue_instante_dbi(
+    x, .rejilla_instante_dbi(tipo, conexion)
+  )
   por_texto <- !sqlite & !is.na(escrito)
   # La primera celda igual a cada una, por lo que la distingue.
   primera <- integer(length(x))
@@ -2784,23 +2787,30 @@
   if (maximo < 2L && length(x) > 1L) {
     return(list(moda = NA_character_, frecuencia = maximo))
   }
+  # El orden del tiempo es el de lo escrito: `-infinity` va antes que todo, y lo
+  # que leyo R en su lugar puede ser cualquier fecha.
   empatadas <- which(cuentas == maximo)
-  gana <- empatadas[[
-    .orden_por_bytes(x[empatadas], escrito[empatadas])[[1L]]
-  ]]
+  cuando <- if (es_fecha) x[empatadas] * 86400 else x[empatadas]
+  escritas <- por_texto[empatadas]
+  if (length(empatadas) > 1L && any(escritas)) {
+    segundos <- .leer_instante_motor_dbi(escrito[empatadas][escritas])$segundos
+    legibles <- !is.na(segundos)
+    cuando[which(escritas)[legibles]] <- segundos[legibles]
+  }
+  gana <- empatadas[[.orden_por_bytes(cuando, escrito[empatadas])[[1L]]]]
   if (por_texto[[gana]]) {
-    moda <- .texto_instante_motor_dbi(escrito[[gana]])
-    return(list(
-      moda = moda, frecuencia = maximo,
-      motivo = if (is.na(moda)) .MOTIVO_MODA_INSTANTE_ILEGIBLE
-    ))
+    return(list(moda = .texto_instante_motor_dbi(escrito[[gana]]),
+                frecuencia = maximo))
   }
   if (lejos[[gana]]) {
     return(list(moda = NA_character_, frecuencia = NA_real_,
                 motivo = .MOTIVO_MODA_INSTANTE_INEXACTO))
   }
-  list(moda = .texto_instante_doble_dbi(x[[gana]], tipo, conexion),
-       frecuencia = maximo)
+  list(
+    moda = if (es_fecha) .texto_valor(v[gana]) else
+      .texto_instante_doble_dbi(x[[gana]], tipo, conexion),
+    frecuencia = maximo
+  )
 }
 
 # Con que desempata la via SQL la moda de un numero que publica escrito por el
