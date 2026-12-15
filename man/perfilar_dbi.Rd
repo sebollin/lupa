@@ -576,7 +576,10 @@ duplicadas exactas (\code{filas_duplicadas} y \code{filas_en_grupos_duplicados})
 \code{no_solicitado}), el \code{criterio} textual de igualdad aplicado y
 \code{regla_columnas} por columna; la misma regla canónica se aplica en la
 muestra en R y, si el motor o la muestra no pueden reproducirla sin perder
-distinciones, la cifra queda \code{NA} con su \code{motivo}.
+distinciones, la cifra queda \code{NA} con su \code{motivo}. \code{fuente} dice de dónde
+sale: la consulta al motor o \code{perfil_muestra}, cuando una columna de texto
+con ausencia declarada no deja contarlas en el motor y la muestra lee la
+tabla entera.
 Una \code{fecha} declarada queda también en \code{resumen_tabla$meta$fecha_hora}, con
 \code{resumen_tabla$meta$fecha_declarada = TRUE}, aunque no haya muestra
 (\code{bloque_muestra = "solo_agregados"}); sin \code{fecha}, esos campos no están.
@@ -1039,6 +1042,15 @@ donde la columna se aplica, \code{estimado} si la eligió la huella de la clave
 (llevada a esas filas de la tabla) y \code{no_disponible}, con lo que contó la
 muestra, si son las primeras filas, si no se sabe en cuántas se aplica la
 columna o si no vio ninguno.
+Las filas duplicadas exactas y las cifras de una columna cuya regla de
+\code{aplicabilidad} lee un texto con ausencia declarada dependen de cómo está
+escrita cada celda (\code{S/D} y \code{s/d}, \code{999} y \code{999.0}). Con \code{muestra = Inf}, o
+una muestra que alcanza a toda la tabla, salen de \code{perfil_muestra}, con
+\code{metodo = "perfil_muestra"} en \code{resumen_tabla$sql} y sin otra consulta. Con
+una parte de la tabla, los duplicados se cuentan en el motor con las
+escrituras que la corrida leyó en la columna, y la regla se publica si esa
+lectura confirma la forma con que entró en el SQL; sin esa lectura entera
+quedan \code{no_disponible}.
 \code{universo = "muestra_motor"} sondea las formas declaradas por el adaptador y
 usa \code{TABLESAMPLE} cuando el motor lo acepta, o una función pseudoaleatoria con
 el límite del dialecto. Si ninguna forma es compatible, las métricas SQL

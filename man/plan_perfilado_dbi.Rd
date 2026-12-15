@@ -517,6 +517,11 @@ un recorrido de la tabla. Las garantías de grado \code{total} permiten omitir
 consultas redundantes (\code{COUNT(col)} en \verb{NOT NULL}, \code{COUNT(DISTINCT)} en
 unicidad simple, verificación de \code{orden_muestra} y conteo de duplicados
 exactos en tabla completa) y quedan reflejadas en el conteo de consultas.
+\code{attr(plan, "duplicados_exactos")} dice cómo se van a contar las filas
+duplicadas: en \code{modo = "perfil_muestra"} la cifra sale de la muestra si lee
+la tabla entera, sin consulta, y en \code{modo = "lista"} la consulta depende de
+leer enteros los valores distintos de un texto con ausencia declarada y no
+entra en \code{total_minimo}.
 
 Contar sólo el motor daría juicios falsos con números ciertos: una tabla
 chica con una columna de geometría en texto pide pocas lecturas —magnitud

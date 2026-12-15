@@ -26882,6 +26882,11 @@
 #'   consultas redundantes (`COUNT(col)` en `NOT NULL`, `COUNT(DISTINCT)` en
 #'   unicidad simple, verificación de `orden_muestra` y conteo de duplicados
 #'   exactos en tabla completa) y quedan reflejadas en el conteo de consultas.
+#'   `attr(plan, "duplicados_exactos")` dice cómo se van a contar las filas
+#'   duplicadas: en `modo = "perfil_muestra"` la cifra sale de la muestra si lee
+#'   la tabla entera, sin consulta, y en `modo = "lista"` la consulta depende de
+#'   leer enteros los valores distintos de un texto con ausencia declarada y no
+#'   entra en `total_minimo`.
 #'
 #'   Contar sólo el motor daría juicios falsos con números ciertos: una tabla
 #'   chica con una columna de geometría en texto pide pocas lecturas —magnitud
@@ -33980,6 +33985,15 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #' (llevada a esas filas de la tabla) y `no_disponible`, con lo que contó la
 #' muestra, si son las primeras filas, si no se sabe en cuántas se aplica la
 #' columna o si no vio ninguno.
+#' Las filas duplicadas exactas y las cifras de una columna cuya regla de
+#' `aplicabilidad` lee un texto con ausencia declarada dependen de cómo está
+#' escrita cada celda (`S/D` y ` s/d `, `999` y `999.0`). Con `muestra = Inf`, o
+#' una muestra que alcanza a toda la tabla, salen de `perfil_muestra`, con
+#' `metodo = "perfil_muestra"` en `resumen_tabla$sql` y sin otra consulta. Con
+#' una parte de la tabla, los duplicados se cuentan en el motor con las
+#' escrituras que la corrida leyó en la columna, y la regla se publica si esa
+#' lectura confirma la forma con que entró en el SQL; sin esa lectura entera
+#' quedan `no_disponible`.
 #' `universo = "muestra_motor"` sondea las formas declaradas por el adaptador y
 #' usa `TABLESAMPLE` cuando el motor lo acepta, o una función pseudoaleatoria con
 #' el límite del dialecto. Si ninguna forma es compatible, las métricas SQL
@@ -35594,7 +35608,10 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #'   `no_solicitado`), el `criterio` textual de igualdad aplicado y
 #'   `regla_columnas` por columna; la misma regla canónica se aplica en la
 #'   muestra en R y, si el motor o la muestra no pueden reproducirla sin perder
-#'   distinciones, la cifra queda `NA` con su `motivo`.
+#'   distinciones, la cifra queda `NA` con su `motivo`. `fuente` dice de dónde
+#'   sale: la consulta al motor o `perfil_muestra`, cuando una columna de texto
+#'   con ausencia declarada no deja contarlas en el motor y la muestra lee la
+#'   tabla entera.
 #'   Una `fecha` declarada queda también en `resumen_tabla$meta$fecha_hora`, con
 #'   `resumen_tabla$meta$fecha_declarada = TRUE`, aunque no haya muestra
 #'   (`bloque_muestra = "solo_agregados"`); sin `fecha`, esos campos no están.
