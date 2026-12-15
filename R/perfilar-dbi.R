@@ -1525,6 +1525,50 @@
   )
 }
 
+# Las columnas cuya regla de `aplicabilidad` lee una que el motor no deja leer.
+# Esa regla no se puede evaluar sobre ninguna fila, y la cifra de toda la tabla
+# no es la de la columna: sale sin cifras y con su motivo, como una ilegible, y
+# no entra en la muestra. Alcanza a la regla que lee una de ellas, que se queda
+# sin el dato que necesita.
+.sin_gobernadas_por_ilegible_dbi <- function(esquema, aplicabilidad) {
+  if (!length(esquema$ilegibles) || !is.list(aplicabilidad) ||
+      is.null(names(aplicabilidad))) return(esquema)
+  repeat {
+    nuevas <- list()
+    for (columna in names(aplicabilidad)) {
+      regla <- aplicabilidad[[columna]]
+      propia <- .indice_nombre(columna, esquema$campos)
+      if (is.na(propia) || !inherits(regla, "formula") || length(regla) != 2L) next
+      # Por el nombre de la columna, aunque donde se escribio la regla haya un
+      # objeto que se llame igual: en la regla manda la columna.
+      leidas <- tryCatch(
+        .simbolos_libres_regla(regla[[2L]]), error = function(e) character()
+      )
+      leidas <- leidas[!is.na(.indice_nombre(leidas, esquema$ilegibles))]
+      if (length(leidas)) nuevas[[esquema$campos[[propia]]]] <- paste0(
+        "No se midi\u00f3: su regla de `aplicabilidad` lee ",
+        paste0("`", leidas, "`", collapse = ", "),
+        ", que no se puede leer, y sin ella no se sabe a qu\u00e9 filas ",
+        "corresponde la columna."
+      )
+    }
+    if (!length(nuevas)) return(esquema)
+    quedan <- !.nombres_presentes(esquema$campos, names(nuevas))
+    n <- length(esquema$campos)
+    for (parte in c("campos_sql", "tipos", "tipos_motor", "campos")) {
+      if (length(esquema[[parte]]) == n) esquema[[parte]] <- esquema[[parte]][quedan]
+    }
+    if (is.data.frame(esquema$prototipo)) {
+      esquema$prototipo <- .seleccionar_columnas(esquema$prototipo, which(quedan))
+    } else if (length(esquema$prototipo) == n) {
+      esquema$prototipo <- esquema$prototipo[quedan]
+    }
+    esquema$ilegibles <- c(esquema$ilegibles, names(nuevas))
+    esquema$motivos <- c(esquema$motivos, nuevas)
+    esquema$gobernadas <- c(esquema$gobernadas, names(nuevas))
+  }
+}
+
 # Las columnas que el esquema no pudo leer, declaradas en la cobertura: la via SQL
 # y la via por bloques usan la misma (con una propia, la de bloques las dejaba
 # fuera del resumen sin decirlo).
@@ -1536,6 +1580,11 @@
       "Correr la sesi\u00f3n con un locale UTF-8; las dem\u00e1s columnas se midieron enteras."
     } else if (sin_permiso) {
       .remedio_columna_sin_permiso_dbi()
+    } else if (campo %in% esquema$gobernadas) {
+      paste(
+        "Escribir la regla con columnas que el motor deje leer, o quitarla para",
+        "medir la columna sobre todas las filas."
+      )
     } else paste(
       "Las dem\u00e1s columnas se midieron enteras. Revisar el tipo de la",
       "columna y los permisos a nivel de columna."
@@ -27227,7 +27276,8 @@ plan_perfilado_dbi <- function(conexion, tabla,
     ),
     preparacion$campos,
     .estado_nombres_dbi(preparacion$nombres_sin_leer,
-                        preparacion$nombres_sin_confirmar)
+                        preparacion$nombres_sin_confirmar),
+    preparacion$esquema$ilegibles
   )$argumentos
   sentinelas_numericos <- depurados$sentinelas_numericos
   cadenas_ausencia <- depurados$cadenas_ausencia
@@ -32874,6 +32924,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
       .citar_identificador_dbi(conexion, "lupa_legibles")
     )
   }
+  esquema <- .sin_gobernadas_por_ilegible_dbi(esquema, reglas_aplicabilidad)
   campos <- esquema$campos
   prototipo <- esquema$prototipo
   # Las clases de R de las columnas se conocen aca, antes de leer un valor: es
@@ -33418,9 +33469,11 @@ print.plan_perfilado_dbi <- function(x, ...) {
   } else character()
   orden_garantizado_unico <- identical(universo, "tabla_completa") &&
     .orden_garantizado_unico_dbi(catalogo_garantias, orden_muestra, campos)
+  clave_compuesta <- length(clave) > 1L
   clave_depurada <- .depurar_argumentos_columnas_dbi(
-    list(clave = clave), campos, estado_nombres
+    list(clave = clave), campos, estado_nombres, esquema$ilegibles
   )
+  if (length(clave_depurada$sin_leer)) clave <- NULL
   if (length(clave_depurada$sin_aplicar)) {
     clave <- NULL
     argumentos_sin_aplicar_preparacion <- c(
@@ -33776,6 +33829,8 @@ print.plan_perfilado_dbi <- function(x, ...) {
     motivo_sin_confirmar = motivo_sin_confirmar,
     motivo_lectura_sin_comprobar = motivo_lectura_sin_comprobar,
     argumentos_sin_aplicar_preparacion = argumentos_sin_aplicar_preparacion,
+    argumentos_sin_leer = clave_depurada$sin_leer,
+    clave_compuesta = clave_compuesta,
     motor = .motor_medicion_dbi(conexion, "auto")
   )
 }
@@ -34024,6 +34079,16 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #' `resumen_tabla$meta$permisos_sin_consultar` dice qué parte no contestó (`"columnas"`,
 #' `"mascaras"` u `"origen"`, el de una vista que no se pudo comprobar): una columna enmascarada de esa tabla se mide como si la
 #' máscara fuera el valor.
+#'
+#' Un argumento que nombra una columna que existe y no se pudo leer —sin permiso,
+#' o de un tipo que el controlador no trae— no se le aplica, y lo demás sigue:
+#' una fila `no_disponible` de `resumen_tabla$cobertura` con el nombre del
+#' argumento lo dice. Con `clave` la muestra es la de un perfil sin clave, también
+#' si era compuesta: el resto de la clave no identifica filas. Y si la regla de
+#' `aplicabilidad` de otra columna lee la ilegible, esa columna queda sin cifras y
+#' con su motivo, porque no se sabe a qué filas corresponde. `orden_muestra` se
+#' rechaza, y una columna que la tabla no tiene sigue siendo un error.
+#'
 #' Con enmascaramiento dinámico de SQL Server (`MASKED WITH`, 2016+) y una
 #' credencial sin `UNMASK` sobre la columna o la base, el motor devuelve la
 #' máscara y no el dato. La completitud de esa columna se publica —los no nulos
@@ -36125,6 +36190,7 @@ perfilar_dbi <- function(conexion, tabla,
   columnas_opcionales <- declaradas_perfil$columnas_opcionales
   aplicabilidad_no_logica <- declaradas_perfil$aplicabilidad_no_logica
   preparacion$argumentos_sin_aplicar <- declaradas_perfil$argumentos_sin_aplicar
+  preparacion$argumentos_sin_leer <- declaradas_perfil$argumentos_sin_leer
   declaradas_perfil <- NULL
   # Los nombres de la tabla y de sus columnas son lo unico de la consulta que
   # el mensaje de un error del motor puede citar en claro: ver
@@ -36734,8 +36800,16 @@ perfilar_dbi <- function(conexion, tabla,
 # columna conserva las entradas de columnas conocidas; una columna que pierde
 # su entrada recibe el valor por omision del argumento, que no llega a
 # ninguna columna leida.
-.depurar_argumento_columnas_dbi <- function(argumento, valor, campos) {
-  conocida <- function(x) length(x) && !anyNA(.indice_nombre(x, campos))
+#
+# `ilegibles`, si viene, son las columnas que existen y no se leen: entonces se
+# saca solo lo que nombra una de ellas, y un nombre que la tabla no tiene queda
+# para la validacion, que lo rechaza.
+.depurar_argumento_columnas_dbi <- function(argumento, valor, campos,
+                                            ilegibles = NULL) {
+  queda <- if (is.null(ilegibles)) {
+    function(x) !is.na(.indice_nombre(x, campos))
+  } else function(x) is.na(.indice_nombre(x, ilegibles))
+  conocida <- function(x) length(x) && all(queda(x))
   sin_cambio <- list(valor = valor, sacado = FALSE)
   if (is.null(valor) || isFALSE(valor)) return(sin_cambio)
   if (argumento %in% c("clave", "orden_muestra")) {
@@ -36753,7 +36827,11 @@ perfilar_dbi <- function(conexion, tabla,
   }
   if (argumento == "aplicabilidad") {
     if (!is.list(valor) || is.null(names(valor))) return(sin_cambio)
-    quedan <- vapply(seq_along(valor), function(k) {
+    # La columna cuya regla lee una ilegible ya salio del perfil, y cuenta como
+    # una de ellas (`.sin_gobernadas_por_ilegible_dbi()`).
+    quedan <- if (!is.null(ilegibles)) {
+      queda(names(valor))
+    } else vapply(seq_along(valor), function(k) {
       conocida(.columnas_regla_aplicabilidad_dbi(names(valor)[[k]], valor[[k]]))
     }, logical(1L))
     if (all(quedan)) return(sin_cambio)
@@ -36764,7 +36842,7 @@ perfilar_dbi <- function(conexion, tabla,
       is.list(valor) && !is.null(names(valor))
     } else .es_ausencias_por_columna(valor)
     if (!por_columna || !length(valor)) return(sin_cambio)
-    quedan <- !is.na(.indice_nombre(names(valor), campos))
+    quedan <- queda(names(valor))
     if (all(quedan)) return(sin_cambio)
     if (argumento == "dominios" && !any(quedan)) {
       return(list(valor = NULL, sacado = TRUE))
@@ -36772,7 +36850,7 @@ perfilar_dbi <- function(conexion, tabla,
     return(list(valor = valor[quedan], sacado = TRUE))
   }
   if (!is.character(valor)) return(sin_cambio)
-  quedan <- !is.na(.indice_nombre(valor, campos))
+  quedan <- queda(valor)
   if (all(quedan)) return(sin_cambio)
   list(valor = if (any(quedan)) valor[quedan] else NULL, sacado = TRUE)
 }
@@ -36791,9 +36869,33 @@ perfilar_dbi <- function(conexion, tabla,
 # confirmados no cambia nada (un nombre que falta lo rechaza la validacion de
 # siempre); sin confirmar, saca lo que nombra columnas desconocidas y dice que
 # argumentos quedaron sin aplicar, del todo o en parte.
-.depurar_argumentos_columnas_dbi <- function(argumentos, campos, estado) {
+#
+# Una columna que existe y el motor no deja leer (`ilegibles`) no es inexistente:
+# lo que la nombra no se aplica, se declara
+# (`.declarar_argumentos_ilegibles_dbi()`) y lo demas sigue. `columnas_personales`
+# no se toca: de una proteccion no se saca nada.
+.depurar_argumentos_columnas_dbi <- function(argumentos, campos, estado,
+                                             ilegibles = character()) {
   if (identical(estado, "confirmados")) {
-    return(list(argumentos = argumentos, sin_aplicar = character()))
+    ilegibles <- ilegibles[!.nombres_presentes(ilegibles, as.character(campos))]
+    sin_leer <- list()
+    if (length(ilegibles)) for (argumento in setdiff(
+      intersect(.ARGUMENTOS_COLUMNAS_DBI, names(argumentos)),
+      c("columnas_personales", "orden_muestra")
+    )) {
+      depurado <- .depurar_argumento_columnas_dbi(
+        argumento, argumentos[[argumento]], as.character(campos), ilegibles
+      )
+      if (isTRUE(depurado$sacado)) {
+        nombradas <- .columnas_nombradas_dbi(argumento, argumentos[[argumento]])
+        sin_leer[[argumento]] <- ilegibles[
+          .nombres_presentes(ilegibles, nombradas)
+        ]
+        argumentos[argumento] <- list(depurado$valor)
+      }
+    }
+    return(list(argumentos = argumentos, sin_aplicar = character(),
+                sin_leer = sin_leer))
   }
   sin_aplicar <- character()
   for (argumento in intersect(.ARGUMENTOS_COLUMNAS_DBI, names(argumentos))) {
@@ -36805,7 +36907,59 @@ perfilar_dbi <- function(conexion, tabla,
       argumentos[argumento] <- list(depurado$valor)
     }
   }
-  list(argumentos = argumentos, sin_aplicar = sin_aplicar)
+  list(argumentos = argumentos, sin_aplicar = sin_aplicar,
+       sin_leer = list())
+}
+
+# Las columnas que nombra un argumento, con la forma de cada uno.
+.columnas_nombradas_dbi <- function(argumento, valor) {
+  if (argumento == "periodos") {
+    return(as.character(unlist(lapply(
+      .lista_periodos_dbi(valor), function(p) c(p$inicio, p$fin)
+    ))))
+  }
+  if (is.list(valor)) as.character(names(valor)) else as.character(valor)
+}
+
+# Los argumentos que nombran una columna que existe y no se midio, en la cobertura
+# y con un aviso: el perfil salio sin aplicarselos. `argumentos_sin_leer` es una
+# lista: por argumento, esas columnas.
+.declarar_argumentos_ilegibles_dbi <- function(estructura, preparacion) {
+  sin_leer <- preparacion$argumentos_sin_leer
+  if (!length(sin_leer) || !is.list(estructura$resumen_tabla)) return(estructura)
+  citar <- function(x) paste0("`", x, "`", collapse = ", ")
+  nuevas <- do.call(rbind, lapply(names(sin_leer), function(argumento) {
+    columnas <- citar(sin_leer[[argumento]])
+    .registro_cobertura_dbi(
+      "resumen_tabla", argumento, "no_disponible",
+      if (argumento == "clave") paste0(
+        "`clave` no se us\u00f3: nombra ", columnas, ", que existe pero no se pudo ",
+        "leer", if (isTRUE(preparacion$clave_compuesta)) paste0(
+          ", y el resto de una clave compuesta no identifica filas"
+        ) else "", ". La muestra y sus filas son las de un perfil sin `clave`."
+      ) else paste0(
+        "`", argumento, "` no se aplic\u00f3 a ", columnas, ", que existe pero no se ",
+        "pudo medir. Lo que declara de las dem\u00e1s columnas s\u00ed se aplic\u00f3."
+      ),
+      paste(
+        "La fila de esa columna en esta cobertura dice por qu\u00e9. Si es por su",
+        "tipo, convertirla en una vista a uno que el controlador lea."
+      )
+    )
+  }))
+  cobertura <- estructura$resumen_tabla$cobertura
+  estructura$resumen_tabla$cobertura <- if (is.data.frame(cobertura) &&
+                                            nrow(cobertura)) {
+    rbind(cobertura[names(nuevas)], nuevas)
+  } else nuevas
+  rownames(estructura$resumen_tabla$cobertura) <- NULL
+  .avisar_dbi("lupa_aviso_esquema_dbi", paste0(
+    "Hay argumentos que nombran columnas que no se pudieron leer o medir (",
+    citar(unique(unlist(sin_leer, use.names = FALSE))),
+    "), y a esas no se les aplicaron: ", citar(names(sin_leer)),
+    ". Ver `resumen_tabla$cobertura`."
+  ))
+  estructura
 }
 
 # Un perfil sin nombres leidos -el saldo no alcanzo para leer el esquema- no
@@ -36816,6 +36970,7 @@ perfilar_dbi <- function(conexion, tabla,
 # se sabe si la credencial lee alguna columna ni si la tabla existe, y se dice.
 .declarar_nombres_sin_leer_dbi <- function(estructura, preparacion) {
   if (!is.list(estructura$resumen_tabla)) return(estructura)
+  estructura <- .declarar_argumentos_ilegibles_dbi(estructura, preparacion)
   estructura <- .declarar_lectura_sin_comprobar_dbi(estructura, preparacion)
   if (isTRUE(preparacion$nombres_sin_confirmar) &&
       !isTRUE(preparacion$nombres_sin_leer)) {
@@ -37103,10 +37258,12 @@ perfilar_dbi <- function(conexion, tabla,
   depurados <- .depurar_argumentos_columnas_dbi(
     argumentos, preparacion$campos,
     .estado_nombres_dbi(preparacion$nombres_sin_leer,
-                        preparacion$nombres_sin_confirmar)
+                        preparacion$nombres_sin_confirmar),
+    preparacion$esquema$ilegibles
   )
   argumentos <- depurados$argumentos
-  if ("clave" %in% preparacion$argumentos_sin_aplicar_preparacion) {
+  if ("clave" %in% c(preparacion$argumentos_sin_aplicar_preparacion,
+                     names(preparacion$argumentos_sin_leer))) {
     argumentos["clave"] <- list(NULL)
   }
   sentinelas_numericos <- argumentos$sentinelas_numericos
@@ -37181,7 +37338,12 @@ perfilar_dbi <- function(conexion, tabla,
     argumentos_muestra = argumentos_muestra, aplicabilidad = aplicabilidad,
     columnas_opcionales = columnas_opcionales,
     aplicabilidad_no_logica = aplicabilidad_no_logica,
-    argumentos_sin_aplicar = argumentos_sin_aplicar
+    argumentos_sin_aplicar = argumentos_sin_aplicar,
+    argumentos_sin_leer = c(
+      preparacion$argumentos_sin_leer["clave"[
+        "clave" %in% names(preparacion$argumentos_sin_leer)
+      ]], depurados$sin_leer[setdiff(names(depurados$sin_leer), "clave")]
+    )
   )
 }
 

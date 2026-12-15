@@ -2359,7 +2359,15 @@
       fila$n_faltantes_disfrazados <- NA_real_
       fila
     })
-    columnas <- rbind(columnas, do.call(rbind, filas_ilegibles))
+    filas_ilegibles <- do.call(rbind, filas_ilegibles)
+    # Con una politica de ausencia las demas traen sus cuentas, que estas no
+    # tienen: sin esas columnas `rbind()` abortaba la corrida entera.
+    for (nombre in setdiff(names(columnas), names(filas_ilegibles))) {
+      filas_ilegibles[[nombre]] <- rep(
+        columnas[[nombre]][NA_integer_], nrow(filas_ilegibles)
+      )
+    }
+    columnas <- rbind(columnas, filas_ilegibles[names(columnas)])
     rownames(columnas) <- NULL
     campos_metrica <- unlist(.CAMPOS_METRICA_DBI[metricas_registro], use.names = FALSE)
     for (campo in ilegibles) {

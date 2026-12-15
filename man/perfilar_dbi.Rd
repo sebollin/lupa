@@ -838,6 +838,16 @@ lo declara —también si sólo falló la consulta de \code{sys.masked_columns}�
 \code{resumen_tabla$meta$permisos_sin_consultar} dice qué parte no contestó (\code{"columnas"},
 \code{"mascaras"} u \code{"origen"}, el de una vista que no se pudo comprobar): una columna enmascarada de esa tabla se mide como si la
 máscara fuera el valor.
+
+Un argumento que nombra una columna que existe y no se pudo leer —sin permiso,
+o de un tipo que el controlador no trae— no se le aplica, y lo demás sigue:
+una fila \code{no_disponible} de \code{resumen_tabla$cobertura} con el nombre del
+argumento lo dice. Con \code{clave} la muestra es la de un perfil sin clave, también
+si era compuesta: el resto de la clave no identifica filas. Y si la regla de
+\code{aplicabilidad} de otra columna lee la ilegible, esa columna queda sin cifras y
+con su motivo, porque no se sabe a qué filas corresponde. \code{orden_muestra} se
+rechaza, y una columna que la tabla no tiene sigue siendo un error.
+
 Con enmascaramiento dinámico de SQL Server (\verb{MASKED WITH}, 2016+) y una
 credencial sin \code{UNMASK} sobre la columna o la base, el motor devuelve la
 máscara y no el dato. La completitud de esa columna se publica —los no nulos
