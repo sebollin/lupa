@@ -261,11 +261,14 @@
       ))
     }
     if (identical(motor, "duckdb")) {
-      expr <- if (es_char) {
-        paste0("CAST(RTRIM(", campo_sql, ", ' ') AS BLOB)")
-      } else {
-        paste0("CAST(", campo_sql, " AS BLOB)")
-      }
+      # Los bytes del UTF-8 con la plantilla de `.ORDEN_BYTES_MOTORES_DBI`:
+      # `CAST(... AS BLOB)` lee el texto como un literal de BLOB. Rechaza un
+      # acento o una barra invertida, y toma `\x41` por `A`. El `VARCHAR`
+      # cubre lo que el controlador entrega como texto sin serlo (un `UUID`).
+      texto <- paste0("CAST(", campo_sql, " AS VARCHAR)")
+      expr <- .sql_texto_por_bytes_dbi(
+        if (es_char) paste0("RTRIM(", texto, ", ' ')") else texto, motor
+      )
       return(list(
         ok = TRUE, expr = expr,
         regla = if (es_char) "char_sin_espacios_finales_binario" else "texto_binario",

@@ -98,6 +98,12 @@
   aborta: el plan por bloques no guardaba cuántas columnas perfila ni el
   dialecto, que el encabezado lee. Ahora los guarda, como el plan SQL.
 
+- `perfilar_dbi()` en DuckDB cuenta las filas duplicadas exactas de una tabla
+  con acentos, eñes, emoji o barras invertidas en un texto. La consulta leía el
+  texto como un literal de BLOB: cualquiera de esos caracteres la hacía fallar y
+  la cifra quedaba `no_disponible`, y un `\x41` escrito en el texto contaba como
+  `A`. Ahora compara los bytes del UTF-8 con `encode()`, como `medir_dbi()`.
+
 - Una celda declarada ausencia (`cadenas_ausencia`, global o por columna, y
   `sentinelas_numericos`) no es un valor en ninguna familia de `perfilar()`: el
   perfil se calcula sobre la tabla con esas celdas en `NA` y solo una lista

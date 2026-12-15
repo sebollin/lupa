@@ -1975,9 +1975,6 @@ test_that("los duplicados del motor reconocen toda escritura declarada que la co
   )
   motores <- c("sqlite", if (requireNamespace("duckdb", quietly = TRUE)) "duckdb")
   for (motor in motores) for (cual in names(escrituras)) {
-    # DuckDB no agrupa en binario un texto con acentos, haya o no ausencia
-    # declarada: la consulta falla y no hay cifra.
-    if (identical(motor, "duckdb") && identical(cual, "acentos")) next
     k <- c(escrituras[[cual]], NA, NA, "N/D", "N/D", "b", "99", "999 x")
     d <- data.frame(id = 1L, k = k, stringsAsFactors = FALSE)
     con <- if (identical(motor, "sqlite")) {

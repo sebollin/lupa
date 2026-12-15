@@ -69,6 +69,53 @@ test_that("SQLite aplica la regla canonica de duplicados exactos y coincide con 
   expect_equal(perf$resumen_tabla$meta$consultas$emitidas, attr(plan, "total"))
 })
 
+test_that("el motor cuenta duplicados con acentos, emoji y barras como la memoria", {
+  # DuckDB leia el texto como un literal de BLOB: un acento o una barra
+  # invertida hacian fallar la consulta, y `\x41` contaba como `A`.
+  jose <- "Jos\u00e9 N\u00fa\u00f1ez"
+  emoji <- "ok \U0001F600"
+  textos <- c(
+    jose, jose, "Jose Nunez", "\u00f1", "\u00d1", "n\u0303", emoji, emoji,
+    "C:\\dir\\x", "C:\\dir\\x", "\\x41", "A", "a'b", "a'b", "", "", " ", NA, NA
+  )
+  relleno <- rep(c("\u00f1  ", "\u00f1"), length.out = length(textos))
+  d <- data.frame(v = textos, c = relleno, stringsAsFactors = FALSE)
+  d <- rbind(d, d[1:8, ])
+  memoria_de <- function(datos) suppressWarnings(perfilar(
+    datos, analizar_dependencias = FALSE, fecha = "2026-01-15"
+  ))$general
+  for (motor in c("RSQLite", "duckdb")) {
+    if (!requireNamespace(motor, quietly = TRUE)) next
+    con <- if (identical(motor, "duckdb")) {
+      DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), ":memory:")
+    } else DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+    DBI::dbExecute(con, "CREATE TABLE t (v VARCHAR(40), c CHAR(8))")
+    DBI::dbAppendTable(con, "t", d)
+    # En SQLite los espacios finales de un `CHAR` son relleno y no distinguen;
+    # en DuckDB `CHAR` es `VARCHAR`, y si distinguen.
+    memoria <- memoria_de(if (identical(motor, "duckdb")) d else {
+      transform(d, c = trimws(c, "right"))
+    })
+    expect_equal(as.numeric(memoria$filas_duplicadas),
+                 if (identical(motor, "duckdb")) 8 else 14)
+    for (modo in list(list(), list(muestra = 3L),
+                      list(bloque_muestra = "solo_agregados"))) {
+      p <- suppressWarnings(suppressMessages(do.call(perfilar_dbi, c(
+        list(con, "t", analizar_dependencias = FALSE, fecha = "2026-01-15"), modo
+      ))))
+      x <- p$resumen_tabla$meta$duplicados_exactos
+      info <- paste(motor, names(modo))
+      expect_identical(x$estado, "calculado", info = info)
+      expect_identical(x$fuente, "sql_groupby_canonico", info = info)
+      for (campo in c("filas_duplicadas", "filas_en_grupos_duplicados")) {
+        expect_equal(as.numeric(x[[campo]]), as.numeric(memoria[[campo]]),
+                     info = paste(info, campo))
+      }
+    }
+    DBI::dbDisconnect(con)
+  }
+})
+
 test_that("DuckDB reconcilia decimales anchos, NOCASE, float y TIMESTAMP_NS", {
   skip_if_not_installed("duckdb")
   con <- DBI::dbConnect(duckdb::duckdb(), ":memory:")
