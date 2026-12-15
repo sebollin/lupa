@@ -326,10 +326,10 @@
     return(list(ok = FALSE, motivo = .motivo_presupuesto_dbi(presupuesto)))
   }
   avisos <- 0L
-  sql <- paste0("SELECT ", paste(vapply(
+  sql <- paste0("SELECT ", paste(.lista_select_dbi(conexion, vapply(
     columnas_sql, .columna_leida_con_marca_dbi, character(1L),
     conexion = conexion, alias = alias, USE.NAMES = FALSE
-  ), collapse = ", "), " FROM ", tabla_sql)
+  ), .CONTEXTO_MOTOR$fechas_marcadas), collapse = ", "), " FROM ", tabla_sql)
   fecha_cero <- NULL
   salida <- tryCatch({
     res <- .enviar_consulta_dbi(conexion, sql)

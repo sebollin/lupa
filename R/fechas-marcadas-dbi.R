@@ -249,6 +249,176 @@
   invisible(NULL)
 }
 
+# ---- El tope de la lista SELECT ---------------------------------------------
+#
+# PostgreSQL acepta 1664 expresiones en una lista SELECT. Una tabla entra siempre
+# -tiene como maximo 1600 columnas-, pero las auxiliares no: 833 columnas `date`
+# con su marca piden 1666, y con la escritura del motor para la moda
+# (`.instante_escrito_muestra_dbi()`) alcanzan 555 `timestamp`. El motor rechazaba
+# la sentencia y se perdia la lectura entera.
+#
+# Lo decide una sola funcion, sobre la lista ya armada, en el momento de
+# escribirla. Si la lista entra, sale como vino. Si no, todas sus auxiliares van en
+# una sola columna de texto, nula salvo en la fila que guarda algun valor
+# especial, y `.separar_marcas_juntas_dbi()` las vuelve a su lugar al leer: de ahi
+# en mas nadie distingue una forma de la otra. Sin ninguna consulta mas.
+#
+# En los demas motores la cuenta no llega al tope, o la auxiliar no es de este
+# archivo: ver `.tope_lista_select_dbi()`.
+.TOPE_LISTA_SELECT_POSTGRESQL_DBI <- 1664L
+.PREFIJO_MARCAS_JUNTAS_DBI <- "__lupa_marcas_"
+
+.tope_lista_select_dbi <- function(conexion) {
+  if (identical(.motor_fecha_marcada_dbi(conexion), "postgresql")) {
+    .TOPE_LISTA_SELECT_POSTGRESQL_DBI
+  } else Inf
+}
+
+# `expresiones` es la lista como se va a pegar: cada columna con su marca detras,
+# en el mismo elemento. `marcadas` son las marcas de la tabla (`valor`, si viene,
+# es lo que mide cada una: el extremo de una columna y no la columna), y
+# `escritas`, los nombres de las auxiliares de texto, que ocupan un elemento cada
+# una. Devuelve la lista que hay que escribir.
+.lista_select_dbi <- function(conexion, expresiones, marcadas = NULL,
+                              escritas = character()) {
+  tope <- .tope_lista_select_dbi(conexion)
+  if (length(expresiones) + NROW(marcadas) <= tope) return(expresiones)
+  # Como se juntaron lo guarda la corrida, para separarlas al leer, y se va con
+  # ella.
+  corrida <- .corrida_dbi(conexion)
+  if (is.null(corrida)) return(expresiones)
+  citar <- function(x) as.character(.citar_identificador_dbi(conexion, x))
+  lista <- as.character(expresiones)
+  marcas <- data.frame(posicion = integer(), auxiliar = character())
+  piezas <- character()
+  for (k in seq_len(NROW(marcadas))) {
+    x <- marcadas$valor[[k]] %||% citar(marcadas$columna[[k]])
+    expresion <- .expresion_fecha_marcada_dbi(
+      marcadas$motor[[k]], x, marcadas$solo_dia[[k]], marcadas$clase[[k]]
+    )
+    marca <- paste0(", ", expresion, " AS ", citar(marcadas$auxiliar[[k]]))
+    i <- which(endsWith(lista, marca))
+    if (length(i) != 1L) next
+    lista[[i]] <- substr(lista[[i]], 1L, nchar(lista[[i]]) - nchar(marca))
+    marcas[nrow(marcas) + 1L, ] <- list(i, marcadas$auxiliar[[k]])
+    piezas <- c(piezas, .pieza_marca_junta_dbi(i, "m", expresion))
+  }
+  posiciones <- integer()
+  for (j in seq_along(escritas)) {
+    alias <- paste0(" AS ", citar(escritas[[j]]))
+    i <- which(endsWith(lista, alias))
+    if (length(i) != 1L) next
+    posiciones[[length(posiciones) + 1L]] <- i
+    piezas <- c(piezas, .pieza_marca_junta_dbi(
+      j, "t", substr(lista[[i]], 1L, nchar(lista[[i]]) - nchar(alias))
+    ))
+  }
+  if (length(expresiones) + nrow(marcas) <= tope || !length(piezas)) {
+    return(expresiones)
+  }
+  # Las de texto van detras de todas las columnas: sacarlas no corre a ninguna.
+  if (length(posiciones)) lista <- lista[-posiciones]
+  auxiliar <- paste0(
+    .PREFIJO_MARCAS_JUNTAS_DBI, substr(.md5_textos(paste(piezas, collapse = "")), 1L, 8L)
+  )
+  while (any(grepl(citar(auxiliar), lista, fixed = TRUE, useBytes = TRUE))) {
+    auxiliar <- paste0(auxiliar, "_")
+  }
+  corrida$marcas_juntas[[auxiliar]] <- list(
+    marcas = marcas, escritas = as.character(escritas)
+  )
+  c(lista, paste0(
+    "NULLIF(array_to_string(ARRAY[", paste(piezas, collapse = ", "),
+    "], ','), '') AS ", citar(auxiliar)
+  ))
+}
+
+# Una marca dentro de la columna que las junta: la posicion, la clase y el valor
+# en hexadecimal, que no lleva ni la coma que separa ni las letras de la clase.
+# `array_to_string()` saltea las nulas, y con la expresion nula la marca es nula.
+# Una lista plana y no un `||` por columna, que anida.
+#
+# El numero pasa por el texto con que lo escribe el motor, que es como lo recibe
+# el controlador en la otra forma: antes de PostgreSQL 12 son 15 cifras, y los
+# bytes del doble darian otro valor.
+.pieza_marca_junta_dbi <- function(posicion, clase, expresion) {
+  bytes <- if (identical(clase, "m")) {
+    paste0("float8send(CAST(CAST(", expresion, " AS text) AS DOUBLE PRECISION))")
+  } else paste0("convert_to(CAST(", expresion, " AS text), 'UTF8')")
+  paste0("'", posicion, clase, "' || encode(", bytes, ", 'hex')")
+}
+
+# Vuelve a su lugar las auxiliares que se leyeron juntas: detras de cada columna,
+# la suya -solo si marco alguna fila: una sin marcas no cambia nada-, y las de
+# texto al final, todas, como si se hubieran pedido sueltas.
+.separar_marcas_juntas_dbi <- function(conexion, datos) {
+  juntas <- .corrida_dbi(conexion)$marcas_juntas
+  if (is.null(juntas) || !is.data.frame(datos)) return(datos)
+  nombres <- as.character(names(datos))
+  p <- which(nombres %in% names(juntas))
+  if (length(p) != 1L) return(datos)
+  forma <- juntas[[nombres[[p]]]]
+  con_marca <- which(!is.na(datos[[p]]))
+  leidas <- strsplit(as.character(datos[[p]])[con_marca], ",", fixed = TRUE)
+  filas <- rep.int(con_marca, lengths(leidas))
+  leidas <- as.character(unlist(leidas, use.names = FALSE))
+  clase <- sub("^[0-9]+([mt]).*$", "\\1", leidas)
+  posicion <- as.integer(sub("[mt].*$", "", leidas))
+  valor <- sub("^[0-9]+[mt]", "", leidas)
+  tipos <- attr(datos, "lupa_tipos_odbc", exact = TRUE)
+  con_tipos <- length(tipos) == length(nombres)
+  columnas <- unclass(datos)
+  attributes(columnas) <- NULL
+  salida <- list()
+  salida_nombres <- salida_tipos <- character()
+  agregar <- function(columna, nombre, tipo) {
+    salida[[length(salida) + 1L]] <<- columna
+    salida_nombres <<- c(salida_nombres, nombre)
+    salida_tipos <<- c(salida_tipos, tipo)
+  }
+  tipo_de <- function(j) if (con_tipos) tipos[[j]] else NA_character_
+  for (j in seq_along(columnas)[-p]) {
+    agregar(columnas[[j]], nombres[[j]], tipo_de(j))
+    de_esta <- clase == "m" & posicion == j
+    k <- match(j, forma$marcas$posicion)
+    if (is.na(k) || !any(de_esta)) next
+    marca <- rep(NA_real_, nrow(datos))
+    marca[filas[de_esta]] <- .doble_de_hexadecimal_dbi(valor[de_esta])
+    agregar(marca, forma$marcas$auxiliar[[k]], NA_character_)
+  }
+  for (j in seq_along(forma$escritas)) {
+    de_esta <- clase == "t" & posicion == j
+    texto <- rep(NA_character_, nrow(datos))
+    texto[filas[de_esta]] <- .texto_de_hexadecimal_dbi(valor[de_esta])
+    agregar(texto, forma$escritas[[j]], tipo_de(p))
+  }
+  atributos <- attributes(datos)
+  atributos$names <- salida_nombres
+  if (con_tipos) atributos$lupa_tipos_odbc <- salida_tipos
+  attributes(salida) <- atributos
+  salida
+}
+
+.bytes_de_hexadecimal_dbi <- function(x) {
+  cifras <- as.integer(charToRaw(paste(x, collapse = "")))
+  cifras <- cifras - ifelse(cifras >= 97L, 87L, 48L)
+  impares <- seq.int(1L, by = 2L, length.out = length(cifras) %/% 2L)
+  as.raw(cifras[impares] * 16L + cifras[impares + 1L])
+}
+
+.doble_de_hexadecimal_dbi <- function(x) {
+  readBin(.bytes_de_hexadecimal_dbi(x), "double", n = length(x), size = 8L,
+          endian = "big")
+}
+
+.texto_de_hexadecimal_dbi <- function(x) {
+  texto <- vapply(x, function(uno) {
+    rawToChar(.bytes_de_hexadecimal_dbi(uno))
+  }, character(1L), USE.NAMES = FALSE)
+  Encoding(texto) <- "UTF-8"
+  texto
+}
+
 # Consume las auxiliares: pone en cada celda marcada lo que el motor guarda y
 # saca la columna. En MariaDB, donde una fecha incompleta no tiene un valor de R,
 # deja la celda en el ano -1 -la fecha cero que ya reconoce cada lectura

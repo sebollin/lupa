@@ -4857,7 +4857,9 @@
   on.exit(.restaurar_fechas_marcadas_dbi(fechas_previas), add = TRUE)
   lectura_mixta_previa <- .fijar_lectura_tipo_mixto_dbi(tipo_mixto)
   on.exit(.restaurar_lectura_tipo_mixto_dbi(lectura_mixta_previa), add = TRUE)
-  sql_base <- paste0("SELECT ", paste(cols_sql, collapse = ", "), " FROM ", esq$sql)
+  sql_base <- paste0("SELECT ", paste(
+    .lista_select_dbi(conexion, cols_sql, fechas_marcadas), collapse = ", "
+  ), " FROM ", esq$sql)
   ent_nombre <- items[[1L]]$entidad
   acum <- lapply(items, function(it) {
     list(

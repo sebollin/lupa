@@ -326,7 +326,8 @@
                                orden_muestra = NULL, orden_sql = NULL,
                                clave = NULL,
                                presupuesto = NULL, bloque_filas = 10000L,
-                               snapshot_id = NULL, temporal = NULL) {
+                               snapshot_id = NULL, temporal = NULL,
+                               fechas_marcadas = NULL) {
   bloque_filas <- .validar_bloque_filas_dbi(bloque_filas)
   capacidad <- .capacidad_fuente_bloques_dbi(conexion)
   if (is.null(tabla_sql)) {
@@ -553,6 +554,7 @@
       )
     )
   }
+  proyeccion <- .lista_select_dbi(conexion, proyeccion, fechas_marcadas)
   consulta <- paste0(
     "SELECT ", paste(proyeccion, collapse = ", "), " FROM ", tabla_sql,
     if (length(orden_expresiones)) paste0(
@@ -2156,7 +2158,8 @@
     orden_muestra = orden_muestra_bloques, orden_sql = preparacion$orden_sql,
     clave = preparacion$catalogo_cardinalidad,
     presupuesto = preparacion$presupuesto, bloque_filas = bloque_filas,
-    temporal = preparacion$lista_campos$es_temporal
+    temporal = preparacion$lista_campos$es_temporal,
+    fechas_marcadas = preparacion$fechas_marcadas
   )
   plan <- .plan_bloques_dbi(
     conexion, preparacion, fuente, bloque_filas, metricas, incluir_valores,

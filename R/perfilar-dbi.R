@@ -1801,7 +1801,9 @@
     return(.normalizar_blob_ausentes(.fecha_cero_del_controlador_dbi(
       conexion, .texto_del_controlador_dbi(
         conexion, .armar_bits_logicos_dbi(.armar_fechas_marcadas_dbi(
-          .armar_tipo_mixto_sqlite_dbi(conexion, valor)
+          .separar_marcas_juntas_dbi(
+            conexion, .armar_tipo_mixto_sqlite_dbi(conexion, valor)
+          )
         ))
       )
     )))
@@ -2069,7 +2071,9 @@
   # `.armar_fechas_marcadas_dbi()`).
   .normalizar_blob_ausentes(.texto_del_controlador_dbi(
     conexion, .armar_bits_logicos_dbi(.armar_fechas_marcadas_dbi(
-      .armar_tipo_mixto_sqlite_dbi(conexion, datos)
+      .separar_marcas_juntas_dbi(
+        conexion, .armar_tipo_mixto_sqlite_dbi(conexion, datos)
+      )
     ))
   ))
 }
@@ -26821,7 +26825,8 @@ plan_perfilado_dbi <- function(conexion, tabla,
         clave = preparacion$catalogo_cardinalidad,
         presupuesto = preparacion$presupuesto,
         bloque_filas = bloque_filas,
-        temporal = preparacion$lista_campos$es_temporal
+        temporal = preparacion$lista_campos$es_temporal,
+        fechas_marcadas = preparacion$fechas_marcadas
       )
     } else {
       list(disponible = FALSE,
@@ -29220,7 +29225,9 @@ print.plan_perfilado_dbi <- function(x, ...) {
   armar_muestra_dbi <- function(indices, filas_solicitadas = n_obtener,
                                 aplicar_orden = TRUE, orden_indices = NULL,
                                 usar_prefiltro = TRUE) {
-    sub_sql <- campos_sql_muestra[indices]
+    sub_sql <- .lista_select_dbi(
+      conexion, campos_sql_muestra[indices], fechas_marcadas
+    )
     indices_orden_subconjunto <- if (is.null(orden_indices)) {
       indices_orden_todos
     } else {

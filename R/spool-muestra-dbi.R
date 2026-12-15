@@ -894,6 +894,14 @@
   paste0("muestra_motor-", basename(tempfile("lupa-muestra-")))
 }
 
+# La lista SELECT de la muestra: las columnas con su marca y, detras, la escritura
+# del motor de los instantes para la moda, dentro de lo que admite el motor.
+.lista_muestra_dbi <- function(conexion, proyeccion, marcadas) {
+  .lista_select_dbi(
+    conexion, proyeccion$campos_sql, marcadas, names(proyeccion$columnas_moda)
+  )
+}
+
 .plan_materializacion_spool_dbi <- function(conexion, preparacion,
                                             max_bytes_materializacion) {
   candidato <- preparacion$muestreo$candidato
@@ -907,7 +915,9 @@
   )
   fuente <- if (!is.null(candidato)) {
     captura <- .capturar_fuente_muestreada_dbi(
-      preparacion$tabla_sql, proyeccion_muestra$campos_sql,
+      preparacion$tabla_sql, .lista_muestra_dbi(
+        conexion, proyeccion_muestra, preparacion$fechas_marcadas
+      ),
       preparacion$muestra_motor, preparacion$n_total,
       preparacion$dialecto, preparacion$muestreo
     )
@@ -1148,7 +1158,9 @@
     }
   } else {
     captura_fuente <- .capturar_fuente_muestreada_dbi(
-      preparacion$tabla_sql, proyeccion_muestra$campos_sql,
+      preparacion$tabla_sql, .lista_muestra_dbi(
+        conexion, proyeccion_muestra, preparacion$fechas_marcadas
+      ),
       filas_pedidas_motor, n_total, preparacion$dialecto,
       preparacion$muestreo
     )
@@ -1352,7 +1364,9 @@
       resolucion_reintento <- preparacion$muestreo
       resolucion_reintento$candidato <- alternativa
       captura_reintento <- .capturar_fuente_muestreada_dbi(
-        preparacion$tabla_sql, proyeccion_muestra$campos_sql,
+        preparacion$tabla_sql, .lista_muestra_dbi(
+          conexion, proyeccion_muestra, preparacion$fechas_marcadas
+        ),
         objetivo_reintento, n_total, preparacion$dialecto,
         resolucion_reintento
       )

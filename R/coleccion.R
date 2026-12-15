@@ -3571,7 +3571,9 @@ estimar_costo_coleccion <- function(coleccion, pares = NULL,
     assign(.clave_cache_coleccion(identificador), marcadas,
            envir = cache_marcadas)
     guardar(list(
-      seleccion_sql = paste(proyeccion, collapse = ", "),
+      seleccion_sql = paste(
+        .lista_select_dbi(conexion, proyeccion, marcadas), collapse = ", "
+      ),
       expresiones = stats::setNames(convertida$campos_sql[cambia], campos[cambia]),
       convertidas = convertida$convertidas, fechas_marcadas = marcadas,
       bits = bits
@@ -3701,6 +3703,18 @@ estimar_costo_coleccion <- function(coleccion, pares = NULL,
           conexion, paste0(valor, " AS ", alias), valor, marcadas_rango, k
         )
       }
+      # Lo que mide cada marca: `MIN` o `MAX` de la columna, por su alias.
+      valores_marcados <- function(marcadas) {
+        if (!NROW(marcadas)) return(marcadas)
+        valores <- c(
+          paste0("MIN(", expresiones_rango, ")"),
+          paste0("MAX(", expresiones_rango, ")")
+        )
+        marcadas$valor <- valores[
+          match(marcadas$columna, c(alias_minimos, alias_maximos))
+        ]
+        marcadas
+      }
       expresiones <- unlist(lapply(seq_along(medibles), function(k) {
         columna_sql <- expresiones_rango[[k]]
         c(
@@ -3709,7 +3723,9 @@ estimar_costo_coleccion <- function(coleccion, pares = NULL,
         )
       }))
       sql_rangos <- paste0(
-        "SELECT ", paste(expresiones, collapse = ", "), " FROM ", tabla_sql
+        "SELECT ", paste(.lista_select_dbi(
+          conexion, expresiones, valores_marcados(marcadas_rango)
+        ), collapse = ", "), " FROM ", tabla_sql
       )
       resultado <- tryCatch({
         consultas_rangos <<- consultas_rangos + 1L
