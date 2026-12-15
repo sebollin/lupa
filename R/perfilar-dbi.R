@@ -29119,6 +29119,31 @@ print.plan_perfilado_dbi <- function(x, ...) {
   perfil
 }
 
+# Las columnas de numeros de la tabla, mientras se la perfila. En R pueden quedar
+# como texto -un entero que no entra en `integer64`, una columna de SQLite que
+# guarda algun texto-, y una regla de `aplicabilidad` que las lee tiene que ver
+# numeros (`.entorno_aplicabilidad()`): de `9` y `60`, `~ u > 50` elegia los dos.
+.fijar_numeros_como_texto_dbi <- function(preparacion) {
+  previas <- .CONTEXTO_MOTOR$numeros_como_texto
+  campos <- as.character(preparacion$campos)
+  numericas <- vapply(seq_along(campos), function(i) {
+    any(vapply(list(preparacion$esquema$tipos_motor, preparacion$tipos),
+               function(tipos) {
+      tipo <- .atributo_columna_dbi(tipos, campos[[i]], i) %||% NA_character_
+      .tipo_declarado_decimal_dbi(tipo) || .tipo_declarado_entero_ancho_dbi(tipo)
+    }, logical(1L)))
+  }, logical(1L))
+  .CONTEXTO_MOTOR$numeros_como_texto <- union(
+    campos[numericas], .columnas_texto_guardado_dbi(preparacion$tipo_mixto)
+  )
+  invisible(previas)
+}
+
+.restaurar_numeros_como_texto_dbi <- function(previas) {
+  .CONTEXTO_MOTOR$numeros_como_texto <- previas
+  invisible(NULL)
+}
+
 .tipo_real_dbi <- function(tipo, senas = NULL) {
   if (length(tipo) != 1L || is.na(tipo)) return(FALSE)
   limpio <- gsub("[[:space:]]+", "", .minusculas_ascii(as.character(tipo)))
@@ -35181,6 +35206,8 @@ perfilar_dbi <- function(conexion, tabla,
   on.exit(.restaurar_fechas_marcadas_dbi(fechas_previas), add = TRUE)
   bits_previos <- .fijar_bits_logicos_dbi(conexion, preparacion$bits)
   on.exit(.restaurar_bits_logicos_dbi(bits_previos), add = TRUE)
+  numeros_previos <- .fijar_numeros_como_texto_dbi(preparacion)
+  on.exit(.restaurar_numeros_como_texto_dbi(numeros_previos), add = TRUE)
   centros_previos <- .activar_centros_motor()
   on.exit(.fijar_centros_motor(centros_previos), add = TRUE)
   trazador <- .trazador_tiempos_dbi(preparacion$instrumentar)

@@ -132,6 +132,21 @@
   invisible(NULL)
 }
 
+# Si una llamada de la regla pregunta por la escritura de sus argumentos y no por su
+# valor: la compara con un texto (`x != "N/A"`), mira si esta (`is.na(x)`) o mira
+# sus letras.
+.llamada_sobre_texto <- function(llamada) {
+  nombre <- as.character(llamada[[1L]])[[1L]]
+  if (nombre %in% c("is.na", "nchar", "nzchar", "grepl", "startsWith", "endsWith",
+                    "is.character")) return(TRUE)
+  con_texto <- function(x) {
+    is.character(x) ||
+      (is.call(x) && any(vapply(as.list(x)[-1L], con_texto, logical(1L))))
+  }
+  nombre %in% c("==", "!=", "<", "<=", ">", ">=", "%in%", "is.element") &&
+    any(vapply(as.list(llamada)[-1L], con_texto, logical(1L)))
+}
+
 .entorno_aplicabilidad <- function(datos, expr, padre) {
   entorno <- new.env(parent = padre)
   simbolos <- unique(all.names(expr, functions = FALSE))
@@ -143,16 +158,34 @@
   }
   indices <- unique(indices)
   alias <- paste0(".lupa_aplicabilidad_", indices)
+  # Un numero de una base que quedo como texto (`.fijar_numeros_como_texto_dbi()`)
+  # entra de las dos formas: como numero, y por su escritura donde la regla pregunta
+  # por ella.
+  numericas <- rep(FALSE, length(indices))
   for (i in seq_along(indices)) {
-    assign(alias[[i]], datos[[indices[[i]]]], envir = entorno)
-  }
-  reemplazar <- function(x) {
-    if (is.symbol(x)) {
-      posicion <- .indice_nombre(as.character(x), nombres)
-      if (!is.na(posicion)) return(as.name(alias[[match(posicion, indices)]]))
-      return(x)
+    valores <- datos[[indices[[i]]]]
+    assign(alias[[i]], valores, envir = entorno)
+    numericas[[i]] <- is.character(valores) && .nombres_presentes(
+      nombres[[indices[[i]]]], .CONTEXTO_MOTOR$numeros_como_texto %||% character()
+    )
+    if (numericas[[i]]) {
+      assign(paste0(alias[[i]], "_numero"), suppressWarnings(as.numeric(
+        .recortar_borde_texto(.texto_legible_dbi(valores))
+      )), envir = entorno)
     }
-    if (is.call(x)) return(as.call(lapply(as.list(x), reemplazar)))
+  }
+  reemplazar <- function(x, sobre_texto = FALSE) {
+    if (is.symbol(x)) {
+      posicion <- match(.indice_nombre(as.character(x), nombres), indices)
+      if (is.na(posicion)) return(x)
+      return(as.name(if (numericas[[posicion]] && !sobre_texto) {
+        paste0(alias[[posicion]], "_numero")
+      } else alias[[posicion]]))
+    }
+    if (is.call(x)) {
+      texto <- .llamada_sobre_texto(x)
+      return(as.call(lapply(as.list(x), reemplazar, sobre_texto = texto)))
+    }
     x
   }
   list(entorno = entorno, expresion = reemplazar(expr))
