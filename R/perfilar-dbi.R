@@ -12835,6 +12835,10 @@
                          )) {
         list(difiere = FALSE, motivo = "igualdad_sentinela_real",
              delta = 0)
+      } else if (identical(metrica, "moda") &&
+                 tipo_inferido %in% c("fecha", "fecha-hora") &&
+                 .mismo_instante_dbi(a_crudo, b_crudo)) {
+        list(difiere = FALSE, motivo = "igualdad_instante", delta = 0)
       } else {
         .comparar_celda_corroboracion_dbi(
           a_crudo, b_crudo, es_numerica,
@@ -30217,6 +30221,22 @@ print.plan_perfilado_dbi <- function(x, ...) {
   fraccion[is.na(fraccion)] <- ""
   list(segundos = segundos, fraccion = fraccion,
        con_hora = partes[6L, ] %in% "" %in% FALSE)
+}
+
+# Si dos escrituras son el mismo instante para lo que R puede leer: la celda que
+# escribio el motor (`...00.123456`) y el doble con que la leyo el perfil de la
+# muestra (`...00.12345600128173828`). Con menos de un microsegundo de
+# diferencia, o de dos pasos del doble lejos de 1970, no es una divergencia entre
+# los dos bloques. Un infinito y la fecha que el controlador dio en su lugar si
+# lo son.
+.mismo_instante_dbi <- function(a, b) {
+  textos <- sub(" UTC$", "", c(as.character(a)[1L], as.character(b)[1L]))
+  if (anyNA(textos)) return(FALSE)
+  leidos <- .leer_instante_motor_dbi(textos)
+  if (!all(is.finite(leidos$segundos)) || !all(leidos$con_hora)) return(FALSE)
+  t <- leidos$segundos + as.numeric(paste0("0.", leidos$fraccion))
+  paso <- 2^(floor(log2(max(abs(t), 1))) - 52)
+  abs(t[[1L]] - t[[2L]]) < max(7.5e-7, 2 * paso)
 }
 
 # El texto con que el motor escribio una fecha o un instante, como el paquete
