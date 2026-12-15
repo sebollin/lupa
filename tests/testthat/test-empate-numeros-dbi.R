@@ -214,3 +214,57 @@ test_that("la moda de un numero como texto solo cambia entre empatadas", {
     list(x = ~ id < 5)
   )$moda, menor)
 })
+
+test_that("una celda suelta en una columna numerica no cambia el desempate en SQLite", {
+  # SQLite guarda un `N/A` o un texto con bytes invalidos en una columna numerica,
+  # y la columna llega entera como texto: de nueves y dieces empatados ganaba "10".
+  .mlo_con_tablas("sqlite", "lupa_emp", function(con) {
+    celdas <- c("NULL", "'diez'", "'N/A'", "CAST(X'FFFE' AS TEXT)")
+    for (tipo in c("DECIMAL(10,0)", "INTEGER", "REAL")) for (celda in celdas) {
+      .mlo_borrar(con, "lupa_emp")
+      DBI::dbExecute(con, paste0(
+        "CREATE TABLE lupa_emp (id INTEGER NOT NULL PRIMARY KEY, x ", tipo, ")"
+      ))
+      valores <- c(rep(c("10", "9"), 9L), "5", celda)
+      DBI::dbExecute(con, paste0(
+        "INSERT INTO lupa_emp VALUES ",
+        paste0("(", seq_along(valores), ", ", valores, ")", collapse = ", ")
+      ))
+      for (via in list(list(), list(bloque_filas = 7L),
+                       list(universo = "muestra_motor", muestra_motor = 1000))) {
+        r <- .mlo_callar(do.call(perfilar_dbi, c(
+          list(con, "lupa_emp", fecha = "2026-01-15"), via
+        )))
+        info <- paste(tipo, celda, names(via)[1L])
+        for (bloque in c("resumen_tabla", "perfil_muestra")) {
+          z <- r[[bloque]]$columnas
+          expect_identical(z$moda[z$columna == "x"], "9", info = info)
+          expect_equal(as.numeric(z$frecuencia_moda[z$columna == "x"]), 9, info = info)
+        }
+        cb <- r$resumen_tabla$cobertura
+        expect_false("x::moda" %in% cb$elemento[cb$estado == "divergencia"], info = info)
+      }
+    }
+  })
+})
+
+test_that("entre empatadas van los numeros por su valor y despues los textos", {
+  moda <- function(...) .moda_numero_escrito_dbi(...)$moda
+  malo <- rawToChar(as.raw(c(0xFF, 0xFE)))
+  expect_identical(moda(c("10", "9", "10", "9", "diez")), "9")
+  expect_identical(moda(c("N/A", "9", "N/A", "9")), "9")
+  expect_identical(moda(c("N/A", "N/A", "abc", "abc", "9")), "N/A")
+  # La mas repetida gana aunque sea un texto.
+  expect_identical(moda(c("N/A", "N/A", "9")), "N/A")
+  # La celda que no se puede leer no compite, por mas que se repita.
+  expect_identical(moda(c(malo, malo, malo, "10", "10", "9", "9")), "9")
+  expect_null(.moda_numero_escrito_dbi(c(malo, NA, "")))
+  # Con su frecuencia, como la lee la via por bloques.
+  expect_identical(.moda_numero_escrito_dbi(c("10", "9", "diez"), c(4, 4, 1)),
+                   list(moda = "9", frecuencia = 4))
+  # `9.0` y `9` son el mismo numero; un texto con espacios es el que es.
+  expect_identical(moda(c("9.0", "9", "10.0", "10.0", "8")), "9")
+  expect_identical(moda(c("a ", "a", "b", "b")), "b")
+  expect_identical(moda(c("1.0e+20", "1.0e+20", "2.0e+20", "2.0e+20")),
+                   "100000000000000000000")
+})

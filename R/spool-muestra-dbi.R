@@ -1847,7 +1847,10 @@
           proyeccion_muestra$columnas_binarias_prefijo
         )
         perfil <- .moda_numeros_como_texto_dbi(
-          perfil, datos, columnas_castadas, args
+          perfil, datos, c(
+            columnas_castadas,
+            .columnas_texto_guardado_dbi(preparacion$tipo_mixto)
+          ), args
         )
       }
       if (!is.null(datos_completos) && nrow(datos_completos) != nrow(datos)) {
@@ -2399,7 +2402,8 @@
     tipos = preparacion$esquema$tipos_motor %||% preparacion$tipos,
     conexion = conexion, prototipo = preparacion$prototipo,
     textos = datos_materializados, instantes = instantes_escritos,
-    politica = argumentos_ausencia
+    politica = argumentos_ausencia,
+    texto_guardado = .columnas_texto_guardado_dbi(preparacion$tipo_mixto)
   )
   columnas <- alineada$columnas
   sql <- alineada$sql
@@ -2671,7 +2675,8 @@
 
 .alinear_moda_spool_dbi <- function(columnas, sql, datos, campos, tipos,
                                     conexion, prototipo = NULL, textos = NULL,
-                                    instantes = NULL, politica = NULL) {
+                                    instantes = NULL, politica = NULL,
+                                    texto_guardado = character()) {
   sin_cambios <- list(columnas = columnas, sql = sql)
   if (!is.data.frame(datos) || !is.data.frame(sql) || !nrow(sql) ||
       !is.data.frame(columnas) ||
@@ -2725,10 +2730,11 @@
     } else {
       posicion_texto <- .indice_nombre(campo, names(textos))
       if (is.na(posicion_texto) || !is.character(textos[[posicion_texto]]) ||
-          !.moda_la_escribe_el_motor_dbi(
-            conexion, tipo, .atributo_columna_dbi(prototipo, campo, i), v,
-            c(columnas$minimo[[j]], columnas$maximo[[j]])
-          )) NULL else {
+          !(.nombres_presentes(campo, texto_guardado) ||
+              .moda_la_escribe_el_motor_dbi(
+                conexion, tipo, .atributo_columna_dbi(prototipo, campo, i), v,
+                c(columnas$minimo[[j]], columnas$maximo[[j]])
+              ))) NULL else {
         .moda_numero_escrito_dbi(textos[[posicion_texto]][cuentan()])
       }
     }
@@ -2856,34 +2862,48 @@
   !identical(valor, "numero")
 }
 
-# La moda de una columna de numeros, contada sobre lo que escribio el motor y,
-# entre las empatadas, la menor. No hace falta preguntar si el doble alcanza para
-# cada celda: `DECIMAL(38,4)` con 700000000000000000000000000 tiene una sola
-# cifra significativa y el doble guarda 699999999999999981813497856.
-# `moda = NA` si ninguna celda se repite. `NULL` si la columna no trae numeros
-# escritos -tampoco si un texto tiene bytes invalidos, que una columna de SQLite
-# puede mezclar-, o uno escrito de otra forma no se puede ordenar.
-.moda_numero_escrito_dbi <- function(texto) {
+# La moda de una columna de numeros, contada sobre lo que escribio el motor. No
+# hace falta preguntar si el doble alcanza para cada celda: `DECIMAL(38,4)` con
+# 700000000000000000000000000 tiene una sola cifra significativa y el doble guarda
+# 699999999999999981813497856.
+#
+# Una columna numerica de SQLite puede guardar ademas textos (`N/A`, `diez`), y
+# entonces llega entera como texto. Entre las empatadas gana la que pone primero el
+# motor: los numeros, por su valor, y despues los textos, por sus bytes. Decidido
+# letra por letra, de nueves y dieces empatados ganaba "10" con solo haber un `N/A`
+# en otra fila. Un texto con bytes invalidos no se puede publicar y no compite.
+#
+# `frecuencias`, cuantas filas tiene cada texto; sin ellas, una. `moda = NA` si
+# ninguna celda se repite, y `NULL` si no queda ninguna.
+.moda_numero_escrito_dbi <- function(texto, frecuencias = NULL) {
   texto <- as.character(texto)
-  if (any(.texto_analizable(texto)$invalidos)) return(NULL)
-  texto <- .recortar_borde_texto(texto)
-  texto <- texto[!is.na(texto) & nzchar(texto)]
+  pesos <- if (is.null(frecuencias)) rep(1, length(texto)) else
+    as.numeric(frecuencias)
+  quedan <- !is.na(texto) & !.texto_analizable(texto)$invalidos
+  recortado <- .recortar_borde_texto(texto[quedan])
+  texto <- texto[quedan]
+  pesos <- pesos[quedan]
+  distintos <- unique(recortado)
+  escritos <- .numero_escrito_canonico(distintos)[match(recortado, distintos)]
+  es_numero <- !is.na(escritos)
+  texto[es_numero] <- escritos[es_numero]
+  con_texto <- nzchar(recortado)
+  texto <- texto[con_texto]
   if (!length(texto)) return(NULL)
-  distintos <- unique(texto)
-  # Sin ceros a la derecha de la fraccion, como la escribe la via SQL.
-  escritos <- distintos
-  con_punto <- grepl(".", escritos, fixed = TRUE, useBytes = TRUE)
-  escritos[con_punto] <- sub("[.]$", "", sub("0+$", "", escritos[con_punto]))
-  celdas <- unique(escritos)
-  cuentas <- tabulate(
-    match(escritos, celdas)[match(texto, distintos)], nbins = length(celdas)
-  )
+  pesos <- pesos[con_texto]
+  es_numero <- es_numero[con_texto]
+  celdas <- unique(texto)
+  cuentas <- as.vector(rowsum(pesos, match(texto, celdas), reorder = TRUE))
   maximo <- max(cuentas)
-  if (maximo < 2L && length(texto) > 1L) {
+  if (is.null(frecuencias)) maximo <- as.integer(maximo)
+  if (maximo < 2 && sum(pesos) > 1) {
     return(list(moda = NA_character_, frecuencia = maximo))
   }
-  gana <- .menor_numero_escrito(celdas[cuentas == maximo])
-  if (is.null(gana)) return(NULL)
+  empatadas <- celdas[cuentas == maximo]
+  numeros <- empatadas[es_numero[match(empatadas, texto)]]
+  gana <- if (length(numeros)) .menor_numero_escrito(numeros) else {
+    .sort_por_bytes(empatadas)[[1L]]
+  }
   list(moda = .infinito_como_r(gana), frecuencia = maximo)
 }
 
@@ -2891,6 +2911,24 @@
 # desde 2^63 no entra en `integer64`, y `perfilar()` desempata un texto letra por
 # letra. De 9223372036854775808 y 18446744073709551615, con la misma frecuencia,
 # tomaba el segundo, y el resumen el primero. Solo cambia cual de las empatadas
+# Un numero escrito sin ceros a la derecha de la fraccion, como lo escribe la via
+# SQL (`9.0` es `9`), y con todas sus cifras si trae exponente; `NA` si el texto no
+# es un numero.
+.numero_escrito_canonico <- function(textos) {
+  salida <- rep(NA_character_, length(textos))
+  llano <- grepl("^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)$", textos, perl = TRUE)
+  con_punto <- llano & grepl(".", textos, fixed = TRUE, useBytes = TRUE)
+  salida[llano] <- textos[llano]
+  salida[con_punto] <- sub("[.]$", "", sub("0+$", "", salida[con_punto]))
+  especial <- .minusculas_ascii(textos) %in% c("infinity", "-infinity", "nan")
+  salida[especial] <- textos[especial]
+  for (k in which(grepl("^[+-]?[0-9.]+[eE][+-]?[0-9]+$", textos, perl = TRUE))) {
+    valor <- suppressWarnings(as.numeric(textos[[k]]))
+    if (is.finite(valor)) salida[[k]] <- .texto_moda(valor)
+  }
+  salida
+}
+
 # se publica.
 .moda_numeros_como_texto_dbi <- function(perfil, datos, columnas,
                                          politica = NULL) {

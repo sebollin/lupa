@@ -1000,7 +1000,8 @@
                                           tipos_motor = NULL,
                                           prototipo_desconocido = FALSE,
                                           decimal_exacto = NULL,
-                                          ausencia = NULL) {
+                                          ausencia = NULL,
+                                          texto_guardado = FALSE) {
   fila <- .fila_vacia_bloques_dbi(campo, n_total)
   # Lo que la politica de ausencia declarada dice de esta columna: si tiene un
   # universo declarado y que centinelas salen de sus magnitudes.
@@ -1323,6 +1324,15 @@
         error = function(e) NA_character_
       )
       fila$frecuencia_moda <- mapa$frecuencia[[indice]]
+      # Una columna numerica de SQLite con algun texto: los numeros empatados se
+      # deciden por su valor.
+      numerica <- if (isTRUE(texto_guardado) && is.character(mapa$representante)) {
+        .moda_numero_escrito_dbi(mapa$representante, mapa$frecuencia)
+      }
+      if (isTRUE(numerica$frecuencia == fila$frecuencia_moda) &&
+          !is.na(numerica$moda)) {
+        fila$moda <- numerica$moda
+      }
       estado_valores <- "calculado"
       motivo_valores <- NA_character_
     }
@@ -2545,7 +2555,10 @@
           preparacion$esquema$prototipo_desconocido
         ),
         decimal_exacto = decimales_bloques$columnas[[campo]],
-        ausencia = ausencia
+        ausencia = ausencia,
+        texto_guardado = .nombres_presentes(
+          campo, .columnas_texto_guardado_dbi(preparacion$tipo_mixto)
+        )
       )
     } else {
       # Sin saldo para la lectura, la fila tiene la misma forma que la de una

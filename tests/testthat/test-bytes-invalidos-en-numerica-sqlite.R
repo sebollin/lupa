@@ -58,6 +58,6 @@ test_that("leer un numero de un texto con bytes invalidos da NA", {
   expect_identical(.escalar_finito_dbi("diez"), NA_real_)
   expect_identical(.numero_dbi(malo), NA_real_)
   expect_identical(.numero_dbi("12"), 12)
-  expect_null(.moda_numero_escrito_dbi(c("10", "10", malo)))
+  expect_identical(.moda_numero_escrito_dbi(c("10", "10", malo))$moda, "10")
   expect_identical(.moda_numero_escrito_dbi(c("10", "10", NA))$moda, "10")
 })

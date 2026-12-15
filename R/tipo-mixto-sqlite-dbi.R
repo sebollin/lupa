@@ -76,6 +76,11 @@
     !(temporal %in% TRUE)
 }
 
+# Las columnas numericas que guardan textos y llegan enteras como texto.
+.columnas_texto_guardado_dbi <- function(tipo_mixto) {
+  as.character(tipo_mixto$columna[tipo_mixto$lee_texto %in% TRUE])
+}
+
 # Las de `campos` de `tabla_sql` que el controlador entrega como tiempo, para
 # quien no tiene su prototipo (la coleccion). Solo con `extended_types = TRUE`
 # RSQLite entrega una columna como tiempo: ahi se pregunta con una sentencia sin
