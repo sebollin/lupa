@@ -3,10 +3,10 @@
 # fraccion. `TIMESTAMP '2500-01-17 05:12:03.000001'` dos veces publicaba
 # `2500-01-17 05:12:03 UTC`, un valor que el motor no encuentra, y
 # `2024-02-29 10:13:00.123456` salia `...00.12345600128173828`. La muestra leida
-# en R no tiene esa escritura: ahi la fraccion se redondea a la rejilla del tipo
-# si el doble la distingue, y si no la moda no se publica. En la muestra
-# leida en R, la moda de un compuesto o de un BLOB no se publica con el motivo
-# de la via SQL, y su frecuencia se cuenta donde la lectura la distingue.
+# en R redondea la fraccion a la rejilla del tipo donde el doble la distingue, y
+# donde no, trae la escritura del motor. En la muestra leida en R, la moda de un
+# compuesto o de un BLOB no se publica con el motivo de la via SQL, y su
+# frecuencia se cuenta donde la lectura la distingue.
 testthat::skip_on_cran()
 
 .mic_vias <- list(
@@ -32,7 +32,7 @@ testthat::skip_on_cran()
   sql[sql$columna == columna & sql$metrica == metrica, , drop = FALSE]
 }
 
-test_that("la moda de un instante es la celda o no se publica", {
+test_that("la moda de un instante es la celda por todas las vias", {
   skip_if_not_installed("DBI")
   skip_if_not_installed("duckdb")
   con <- DBI::dbConnect(duckdb::duckdb(), ":memory:")
@@ -68,13 +68,9 @@ test_that("la moda de un instante es la celda o no se publica", {
   for (nombre in names(.mic_vias)) {
     r <- .mic_resumen(con, .mic_vias[[nombre]])
     columnas <- r$columnas
-    # En la muestra leida en R el 2500 y el `9999-12-31 23:59:59` de
-    # microsegundos quedan sin publicar: el doble no distingue la fraccion.
-    leida_en_r <- identical(nombre, "muestra_con")
-    publicadas <- if (leida_en_r) {
-      setdiff(names(esperadas), c("lejos", "vigencia"))
-    } else names(esperadas)
-    for (columna in publicadas) {
+    # Tambien en la muestra leida en R, donde el doble no distingue la fraccion
+    # del 2500 ni la del `9999-12-31 23:59:59`.
+    for (columna in names(esperadas)) {
       moda <- columnas$moda[columnas$columna == columna]
       expect_identical(moda, esperadas[[columna]], info = paste(nombre, columna))
       # El motor encuentra la celda escrita: las dos filas de la moda.
@@ -85,28 +81,7 @@ test_that("la moda de un instante es la celda o no se publica", {
       ))$n
       expect_equal(as.numeric(n), 2, info = paste(nombre, columna))
     }
-    if (leida_en_r) {
-      for (columna in c("lejos", "vigencia")) {
-        fila <- .mic_fila(r, columna, "moda")
-        expect_identical(fila$estado, "no_disponible",
-                         info = paste(nombre, columna))
-        expect_identical(fila$motivo, lupa:::.MOTIVO_MODA_INSTANTE_INEXACTO,
-                         info = paste(nombre, columna))
-        expect_true(is.na(columnas$moda[columnas$columna == columna]),
-                    info = paste(nombre, columna))
-      }
-    }
-    for (columna in c("lejos", "vigencia")) {
-      frecuencia <- as.numeric(columnas$frecuencia_moda[columnas$columna == columna])
-      if (leida_en_r) {
-        # La frecuencia que cuenta R puede juntar celdas que el doble no separa.
-        expect_true(is.na(frecuencia), info = paste(nombre, columna))
-        expect_identical(.mic_fila(r, columna, "frecuencia_moda")$estado,
-                         "no_disponible", info = paste(nombre, columna))
-      } else {
-        expect_equal(frecuencia, 2, info = paste(nombre, columna))
-      }
-    }
+    expect_equal(as.numeric(columnas$frecuencia_moda), rep(2, 6L), info = nombre)
   }
 })
 
@@ -122,6 +97,9 @@ test_that("la escritura del motor de un instante se lee con su desfase", {
   expect_identical(escribir("2024-02-29 12:43:00 +02:30"),
                    "2024-02-29 10:13:00 UTC")
   expect_identical(escribir("2024-02-29T10:13:00Z"), "2024-02-29 10:13:00 UTC")
+  # Antes de la hora legal, PostgreSQL escribe el desfase con segundos.
+  expect_identical(escribir("1750-06-15 04:45:09.5-03:44:51"),
+                   "1750-06-15 08:30:00.5 UTC")
   expect_true(is.na(escribir("infinity")))
   expect_true(is.na(escribir("0044-03-15 00:00:00 BC")))
 })

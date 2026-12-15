@@ -28037,7 +28037,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
     conexion, campos, campos_sql, prototipo, tipos_declarados, dialecto,
     tipos_motor = NULL, version_sqlserver = NA_real_,
     max_largo_valor_vocabulario = .MAX_LARGO_VALOR_CASI_DUPLICADOS,
-    tipo_mixto = NULL) {
+    tipo_mixto = NULL, con_moda = FALSE) {
   # Una columna de SQLite que guarda tipos distintos se lee por la forma que
   # decidio la medicion en el motor (`.detectar_tipo_mixto_sqlite_dbi()`).
   campos_sql <- .proyeccion_tipo_mixto_dbi(
@@ -28046,7 +28046,8 @@ print.plan_perfilado_dbi <- function(x, ...) {
   vacia <- list(
     campos_sql = campos_sql, columnas_castadas = character(),
     columnas_binarias = character(), columnas_binarias_prefijo = character(),
-    columnas_texto_largo = character(), bytes_por_fila_max = Inf,
+    columnas_texto_largo = character(), columnas_moda = character(),
+    bytes_por_fila_max = Inf,
     max_largo_valor_vocabulario = max_largo_valor_vocabulario,
     version_sqlserver = NA_real_
   )
@@ -28175,12 +28176,49 @@ print.plan_perfilado_dbi <- function(x, ...) {
   bytes_fila <- if (length(maximos) && all(is.finite(maximos))) {
     sum(maximos) + max(4096, 128 * length(maximos))
   } else Inf
+  # Lo que hace falta para que la moda de la muestra sea la de la via SQL, en
+  # columnas propias despues de las de la tabla y sin otra consulta: los
+  # instantes que el doble no distingue, escritos por el motor, y como ordena el
+  # motor un numero escrito, si hay decimales que desempatar.
+  columnas_moda <- character()
+  if (isTRUE(con_moda)) {
+    tipos_moda <- tipos_motor %||% tipos_declarados
+    agregar <- function(expresion, alias, columna) {
+      if (is.null(expresion)) return(invisible())
+      while (.minusculas_ascii(alias) %in%
+             .minusculas_ascii(as.character(campos))) alias <- paste0(alias, "_")
+      expresiones <<- c(expresiones, paste0(
+        expresion, " AS ", .citar_identificador_dbi(conexion, alias)
+      ))
+      columnas_moda[[alias]] <<- columna
+    }
+    hay_decimales <- FALSE
+    for (i in seq_along(campos)) {
+      tipo <- .atributo_columna_dbi(tipos_moda, campos[[i]], i) %||%
+        NA_character_
+      agregar(
+        .instante_escrito_muestra_dbi(
+          conexion, .citar_identificador_dbi(conexion, campos[[i]]),
+          .prototipo_campo_muestra_dbi(prototipo, campos[[i]], i), tipo
+        ),
+        paste0("lupa_instante_", i), as.character(campos[[i]])
+      )
+      hay_decimales <- hay_decimales ||
+        (castadas[[i]] && .tipo_declarado_decimal_dbi(tipo))
+    }
+    # Vale para todas las columnas: no describe a ninguna.
+    if (hay_decimales) {
+      agregar(.sonda_orden_numeros_dbi(conexion), "lupa_orden_numeros",
+              NA_character_)
+    }
+  }
   list(
     campos_sql = expresiones,
     columnas_castadas = as.character(campos[castadas]),
     columnas_binarias = binaria$columnas_binarias,
     columnas_binarias_prefijo = binaria$columnas_binarias_prefijo,
     columnas_texto_largo = as.character(campos[textos_largos]),
+    columnas_moda = columnas_moda,
     bytes_por_fila_max = bytes_fila,
     max_largo_valor_vocabulario = max_largo_valor_vocabulario,
     version_sqlserver = version_sqlserver
@@ -30026,13 +30064,11 @@ print.plan_perfilado_dbi <- function(x, ...) {
   }
   remedios <- c(
     .REMEDIO_MODA_BLOB, .REMEDIO_MODA_COMPUESTA, .REMEDIO_MODA_NANOSEGUNDOS,
-    .REMEDIO_MODA_NANOSEGUNDOS, .REMEDIO_MODA_NANOSEGUNDOS,
-    .REMEDIO_MODA_NANOSEGUNDOS
+    .REMEDIO_MODA_NANOSEGUNDOS, .REMEDIO_MODA_NANOSEGUNDOS
   )
   names(remedios) <- c(
     .MOTIVO_MODA_BLOB, .MOTIVO_MODA_COMPUESTA, .MOTIVO_MODA_NANOSEGUNDOS,
-    .MOTIVO_MODA_INSTANTE_INEXACTO, .MOTIVO_MODA_INSTANTE_ILEGIBLE,
-    .MOTIVO_MODA_INSTANTE_FRACCION_FINA
+    .MOTIVO_MODA_INSTANTE_INEXACTO, .MOTIVO_MODA_INSTANTE_ILEGIBLE
   )
   cuales <- resumen$sql$metrica %in% "moda" &
     resumen$sql$motivo %in% names(remedios)
@@ -30087,7 +30123,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
 # La moda de un instante se pide escrita por el motor, en la misma sentencia:
 # la consulta elige la fila con la columna, como siempre, y una consulta
 # exterior escribe ese valor (`.moda_columna_dbi()`). Asi la moda es la celda
-# aunque el doble de R no distinga la fraccion -fuera de 1833-2106 con
+# aunque el doble de R no distinga la fraccion -fuera de 1697-2242 con
 # microsegundos- y sin otra consulta. Solo donde el controlador entrega un
 # instante (`POSIXt`) y el dialecto sabe escribirlo; en SQLite el instante es
 # el numero que guarda (`.texto_instante_doble_dbi()`). Devuelve la plantilla
@@ -30119,7 +30155,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
   if (length(texto) != 1L || is.na(texto)) return(NA_character_)
   partes <- regmatches(texto, regexec(paste0(
     "^([0-9]{4,})-([0-9]{2})-([0-9]{2})[ T]([0-9]{2}):([0-9]{2}):([0-9]{2})",
-    "(?:[.]([0-9]+))? ?(Z|[+-][0-9]{2}(?::?[0-9]{2})?)?$"
+    "(?:[.]([0-9]+))? ?(Z|[+-][0-9]{2}(?::?[0-9]{2}(?::?[0-9]{2})?)?)?$"
   ), texto, perl = TRUE))[[1L]]
   if (!length(partes)) return(NA_character_)
   # Por el lector del paquete (`.strptime_utc()`), que fija `LC_NUMERIC`.
@@ -30133,9 +30169,12 @@ print.plan_perfilado_dbi <- function(x, ...) {
   if (nzchar(desfase) && !identical(desfase, "Z")) {
     signo <- if (startsWith(desfase, "-")) -1 else 1
     cifras <- gsub("[^0-9]", "", desfase)
-    horas <- as.numeric(substr(cifras, 1L, 2L))
-    minutos <- if (nchar(cifras) >= 4L) as.numeric(substr(cifras, 3L, 4L)) else 0
-    base <- base - signo * (horas * 3600 + minutos * 60)
+    # Antes de la hora legal el desfase lleva segundos: PostgreSQL escribe un
+    # `timestamptz` de 1750 en Montevideo con `-03:44:51`.
+    partes_desfase <- as.numeric(substring(
+      paste0(cifras, strrep("0", 6L - nchar(cifras))), c(1L, 3L, 5L), c(2L, 4L, 6L)
+    ))
+    base <- base - signo * sum(partes_desfase * c(3600, 60, 1))
   }
   fraccion <- sub("0+$", "", partes[[8L]])
   paste0(
@@ -30181,23 +30220,97 @@ print.plan_perfilado_dbi <- function(x, ...) {
   if (sqlserver && identical(tipo, "datetime")) return(1e-3)
   # `datetime2` y `datetimeoffset` guardan hasta 100 ns, y el controlador
   # informa el tipo sin su precision: `datetime2(6)` llega `datetime2`. Se toma
-  # la de omision, 7 cifras; el doble de R no la distingue, y la muestra leida
-  # en R no publica la moda (la via SQL la escribe el motor).
+  # la de omision, 7 cifras.
   if (sqlserver && tipo %in% c("datetime2", "datetimeoffset")) return(1e-7)
   1e-6
 }
 
+# Si el doble con que R lee un instante alcanza para saber cual era la celda: el
+# controlador redondea al doble mas cercano, con un error de hasta media unidad
+# del ultimo lugar, y redondear a la rejilla del tipo recupera la celda mientras
+# ese error sea menor que media rejilla; o sea, mientras la unidad sea menor que
+# la rejilla. Con microsegundos, entre 1697 y 2242 (|x| < 2^33 segundos); con
+# 100 ns, entre 1953 y 1987 (2^29). El dia de mas cubre el desfase horario que
+# un controlador suma o resta despues de armar el doble.
+.doble_distingue_instante_dbi <- function(x, rejilla) {
+  2^(floor(log2(abs(as.numeric(x)) + 86400)) - 52) < rejilla
+}
+
+# Los instantes que el doble puede no distinguir, escritos por el motor: la
+# columna que la muestra leida en R trae al lado de la del instante. Solo esas
+# celdas traen texto; las demas son nulas y no pesan. Las fechas son las del
+# limite de `.doble_distingue_instante_dbi()` hacia adentro, para que el huso de
+# la sesion no deje sin texto a una celda del borde. `NULL` si el motor no sabe
+# escribirlo o si el doble alcanza para todo el rango del tipo -milisegundos o
+# segundos-; un instante con nanosegundos no llega entero a R y tiene su regla
+# (`.tipo_instante_nanosegundos_dbi()`).
+.instante_escrito_muestra_dbi <- function(conexion, expr, prototipo, tipo) {
+  plantilla <- .valor_instante_moda_dbi(
+    conexion, .es_instante_dbi(prototipo, tipo, conexion)
+  )
+  rejilla <- .rejilla_instante_dbi(tipo, conexion)
+  if (is.null(plantilla) || rejilla > 1e-6 ||
+      .tipo_instante_nanosegundos_dbi(tipo)) return(NULL)
+  limites <- if (rejilla < 1e-6) {
+    c("1953-01-01", "1987-01-01")
+  } else c("1698-01-01", "2242-01-01")
+  # Para SQL Server, dos `datetimeoffset` del mismo instante son iguales aunque
+  # se hayan guardado con desfases distintos: se escriben con uno solo.
+  valor <- if (.minusculas_ascii(trimws(as.character(tipo)[1L])) %in%
+               "datetimeoffset") {
+    paste0("SWITCHOFFSET(", expr, ", '+00:00')")
+  } else expr
+  paste0(
+    "CASE WHEN ", expr, " < '", limites[[1L]], "' OR ", expr, " >= '",
+    limites[[2L]], "' THEN ", sprintf(plantilla, valor), " END"
+  )
+}
+
+# Como ordena el motor un numero escrito. La via SQL desempata la moda de un
+# decimal por su texto (`.orden_moda_dbi()`), con la intercalacion de la base: en
+# bytes, `1.5` va antes que `12.5`; con la de una base PostgreSQL en
+# `en_US.UTF-8` o `es_UY.UTF-8`, que mira primero las cifras, despues; y con una
+# de Windows en SQL Server no pesa el guion, pero si el punto. La muestra trae
+# las tres respuestas en una columna constante: si el guion pesa (4), si pesa el
+# punto (2) y si, a igualdad de lo demas, el guion va antes (1). `NULL` donde el
+# texto se compara por sus bytes.
+.sonda_orden_numeros_dbi <- function(conexion) {
+  senas <- .senas_conexion_dbi(conexion)
+  texto <- if (grepl("postgres|pqconnection", senas, perl = TRUE)) {
+    "CAST('%s' AS text)"
+  } else if (grepl("sql server|microsoft sql|sqlserver|mssql", senas,
+                   perl = TRUE)) {
+    "CONVERT(varchar(100), '%s')"
+  } else if (.es_mysql_dbi(senas)) {
+    "CAST('%s' AS CHAR)"
+  } else return(NULL)
+  antes <- function(a, b, peso) paste0(
+    "CASE WHEN ", sprintf(texto, a), " < ", sprintf(texto, b), " THEN ", peso,
+    " ELSE 0 END"
+  )
+  paste(antes("-2", "1", 4L), antes("1.5", "12", 2L), antes("-2", "2", 1L),
+        sep = " + ")
+}
+
+# El orden de unos numeros escritos segun el motor, como lo da `order()`, con lo
+# que respondio `.sonda_orden_numeros_dbi()`; sin respuesta, el de los bytes.
+.orden_numeros_escritos <- function(textos, sonda = NULL) {
+  sonda <- suppressWarnings(as.integer(as.character(sonda)[1L]))
+  if (is.na(sonda)) sonda <- 7L
+  principal <- textos
+  if (bitwAnd(sonda, 4L) == 0L) principal <- sub("^-", "", principal)
+  if (bitwAnd(sonda, 2L) == 0L) principal <- gsub("[.]", "", principal)
+  if (bitwAnd(sonda, 1L) == 0L) textos <- sub("^-", "~", textos)
+  .orden_por_bytes(principal, textos)
+}
+
 # El texto de un instante como la celda del motor: el segundo en UTC y la
 # fraccion redondeada a la rejilla del tipo, sin ceros a la derecha. Solo si el
-# doble la distingue: el controlador entrega el instante con un error de hasta
-# una unidad del ultimo lugar del doble, y redondear recupera la celda cuando
-# ese error es menor que media rejilla. Con microsegundos, entre 1833 y 2106
-# (|x| < 2^32 segundos); fuera, `NA` y la moda no se publica.
+# doble la distingue (`.doble_distingue_instante_dbi()`); si no, `NA`.
 .texto_instante_celda_dbi <- function(x, rejilla = 1e-6) {
   x <- suppressWarnings(as.numeric(x))
-  if (length(x) != 1L || !is.finite(x)) return(NA_character_)
-  ulp <- if (x == 0) 0 else 2^(floor(log2(abs(x))) - 52)
-  if (!(ulp < rejilla / 2)) return(NA_character_)
+  if (length(x) != 1L || !is.finite(x) ||
+      !.doble_distingue_instante_dbi(x, rejilla)) return(NA_character_)
   segundos <- floor(x)
   por_segundo <- round(1 / rejilla)
   pasos <- round((x - segundos) * por_segundo)

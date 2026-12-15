@@ -797,8 +797,14 @@
     fetches <- fetches + 1L
     if (!is.null(error_lectura)) break
     if (is.null(datos) || !nrow(datos)) break
+    # Solo las columnas de la tabla: detras pueden venir las que trae la
+    # muestra para la moda (`.campos_sql_muestra_dbi()`).
     fecha_cero_texto <- unique(c(
-      fecha_cero_texto, .columnas_fecha_cero_texto_dbi(conexion, datos)
+      fecha_cero_texto, .columnas_fecha_cero_texto_dbi(
+        conexion, .seleccionar_columnas(
+          datos, seq_len(min(length(campos), ncol(datos)))
+        )
+      )
     ))
     bytes_bloque_r <- as.numeric(utils::object.size(datos))
     bytes_traidos_r <- bytes_traidos_r + bytes_bloque_r
@@ -890,7 +896,8 @@
     conexion, preparacion$campos, preparacion$campos_sql_proyeccion,
     preparacion$prototipo, preparacion$tipos, preparacion$dialecto,
     tipos_motor = preparacion$esquema$tipos_motor,
-    tipo_mixto = preparacion$tipo_mixto
+    tipo_mixto = preparacion$tipo_mixto,
+    con_moda = TRUE
   )
   fuente <- if (!is.null(candidato)) {
     captura <- .capturar_fuente_muestreada_dbi(
@@ -1065,7 +1072,8 @@
     max_largo_valor_vocabulario = argumentos[[
       "max_largo_valor_vocabulario"
     ]] %||% .MAX_LARGO_VALOR_CASI_DUPLICADOS,
-    tipo_mixto = preparacion$tipo_mixto
+    tipo_mixto = preparacion$tipo_mixto,
+    con_moda = TRUE
   )
   estimacion_bytes$bytes_por_fila_max <- proyeccion_muestra$bytes_por_fila_max
   estimacion_bytes$columnas_texto_largo <- proyeccion_muestra$columnas_texto_largo
@@ -1609,6 +1617,21 @@
       }
     }
   } else NULL
+  # Lo que la muestra trae para la moda no son columnas de la tabla: se aparta
+  # antes de perfilar (`.alinear_moda_spool_dbi()`).
+  instantes_escritos <- NULL
+  sonda_orden <- NULL
+  para_moda <- proyeccion_muestra$columnas_moda
+  aparte <- which(names(datos_materializados) %in% names(para_moda))
+  if (length(aparte)) {
+    de_columna <- unname(para_moda[names(datos_materializados)[aparte]])
+    traidas <- as.list(.seleccionar_columnas(datos_materializados, aparte))
+    instantes_escritos <- stats::setNames(
+      traidas[!is.na(de_columna)], de_columna[!is.na(de_columna)]
+    )
+    if (anyNA(de_columna)) sonda_orden <- traidas[[which(is.na(de_columna))]]
+    datos_materializados <- .seleccionar_columnas(datos_materializados, -aparte)
+  }
   conversion_muestra <- .convertir_enteros_ancho_muestra_dbi(
     datos_materializados, columnas_castadas, preparacion$tipos
   )
@@ -2346,13 +2369,9 @@
   alineada <- .alinear_moda_spool_dbi(
     columnas, sql, datos_completos, campos,
     tipos = preparacion$esquema$tipos_motor %||% preparacion$tipos,
-    conexion = conexion,
-    textos = if (exists("datos_materializados", inherits = FALSE)) {
-      datos_materializados
-    } else NULL,
-    castadas = if (exists("columnas_castadas", inherits = FALSE)) {
-      columnas_castadas
-    } else character()
+    conexion = conexion, prototipo = preparacion$prototipo,
+    textos = datos_materializados, instantes = instantes_escritos,
+    sonda_orden = sonda_orden, politica = argumentos_ausencia
   )
   columnas <- alineada$columnas
   sql <- alineada$sql
@@ -2606,14 +2625,15 @@
 
 # La moda que la muestra leida en R publica, con la regla de la via SQL
 # (`.moda_resumen_columna_dbi()`): la de un BLOB o una columna compuesta no se
-# publica, con su motivo, y su frecuencia se cuenta; la de un instante se
-# escribe como la celda, o no se publica. El perfil local no la sabia: dejaba
-# la moda y la frecuencia de un compuesto en `NA` y el motivo era el generico
-# ("la consulta termino sin un valor"), y escribia el instante con todas las
-# cifras del doble. La frecuencia se cuenta sobre las celdas que llegaron como
-# lista (una lista, un mapa, un BLOB); una estructura o un arreglo de largo
-# fijo llegan como tabla o matriz, donde una celda nula y una con todos sus
-# campos nulos se leen igual, y ahi no se cuenta.
+# publica, con su motivo, y su frecuencia se cuenta; la de un instante y la de
+# un decimal son la celda que guarda el motor, o no se publican. El perfil local
+# no la sabia: dejaba la moda y la frecuencia de un compuesto en `NA` y el
+# motivo era el generico ("la consulta termino sin un valor"), escribia el
+# instante con todas las cifras del doble y contaba juntas las celdas que el
+# doble no separa. La frecuencia de un compuesto se cuenta sobre las celdas que
+# llegaron como lista (una lista, un mapa, un BLOB); una estructura o un arreglo
+# de largo fijo llegan como tabla o matriz, donde una celda nula y una con todos
+# sus campos nulos se leen igual, y ahi no se cuenta.
 .MOTIVO_FRECUENCIA_COMPUESTA_LECTURA_R_DBI <- paste(
   "La frecuencia de la moda de una estructura o de un arreglo de largo fijo",
   "no se cuenta en la muestra le\u00edda en R: la lectura no distingue una",
@@ -2622,8 +2642,9 @@
 )
 
 .alinear_moda_spool_dbi <- function(columnas, sql, datos, campos, tipos,
-                                    conexion, textos = NULL,
-                                    castadas = character()) {
+                                    conexion, prototipo = NULL, textos = NULL,
+                                    instantes = NULL, sonda_orden = NULL,
+                                    politica = NULL) {
   sin_cambios <- list(columnas = columnas, sql = sql)
   if (!is.data.frame(datos) || !is.data.frame(sql) || !nrow(sql) ||
       !is.data.frame(columnas) ||
@@ -2631,6 +2652,10 @@
     return(sin_cambios)
   }
   columna_sql <- .nombres_para_operar(as.character(sql$columna))
+  # La moda cuenta las celdas validas de las filas a las que la columna aplica,
+  # centinelas incluidos: lo que cuentan la via SQL y `perfilar()`.
+  politica[["sentinelas_numericos"]] <- NULL
+  no_aplica <- .mascaras_ausencia_muestra_dbi(datos, politica)
   for (i in seq_along(campos)) {
     campo <- campos[[i]]
     posicion_datos <- .indice_nombre(campo, names(datos))
@@ -2639,66 +2664,59 @@
     propia <- columna_sql %in% .nombres_para_operar(campo)
     fila_moda <- which(propia & sql$metrica == "moda")
     fila_frecuencia <- which(propia & sql$metrica == "frecuencia_moda")
-    if (!length(fila_moda) ||
+    # Sin `"moda"` en `metricas` no hay registro, y el resumen de la muestra la
+    # trae igual: sigue la misma regla.
+    if (length(fila_moda) &&
         !any(sql$estado[fila_moda] %in% .ESTADOS_QUE_AFIRMAN_VALOR_DBI)) next
     v <- datos[[posicion_datos]]
     tipo <- .atributo_columna_dbi(tipos, campo, i) %||% NA_character_
-    # Un decimal que se trajo como texto y se leyo en doble: si alguna celda
-    # tiene mas cifras de las que el doble guarda, la moda del doble no es una
-    # celda (`1234567890123456.78` salia `...56.8`) y dos celdas distintas se
-    # contaban como una. La moda y su frecuencia salen del texto del motor.
-    posicion_texto <- if (is.data.frame(textos)) {
-      .indice_nombre(campo, names(textos))
-    } else NA_integer_
-    if (.tipo_declarado_decimal_dbi(tipo) && !is.na(posicion_texto) &&
-        campo %in% castadas) {
-      moda_texto <- .moda_texto_decimal_spool_dbi(textos[[posicion_texto]])
-      if (!is.null(moda_texto)) {
-        if (is.na(moda_texto$moda)) {
-          columnas$moda[[j]] <- NA_character_
-          sql$estado[fila_moda] <- "no_disponible"
-          sql$motivo[fila_moda] <- .MOTIVO_MODA_DECIMAL_SIN_REPETIDOS_SPOOL_DBI
-        } else {
-          columnas$moda[[j]] <- moda_texto$moda
-        }
-        columnas$frecuencia_moda[[j]] <- moda_texto$frecuencia
+    # Un instante con nanosegundos llega a R con microsegundos, como en la via
+    # SQL (`.tipo_instante_nanosegundos_dbi()`): la moda no es una celda y la
+    # frecuencia junta celdas distintas que R lee iguales.
+    if (inherits(v, "POSIXt") && .tipo_instante_nanosegundos_dbi(tipo)) {
+      columnas$moda[[j]] <- NA_character_
+      sql$estado[fila_moda] <- "no_disponible"
+      sql$motivo[fila_moda] <- .MOTIVO_MODA_NANOSEGUNDOS
+      if (length(fila_frecuencia)) {
+        columnas$frecuencia_moda[[j]] <- NA_real_
+        sql$estado[fila_frecuencia] <- "no_disponible"
+        sql$motivo[fila_frecuencia] <- .MOTIVO_FRECUENCIA_INSTANTE_LECTURA_R_DBI
       }
       next
     }
-    if (inherits(v, "POSIXt")) {
-      # Un instante con nanosegundos llega a R con microsegundos, como en la
-      # via SQL (`.tipo_instante_nanosegundos_dbi()`): la moda no es una celda
-      # y la frecuencia junta celdas distintas que R lee iguales.
-      if (.tipo_instante_nanosegundos_dbi(tipo)) {
-        columnas$moda[[j]] <- NA_character_
-        sql$estado[fila_moda] <- "no_disponible"
-        sql$motivo[fila_moda] <- .MOTIVO_MODA_NANOSEGUNDOS
-        if (length(fila_frecuencia)) {
-          columnas$frecuencia_moda[[j]] <- NA_real_
-          sql$estado[fila_frecuencia] <- "no_disponible"
-          sql$motivo[fila_frecuencia] <- .MOTIVO_FRECUENCIA_INSTANTE_LECTURA_R_DBI
-        }
-        next
+    # Sin un valor contado por `perfilar()` no hay moda que alinear: la columna
+    # vacia y la que no se perfilo siguen su regla.
+    contada <- isTRUE(as.numeric(columnas$frecuencia_moda[[j]]) >= 1)
+    cuentan <- function() !is.na(v) & !no_aplica(campo, v)
+    moda <- if (!contada) {
+      NULL
+    } else if (inherits(v, "POSIXt")) {
+      .moda_instante_muestra_dbi(
+        v[cuentan()], instantes[[campo]][cuentan()], tipo, conexion
+      )
+    } else {
+      posicion_texto <- .indice_nombre(campo, names(textos))
+      clave <- .clave_moda_escrita_dbi(
+        conexion, tipo, .atributo_columna_dbi(prototipo, campo, i), v,
+        c(columnas$minimo[[j]], columnas$maximo[[j]])
+      )
+      if (is.na(posicion_texto) || is.na(clave) ||
+          !is.character(textos[[posicion_texto]])) NULL else {
+        .moda_numero_escrito_dbi(
+          textos[[posicion_texto]][cuentan()], clave, sonda_orden
+        )
       }
-      texto <- columnas$moda[[j]]
-      if (length(texto) != 1L || is.na(texto)) next
-      unicos <- unique(v[!is.na(v)])
-      k <- match(texto, .texto_instante_utc(unicos))
-      if (is.na(k)) next
-      celda <- .texto_instante_doble_dbi(unicos[[k]], tipo, conexion)
-      columnas$moda[[j]] <- celda
-      if (is.na(celda)) {
-        # Donde el doble no distingue la fraccion tampoco distingue las
-        # celdas: la frecuencia que cuenta R puede juntar celdas distintas.
-        if (length(fila_frecuencia)) {
-          columnas$frecuencia_moda[[j]] <- NA_real_
-          sql$estado[fila_frecuencia] <- "no_disponible"
-          sql$motivo[fila_frecuencia] <- .MOTIVO_FRECUENCIA_INSTANTE_LECTURA_R_DBI
-        }
+    }
+    if (!is.null(moda)) {
+      columnas$moda[[j]] <- moda$moda
+      columnas$frecuencia_moda[[j]] <- moda$frecuencia
+      if (!is.null(moda$motivo)) {
         sql$estado[fila_moda] <- "no_disponible"
-        sql$motivo[fila_moda] <- if (
-          .rejilla_instante_dbi(tipo, conexion) < 1e-6
-        ) .MOTIVO_MODA_INSTANTE_FRACCION_FINA else .MOTIVO_MODA_INSTANTE_INEXACTO
+        sql$motivo[fila_moda] <- moda$motivo
+      }
+      if (is.na(moda$frecuencia)) {
+        sql$estado[fila_frecuencia] <- "no_disponible"
+        sql$motivo[fila_frecuencia] <- .MOTIVO_FRECUENCIA_INSTANTE_LECTURA_R_DBI
       }
       next
     }
@@ -2734,32 +2752,125 @@
   "`bloque_muestra = \"solo_agregados\"`."
 )
 
-.MOTIVO_MODA_DECIMAL_SIN_REPETIDOS_SPOOL_DBI <- paste(
-  "Ning\u00fan valor se repite en la muestra: el decimal tiene m\u00e1s cifras de las",
-  "que guarda un doble, y contadas con el texto del motor ninguna celda se",
-  "repite; la moda de la tabla no se puede estimar."
-)
+# La moda de un instante de la muestra leida en R, con la regla de la via SQL:
+# la celda mas repetida y, entre las empatadas, la primera en el tiempo. Donde el
+# doble distingue la celda (`.doble_distingue_instante_dbi()`) decide el doble;
+# donde no, lo que escribio el motor: dos celdas que R lee iguales se cuentan
+# aparte, y un `9999-12-31 23:59:59` -el "sin fecha de fin" de tantas tablas- se
+# publica. Sin esa escritura, la moda y su frecuencia quedan sin publicar, con
+# su motivo. En SQLite la celda es el numero que guarda, y el doble es ese
+# numero (`.texto_instante_doble_dbi()`).
+.moda_instante_muestra_dbi <- function(v, escrito, tipo, conexion) {
+  presentes <- !is.na(v)
+  x <- as.numeric(v)[presentes]
+  if (!length(x)) return(NULL)
+  sqlite <- grepl("sqlite", .senas_conexion_dbi(conexion), fixed = TRUE,
+                  useBytes = TRUE)
+  lejos <- !sqlite & !.doble_distingue_instante_dbi(
+    x, .rejilla_instante_dbi(tipo, conexion)
+  )
+  escrito <- if (length(escrito) == length(v)) {
+    as.character(escrito)[presentes]
+  } else rep(NA_character_, length(x))
+  por_texto <- lejos & !is.na(escrito)
+  # La primera celda igual a cada una, por lo que la distingue.
+  primera <- integer(length(x))
+  iguales <- function(cuales, clave) cuales[match(clave[cuales], clave[cuales])]
+  primera[por_texto] <- iguales(which(por_texto), escrito)
+  primera[!por_texto] <- iguales(which(!por_texto), x)
+  cuentas <- tabulate(primera, nbins = length(x))
+  maximo <- max(cuentas)
+  if (maximo < 2L && length(x) > 1L) {
+    return(list(moda = NA_character_, frecuencia = maximo))
+  }
+  empatadas <- which(cuentas == maximo)
+  gana <- empatadas[[
+    .orden_por_bytes(x[empatadas], escrito[empatadas])[[1L]]
+  ]]
+  if (por_texto[[gana]]) {
+    moda <- .texto_instante_motor_dbi(escrito[[gana]])
+    return(list(
+      moda = moda, frecuencia = maximo,
+      motivo = if (is.na(moda)) .MOTIVO_MODA_INSTANTE_ILEGIBLE
+    ))
+  }
+  if (lejos[[gana]]) {
+    return(list(moda = NA_character_, frecuencia = NA_real_,
+                motivo = .MOTIVO_MODA_INSTANTE_INEXACTO))
+  }
+  list(moda = .texto_instante_doble_dbi(x[[gana]], tipo, conexion),
+       frecuencia = maximo)
+}
 
-# La moda de un decimal escrito por el motor, contada sobre el texto: `NULL` si
-# todas sus celdas entran en un doble (15 cifras significativas), y entonces la
-# moda del doble ya es la celda; si no, la celda mas frecuente -sin ceros a la
-# derecha de la fraccion, como la escribe la via SQL- y su frecuencia, con el
-# desempate de la via SQL (el menor valor). `moda = NA` si ninguna se repite.
-.moda_texto_decimal_spool_dbi <- function(texto) {
+# Con que desempata la via SQL la moda de un numero que publica escrito por el
+# motor: "texto" o "numero", preguntado a las mismas funciones que arman su
+# sentencia. `NA` si la via SQL publica el numero que lee R -el entero que entra,
+# el real, el decimal de SQLite-: ahi la moda de `perfilar()` es la misma. Un
+# entero que no entro en ningun entero de R quedo en la muestra como texto, y el
+# motor lo ordena como numero.
+.clave_moda_escrita_dbi <- function(conexion, tipo, prototipo, v, extremos) {
+  decimal <- .tipo_declarado_decimal_dbi(tipo)
+  if (!decimal) {
+    return(if (is.character(v) && .tipo_declarado_entero_ancho_dbi(tipo)) {
+      "numero"
+    } else NA_character_)
+  }
+  extremos <- suppressWarnings(as.numeric(extremos))
+  entero_doble <- .entero_doble_ancho_moda_dbi(
+    prototipo, tipo, if (all(is.finite(extremos))) extremos
+  )
+  valor <- .expresion_decimal_moda_dbi(
+    conexion, "numero", tipo, entero_doble = entero_doble
+  )
+  if (identical(valor, "numero")) return(NA_character_)
+  .orden_moda_dbi(conexion, "texto", tipo,
+                  orden_numerico_sql = if (entero_doble) "numero")
+}
+
+# La moda de una columna de numeros, contada sobre lo que escribio el motor y con
+# el desempate de la via SQL (`.clave_moda_escrita_dbi()` y, para el texto, la
+# intercalacion que respondio `.sonda_orden_numeros_dbi()`). No hace falta
+# preguntar si el doble alcanza para cada celda: `DECIMAL(38,4)` con
+# 700000000000000000000000000 tiene una sola cifra significativa y el doble
+# guarda 699999999999999981813497856. `moda = NA` si ninguna celda se repite.
+# `NULL` si la columna no trae numeros escritos, o un entero escrito de otra
+# forma no se puede ordenar.
+.moda_numero_escrito_dbi <- function(texto, clave, sonda_orden = NULL) {
   texto <- trimws(as.character(texto))
   texto <- texto[!is.na(texto) & nzchar(texto)]
   if (!length(texto)) return(NULL)
-  con_punto <- grepl(".", texto, fixed = TRUE, useBytes = TRUE)
-  texto[con_punto] <- sub("[.]$", "", sub("0+$", "", texto[con_punto]))
-  cifras <- gsub("[^0-9]", "", texto)
-  cifras <- sub("0+$", "", sub("^0+", "", cifras))
-  if (!any(nchar(cifras) > 15L)) return(NULL)
-  cuentas <- table(texto)
+  distintos <- unique(texto)
+  # Sin ceros a la derecha de la fraccion, como la escribe la via SQL.
+  escritos <- distintos
+  con_punto <- grepl(".", escritos, fixed = TRUE, useBytes = TRUE)
+  escritos[con_punto] <- sub("[.]$", "", sub("0+$", "", escritos[con_punto]))
+  celdas <- unique(escritos)
+  cuentas <- tabulate(
+    match(escritos, celdas)[match(texto, distintos)], nbins = length(celdas)
+  )
   maximo <- max(cuentas)
   if (maximo < 2L && length(texto) > 1L) {
-    return(list(moda = NA_character_, frecuencia = as.numeric(maximo)))
+    return(list(moda = NA_character_, frecuencia = maximo))
   }
-  candidatos <- names(cuentas)[cuentas == maximo]
-  orden <- .orden_por_bytes(suppressWarnings(as.numeric(candidatos)), candidatos)
-  list(moda = candidatos[[orden[[1L]]]], frecuencia = as.numeric(maximo))
+  empatadas <- celdas[cuentas == maximo]
+  gana <- if (identical(clave, "numero")) {
+    .menor_entero_escrito(empatadas)
+  } else {
+    empatadas[[.orden_numeros_escritos(empatadas, sonda_orden)[[1L]]]]
+  }
+  if (is.null(gana)) return(NULL)
+  list(moda = gana, frecuencia = maximo)
+}
+
+# El menor de unos enteros escritos, por su valor exacto y no por el doble.
+.menor_entero_escrito <- function(textos) {
+  if (!all(grepl("^[+-]?[0-9]+$", textos, perl = TRUE))) return(NULL)
+  partes <- .partes_entero_texto(textos)
+  hay_negativos <- any(partes$negativos)
+  cuales <- if (hay_negativos) which(partes$negativos) else seq_along(textos)
+  orden <- cuales[.orden_por_bytes(
+    nchar(partes$digitos[cuales]), partes$digitos[cuales],
+    decreasing = hay_negativos
+  )]
+  textos[[orden[[1L]]]]
 }

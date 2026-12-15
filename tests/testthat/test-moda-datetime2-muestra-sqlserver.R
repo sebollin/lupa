@@ -1,10 +1,8 @@
 # En SQL Server, `datetime2` y `datetimeoffset` guardan hasta 100 ns y el
 # controlador informa el tipo sin su precision. Por la muestra leida en R, la
-# moda de `.1234567` x2 y `.1234568` salia `...00.123457` con frecuencia 3:
-# R lee microsegundos y junta las celdas. Ahi la moda y su frecuencia quedan
-# `no_disponible` con motivo; por la via SQL las escribe el motor. Un instante
-# que el doble distingue a 100 ns (antes de 1978: |x| < 2^28 segundos) se
-# publica por las tres vias.
+# moda de `.1234567` x2 y `.1234568` salia `...00.123457` con frecuencia 3: R lee
+# microsegundos y junta las celdas. La celda la escribe el motor, por las tres
+# vias; donde el doble distingue 100 ns (entre 1953 y 1987) alcanza con el.
 testthat::skip_on_cran()
 
 .mds_conexion <- function() {
@@ -24,7 +22,24 @@ testthat::skip_on_cran()
   con
 }
 
-test_that("la moda de un datetime2 de 100 ns no se publica por la muestra leida en R", {
+.mds_vias <- list(
+  tabla = list(),
+  con_muestra = list(universo = "muestra_motor", muestra_motor = 4L,
+                     bloque_muestra = "con_muestra"),
+  solo_agregados = list(universo = "muestra_motor", muestra_motor = 4L,
+                        bloque_muestra = "solo_agregados")
+)
+
+.mds_resumen <- function(con, tabla, via) {
+  suppressWarnings(suppressMessages(do.call(perfilar_dbi, c(
+    list(con, tabla, fecha = "2026-01-15", muestra = 4L,
+         avisar_costo_distintos = FALSE, avisar_costo_moda = FALSE,
+         avisar_costo_mediana = FALSE),
+    via
+  ))))$resumen_tabla
+}
+
+test_that("la moda de un datetime2 de 100 ns es la celda por las tres vias", {
   con <- .mds_conexion()
   tabla <- "lupa_prueba_moda_datetime2"
   on.exit({
@@ -32,50 +47,26 @@ test_that("la moda de un datetime2 de 100 ns no se publica por la muestra leida 
     DBI::dbDisconnect(con)
   }, add = TRUE)
   try(DBI::dbExecute(con, paste("DROP TABLE IF EXISTS", tabla)), silent = TRUE)
-  DBI::dbExecute(con, paste0("CREATE TABLE ", tabla, " (x datetime2(7), y datetime2(7))"))
+  DBI::dbExecute(con, paste0("CREATE TABLE ", tabla, " (x datetime2(7), y datetime2(7), ",
+                             "z datetimeoffset(7), v datetime2(0))"))
   DBI::dbExecute(con, paste0(
     "INSERT INTO ", tabla, " VALUES ",
-    "('2024-02-29 10:13:00.1234567', '1975-06-15 10:13:00.5'),",
-    "('2024-02-29 10:13:00.1234567', '1975-06-15 10:13:00.5'),",
-    "('2024-02-29 10:13:00.1234568', '2000-01-01 00:00:00'),",
-    "(NULL, NULL)"
+    "('2024-02-29 10:13:00.1234567', '1975-06-15 10:13:00.5',",
+    " '2024-02-29 07:13:00.1234567 -03:00', '9999-12-31 23:59:59'),",
+    "('2024-02-29 10:13:00.1234567', '1975-06-15 10:13:00.5',",
+    " '2024-02-29 10:13:00.1234567 +00:00', '9999-12-31 23:59:59'),",
+    "('2024-02-29 10:13:00.1234568', '2000-01-01 00:00:00',",
+    " '2024-02-29 10:13:00.1234568 +00:00', '2024-01-01'),",
+    "(NULL, NULL, NULL, NULL)"
   ))
-  vias <- list(
-    tabla = list(),
-    con_muestra = list(universo = "muestra_motor", muestra_motor = 4L,
-                       bloque_muestra = "con_muestra"),
-    solo_agregados = list(universo = "muestra_motor", muestra_motor = 4L,
-                          bloque_muestra = "solo_agregados")
-  )
-  for (nombre in names(vias)) {
-    r <- suppressWarnings(suppressMessages(do.call(perfilar_dbi, c(
-      list(con, tabla, fecha = "2026-01-15", muestra = 4L,
-           avisar_costo_distintos = FALSE, avisar_costo_moda = FALSE,
-           avisar_costo_mediana = FALSE),
-      vias[[nombre]]
-    ))))$resumen_tabla
-    columnas <- r$columnas
-    estado <- function(columna, metrica) {
-      r$sql$estado[r$sql$columna == columna & r$sql$metrica == metrica]
-    }
-    # El control: en 1975 el doble distingue 100 ns, y es la celda por las
-    # tres vias.
-    expect_identical(columnas$moda[columnas$columna == "y"],
-                     "1975-06-15 10:13:00.5 UTC", info = nombre)
-    if (identical(nombre, "con_muestra")) {
-      expect_true(is.na(columnas$moda[columnas$columna == "x"]))
-      expect_identical(estado("x", "moda"), "no_disponible")
-      expect_identical(
-        r$sql$motivo[r$sql$columna == "x" & r$sql$metrica == "moda"],
-        lupa:::.MOTIVO_MODA_INSTANTE_FRACCION_FINA
-      )
-      expect_true(is.na(columnas$frecuencia_moda[columnas$columna == "x"]))
-      expect_identical(estado("x", "frecuencia_moda"), "no_disponible")
-    } else {
-      expect_identical(columnas$moda[columnas$columna == "x"],
-                       "2024-02-29 10:13:00.1234567 UTC", info = nombre)
-      expect_equal(as.numeric(columnas$frecuencia_moda[columnas$columna == "x"]),
-                   2, info = nombre)
-    }
+  for (nombre in names(.mds_vias)) {
+    columnas <- .mds_resumen(con, tabla, .mds_vias[[nombre]])$columnas
+    esperadas <- c(x = "2024-02-29 10:13:00.1234567 UTC",
+                   y = "1975-06-15 10:13:00.5 UTC",
+                   z = "2024-02-29 10:13:00.1234567 UTC",
+                   v = "9999-12-31 23:59:59 UTC")
+    expect_identical(columnas$moda[match(names(esperadas), columnas$columna)],
+                     unname(esperadas), info = nombre)
+    expect_equal(as.numeric(columnas$frecuencia_moda), rep(2, 4L), info = nombre)
   }
 })

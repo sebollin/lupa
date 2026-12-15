@@ -231,13 +231,6 @@
   "la celda no se pudo leer como fecha y hora; `frecuencia_moda` es la que",
   "cuenta el motor."
 )
-.MOTIVO_MODA_INSTANTE_FRACCION_FINA <- paste(
-  "La moda de este instante no se publica en la muestra le\u00edda en R:",
-  "`datetime2` y `datetimeoffset` de SQL Server guardan hasta 100 ns, el",
-  "controlador no informa la precisi\u00f3n de la columna y el doble con que R",
-  "lo lee no distingue esa fracci\u00f3n. La moda y su frecuencia las cuenta el",
-  "motor con `bloque_muestra = \"solo_agregados\"`."
-)
 .REMEDIO_MODA_NANOSEGUNDOS <- paste(
   "Para ver el valor, agruparlo en el motor (`GROUP BY`) y escribirlo como",
   "texto (`CAST(... AS VARCHAR)`)."
