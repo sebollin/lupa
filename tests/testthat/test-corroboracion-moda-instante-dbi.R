@@ -37,3 +37,30 @@ test_that("la moda de un instante con fraccion no es una divergencia", {
   expect_false(mismo("2024-02-29 10:13:00 UTC", NA))
   expect_false(mismo("2024-02-29", "2024-03-01"))
 })
+
+test_that("un texto con forma de instante se compara como texto", {
+  # Cinco `...T00:00:00` y cinco `... 00:00:00`: el mismo instante en dos celdas
+  # de texto distintas. La muestra lee solo las primeras.
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(duckdb::duckdb(), ":memory:")
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE))
+  corroborada <- function(tipo) {
+    DBI::dbExecute(con, "DROP TABLE IF EXISTS t")
+    DBI::dbExecute(con, paste0("CREATE TABLE t (id INTEGER, x ", tipo, ")"))
+    DBI::dbExecute(con, paste0(
+      "INSERT INTO t SELECT i, CASE WHEN i <= 5 THEN '2024-01-01T00:00:00' ",
+      "ELSE '2024-01-01 00:00:00' END FROM range(1, 11) AS r(i)"
+    ))
+    r <- suppressWarnings(suppressMessages(perfilar_dbi(
+      con, "t", fecha = "2026-01-15", muestra = 5L, orden_muestra = "id"
+    )))
+    expect_identical(
+      r$perfil_muestra$columnas$tipo_inferido[[2L]], "fecha-hora"
+    )
+    !any(grepl("x::moda", as.character(r$resumen_tabla$cobertura$elemento),
+               fixed = TRUE))
+  }
+  expect_false(corroborada("VARCHAR"))
+  expect_true(corroborada("TIMESTAMP"))
+})

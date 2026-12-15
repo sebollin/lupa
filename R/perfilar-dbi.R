@@ -12808,6 +12808,14 @@
     tipo_texto <- !is.na(tipo_inferido) && tipo_inferido %in% c(
       "texto", "text", "character", "cadena", "string", "factor"
     )
+    # Si la columna se leyo como instante. Un texto con forma de fecha se
+    # infiere `fecha-hora`, pero su moda es el texto: `...T00:00:00` y
+    # `... 00:00:00` son dos celdas distintas aunque digan el mismo instante.
+    leida_instante <- length(indices_tipo) > 0L &&
+      "tipo_declarado" %in% names(perfil$columnas) &&
+      .minusculas_ascii(as.character(
+        perfil$columnas$tipo_declarado[[indices_tipo[[1L]]]]
+      )) %in% c("fecha", "fecha-hora")
     causa_medida <- .causa_divergencia_no_numero_dbi(
       resumen$sql, perfil$columnas, columna
     )
@@ -12836,8 +12844,7 @@
         list(difiere = FALSE, motivo = "igualdad_sentinela_real",
              delta = 0)
       } else if (identical(metrica, "moda") &&
-                 tipo_inferido %in% c("fecha", "fecha-hora") &&
-                 .mismo_instante_dbi(a_crudo, b_crudo)) {
+                 leida_instante && .mismo_instante_dbi(a_crudo, b_crudo)) {
         list(difiere = FALSE, motivo = "igualdad_instante", delta = 0)
       } else {
         .comparar_celda_corroboracion_dbi(
