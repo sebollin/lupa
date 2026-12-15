@@ -3481,10 +3481,9 @@
 # `con_muestra` el modo es `"perfil_muestra"`: la cifra sale de la muestra de la
 # misma corrida si lee la tabla entera, que es lo que pasa por omision
 # (`.completar_desde_perfil_dbi()`). Sin muestra queda `"no_disponible"`.
-# `con_submicro`: la tabla tiene instantes que un doble de R puede confundir con
-# su vecino (`.instantes_finos_dbi()`): siempre los de mas precision que el
-# microsegundo (`datetime2`, `TIMESTAMP_NS`), y los de un microsegundo lejos de
-# 1970. Si la muestra los confunde, no puede contar sus duplicados. Entonces, si solo faltan
+# `con_inexactas`: la tabla tiene columnas cuyas celdas R puede leer juntas
+# (`.columnas_que_r_puede_juntar_dbi()`). Si la muestra junta alguna, no puede
+# contar sus duplicados. Entonces, si solo faltan
 # textos, el modo es `"lista_muestra"`: la consulta al motor se manda despues de
 # leer la muestra, con las escrituras que guarda la tabla entera
 # (`.duplicados_con_lista_de_muestra_dbi()`).
@@ -3497,7 +3496,7 @@
 .duplicados_sin_ausencia_declarada_dbi <- function(
     conexion, plan, campos, columna_sql, lectura, tipos_declarados,
     tipos_motor, sentinelas_numericos, cadenas_ausencia, con_muestra,
-    con_lista = character(), con_submicro = FALSE,
+    con_lista = character(), con_inexactas = FALSE,
     con_opcionales = character()) {
   if (!is.list(plan) || !identical(plan$modo, "consulta") ||
       length(plan$expresiones) != length(campos)) {
@@ -3536,7 +3535,7 @@
     )
     # Lo que no se midio puede resultar legible: la corrida la manda.
     if (all(sin_leer %in% ausencia$por_medir)) plan$n_consultas_max <- 1L
-    if (isTRUE(con_muestra) && isTRUE(con_submicro) &&
+    if (isTRUE(con_muestra) && isTRUE(con_inexactas) &&
         all(sin_leer %in% ausencia$texto)) {
       plan$modo <- "lista_muestra"
       plan$expresiones <- envuelto$expresiones
@@ -3545,7 +3544,7 @@
       plan$n_consultas_max <- 1L
       plan$motivo <- paste(
         plan$motivo_motor, "La consulta se manda despu\u00e9s de leer la muestra,",
-        "si lee la tabla entera y tiene instantes que R no distingue, con las",
+        "si lee la tabla entera y tiene valores que R no distingue, con las",
         "escrituras que guarda cada texto."
       )
     }
@@ -3936,7 +3935,7 @@
   if (is.list(duplicados) && isTRUE(duplicados$pendiente)) {
     duplicados <- .duplicados_desde_perfil_dbi(
       duplicados, perfil, cubre,
-      exactos = !identical(bloque$instantes$exactos, FALSE)
+      exactas = !identical(bloque$filas_exactas, FALSE)
     )
     resumen$meta$duplicados_exactos <- duplicados
     if (identical(duplicados$estado, "no_disponible")) {
@@ -3951,14 +3950,15 @@
   }
   for (campo in as.character(resumen$meta$politica_ausencia$sin_universo)) {
     resumen <- .columna_desde_perfil_dbi(
-      resumen, perfil, campo, instante = bloque$instantes$columnas[[campo]]
+      resumen, perfil, campo, instante = bloque$instantes[[campo]],
+      exacta = !campo %in% bloque$inexactas
     )
   }
   resumen
 }
 
 .duplicados_desde_perfil_dbi <- function(duplicados, perfil, cubre,
-                                         exactos = TRUE) {
+                                         exactas = TRUE) {
   duplicados$pendiente <- NULL
   motor <- duplicados$motivo_motor
   duplicados$motivo_motor <- NULL
@@ -3972,9 +3972,9 @@
     )
     return(duplicados)
   }
-  if (!isTRUE(exactos)) {
+  if (!isTRUE(exactas)) {
     duplicados$motivo <- paste(
-      motor, "`perfil_muestra` tampoco: tiene instantes que R no distingue."
+      motor, "`perfil_muestra` tampoco: tiene valores que R no distingue."
     )
     return(duplicados)
   }
@@ -4013,14 +4013,22 @@
 # Las cifras de `campo` que `.resultados_sin_universo_dbi()` retiro, con las de
 # su fila en `perfil$columnas`, que aplica la regla. Lo que el resumen no midio
 # por otra causa conserva su estado. `instante` trae lo que cuenta celdas en una
-# columna de fechas (`.instantes_de_muestra_dbi()`).
-.columna_desde_perfil_dbi <- function(resumen, perfil, campo, instante = NULL) {
+# columna de fechas (`.instantes_de_muestra_dbi()`). Si R no representa cada
+# celda (`exacta`), solo se toma lo que no mira el valor: cuantas hay.
+.columna_desde_perfil_dbi <- function(resumen, perfil, campo, instante = NULL,
+                                      exacta = TRUE) {
   columnas <- resumen$columnas
   sql <- resumen$sql
   j <- .indice_nombre(campo, as.character(columnas$columna))
   i <- .indice_nombre(campo, as.character(perfil$columnas$columna))
   if (is.na(j) || is.na(i)) return(resumen)
   fila <- perfil$columnas[i, , drop = FALSE]
+  del_valor <- setdiff(
+    .CAMPOS_UNIVERSO_RESUMEN_DBI, c("n_validos", "n_faltantes", "prop_faltantes")
+  )
+  if (!exacta) {
+    for (nombre in intersect(del_valor, names(fila))) fila[[nombre]][[1L]] <- NA
+  }
   numero <- function(nombre) {
     x <- if (nombre %in% names(fila)) {
       suppressWarnings(as.numeric(fila[[nombre]][[1L]]))
@@ -4100,6 +4108,9 @@
     } else if (!con_valor && metrica %in% names(instante$motivos)) {
       sql$estado[[k]] <- "no_disponible"
       sql$motivo[[k]] <- instante$motivos[[metrica]]
+    } else if (!exacta && metrica %in% del_valor) {
+      sql$estado[[k]] <- "no_disponible"
+      sql$motivo[[k]] <- .MOTIVO_CELDAS_SIN_DISTINGUIR_DBI
     }
     sql$metodo[[k]] <- "perfil_muestra"
   }
@@ -4118,6 +4129,11 @@
     hechos$clase <- NULL
     resumen$hechos_columnas[[campo]] <- hechos
   }
+  .con_regla_aplicada_dbi(resumen, campo)
+}
+
+# El resumen, que ya publica las cifras de `campo` con su regla.
+.con_regla_aplicada_dbi <- function(resumen, campo) {
   politica <- resumen$meta$politica_ausencia
   politica$sin_universo <- setdiff(as.character(politica$sin_universo), campo)
   if (!length(politica$sin_universo)) politica$sin_universo <- NULL
@@ -4131,6 +4147,141 @@
   politica$aplicabilidad <- union(as.character(politica$aplicabilidad), campo)
   resumen$meta$politica_ausencia <- politica
   resumen
+}
+
+# ---- Lo que R distingue de cada celda leida --------------------------------
+#
+# Una cifra de `perfil_muestra` puede ir en el resumen, en lugar de la del motor,
+# solo si R representa cada celda que cuenta: si junta dos, los distintos, la
+# moda, su frecuencia, el desvio y los duplicados son de otra columna. Esta es la
+# unica regla que lo decide, por celda (`x`) y con el tipo que guarda el motor:
+#
+#   - un texto, un entero de R, un `integer64` o una fecha llegan exactos;
+#   - un instante, con `.doble_distingue_instante_dbi()` y la rejilla de su tipo;
+#     con mas precision que el microsegundo, solo el infinito;
+#   - un decimal, si sus cifras no pasan de quince: hasta ahi cada uno tiene su
+#     doble, y ese doble se escribe como el. Sin escala declarada no se sabe;
+#   - un entero que llego como doble, por debajo de 2^53;
+#   - un numero de coma flotante del motor es ese doble.
+#
+# De un tipo que no se conoce, un doble no dice de que valor viene. SQLite guarda
+# los decimales como el doble que se lee, salvo los enteros, que pueden ser mas
+# anchos. `margen` estrecha la rejilla de los instantes.
+.celdas_exactas_dbi <- function(x, tipo, conexion, margen = 1) {
+  todas <- rep(TRUE, NROW(x))
+  if (!is.double(x) || inherits(x, c("integer64", "Date")) ||
+      !is.null(dim(x))) {
+    return(todas)
+  }
+  valor <- as.numeric(x)
+  limpio <- if (length(tipo) == 1L && !is.na(tipo)) {
+    .minusculas_ascii(trimws(as.character(tipo)))
+  } else ""
+  flotante <- grepl("^(double|real|float|binary_(double|float))", limpio,
+                    useBytes = TRUE)
+  sqlite <- !is.null(conexion) &&
+    grepl("sqlite", .senas_conexion_dbi(conexion), fixed = TRUE, useBytes = TRUE)
+  exactas <- if (inherits(x, "POSIXt")) {
+    if (sqlite) return(todas)
+    if (.es_tipo_submicro_dbi(tipo)) is.infinite(valor) else {
+      .doble_distingue_instante_dbi(
+        valor, .rejilla_instante_dbi(tipo, conexion) / margen
+      )
+    }
+  } else if (inherits(x, "difftime")) {
+    .doble_distingue_instante_dbi(as.numeric(x, units = "secs"), 1e-7)
+  } else if (flotante) {
+    return(todas)
+  } else if (sqlite || .tipo_declarado_entero_ancho_dbi(tipo)) {
+    abs(valor) < .MAX_ENTERO_EXACTO_DBI
+  } else if (.tipo_decimal_o_moneda_dbi(tipo)) {
+    escala <- if (limpio %in% c("money", "smallmoney")) 4L else
+      .escala_declarada_dbi(tipo)
+    if (is.na(escala)) !todas else abs(valor) * 10^escala < 1e15
+  } else !todas
+  is.na(valor) | exactas %in% TRUE
+}
+
+.MOTIVO_CELDAS_SIN_DISTINGUIR_DBI <- paste(
+  "La cifra saldr\u00eda de `perfil_muestra`, y R lee esta columna con un doble",
+  "que no distingue todas sus cifras: valores distintos se contar\u00edan como",
+  "uno."
+)
+
+# Si R representa cada celda de las filas leidas: sin eso la muestra no puede
+# contar filas duplicadas en lugar del motor. Con el doble de margen en los
+# instantes: vale aunque el controlador redondee la fraccion aparte de los
+# segundos.
+.filas_exactas_muestra_dbi <- function(conexion, datos, tipos_motor,
+                                       tipos_declarados) {
+  all(vapply(names(datos), function(campo) {
+    all(.celdas_exactas_dbi(
+      datos[[campo]], .tipo_instante_columna_dbi(
+        tipos_motor, tipos_declarados, campo, NA_integer_
+      ), conexion, margen = 2
+    ))
+  }, logical(1L)))
+}
+
+# De `columnas`, las que tienen entre las filas de su regla alguna celda que R no
+# representa. Las de instantes tienen su cuenta por celda
+# (`.instantes_de_muestra_dbi()`).
+.columnas_inexactas_muestra_dbi <- function(conexion, datos, columnas,
+                                            tipos_motor, tipos_declarados,
+                                            argumentos) {
+  if (!length(columnas)) return(character())
+  no_aplica <- .mascaras_ausencia_muestra_dbi(
+    datos, argumentos, centinelas = FALSE
+  )
+  columnas[!vapply(columnas, function(campo) {
+    x <- datos[[campo]]
+    inherits(x, "POSIXt") || all(.celdas_exactas_dbi(
+      x[!no_aplica(campo, x)], .tipo_instante_columna_dbi(
+        tipos_motor, tipos_declarados, campo, NA_integer_
+      ), conexion
+    ))
+  }, logical(1L))]
+}
+
+# Las columnas cuyas celdas R puede leer juntas, por su tipo: los instantes finos
+# y los numeros que un doble puede no representar. Si las junta lo dicen las
+# celdas leidas.
+.columnas_que_r_puede_juntar_dbi <- function(conexion, campos, prototipo,
+                                             tipos_motor, tipos_declarados,
+                                             tipo_mixto = NULL) {
+  sqlite <- grepl("sqlite", .senas_conexion_dbi(conexion), fixed = TRUE,
+                  useBytes = TRUE)
+  numeros <- vapply(seq_along(campos), function(i) {
+    leida <- .atributo_columna_dbi(prototipo, campos[[i]], i)
+    if (!is.double(leida) || inherits(leida, c("Date", "POSIXt", "difftime"))) {
+      return(FALSE)
+    }
+    tipo <- .tipo_instante_columna_dbi(
+      tipos_motor, tipos_declarados, campos[[i]], i
+    )
+    if (sqlite) return(.tipo_decimal_o_moneda_dbi(tipo))
+    # Un entero ancho se lee por su texto, como `integer64`.
+    if (.tipo_declarado_entero_ancho_dbi(tipo)) return(!.bit64_disponible_dbi())
+    cifras <- .precision_declarada_dbi(tipo)
+    .tipo_decimal_o_moneda_dbi(tipo) && (is.na(cifras) || cifras > 15L)
+  }, logical(1L))
+  unique(c(
+    .instantes_finos_dbi(conexion, campos, prototipo, tipos_motor,
+                         tipos_declarados),
+    as.character(campos)[numeros],
+    as.character(tipo_mixto$columna[tipo_mixto$ancho %in% TRUE])
+  ))
+}
+
+# Las cifras que declara el tipo de un decimal: 18 en `numeric(18,2)`. `NA` si no
+# las dice.
+.precision_declarada_dbi <- function(tipo) {
+  limpio <- gsub("[[:space:]]+", "", .minusculas_ascii(as.character(tipo)))
+  partes <- regmatches(limpio, regexec(
+    "^(?:decimal|numeric|number)\\(([0-9]+)(?:,[0-9]+)?\\)", limpio, perl = TRUE
+  ))
+  if (!length(partes) || length(partes[[1L]]) != 2L) return(NA_integer_)
+  as.integer(partes[[1L]][[2L]])
 }
 
 # ---- Los instantes que la muestra no distingue ----------------------------
@@ -4201,30 +4352,15 @@
   list(expresiones = expresiones, alias = alias)
 }
 
-# Lo que la muestra sabe de sus instantes: si distingue todas las celdas
-# (`exactos`), y la moda, su frecuencia y los distintos de `columnas` contados
-# por celda, con la regla del resumen (`.moda_instante_muestra_dbi()`), o el
+# La moda, su frecuencia y los distintos de las fechas y los instantes de
+# `columnas`, contados por celda en la muestra, con la regla del resumen (`.moda_instante_muestra_dbi()`), o el
 # motivo con que no se publican. `escritos` son los textos del motor por columna.
-.instantes_de_muestra_dbi <- function(conexion, datos, finos, columnas, escritos,
+.instantes_de_muestra_dbi <- function(conexion, datos, columnas, escritos,
                                       tipos_motor, tipos_declarados,
                                       argumentos) {
   tipo_de <- function(campo) .tipo_instante_columna_dbi(
     tipos_motor, tipos_declarados, campo, NA_integer_
   )
-  distingue <- function(x, tipo, margen = 1) {
-    if (.es_tipo_submicro_dbi(tipo)) return(is.infinite(as.numeric(x)))
-    .doble_distingue_instante_dbi(
-      x, .rejilla_instante_dbi(tipo, conexion) / margen
-    )
-  }
-  # Para dejar de preguntarle al motor, con el doble de margen: vale aunque el
-  # controlador redondee la fraccion aparte de los segundos.
-  exactos <- all(vapply(finos, function(campo) {
-    x <- datos[[campo]]
-    !inherits(x, "POSIXt") || all(distingue(
-      x[!is.na(x)], tipo_de(campo), margen = 2
-    ))
-  }, logical(1L)))
   salida <- list()
   columnas <- columnas[vapply(columnas, function(campo) {
     inherits(datos[[campo]], c("Date", "POSIXt"))
@@ -4268,7 +4404,7 @@
                       frecuencia_moda = .MOTIVO_INSTANTES_SIN_DISTINGUIR_DBI)
     }
     if (inherits(x, "POSIXt")) {
-      separadas <- !is.na(escrito) | distingue(x, tipo)
+      separadas <- !is.na(escrito) | .celdas_exactas_dbi(x, tipo, conexion)
       n <- if (all(separadas)) {
         as.numeric(length(unique(escrito[!is.na(escrito)])) +
                      length(unique(as.numeric(x)[is.na(escrito)])))
@@ -4280,7 +4416,7 @@
     }
     salida[[campo]] <- list(valores = valores, motivos = motivos)
   }
-  list(exactos = exactos, columnas = salida)
+  salida
 }
 
 .MOTIVO_INSTANTES_SIN_DISTINGUIR_DBI <- paste(
@@ -4288,6 +4424,87 @@
   "no distingue toda la fracci\u00f3n de segundo que guarda el motor: celdas",
   "distintas se contar\u00edan como una."
 )
+
+# Lo que el resumen publicaria de cada columna de `cuales`, cuya regla entro en el
+# SQL con las escrituras corrientes de un texto y la corrida todavia no confirmo:
+# su fila de `columnas`, sus estados y sus hechos, armados con la regla dada por
+# aplicada. `leidas`, los textos que cada regla lee (`ausencia$por_comprobar`).
+.cifras_por_confirmar_dbi <- function(cuales, campos, resultados, columnas,
+                                      hechos, por_comprobar) {
+  salida <- list()
+  for (campo in cuales) {
+    i <- .indice_nombre(campo, campos)
+    if (is.na(i) || i > length(resultados) || i > nrow(columnas)) next
+    salida[[campo]] <- list(
+      fila = columnas[i, , drop = FALSE], sql = resultados[[i]]$sql,
+      hechos = hechos[[campo]], leidas = por_comprobar[[campo]]
+    )
+  }
+  salida
+}
+
+# De ellas, las columnas cuya regla confirma la muestra: en cada texto que lee,
+# las escrituras corrientes son todas las celdas declaradas, y solo ellas
+# (`.centinelas_canonicos_dbi()`).
+.reglas_confirmadas_muestra_dbi <- function(cifras, crudos, datos, argumentos,
+                                            texto_guardado = character()) {
+  if (!length(cifras)) return(character())
+  confirma <- function(campo) {
+    j <- .indice_nombre(campo, names(crudos))
+    i <- .indice_nombre(campo, names(datos))
+    if (is.na(i) || is.na(j)) return(FALSE)
+    textos <- .texto_analizable(as.character(datos[[i]]))$valores
+    isTRUE(.centinelas_canonicos_dbi(
+      list(crudos = list(
+        valores = unique(as.character(crudos[[j]])),
+        convencion = .analizar_numeros_texto(textos)$convencion
+      )),
+      list(
+        numericos = .sentinelas_de_columna(
+          argumentos[["sentinelas_numericos"]], campo
+        ),
+        cadenas = .cadenas_de_columna(argumentos[["cadenas_ausencia"]], campo),
+        texto_guardado = campo %in% texto_guardado
+      )
+    ))
+  }
+  leidas <- unique(unlist(lapply(cifras, `[[`, "leidas"), use.names = FALSE))
+  confirmadas <- leidas[vapply(leidas, confirma, logical(1L))]
+  names(Filter(function(x) all(x$leidas %in% confirmadas), cifras))
+}
+
+# El resumen con lo que el motor midio de las columnas cuya regla confirmo la
+# muestra, si lee la tabla entera: la misma fila, los mismos estados y los mismos
+# hechos que si la corrida hubiera comprobado la regla antes. La muestra confirma
+# y no reemplaza ninguna cifra.
+.resumen_con_reglas_confirmadas_dbi <- function(resumen, bloque, preparacion,
+                                                presupuesto) {
+  cifras <- presupuesto$cifras_por_confirmar
+  presupuesto$cifras_por_confirmar <- NULL
+  if (!length(cifras) || !is.data.frame(resumen$columnas) ||
+      !is.data.frame(resumen$sql) ||
+      !.perfil_cubre_tabla_dbi(bloque$perfil, preparacion)) {
+    return(resumen)
+  }
+  for (campo in intersect(names(cifras), bloque$reglas_confirmadas)) {
+    motor <- cifras[[campo]]
+    j <- .indice_nombre(campo, as.character(resumen$columnas$columna))
+    if (is.na(j)) next
+    for (nombre in intersect(names(resumen$columnas), names(motor$fila))) {
+      resumen$columnas[[nombre]][[j]] <- motor$fila[[nombre]][[1L]]
+    }
+    filas <- which(as.character(resumen$sql$columna) %in% campo)
+    m <- match(as.character(resumen$sql$metrica[filas]),
+               as.character(motor$sql$metrica))
+    filas <- filas[!is.na(m)]
+    m <- m[!is.na(m)]
+    resumen$sql$estado[filas] <- motor$sql$estado[m]
+    resumen$sql$motivo[filas] <- motor$sql$motivo[m]
+    resumen$hechos_columnas[[campo]] <- motor$hechos
+    resumen <- .con_regla_aplicada_dbi(resumen, campo)
+  }
+  resumen
+}
 
 # Las escrituras declaradas de `columnas` en una muestra que leyo la tabla
 # entera, como las deja `.escrituras_ausencia_dbi()`: `crudos` son los valores
@@ -4323,8 +4540,8 @@
 # podia escribir, mandada despues de leer la tabla entera en la muestra, con las
 # escrituras de cada texto que son ausencia. El perfil de la muestra lleva la
 # misma cifra, como cuando el motor la dio antes
-# (`.reconciliar_duplicados_muestra_dbi()`). Si la muestra distingue todos los
-# instantes, o es una parte, no se
+# (`.reconciliar_duplicados_muestra_dbi()`). Si la muestra distingue todas las
+# celdas (`.filas_exactas_muestra_dbi()`), o es una parte, no se
 # manda, y la cifra queda pendiente para `.completar_desde_perfil_dbi()`.
 .duplicados_con_lista_de_muestra_dbi <- function(conexion, preparacion,
                                                  presupuesto, resumen, bloque,
@@ -4333,7 +4550,7 @@
   plan <- preparacion$plan_duplicados
   if (!is.list(plan) || !identical(plan$modo, "lista_muestra") ||
       !.perfil_cubre_tabla_dbi(bloque$perfil, preparacion) ||
-      isTRUE(bloque$instantes$exactos) ||
+      isTRUE(bloque$filas_exactas) ||
       !all(plan$por_lista %in% names(bloque$escrituras))) {
     return(salida)
   }
@@ -4384,7 +4601,7 @@
   plan <- preparacion$plan_duplicados
   if (!is.list(plan) || !identical(plan$modo, "lista_opcional")) return(salida)
   if (.perfil_cubre_tabla_dbi(bloque$perfil, preparacion) &&
-      !identical(bloque$instantes$exactos, FALSE)) {
+      !identical(bloque$filas_exactas, FALSE)) {
     salida$causa <- "muestra_entera"
     return(salida)
   }

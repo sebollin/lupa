@@ -2570,7 +2570,7 @@
     )
   }
   columnas_decimal <- .columnas_decimal_doble_muestra_dbi(
-    datos_completos, campos, preparacion$tipos
+    datos_completos, campos, preparacion$tipos, politica = argumentos_ausencia
   )
   estructura <- list(
     resumen_tabla = resumen,
@@ -2583,7 +2583,7 @@
     estructura, datos_completos, campos, preparacion$tipos, conexion,
     desvio_exacto = names(Filter(function(x) {
       isTRUE(is.finite(x$desvio))
-    }, decimales_texto))
+    }, decimales_texto)), politica = argumentos_ausencia
   )
   estructura <- .aplicar_guardas_salida_muestra_dbi(
     estructura, incluir_valores = incluir_valores,

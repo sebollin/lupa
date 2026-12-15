@@ -2115,7 +2115,8 @@ test_that("una regla que lee un texto con centinelas se publica si la lectura co
                        info = paste(info, campo))
         }
         expect_identical(media$estado, "calculado", info = info)
-        expect_identical(media$metodo == "perfil_muestra", is.infinite(muestra),
+        # Confirmada la forma, la cifra es la del motor.
+        expect_identical(media$metodo == "perfil_muestra", !canonica,
                          info = info)
       } else {
         expect_true(is.na(fila$media) && is.na(fila$n_aplicables), info = info)
@@ -2179,17 +2180,25 @@ test_that("lo que sale de la muestra entera tiene el estado que le daria el resu
     ), metodo = sql$metodo, columnas = p$resumen_tabla$columnas)
   }
   directo <- estados()
-  perfil <- estados(cadenas_ausencia = list(g = "no esta"))
-  expect_true("perfil_muestra" %in% perfil$metodo)
   expect_false("perfil_muestra" %in% directo$metodo)
-  expect_identical(perfil$estado, directo$estado)
-  expect_identical(perfil$estado[["i moda"]], "no_aplica")
-  expect_identical(perfil$estado[["v moda"]], "sin_valores")
-  expect_identical(perfil$estado[["cedula moda"]], "omitido_por_privacidad")
-  for (campo in c("n_validos", "n_distintos", "moda", "frecuencia_moda",
-                  "minimo", "media", "n_aplicables")) {
-    expect_equal(perfil$columnas[[campo]][2:4], directo$columnas[[campo]][2:4],
-                 info = campo)
+  # Con la ausencia escrita de una forma corriente las cifras son las del motor;
+  # con una que el SQL no reconoce salen de la muestra.
+  for (forma in c("no esta", "nO EStA")) {
+    d$g[3] <- forma
+    DBI::dbWriteTable(con, "t", d, overwrite = TRUE)
+    perfil <- estados(cadenas_ausencia = list(g = "no esta"))
+    expect_identical("perfil_muestra" %in% perfil$metodo, forma != "no esta",
+                     info = forma)
+    expect_identical(perfil$estado, directo$estado, info = forma)
+    expect_identical(perfil$estado[["i moda"]], "no_aplica", info = forma)
+    expect_identical(perfil$estado[["v moda"]], "sin_valores", info = forma)
+    expect_identical(perfil$estado[["cedula moda"]], "omitido_por_privacidad",
+                     info = forma)
+    for (campo in c("n_validos", "n_distintos", "moda", "frecuencia_moda",
+                    "minimo", "media", "n_aplicables")) {
+      expect_equal(perfil$columnas[[campo]][2:4],
+                   directo$columnas[[campo]][2:4], info = paste(forma, campo))
+    }
   }
 })
 

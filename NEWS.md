@@ -208,10 +208,15 @@
   el SQL no puede decidir así (las filas duplicadas, y las cifras de una columna
   cuya regla lee una de esas columnas) sale de `perfil_muestra` cuando la
   muestra lee la tabla entera, como pasa por omisión: `calculado`, con las
-  cifras de `perfilar()` y sin otra consulta. Con un instante que un doble de R
-  no distingue de su vecino (`DATETIME2` de SQL Server, `TIMESTAMP_NS` de DuckDB,
-  un microsegundo del año 9999), los duplicados los cuenta el motor después de
-  leer la muestra, con las escrituras que leyó. Si la muestra es una
+  cifras de `perfilar()` y sin otra consulta. Eso vale sólo donde R representa
+  cada celda: con un valor que un doble no distingue de su vecino (`DATETIME2` de
+  SQL Server, `TIMESTAMP_NS` de DuckDB, un microsegundo del año 9999, un decimal
+  de más de quince cifras), los duplicados los cuenta el motor después de
+  leer la muestra, con las escrituras que leyó, y las cifras de la columna quedan
+  `no_disponible` con el motivo. Los topes de precisión (el desvío de un decimal,
+  los enteros de 2^53 en adelante) se deciden sobre los valores que la columna
+  mide: uno en una fila donde la regla no se cumple, o declarado ausente, ya no
+  retiene las cifras de los demás. Si la muestra es una
   parte, los
   duplicados del motor, el orden y la huella reconocen las celdas declaradas de
   un texto por las escrituras que la corrida leyó en la columna y que
@@ -221,7 +226,8 @@
   distintos, más de 500 escrituras, una columna opcional o con su propia
   regla), queda `no_disponible` con el motivo. La regla de `aplicabilidad` que
   lee un texto con centinelas entra en el SQL con la forma escrita del centinela
-  y se comprueba después contra esa lectura: si la columna guarda otra forma, o
+  y se comprueba después contra esa lectura, o contra la muestra si lee la tabla
+  entera: si la columna guarda otra forma, o
   no se leyó entera, las cifras de la regla no se publican desde el SQL. El plan no promete la consulta de duplicados
   que no se va a mandar, y `attr(plan, "duplicados_exactos")` dice de dónde sale
   la cifra; la que depende de lo que guarde una columna queda fuera de

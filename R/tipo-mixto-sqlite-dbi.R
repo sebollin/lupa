@@ -881,7 +881,8 @@
 # igual. Una fila por columna, en el bloque `bloque`.
 .cobertura_tipo_mixto_dbi <- function(tipo_mixto, bloque = "perfil_muestra",
                                       sql = NA_character_,
-                                      resumen_leido = FALSE) {
+                                      resumen_leido = FALSE,
+                                      exactas = character()) {
   # La columna de afinidad numerica que guarda solo texto no es una mezcla: se
   # lee como texto, que es lo que guarda, y no hay nada que declarar.
   tipo_mixto <- .sin_solo_texto_tipo_mixto_dbi(tipo_mixto)
@@ -925,7 +926,12 @@
         medida,
         "Se lee como doble (`CAST(", nombre, " AS REAL)`), igual en cualquier ",
         "orden, y sus cifras son las de esos dobles.",
-        if (ancho) paste0(
+        if (ancho && columna %in% exactas) paste0(
+          " Guarda alg\u00fan entero de valor absoluto mayor que 2^53, que ",
+          "un doble no representa con exactitud, y ninguno est\u00e1 entre los ",
+          "valores de las cifras de magnitud: son de filas donde la regla de ",
+          "la columna no se cumple, o que la muestra no ley\u00f3."
+        ) else if (ancho) paste0(
           " Guarda alg\u00fan entero de valor absoluto mayor que 2^53, que ",
           "un doble no representa con exactitud: como en un ",
           .FRAGMENTO_ENTERO_ANCHO_DBI, ", m\u00ednimo, m\u00e1ximo, media, ",
@@ -1080,16 +1086,63 @@
   )
 }
 
-# Las columnas de numeros que guardan un entero ancho: sus magnitudes no se
+# De las columnas de numeros que guardan un entero ancho, las que no lo midieron:
+# esta en filas donde su regla no se cumple, o que la muestra no leyo. Lo dicen
+# los extremos que se iban a publicar: el redondeo es monotono, y si quedan por
+# debajo de 2^53 cada valor medido llego exacto. Con un centinela de 2^53 o mas
+# no se sabe, porque pudo llevarse un valor vecino.
+.anchas_sin_medir_tipo_mixto_dbi <- function(resultado, tipo_mixto,
+                                             sentinelas_numericos,
+                                             resumen_leido = FALSE) {
+  columnas <- as.character(tipo_mixto$columna[
+    as.character(tipo_mixto$clase) == "numeros" & tipo_mixto$ancho %in% TRUE
+  ])
+  partes <- list(
+    resultado$perfil_muestra$columnas,
+    if (isTRUE(resumen_leido)) resultado$resumen_tabla$columnas
+  )
+  partes <- Filter(function(x) {
+    is.data.frame(x) && all(c("columna", "minimo", "maximo") %in% names(x))
+  }, partes)
+  exacta <- function(campo) {
+    centinelas <- suppressWarnings(as.numeric(unlist(
+      .sentinelas_de_columna(sentinelas_numericos, campo)
+    )))
+    if (any(abs(centinelas) >= .MAX_ENTERO_EXACTO_DBI, na.rm = TRUE)) {
+      return(FALSE)
+    }
+    con_cifras <- FALSE
+    for (parte in partes) {
+      fila <- parte[.nombres_presentes(parte$columna, campo), , drop = FALSE]
+      cifras <- unlist(lapply(
+        fila[intersect(.CAMPOS_MAGNITUD_MUESTRA_DBI, names(fila))],
+        function(x) suppressWarnings(as.numeric(x))
+      ))
+      if (!any(!is.na(cifras))) next
+      con_cifras <- TRUE
+      extremos <- suppressWarnings(as.numeric(c(fila$minimo, fila$maximo)))
+      if (!all(is.finite(extremos) & abs(extremos) < .MAX_ENTERO_EXACTO_DBI)) {
+        return(FALSE)
+      }
+    }
+    con_cifras
+  }
+  columnas[vapply(columnas, exacta, logical(1L))]
+}
+
+# Las columnas de numeros que guardan un entero ancho, salvo las de `exactas`
+# (`.anchas_sin_medir_tipo_mixto_dbi()`): sus magnitudes no se
 # publican como calculadas en lo que se calcula en R sobre lo leido
 # -`perfil_muestra` y, con `resumen_leido`, el resumen de la muestra del motor y
 # de la lectura por bloques-, como las de un entero ancho entregado como doble.
 .tapar_entero_ancho_tipo_mixto_dbi <- function(resultado, tipo_mixto,
-                                               resumen_leido = FALSE) {
+                                               resumen_leido = FALSE,
+                                               exactas = character()) {
   if (!NROW(tipo_mixto) || !is.list(resultado)) return(resultado)
   columnas <- as.character(tipo_mixto$columna[
     as.character(tipo_mixto$clase) == "numeros" & tipo_mixto$ancho %in% TRUE
   ])
+  columnas <- setdiff(columnas, exactas)
   if (!length(columnas)) return(resultado)
   perfil <- resultado$perfil_muestra
   if (is.list(perfil) && is.data.frame(perfil$columnas)) {

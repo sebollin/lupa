@@ -12171,12 +12171,15 @@
   if (NROW(tipo_mixto) && (isTRUE(resumen_leido) ||
                            !is.null(resultado$perfil_muestra))) {
     resultado$resumen_tabla$meta$lectura_tipo_mixto <- tipo_mixto
+    exactas <- .anchas_sin_medir_tipo_mixto_dbi(
+      resultado, tipo_mixto, sentinelas_numericos, resumen_leido = resumen_leido
+    )
     resultado <- .tapar_entero_ancho_tipo_mixto_dbi(
-      resultado, tipo_mixto, resumen_leido = resumen_leido
+      resultado, tipo_mixto, resumen_leido = resumen_leido, exactas = exactas
     )
     cobertura_mixta <- .cobertura_tipo_mixto_dbi(
       tipo_mixto, sql = attr(tipo_mixto, "sql", exact = TRUE) %||%
-        NA_character_, resumen_leido = resumen_leido
+        NA_character_, resumen_leido = resumen_leido, exactas = exactas
     )
   }
   # La declaracion de codigos la aplica `.declarar_afirmados_sin_valor_dbi()`,
@@ -22578,10 +22581,13 @@
   agregados <- .incorporar_validos_estructurales_dbi(
     agregados, columnas_not_null_skip, n_total, universo
   )
+  # Con las reglas que entraron en el SQL dadas por buenas: lo que el resumen
+  # publica de una columna si la muestra confirma despues la suya.
+  ausencia_supuesta <- ausencia
   ausencia <- .reglas_comprobadas_dbi(
     ausencia, presupuesto$centinelas_canonicos
   )
-  agregados <- .validos_con_regla_dbi(agregados, ausencia)
+  agregados <- .validos_con_regla_dbi(agregados, ausencia_supuesta)
   agregados <- .incorporar_distintos_estructurales_dbi(
     agregados, fuentes_cardinalidad_costo, n_total, universo,
     unicidad_estructural = unicidad_estructural
@@ -22975,10 +22981,20 @@
   resultados <- .valores_ausentes_por_cuenta_dbi(
     campos, resultados, metricas, agregados, universo = universo
   )
-  resultados <- .resultados_sin_universo_dbi(resultados, campos, ausencia)
-  resultados <- .resultados_centinelas_sin_excluir_dbi(
-    resultados, campos, ausencia
+  retirar <- function(resultados, ausencia) {
+    .resultados_centinelas_sin_excluir_dbi(
+      .resultados_sin_universo_dbi(resultados, campos, ausencia),
+      campos, ausencia
+    )
+  }
+  por_confirmar <- if (is.null(presupuesto)) character() else setdiff(
+    as.character(ausencia$sin_universo),
+    as.character(ausencia_supuesta$sin_universo)
   )
+  if (length(por_confirmar)) {
+    resultados_supuestos <- retirar(resultados, ausencia_supuesta)
+  }
+  resultados <- retirar(resultados, ausencia)
   nombres_sql_faltantes <- stats::setNames(
     campos_sql_consolidados, campos_consolidados
   )
@@ -23002,15 +23018,15 @@
     agregados, resultados, politicas_faltantes, universo
   )
   .finalizar_instrumentacion_derrame_dbi(conexion, presupuesto)
-  columnas <- if (length(resultados)) {
+  apilar_filas <- function(resultados) {
+    if (!length(resultados)) return(.columnas_dbi_vacias())
     filas <- .clase_conteos_signo_dbi(lapply(
       lapply(resultados, `[[`, "fila"), .fila_magnitudes_dobles_dbi
     ))
     as.data.frame(do.call(rbind, lapply(filas, as.data.frame)),
                   stringsAsFactors = FALSE)
-  } else {
-    .columnas_dbi_vacias()
   }
+  columnas <- apilar_filas(resultados)
   if (isTRUE(contar_faltantes)) {
     columnas$n_faltantes_disfrazados <- vapply(
       names(faltantes_disfrazados), function(campo) {
@@ -23024,15 +23040,29 @@
   }
   # La cuenta de excluidos de un texto numerico con magnitudes la decide la
   # misma regla que la de la columna numerica hermana.
-  columnas <- .columnas_ausencia_resumen_dbi(
-    columnas, resultados, agregados,
-    .ausencia_con_texto_numerico_dbi(
-      ausencia, con_magnitudes_texto, sentinelas_numericos
-    ),
-    function(campo) {
-      isTRUE(es_numerico_resumen(campo)) || campo %in% con_magnitudes_texto
-    }
-  )
+  con_ausencia <- function(columnas, resultados, ausencia) {
+    .columnas_ausencia_resumen_dbi(
+      columnas, resultados, agregados,
+      .ausencia_con_texto_numerico_dbi(
+        ausencia, con_magnitudes_texto, sentinelas_numericos
+      ),
+      function(campo) {
+        isTRUE(es_numerico_resumen(campo)) || campo %in% con_magnitudes_texto
+      }
+    )
+  }
+  columnas <- con_ausencia(columnas, resultados, ausencia)
+  if (length(por_confirmar)) {
+    presupuesto$cifras_por_confirmar <- .cifras_por_confirmar_dbi(
+      por_confirmar, campos, resultados_supuestos,
+      con_ausencia(apilar_filas(resultados_supuestos), resultados_supuestos,
+                   ausencia_supuesta),
+      .hechos_resumen_directo_dbi(
+        campos, resultados_supuestos, agregados, hechos_texto
+      ),
+      ausencia$por_comprobar
+    )
+  }
   numericas <- intersect(
     c("prop_faltantes", "tasa_distintos", "minimo", "maximo", "media",
       "mediana", "desvio"), names(columnas)
@@ -26905,9 +26935,10 @@
 #'   duplicadas: en `modo = "perfil_muestra"` la cifra sale de la muestra si lee
 #'   la tabla entera, sin consulta, y en `modo = "lista"` la consulta depende de
 #'   leer enteros los valores distintos de un texto con ausencia declarada y no
-#'   entra en `total_minimo`. Si la tabla tiene instantes que R puede no
-#'   distinguir —con más precisión que el microsegundo, o con microsegundos lejos
-#'   de 1970—, `modo = "lista_muestra"`: la consulta va después de la muestra, si
+#'   entra en `total_minimo`. Si la tabla tiene valores que R puede no distinguir
+#'   —instantes con más precisión que el microsegundo o con microsegundos lejos de
+#'   1970, decimales de más de quince cifras—, `modo = "lista_muestra"`: la
+#'   consulta va después de la muestra, si
 #'   ésta lee la tabla entera y trae alguno, y sólo entra en `total_maximo`. Con
 #'   cadenas declaradas en un texto de `columnas_opcionales` y una muestra que es
 #'   una parte, `modo = "lista_opcional"`: una consulta por cada uno de esos
@@ -29764,7 +29795,8 @@ print.plan_perfilado_dbi <- function(x, ...) {
                                 columnas_orden = NULL,
                                 almacenamiento_sqlite,
                                 columnas_escrituras = character(),
-                                columnas_instantes = character()) {
+                                columnas_pendientes = character(),
+                                filas_desde_muestra = FALSE) {
   cobertura <- .cobertura_dbi_vacia()
   # Una columna enmascarada (DDM de SQL Server) no entra en la muestra: sus
   # valores son la mascara -`xxxx`, `1900-01-01`, `0`- y la muestra publicaba
@@ -29968,7 +30000,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
   )
   con_instantes <- .con_instantes_escritos_dbi(
     conexion, campos, proyeccion_muestra$campos_sql, prototipo, tipos_motor,
-    tipos_declarados, columnas_instantes, marcadas = fechas_marcadas
+    tipos_declarados, columnas_pendientes, marcadas = fechas_marcadas
   )
   campos_sql_muestra <- con_instantes$expresiones
   columnas_castadas <- proyeccion_muestra$columnas_castadas
@@ -30928,7 +30960,8 @@ print.plan_perfilado_dbi <- function(x, ...) {
   # `.tapar_desvio_decimal_doble_perfil_dbi()`.
   perfil <- .tapar_desvio_decimal_doble_perfil_dbi(
     perfil, .columnas_desvio_decimal_doble_dbi(
-      datos_muestra, campos, tipos_declarados, perfil$columnas, conexion
+      datos_muestra, campos, tipos_declarados, perfil$columnas, conexion,
+      politica = argumentos
     )
   )
   perfil <- .reconciliar_duplicados_muestra_dbi(
@@ -31069,14 +31102,24 @@ print.plan_perfilado_dbi <- function(x, ...) {
          conexion, columnas_escrituras, datos_crudos_muestra, datos_muestra,
          tipos_motor, argumentos
        ),
-       instantes = if (length(columnas_escrituras) ||
-                       length(columnas_instantes)) .instantes_de_muestra_dbi(
+       reglas_confirmadas = .reglas_confirmadas_muestra_dbi(
+         presupuesto$cifras_por_confirmar, datos_crudos_muestra, datos_muestra,
+         argumentos, .columnas_texto_guardado_perfil_dbi(tipo_mixto)
+       ),
+       # Si una cifra de la muestra puede ir en el resumen: ver
+       # `.celdas_exactas_dbi()`.
+       filas_exactas = !isTRUE(filas_desde_muestra) || .filas_exactas_muestra_dbi(
+         conexion, datos_muestra, tipos_motor, tipos_declarados
+       ),
+       inexactas = .columnas_inexactas_muestra_dbi(
+         conexion, datos_muestra, intersect(
+           columnas_pendientes, names(datos_muestra)
+         ), tipos_motor, tipos_declarados, argumentos
+       ),
+       instantes = .instantes_de_muestra_dbi(
          conexion, datos_muestra,
-         if (length(columnas_escrituras)) .instantes_finos_dbi(
-           conexion, campos, prototipo, tipos_motor, tipos_declarados
-         ) else character(),
-         intersect(columnas_instantes, names(datos_muestra)), instantes_escritos,
-         tipos_motor, tipos_declarados, argumentos
+         intersect(columnas_pendientes, names(datos_muestra)),
+         instantes_escritos, tipos_motor, tipos_declarados, argumentos
        ),
        aplicabilidad_no_logica = resuelto$reglas,
        desglose_sin_utilizables = tryCatch(
@@ -31883,8 +31926,30 @@ print.plan_perfilado_dbi <- function(x, ...) {
   "desvio"
 )
 
-.columnas_decimal_doble_muestra_dbi <- function(datos, campos, tipos) {
+# Los valores de `campo` que entran en sus magnitudes: sin las filas donde su
+# regla no se cumple ni los centinelas declarados. Un tope de precision decide
+# sobre ellos, que son los que hace `perfilar()`. Solo se pide si la columna
+# entera pasa el tope: con menos valores no puede pasarlo una que no lo pasaba.
+# Un doble de 2^53 o mas que iguala a un centinela puede ser un valor vecino que
+# la lectura redondeo: sigue entre los medidos.
+.valores_medidos_muestra_dbi <- function(datos, campo, politica) {
+  x <- datos[[campo]]
+  if (!is.list(politica)) return(x)
+  ausentes <- .mascaras_ausencia_muestra_dbi(datos, politica)(campo, x)
+  dudosos <- ausentes & is.finite(x) & abs(x) >= .MAX_ENTERO_EXACTO_DBI
+  if (any(dudosos)) {
+    no_aplican <- .mascaras_ausencia_muestra_dbi(
+      datos, politica, centinelas = FALSE
+    )(campo, x)
+    ausentes <- ausentes & !(dudosos & !no_aplican)
+  }
+  x[!ausentes]
+}
+
+.columnas_decimal_doble_muestra_dbi <- function(datos, campos, tipos,
+                                                politica = NULL) {
   if (!is.data.frame(datos) || !nrow(datos)) return(character())
+  ancho <- function(x) any(is.finite(x) & abs(x) >= .MAX_ENTERO_EXACTO_DBI)
   salida <- vapply(seq_along(campos), function(i) {
     tipo <- .atributo_columna_dbi(tipos, campos[[i]], i) %||% NA_character_
     if (!.tipo_declarado_decimal_dbi(tipo)) return(FALSE)
@@ -31894,8 +31959,10 @@ print.plan_perfilado_dbi <- function(x, ...) {
     # (`.convertir_enteros_ancho_muestra_dbi()`): `perfilar()` lo resume como
     # cualquier `integer64`, y esta guarda le tapaba la mediana y los conteos
     # exactos con el motivo de un doble que no llego.
-    is.double(x) && !inherits(x, "integer64") &&
-      any(is.finite(x) & abs(x) >= .MAX_ENTERO_EXACTO_DBI)
+    is.double(x) && !inherits(x, "integer64") && ancho(x) &&
+      ancho(.valores_medidos_muestra_dbi(
+        datos, as.character(campos[[i]]), politica
+      ))
   }, logical(1L))
   campos[salida]
 }
@@ -31910,7 +31977,8 @@ print.plan_perfilado_dbi <- function(x, ...) {
 # tapa `.columnas_decimal_doble_muestra_dbi()`. SQLite guarda los decimales como
 # `REAL`: esos dobles son los valores.
 .columnas_desvio_decimal_doble_dbi <- function(datos, campos, tipos, columnas,
-                                               conexion = NULL) {
+                                               conexion = NULL,
+                                               politica = NULL) {
   if (!is.data.frame(datos) || !nrow(datos) || !is.data.frame(columnas) ||
       !all(c("columna", "desvio") %in% names(columnas))) {
     return(character())
@@ -31926,12 +31994,21 @@ print.plan_perfilado_dbi <- function(x, ...) {
     if (!.tipo_decimal_o_moneda_dbi(tipo)) next
     x <- datos[[campo]]
     if (!is.double(x) || inherits(x, "integer64")) next
-    finitos <- x[is.finite(x)]
-    if (!length(finitos)) next
     filas <- .nombres_presentes(columnas$columna, campo)
     if (!any(filas)) next
     desvio <- columnas$desvio[filas][[1L]]
-    if (.desvio_mal_condicionado_dbi(desvio, range(finitos), tipo = tipo)) {
+    # Un desvio cero de valores que el doble junta no dice que sean iguales.
+    mal_condicionado <- function(x) {
+      finitos <- x[is.finite(x)]
+      length(finitos) > 0L && (
+        .desvio_mal_condicionado_dbi(desvio, range(finitos), tipo = tipo) ||
+          isTRUE(desvio == 0) && length(finitos) > 1L &&
+          !all(.celdas_exactas_dbi(finitos, tipo, conexion))
+      )
+    }
+    if (mal_condicionado(x) && mal_condicionado(
+      .valores_medidos_muestra_dbi(datos, campo, politica)
+    )) {
       salida <- c(salida, campo)
     }
   }
@@ -31977,11 +32054,12 @@ print.plan_perfilado_dbi <- function(x, ...) {
 .tapar_desvio_decimal_doble_muestra_dbi <- function(resultado, datos, campos,
                                                     tipos, conexion = NULL,
                                                     desvio_exacto =
-                                                      character()) {
+                                                      character(),
+                                                    politica = NULL) {
   resumen <- resultado$resumen_tabla
   if (!is.list(resumen)) return(resultado)
   tapar_columnas <- .columnas_desvio_decimal_doble_dbi(
-    datos, campos, tipos, resumen$columnas, conexion
+    datos, campos, tipos, resumen$columnas, conexion, politica = politica
   )
   if (!length(tapar_columnas)) return(resultado)
   sql <- resumen$sql
@@ -33506,10 +33584,11 @@ print.plan_perfilado_dbi <- function(x, ...) {
       ausencia_declarada$cadenas_ausencia,
       con_muestra = .solicita_muestra_dbi(bloque_muestra),
       con_lista = con_lista, con_opcionales = con_opcionales,
-      con_submicro = identical(universo, "tabla_completa") &&
+      con_inexactas = identical(universo, "tabla_completa") &&
         !isTRUE(ausencia_declarada$en_bloques) &&
-        length(.instantes_finos_dbi(
-          conexion, campos, prototipo, esquema$tipos_motor, tipos_declarados
+        length(.columnas_que_r_puede_juntar_dbi(
+          conexion, campos, prototipo, esquema$tipos_motor, tipos_declarados,
+          tipo_mixto
         )) > 0L
     )
   }
@@ -35699,7 +35778,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #'   distinciones, la cifra queda `NA` con su `motivo`. `fuente` dice de dónde
 #'   sale: la consulta al motor o `perfil_muestra`, cuando una columna de texto
 #'   con ausencia declarada no deja contarlas en el motor y la muestra lee la
-#'   tabla entera (si trae instantes que R no distingue las cuenta igual el
+#'   tabla entera (si trae valores que R no distingue las cuenta igual el
 #'   motor, con lo que leyó la muestra).
 #'   Una `fecha` declarada queda también en `resumen_tabla$meta$fecha_hora`, con
 #'   `resumen_tabla$meta$fecha_declarada = TRUE`, aunque no haya muestra
@@ -36325,6 +36404,10 @@ perfilar_dbi <- function(conexion, tabla,
   resumen <- lectura_perfil$resumen
   bloque <- lectura_perfil$bloque
   lectura_perfil <- NULL
+  # Antes de proteger los datos personales, que tapa las cifras del resumen.
+  resumen <- .resumen_con_reglas_confirmadas_dbi(
+    resumen, bloque, preparacion, presupuesto
+  )
   # Antes del cierre de estabilidad, que mira lo que leyo toda la corrida.
   tardios <- .duplicados_con_lista_de_muestra_dbi(
     conexion, preparacion, presupuesto, resumen, bloque, tabla_metricas_sql
@@ -38492,8 +38575,13 @@ perfilar_dbi <- function(conexion, tabla,
       ) || identical(
         preparacion$plan_duplicados$modo, "lista_opcional"
       )) preparacion$plan_duplicados$por_lista else character(),
-      columnas_instantes = as.character(
+      columnas_pendientes = as.character(
         resumen$meta$politica_ausencia$sin_universo
+      ),
+      filas_desde_muestra = isTRUE(
+        preparacion$plan_duplicados$modo %in% c(
+          "perfil_muestra", "lista", "lista_muestra", "lista_opcional"
+        )
       )
     )
   } else {

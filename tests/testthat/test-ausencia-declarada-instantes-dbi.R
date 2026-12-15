@@ -85,7 +85,7 @@ test_that("dos instantes que R lee iguales no son una fila duplicada", {
   x <- .duplicados_desde_perfil_dbi(
     list(pendiente = TRUE, motivo_motor = "No.", estado = "no_disponible"),
     list(general = list(filas_duplicadas = 2, filas_en_grupos_duplicados = 3)),
-    cubre = TRUE, exactos = FALSE
+    cubre = TRUE, exactas = FALSE
   )
   expect_identical(x$estado, "no_disponible")
   expect_match(x$motivo, "no distingue")
@@ -99,8 +99,9 @@ test_that("una columna completada desde la muestra publica las celdas del motor"
     "s TIMESTAMP_NS)"
   ))
   fila <- function(...) paste0("('", paste(c(...), collapse = "', '"), "')")
+  # Escrita asi, el SQL no reconoce la ausencia: las cifras salen de la muestra.
   DBI::dbExecute(con, paste("INSERT INTO t VALUES", paste(c(
-    rep(fila("s/d", "2020-01-01", "2020-01-01", "infinity", "2020-01-01",
+    rep(fila("s/D", "2020-01-01", "2020-01-01", "infinity", "2020-01-01",
              "2020-01-01"), 3),
     rep(fila("a", "2024-02-29 10:13:00.123456", "infinity",
              "2500-01-01 00:00:03.000001", "9999-12-31 23:59:59.999999",
@@ -121,7 +122,7 @@ test_that("una columna completada desde la muestra publica las celdas del motor"
   expect_equal(as.numeric(x$n_distintos[2:5]), rep(2, 4))
   expect_equal(as.numeric(x$tasa_distintos[2:5]), rep(2 / 3, 4))
   # La verdad, del motor: la misma tabla sin las filas que no aplican.
-  DBI::dbExecute(con, "CREATE TABLE sin AS SELECT * FROM t WHERE k <> 's/d'")
+  DBI::dbExecute(con, "CREATE TABLE sin AS SELECT * FROM t WHERE k <> 's/D'")
   motor <- perfil_instantes(con, "sin")$resumen_tabla$columnas
   for (campo in c("moda", "frecuencia_moda", "n_distintos", "tasa_distintos")) {
     expect_equal(x[[campo]][2:5], motor[[campo]][2:5], info = campo)
