@@ -278,3 +278,92 @@ test_that("los instantes escritos no entran en una lista que pasa el tope del mo
   expect_length(pedir()$alias, 0L)
   expect_identical(pedir()$expresiones, campos)
 })
+
+test_that("se retira todo lo que el SQL concluyo con una regla sin confirmar", {
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("RSQLite")
+  # ` s/D ` es ausencia declarada y el SQL no la reconoce: con `~ is.na(k)` ve
+  # solo las filas con `NULL`, que son 0, 1 o 2, y la regla se cumple en dos mas.
+  metricas <- c("n_validos", "n_faltantes", "prop_faltantes", "n_distintos",
+                "tasa_distintos", "moda", "frecuencia_moda", "minimo", "maximo",
+                "media", "mediana", "desvio", "n_ceros", "n_negativos")
+  for (motor in c("duckdb", "sqlite")) for (nulas in 0:2) {
+    datos <- data.frame(
+      k = c(rep(NA_character_, nulas), " s/D ", " s/D ", "ok", "ok"),
+      x = c(c(5, 8)[seq_len(nulas)], 10, 20, 999, 1000)
+    )
+    con <- if (motor == "duckdb") {
+      DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), ":memory:")
+    } else DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+    DBI::dbWriteTable(con, "t", datos)
+    argumentos <- list(cadenas_ausencia = "s/d",
+                       aplicabilidad = list(x = ~ is.na(k)))
+    info <- paste(motor, nulas)
+    memoria <- suppressWarnings(do.call(perfilar, c(
+      list(datos, fecha = "2026-01-15", analizar_dependencias = FALSE), argumentos
+    )))$columnas[2, ]
+    leer <- function(...) {
+      p <- do.call(perfil_bordes, c(list(con, "t"), argumentos, list(...)))
+      s <- p$resumen_tabla$sql
+      s <- s[s$columna == "x" & s$metrica %in% metricas, ]
+      list(fila = p$resumen_tabla$columnas[2, ],
+           estado = stats::setNames(s$estado, s$metrica))
+    }
+    x <- leer()
+    expect_identical(x$estado[["desvio"]], "calculado", info = info)
+    for (campo in c("media", "maximo", "desvio", "n_distintos", "n_aplicables")) {
+      expect_equal(as.numeric(x$fila[[campo]]), as.numeric(memoria[[campo]]),
+                   info = paste(info, campo))
+    }
+    # Con una parte de la tabla no se sabe nada de esa columna.
+    x <- leer(muestra = 2)
+    expect_setequal(names(x$estado), metricas)
+    expect_identical(unique(unname(x$estado)), "no_disponible", info = info)
+    DBI::dbDisconnect(con)
+  }
+})
+
+test_that("una tabla que cambio entre las lecturas no se completa con la muestra", {
+  skip_if_not_installed("RSQLite")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  original <- .capturar_antes_estabilidad_dbi
+  leer <- function(escrita, cambia) {
+    DBI::dbExecute(con, "DROP TABLE IF EXISTS t")
+    DBI::dbExecute(con, "CREATE TABLE t (id INTEGER PRIMARY KEY, k TEXT, x REAL)")
+    DBI::dbExecute(con, paste0(
+      "INSERT INTO t VALUES (1, 'ok', 10), (2, 'ok', 20), (3, '", escrita,
+      "', 30), (4, 'ok', 40)"
+    ))
+    # Despues del resumen y antes de la muestra, una fila por otra.
+    local_mocked_bindings(.capturar_antes_estabilidad_dbi = function(conexion, ...) {
+      salida <- original(conexion, ...)
+      if (cambia) {
+        DBI::dbExecute(conexion, "DELETE FROM t WHERE id = 4")
+        DBI::dbExecute(conexion, "INSERT INTO t VALUES (5, 'ok', 1000)")
+      }
+      salida
+    })
+    p <- perfil_bordes(con, "t", cadenas_ausencia = "s/d",
+                       aplicabilidad = list(x = ~ k == "ok"))
+    s <- p$resumen_tabla$sql
+    list(estabilidad = p$resumen_tabla$meta$estabilidad$estado,
+         media = p$resumen_tabla$columnas$media[3],
+         estado = s$estado[s$columna == "x" & s$metrica == "media"],
+         duplicados = p$resumen_tabla$meta$duplicados_exactos)
+  }
+  # Escrita de una forma corriente la muestra confirma la regla; de otra, da la
+  # cifra. Con la tabla cambiada no hace ninguna de las dos cosas.
+  for (escrita in c("s/d", " s/D ")) {
+    x <- leer(escrita, cambia = FALSE)
+    expect_false(identical(x$estabilidad, "cambio_detectado"))
+    expect_equal(x$media, 70 / 3, info = escrita)
+    expect_equal(as.numeric(x$duplicados$filas_duplicadas), 0)
+    x <- leer(escrita, cambia = TRUE)
+    expect_identical(x$estabilidad, "cambio_detectado")
+    expect_true(is.na(x$media), info = escrita)
+    expect_identical(x$estado, "no_disponible", info = escrita)
+    expect_identical(x$duplicados$estado, "no_disponible")
+    expect_match(x$duplicados$motivo, "entre las lecturas", fixed = TRUE)
+  }
+})

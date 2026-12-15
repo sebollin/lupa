@@ -115,13 +115,24 @@
   `filas_duplicadas` puede subir respecto de la 0.1.2 sobre los mismos datos, y
   también el hallazgo de `perfilar_por()` y la cifra de `perfilar_coleccion()`.
 
+- `perfilar_dbi()` con `universo = "muestra_motor"` cuenta los distintos de un
+  decimal de más de quince cifras, o de un instante a microsegundos lejos de
+  1970, sobre lo que escribió el motor: los contaba sobre los dobles con que R
+  los lee, y tres valores distintos podían dar `n_distintos = 1`. Donde la
+  muestra no trae esa escritura (`TIMESTAMP_NS`), los distintos quedan
+  `no_disponible`, y el desvío de esos instantes también si sale del redondeo.
+  Con `bloque_filas`, los distintos y la moda de esos decimales, que también se
+  cuentan en R, quedan `no_disponible`.
+
 - `comparar_perfiles()` no toma por un cambio de los datos que los dos perfiles
   hayan leído la ausencia declarada con reglas distintas, como uno guardado con
   la 0.1.2 y uno de esta versión. Cada perfil registra la suya en
   `meta$lectura_ausencia`; si no es la misma, lo que deciden las columnas que
-  guardan celdas declaradas sale `no_comparable`, con una fila
+  guardan celdas declaradas, y las columnas cuya regla de `aplicabilidad` las
+  lee, sale `no_comparable`, con una fila
   `configuracion_lectura_ausencia` que dice cómo resolverlo, y las demás se
-  comparan como siempre. Sin ausencia declarada no cambia nada.
+  comparan como siempre. Sin ausencia declarada, o si el perfil dice que la
+  declaración no encontró ninguna celda, no cambia nada.
 
 - Una celda declarada ausencia (`cadenas_ausencia`, global o por columna, y
   `sentinelas_numericos`) no es un valor en ninguna familia de `perfilar()`: el
@@ -213,7 +224,9 @@
   SQL Server, `TIMESTAMP_NS` de DuckDB, un microsegundo del año 9999, un decimal
   de más de quince cifras), los duplicados los cuenta el motor después de
   leer la muestra, con las escrituras que leyó, y las cifras de la columna quedan
-  `no_disponible` con el motivo. Los topes de precisión (el desvío de un decimal,
+  `no_disponible` con el motivo. Tampoco completa nada una muestra leída después
+  de un cambio de la tabla (`meta$estabilidad`), aunque tenga la misma cantidad
+  de filas. Los topes de precisión (el desvío de un decimal,
   los enteros de 2^53 en adelante) se deciden sobre los valores que la columna
   mide: uno en una fila donde la regla no se cumple, o declarado ausente, ya no
   retiene las cifras de los demás. Si la muestra es una

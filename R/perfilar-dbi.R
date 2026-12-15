@@ -21853,7 +21853,7 @@
                is.finite(n_validos_desvio) && n_validos_desvio < 2) {
       registros <- c(registros, list(.registro_sql_dbi(
         columna, "desvio", "no_aplica",
-        "El desv\u00edo muestral requiere al menos dos valores no nulos.",
+        .MOTIVO_DESVIO_MENOS_DE_DOS_DBI,
         NA_character_, metadatos = metadatos
       )))
     } else {
@@ -24661,8 +24661,7 @@
     sql$motivo[filas] <- "La columna no contiene valores no nulos."
   } else {
     sql$estado[filas] <- "no_aplica"
-    sql$motivo[filas] <-
-      "El desv\u00edo muestral requiere al menos dos valores no nulos."
+    sql$motivo[filas] <- .MOTIVO_DESVIO_MENOS_DE_DOS_DBI
   }
   sql
 }
@@ -32318,7 +32317,8 @@ print.plan_perfilado_dbi <- function(x, ...) {
       perfil$columnas <- .enmascarar_campos_muestra_dbi(
         perfil$columnas, setdiff(columnas_decimal, Filter(function(campo) {
           .extremos_bajo_2_53_dbi(
-            perfil$columnas, campo, perfil$meta[["sentinelas_numericos"]]
+            perfil$columnas, campo,
+            .ausencias_de_columna(perfil$meta, campo)$sentinelas
           )
         }, columnas_decimal))
       )
@@ -36412,10 +36412,6 @@ perfilar_dbi <- function(conexion, tabla,
   resumen <- lectura_perfil$resumen
   bloque <- lectura_perfil$bloque
   lectura_perfil <- NULL
-  # Antes de proteger los datos personales, que tapa las cifras del resumen.
-  resumen <- .resumen_con_reglas_confirmadas_dbi(
-    resumen, bloque, preparacion, presupuesto
-  )
   # Antes del cierre de estabilidad, que mira lo que leyo toda la corrida.
   tardios <- .duplicados_con_lista_de_muestra_dbi(
     conexion, preparacion, presupuesto, resumen, bloque, tabla_metricas_sql
@@ -36441,6 +36437,7 @@ perfilar_dbi <- function(conexion, tabla,
       )
     plan_ejecutado$n_consultas[clase_tardia] <- emitidas_tarde
   }
+  con_escrituras_de_muestra <- isTRUE(tardios$emitida)
   tardios <- NULL
   ajustado <- .plan_sin_opcionales_dbi(plan_publicado, preparacion, opcionales)
   plan_publicado <- ajustado$plan
@@ -36460,6 +36457,20 @@ perfilar_dbi <- function(conexion, tabla,
   resumen <- cierre_perfil$resumen
   cobertura <- cierre_perfil$cobertura
   cierre_perfil <- NULL
+  # Si la tabla cambio, la muestra es de otras filas: no completa ni confirma
+  # nada, y una cuenta hecha con sus escrituras tampoco vale.
+  preparacion$tabla_cambio <- identical(
+    resumen$meta$estabilidad$estado, "cambio_detectado"
+  )
+  if (preparacion$tabla_cambio && con_escrituras_de_muestra) {
+    resumen$meta$duplicados_exactos <- .duplicados_sin_confirmar_dbi(
+      resumen$meta$duplicados_exactos, preparacion$plan_duplicados
+    )
+  }
+  # Antes de proteger los datos personales, que tapa las cifras del resumen.
+  resumen <- .resumen_con_reglas_confirmadas_dbi(
+    resumen, bloque, preparacion, presupuesto
+  )
   conciliacion_perfil <- .conciliacion_perfilar_dbi(
     resumen = resumen, tabla = tabla, preparacion = preparacion,
     presupuesto = presupuesto, plan = plan, plan_publicado = plan_publicado,

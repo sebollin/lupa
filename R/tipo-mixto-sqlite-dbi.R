@@ -1089,8 +1089,9 @@
 # Si cada valor que midio la fila de `campo` llego exacto a un doble: lo dicen los
 # extremos que publica. El redondeo es monotono, y si quedan por debajo de 2^53
 # ninguno lo paso. Con un centinela de 2^53 o mas no se sabe, porque pudo llevarse
-# un valor vecino. `NA` si la fila no tiene ninguna magnitud.
-.extremos_bajo_2_53_dbi <- function(columnas, campo, sentinelas_numericos) {
+# un valor vecino. `NA` si la fila no tiene ninguna magnitud. `sentinelas`: los
+# que rigen en la columna, declarados para la tabla o para ella.
+.extremos_bajo_2_53_dbi <- function(columnas, campo, sentinelas) {
   fila <- columnas[.nombres_presentes(columnas$columna, campo), , drop = FALSE]
   if (!all(c("minimo", "maximo") %in% names(fila))) return(NA)
   cifras <- unlist(lapply(
@@ -1098,9 +1099,7 @@
     function(x) suppressWarnings(as.numeric(x))
   ))
   if (!any(!is.na(cifras))) return(NA)
-  centinelas <- suppressWarnings(as.numeric(unlist(
-    .sentinelas_de_columna(sentinelas_numericos, campo)
-  )))
+  centinelas <- suppressWarnings(as.numeric(sentinelas))
   extremos <- suppressWarnings(as.numeric(c(fila$minimo, fila$maximo)))
   !any(abs(centinelas) >= .MAX_ENTERO_EXACTO_DBI, na.rm = TRUE) &&
     all(is.finite(extremos) & abs(extremos) < .MAX_ENTERO_EXACTO_DBI)
@@ -1119,8 +1118,10 @@
     if (isTRUE(resumen_leido)) resultado$resumen_tabla$columnas
   ))
   columnas[vapply(columnas, function(campo) {
-    exacta <- vapply(partes, .extremos_bajo_2_53_dbi, NA, campo = campo,
-                     sentinelas_numericos = sentinelas_numericos)
+    exacta <- vapply(
+      partes, .extremos_bajo_2_53_dbi, NA, campo = campo,
+      sentinelas = .sentinelas_de_columna(sentinelas_numericos, campo)
+    )
     any(exacta %in% TRUE) && !any(exacta %in% FALSE)
   }, logical(1L))]
 }

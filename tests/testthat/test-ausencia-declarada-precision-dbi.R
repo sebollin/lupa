@@ -301,3 +301,61 @@ test_that("un decimal ancho que la muestra no mide no tapa sus cifras", {
   expect_equal(x[[2]], c(1.25, 3.75, 2.5, 2.5, 1.25))
   expect_true(all(is.na(leer("ok")[[2]])))
 })
+
+test_that("un centinela ancho declarado para la columna retiene como el de la tabla", {
+  con <- conexion_precision()
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  # El doble lee 9007199254740993 igual que el centinela, que es otro numero.
+  cargar_precision(con, c(x = "DECIMAL(38,2)"), list(
+    c("'ok'", "1"), c("'ok'", "2"), c("'ok'", "9007199254740993.00"),
+    c("'no'", "99999999999999999.00")
+  ))
+  for (centinela in list(9007199254740992, list(x = 9007199254740992))) {
+    p <- perfil_precision(
+      con, "t", sentinelas_numericos = centinela,
+      aplicabilidad = list(x = ~ substr(k, 1, 2) == "ok")
+    )
+    x <- p$perfil_muestra$columnas[2, c("minimo", "maximo", "media", "mediana")]
+    expect_true(all(is.na(x)), info = class(centinela))
+  }
+})
+
+test_that("la muestra del motor cuenta aparte las celdas que el doble junta", {
+  con <- conexion_precision()
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  leer <- function(tipo, valores, ...) {
+    cargar_precision(con, c(x = tipo), lapply(
+      c(valores, valores[1]), function(v) c("'ok'", v)
+    ))
+    p <- perfil_precision(
+      con, "t", universo = "muestra_motor", muestra_motor = 1000,
+      bloque_muestra = "con_muestra", ...
+    )$resumen_tabla
+    s <- p$sql[p$sql$columna == "x", ]
+    list(x = as.numeric(p$columnas[2, c(
+      "n_distintos", "tasa_distintos", "frecuencia_moda", "desvio"
+    )]), motivo = s$motivo[s$metrica == "n_distintos"])
+  }
+  for (argumentos in list(list(), list(
+    cadenas_ausencia = list(k = "s/d"), aplicabilidad = list(x = ~ k == "ok")
+  ))) {
+    contar <- function(...) do.call(leer, c(list(...), argumentos))
+    # Los decimales y los instantes lejanos traen la escritura del motor.
+    x <- contar("DECIMAL(38,2)", c("99999999999999998.25", "99999999999999998.50",
+                                   "99999999999999998.75"))$x
+    expect_equal(x[1:3], c(3, 0.75, 2))
+    x <- contar("DECIMAL(18,2)", c("5000000000000000.25", "5000000000000000.50",
+                                   "5000000000000000.75"))$x
+    expect_equal(x[1:3], c(3, 0.75, 2))
+    x <- contar("TIMESTAMP", paste0("'9999-12-30 10:00:00.00000", 1:3, "'"))$x
+    expect_equal(x[1:3], c(3, 0.75, 2))
+    expect_true(is.na(x[4]))
+    # Los nanosegundos no llegan a R: no se cuentan.
+    x <- contar("TIMESTAMP_NS", paste0("'2024-01-01 10:00:00.00000000", 1:3, "'"))
+    expect_true(all(is.na(x$x)))
+    expect_match(x$motivo, "no distingue", fixed = TRUE)
+    # Lo que el doble representa sigue igual.
+    expect_equal(contar("DECIMAL(10,2)", c("1.25", "1.50", "1.75"))$x,
+                 c(3, 0.75, 2, stats::sd(c(1.25, 1.5, 1.75, 1.25))))
+  }
+})

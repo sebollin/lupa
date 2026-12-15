@@ -3894,8 +3894,10 @@
 # Si `perfil_muestra` lee la tabla entera -la lectura por omision,
 # `muestra = Inf`, o una muestra que no la recorta-: entonces sus cifras, con la
 # regla de `perfilar()`, son las de la tabla. Con una fila de menos no lo son.
+# Ni si la tabla cambio entre las lecturas (`preparacion$tabla_cambio`, que pone
+# el cierre de estabilidad), aunque tenga la misma cantidad.
 .perfil_cubre_tabla_dbi <- function(perfil, preparacion) {
-  if (!is.list(perfil) ||
+  if (!is.list(perfil) || isTRUE(preparacion$tabla_cambio) ||
       !identical(as.character(preparacion$universo), "tabla_completa")) {
     return(FALSE)
   }
@@ -3934,7 +3936,7 @@
   duplicados <- resumen$meta$duplicados_exactos
   if (is.list(duplicados) && isTRUE(duplicados$pendiente)) {
     duplicados <- .duplicados_desde_perfil_dbi(
-      duplicados, perfil, cubre,
+      duplicados, perfil, cubre, cambio = isTRUE(preparacion$tabla_cambio),
       exactas = !identical(bloque$filas_exactas, FALSE)
     )
     resumen$meta$duplicados_exactos <- duplicados
@@ -3957,8 +3959,21 @@
   resumen
 }
 
+# Una cuenta de duplicados hecha con las escrituras que leyo la muestra, cuando la
+# tabla cambio: vuelve a quedar pendiente, con el motivo del motor.
+.duplicados_sin_confirmar_dbi <- function(duplicados, plan) {
+  if (!is.list(duplicados)) return(duplicados)
+  for (campo in c("filas_duplicadas", "filas_en_grupos_duplicados")) {
+    duplicados[[campo]] <- NA_real_
+  }
+  duplicados$estado <- "no_disponible"
+  duplicados$pendiente <- TRUE
+  duplicados$motivo_motor <- plan$motivo_motor
+  duplicados
+}
+
 .duplicados_desde_perfil_dbi <- function(duplicados, perfil, cubre,
-                                         exactas = TRUE) {
+                                         exactas = TRUE, cambio = FALSE) {
   duplicados$pendiente <- NULL
   motor <- duplicados$motivo_motor
   duplicados$motivo_motor <- NULL
@@ -3967,9 +3982,9 @@
     if (length(x) == 1L && is.finite(x)) x else NA_real_
   }
   if (!cubre) {
-    duplicados$motivo <- paste(
-      motor, "`perfil_muestra` no lee la tabla entera."
-    )
+    duplicados$motivo <- paste(motor, if (cambio) {
+      "La tabla cambi\u00f3 entre las lecturas, y `perfil_muestra` es de otras filas."
+    } else "`perfil_muestra` no lee la tabla entera.")
     return(duplicados)
   }
   if (!isTRUE(exactas)) {
@@ -5202,17 +5217,21 @@
         as.character(motivos$politica) == "aplicabilidad" &
           as.character(motivos$columna) == campo
       ]
-      # Lo que el resumen no midio (`no_aplica`, `no_solicitado`, un costo
-      # omitido) sigue con su estado: no tenia cifra que retirar. Que no haya
-      # valores si se retira cuando la regla entro en el SQL y la lectura no la
-      # confirmo: se concluyo sobre las filas de esa regla, que no son las de
-      # `perfilar()`.
-      retirables <- c(
-        .ESTADOS_MEDIDOS_DBI,
-        if (campo %in% names(ausencia$por_comprobar)) "sin_valores"
+      # Lo que el resumen no midio porque no se pidio, por su costo, por
+      # privacidad o por el tipo de la columna sigue con su estado: no salio de
+      # las filas. Lo demas se retira. Que no haya valores, o que haya menos de
+      # dos, cuando la regla entro en el SQL y la lectura no la confirmo: se
+      # concluyo sobre las filas de esa regla, que no son las de `perfilar()`.
+      # Sin la regla en el SQL son todas las filas, y vale para cualquier parte.
+      estado <- as.character(sql$estado)
+      concluido <- estado == "sin_valores" | (
+        estado == "no_aplica" &
+          sql$motivo %in% .MOTIVO_DESVIO_MENOS_DE_DOS_DBI
       )
-      filas <- as.character(sql$metrica) %in% .CAMPOS_UNIVERSO_RESUMEN_DBI &
-        as.character(sql$estado) %in% retirables
+      filas <- as.character(sql$metrica) %in% .CAMPOS_UNIVERSO_RESUMEN_DBI & (
+        estado %in% .ESTADOS_MEDIDOS_DBI |
+          (concluido & campo %in% names(ausencia$por_comprobar))
+      )
       sql$estado[filas] <- "no_disponible"
       sql$motivo[filas] <- paste0(
         .PREFIJO_SIN_UNIVERSO_DBI, " (", motivo[1L],
