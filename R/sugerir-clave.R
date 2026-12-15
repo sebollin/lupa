@@ -23,7 +23,7 @@
   # quedaba en `andu` y `VIA_1` en `va1`. Transliterando primero, lo que llega a
   # la caja ya es ASCII, y ahi `chartr` es determinista.
   x <- .transliterar_ascii(.nombres_para_operar(x))
-  x <- chartr("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz", x)
+  x <- .minusculas_ascii(x)
   gsub("[^a-z0-9]+", "", x)
 }
 

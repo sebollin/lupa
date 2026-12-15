@@ -111,7 +111,7 @@
     # Fuera de ahi -griego, cirilico, el resto de Extended-B- la letra se
     # conserva y el consumidor decide.
     x <- as.character(x)
-    salida <- chartr(origen, destino, x)
+    salida <- .chartr_texto(origen, destino, x)
     # Las marcas combinantes se quitan aparte. Sin esto, "Sanchez" escrito en
     # forma descompuesta -una `S` seguida de un acento combinante- no colapsaba
     # con su forma precompuesta: el mapa no lo tocaba y la limpieza posterior de

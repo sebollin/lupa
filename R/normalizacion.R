@@ -366,7 +366,7 @@ print.normalizacion_lupa <- function(x, ...) {
   no_ascii <- .mascara_no_ascii(texto, no_ascii)
   salida <- .normalizacion_minusculas_vector(texto, no_ascii)
   .en_celdas_no_ascii(
-    salida, function(x) chartr("\u03c2", "\u03c3", x), no_ascii
+    salida, function(x) .chartr_texto("\u03c2", "\u03c3", x), no_ascii
   )
 }
 
@@ -567,7 +567,7 @@ print.normalizacion_lupa <- function(x, ...) {
   destino <- paste0(intToUtf8(0x0021:0x007E, multiple = TRUE),
                     collapse = "")
   function(textos) {
-    chartr(origen, destino, gsub("\u3000", " ", textos, fixed = TRUE))
+    .chartr_texto(origen, destino, gsub("\u3000", " ", textos, fixed = TRUE))
   }
 })
 

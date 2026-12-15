@@ -307,6 +307,36 @@
   textos
 }
 
+# `chartr()` para cualquier texto. No lee U+FFFE ni U+FFFF -los da por UTF-8
+# invalido, aunque `validUTF8()` y las expresiones regulares los aceptan-, y con
+# una sola celda que los traiga abortaba el perfil entero ("invalid input ... in
+# 'utf8towcs'"). A `stringdist` le pasa lo mismo (`.textos_para_distancia()`); al
+# resto de lo que usa el paquete, no. Traduce caracter por caracter, asi
+# que en esas celdas se traduce el resto y esos dos quedan como estan. No se
+# escapan, como el byte suelto de `.textos_para_plegar()`: son texto valido, y lo
+# que sale de aca tambien lo escribe `aplicar()`.
+#
+# Solo se paga cuando `chartr()` fallo; con cualquier otro motivo el error es el
+# suyo. Todo el paquete traduce por aca.
+.chartr_texto <- function(origen, destino, x) {
+  tryCatch(chartr(origen, destino, x), error = function(e) {
+    if (!is.character(x)) x <- as.character(x)
+    con <- !is.na(x) & Encoding(x) != "latin1" &
+      grepl("\\xEF\\xBF[\\xBE\\xBF]", x, perl = TRUE, useBytes = TRUE)
+    puntos <- lapply(x[con], utf8ToInt)
+    planos <- unlist(puntos)
+    if (!length(planos) || anyNA(planos)) .detener(e)
+    legibles <- setdiff(unique(planos), c(0xFFFEL, 0xFFFFL))
+    traducidos <- utf8ToInt(chartr(origen, destino, intToUtf8(legibles)))
+    lugar <- match(planos, legibles)
+    planos[!is.na(lugar)] <- traducidos[lugar[!is.na(lugar)]]
+    celdas <- split(planos, rep(seq_along(puntos), lengths(puntos)))
+    x[con] <- vapply(celdas, intToUtf8, character(1L), USE.NAMES = FALSE)
+    x[!con] <- chartr(origen, destino, x[!con])
+    x
+  })
+}
+
 # Minusculas ASCII que no dependen del locale. Para el vocabulario del propio
 # paquete y de los motores -palabras de SQL, tipos, `PRIMARY`, digitos
 # hexadecimales-: `tolower()` y `toupper()` consultan `LC_CTYPE` aun sobre ASCII
@@ -315,10 +345,10 @@
 .MINUSCULAS_ASCII <- "abcdefghijklmnopqrstuvwxyz"
 .MAYUSCULAS_ASCII <- "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 .minusculas_ascii <- function(x) {
-  chartr(.MAYUSCULAS_ASCII, .MINUSCULAS_ASCII, x)
+  .chartr_texto(.MAYUSCULAS_ASCII, .MINUSCULAS_ASCII, x)
 }
 .mayusculas_ascii <- function(x) {
-  chartr(.MINUSCULAS_ASCII, .MAYUSCULAS_ASCII, x)
+  .chartr_texto(.MINUSCULAS_ASCII, .MAYUSCULAS_ASCII, x)
 }
 
 # Un patron que casa sin distinguir la caja ASCII, con clases explicitas y no con
@@ -406,12 +436,12 @@
     # celda. Se aplica a las celdas que pueden tener una de esas letras;
     # `no_ascii`, si llega, es la mascara de antes de plegar, que las contiene.
     textos <- .en_celdas_no_ascii(
-      textos, function(x) chartr(origen, destino, x), no_ascii
+      textos, function(x) .chartr_texto(origen, destino, x), no_ascii
     )
     # El ASCII se baja con `chartr()`, no con `tolower()`: lo que no esta en el
     # mapa se conserva igual en cualquier locale, y la `I` no se vuelve U+0131
     # bajo un locale turco.
-    chartr("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz", textos)
+    .minusculas_ascii(textos)
   }
 })
 
@@ -531,15 +561,16 @@
       if (anyNA(puntos)) puntos <- NULL
     }
     if (is.null(puntos)) {
-      textos <- chartr(origen_uno, destino_uno, textos)
+      textos <- .chartr_texto(origen_uno, destino_uno, textos)
       con_varios <- presentes & grepl(clase_varios, textos, perl = TRUE)
     } else {
       cuales <- match(puntos, codigos_uno)
       mapeados <- cuales[!is.na(cuales)]
       if (length(mapeados)) {
-        textos <- chartr(paste0(letras_origen_uno[mapeados], collapse = ""),
-                         paste0(letras_destino_uno[mapeados], collapse = ""),
-                         textos)
+        textos <- .chartr_texto(
+          paste0(letras_origen_uno[mapeados], collapse = ""),
+          paste0(letras_destino_uno[mapeados], collapse = ""), textos
+        )
       }
       # Los caracteres que quedan despues del mapa: si ninguno tiene pliegue de
       # varios caracteres, la clase no casa en ningun texto.
@@ -695,8 +726,7 @@
   destino <- paste0(intToUtf8(mayusculas[unicas], multiple = TRUE), collapse = "")
   function(textos) {
     textos <- .textos_para_plegar(textos)
-    chartr("abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
-           chartr(origen, destino, textos))
+    .mayusculas_ascii(.chartr_texto(origen, destino, textos))
   }
 })
 
@@ -730,6 +760,6 @@
     }
     Encoding(textos) <- "bytes"
     salida <- iconv(textos, from = "latin1", to = "UTF-8")
-    chartr(origen, destino, salida)
+    .chartr_texto(origen, destino, salida)
   }
 })

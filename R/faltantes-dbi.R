@@ -452,11 +452,8 @@
   cadenas <- trimws(cadenas[!is.na(cadenas)])
   if (!length(cadenas)) return(character())
   bajas <- .minusculas_para_comparar(cadenas)
-  altas <- function(x) chartr(
-    paste(letters, collapse = ""), paste(LETTERS, collapse = ""), x
-  )
-  inicial <- paste0(altas(substr(bajas, 1L, 1L)), substring(bajas, 2L))
-  unique(c(cadenas, bajas, altas(bajas), inicial))
+  inicial <- paste0(.mayusculas_ascii(substr(bajas, 1L, 1L)), substring(bajas, 2L))
+  unique(c(cadenas, bajas, .mayusculas_ascii(bajas), inicial))
 }
 
 # Si la forma canonica con que una regla de `aplicabilidad` reconocio los

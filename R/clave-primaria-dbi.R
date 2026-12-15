@@ -340,8 +340,7 @@
 }
 
 .mayusculas_identificador_sql <- function(x) {
-  chartr("abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
-         as.character(x))
+  .mayusculas_ascii(as.character(x))
 }
 
 .error_permiso_clave <- function(motivo, reconocido = NA_character_) {

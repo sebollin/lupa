@@ -2534,7 +2534,7 @@ match <- function(x, table, nomatch = NA_integer_, incomparables = NULL) {
   x <- as.double(x)
   cifras <- rep(NA_integer_, length(x))
   marca <- getOption("OutDec", ".")
-  if (!identical(marca, ".")) texto <- chartr(marca, ".", texto)
+  if (!identical(marca, ".")) texto <- .chartr_texto(marca, ".", texto)
   texto <- .marca_decimal_c(texto)
   leido <- suppressWarnings(as.numeric(texto))
   faltan <- !is.na(x) & is.finite(x) & (is.na(leido) | leido != x)

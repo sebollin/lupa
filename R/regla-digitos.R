@@ -524,8 +524,8 @@
     # como `latin1`: la raya 0x96 queda como U+0096 y cortaba el numero. Se lee
     # como lo que es en CP1252: la raya y la raya larga, las comillas simples, la
     # coma baja y la vineta. Medido.
-    texto <- chartr("\u0082\u0091\u0092\u0095\u0096\u0097",
-                    "\u201a\u2018\u2019\u2022\u2013\u2014", texto)
+    texto <- .chartr_texto("\u0082\u0091\u0092\u0095\u0096\u0097",
+                           "\u201a\u2018\u2019\u2022\u2013\u2014", texto)
     texto <- gsub("\\p{Cf}", "", texto, perl = TRUE)
     # Y los selectores de variante, que tampoco se ven; las marcas que no ocupan
     # lugar -combinantes y envolventes- y los demas ignorables de Unicode, tambien
@@ -556,7 +556,7 @@
     # punto medio-, la vineta, la coma ideografica de medio ancho y la chica, la
     # cedilla, el punto arabe y el armenio, y las diagonales. Sin guiones: `chartr()` los
     # lee como rangos.
-    texto <- chartr(
+    texto <- .chartr_texto(
       paste0("\uff0e\uff0c\uff0f\uff1a\u3002\u2024\u2044\u2215\u060c",
              "\u066c\u30fb\uff65\u2219\u22c5\u2019\u02bc\u2027\ufe52",
              "\uff61\ufe50\u3001\u201a\u29f8\uff0b\u2e31",

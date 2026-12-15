@@ -378,9 +378,7 @@
     # Los nombres de mes son ASCII; se pliega la caja sólo en los candidatos,
     # sin consultar `LC_TIME` ni recorrer de nuevo el resto de la columna.
     texto <- texto_original[indices_candidatos]
-    texto <- chartr(
-      "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz", texto
-    )
+    texto <- .minusculas_ascii(texto)
     for (patron in patrones) {
       coincidencias <- regmatches(
         texto,

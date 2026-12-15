@@ -112,12 +112,48 @@
   requireNamespace("stringdist", quietly = TRUE)
 }
 
+# `stringdist` no lee U+FFFE ni U+FFFF, como `chartr()` (`.chartr_texto()`), y el
+# error sale de sus hilos: puede voltear la sesion de R, asi que no se lo puede
+# atajar despues. Una distancia solo mira si dos caracteres son el mismo: se
+# cambian por otros dos que no esten en ningun texto, y la distancia es la exacta.
+# Entre mas puntos que los usados siempre hay dos libres.
+.textos_para_distancia <- local({
+  inicio <- rawToChar(as.raw(c(0xEF, 0xBF)))
+  signos <- intToUtf8(c(0xFFFE, 0xFFFF), multiple = TRUE)
+  function(a, b) {
+    dudosos <- c(
+      a[grepl(inicio, a, fixed = TRUE, useBytes = TRUE)],
+      b[grepl(inicio, b, fixed = TRUE, useBytes = TRUE)]
+    )
+    if (!length(dudosos)) return(list(a = a, b = b))
+    presentes <- vapply(signos, function(signo) {
+      any(grepl(signo, dudosos, fixed = TRUE))
+    }, logical(1L))
+    if (!any(presentes)) return(list(a = a, b = b))
+    usados <- unique(utf8ToInt(paste(unique(c(a, b)), collapse = "")))
+    libres <- setdiff(
+      seq.int(0x10FFFFL, by = -1L, length.out = length(usados) + 2L), usados
+    )
+    for (i in which(presentes)) {
+      a <- gsub(signos[[i]], intToUtf8(libres[[i]]), a, fixed = TRUE)
+      b <- gsub(signos[[i]], intToUtf8(libres[[i]]), b, fixed = TRUE)
+    }
+    list(a = a, b = b)
+  }
+})
+
 .distancias_pares_duplicados <- function(a, b, metodo, nucleos, p = 0.1) {
-  stringdist::stringdist(a, b, method = metodo, p = p, nthread = nucleos)
+  textos <- .textos_para_distancia(a, b)
+  stringdist::stringdist(
+    textos$a, textos$b, method = metodo, p = p, nthread = nucleos
+  )
 }
 
 .matriz_distancias_duplicados <- function(a, b, metodo, nucleos, p = 0.1) {
-  stringdist::stringdistmatrix(a, b, method = metodo, p = p, nthread = nucleos)
+  textos <- .textos_para_distancia(a, b)
+  stringdist::stringdistmatrix(
+    textos$a, textos$b, method = metodo, p = p, nthread = nucleos
+  )
 }
 
 # Si la tesela diagonal puede calcular solo su triangulo superior con
@@ -379,9 +415,8 @@
       stringsAsFactors = FALSE
     ))
   }
-  distancias <- stringdist::stringdist(
-    valores[pares$fila_1], valores[pares$fila_2], method = metodo,
-    p = p, nthread = nucleos
+  distancias <- .distancias_pares_duplicados(
+    valores[pares$fila_1], valores[pares$fila_2], metodo, nucleos, p
   )
   candidatos <- is.finite(distancias) & distancias <= umbral
   fuera <- bloqueos[pares$fila_1] != bloqueos[pares$fila_2]
@@ -1147,10 +1182,9 @@
   # Calentar la resolución de la medida antes de cronometrar; de lo contrario
   # el primer llamado puede incluir la carga perezosa de `stringdist` y
   # describir la infraestructura en lugar de los pares por segundo.
-  invisible(stringdist::stringdist(
+  invisible(.distancias_pares_duplicados(
     valores[pares_benchmark$fila_1[[1L]]],
-    valores[pares_benchmark$fila_2[[1L]]], method = metodo,
-    p = p, nthread = nucleos
+    valores[pares_benchmark$fila_2[[1L]]], metodo, nucleos, p
   ))
   indices_benchmark <- seq_len(n_benchmark)
   inicio <- proc.time()[["elapsed"]]
@@ -1161,10 +1195,9 @@
   # mismo lote hasta 50 ms evita velocidades cuantizadas en 5000/k; el numero
   # total de pares cronometrados queda declarado en el mensaje informativo.
   while (transcurrido < 0.05 && repeticiones < 10000L) {
-    invisible(stringdist::stringdist(
+    invisible(.distancias_pares_duplicados(
       valores[pares_benchmark$fila_1[indices_benchmark]],
-      valores[pares_benchmark$fila_2[indices_benchmark]], method = metodo,
-      p = p, nthread = nucleos
+      valores[pares_benchmark$fila_2[indices_benchmark]], metodo, nucleos, p
     ))
     repeticiones <- repeticiones + 1L
     pares_cronometrados <- pares_cronometrados + n_benchmark

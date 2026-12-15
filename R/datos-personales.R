@@ -2610,7 +2610,7 @@
   ))))
   function(textos) {
     textos <- gsub("[\\p{Z}\\t\u0085]", " ", textos, perl = TRUE)
-    chartr(anchos, ascii, textos)
+    .chartr_texto(anchos, ascii, textos)
   }
 })
 
@@ -3305,7 +3305,7 @@
   ascii <- !is.na(v) & !grepl("[^\\001-\\177]", v, perl = TRUE, useBytes = TRUE)
   salida[ascii] <- gsub(
     "[^a-z0-9]+", "",
-    chartr("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz", v[ascii]),
+    .minusculas_ascii(v[ascii]),
     perl = TRUE
   )
   otros <- !is.na(v) & !ascii
@@ -3350,7 +3350,7 @@
   etiqueta <- grepl("^<[a-z_]+>$", presentes, perl = TRUE, useBytes = TRUE)
   if (any(etiqueta)) {
     minusculas <- tryCatch(
-      chartr("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz", valores),
+      .minusculas_ascii(valores),
       error = function(e) valores
     )
     for (marca in unique(presentes[etiqueta])) {
