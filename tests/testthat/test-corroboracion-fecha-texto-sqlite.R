@@ -50,7 +50,7 @@ test_that("una DATETIME de SQLite guardada como texto no diverge", {
                          de_x$metrica), info = info)
       # El resumen sigue diciendo por que no las publica.
       motivo <- r$sql$motivo[r$sql$columna == "x" & r$sql$metrica == "desvio"]
-      expect_match(motivo, "no se pudo leer como número", info = info)
+      expect_match(motivo, "no se pudo leer como n\u00famero", info = info)
     }
   }
 })
