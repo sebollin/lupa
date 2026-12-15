@@ -285,3 +285,98 @@ test_that("SQL Server vence _CI_ y PAD SPACE, reconcilia DATETIME2(7) y declara 
   expect_true(is.na(perf_xml$resumen_tabla$meta$duplicados_exactos$filas_duplicadas))
   expect_identical(perf_xml$resumen_tabla$meta$duplicados_exactos$estado, "no_disponible")
 })
+
+# Un instante de mas precision que el microsegundo llega a R como un doble, que
+# no distingue dos vecinos: los duplicados de la tabla los cuenta el motor aunque
+# un texto tenga ausencia declarada, con las escrituras que leyo la muestra.
+.de_ausencia_submicro <- function(con, tabla, tipo_texto, tipo_instante, prefijo) {
+  on.exit(try(DBI::dbExecute(con, paste("DROP TABLE IF EXISTS", tabla)),
+              silent = TRUE))
+  DBI::dbExecute(con, paste("DROP TABLE IF EXISTS", tabla))
+  DBI::dbExecute(con, paste0(
+    "CREATE TABLE ", tabla, " (k ", tipo_texto, ", f ", tipo_instante, ")"
+  ))
+  instantes <- c("2024-01-01 10:00:00.1234567", "2024-01-01 10:00:00.1234568")
+  textos <- c("S/D", NA, " s/d ", NA, "999.0", "a", "a", "a", "N/D", "N/D")
+  cuales <- c(1L, 1L, 1L, 2L, 1L, 1L, 1L, 2L, 1L, 2L)
+  for (i in seq_along(textos)) DBI::dbExecute(con, paste0(
+    "INSERT INTO ", tabla, " (k, f) VALUES (",
+    if (is.na(textos[[i]])) "NULL" else paste0(prefijo, "'", textos[[i]], "'"),
+    ", '", instantes[[cuales[[i]]]], "')"
+  ))
+  perfil <- function(...) suppressWarnings(suppressMessages(perfilar_dbi(
+    con, tabla, cadenas_ausencia = list(k = "s/d"),
+    sentinelas_numericos = list(k = 999), analizar_dependencias = FALSE,
+    fecha = "2026-01-15", ...
+  )))
+  # Los declarados se igualan al `NULL` del mismo instante: cuatro filas mas una
+  # de `a`. Con un doble, los dos instantes serian uno.
+  for (modo in list(list(incluir_valores = FALSE), list())) {
+    p <- do.call(perfil, modo)
+    x <- p$resumen_tabla$meta$duplicados_exactos
+    testthat::expect_identical(x$estado, "calculado")
+    testthat::expect_identical(x$fuente, "sql_groupby_canonico")
+    testthat::expect_equal(
+      as.numeric(c(x$filas_duplicadas, x$filas_en_grupos_duplicados)), c(4, 6)
+    )
+    testthat::expect_equal(as.numeric(p$perfil_muestra$general$filas_duplicadas), 4)
+    testthat::expect_false(
+      "filas_duplicadas" %in% p$perfil_muestra$cobertura_diagnosticos$diagnostico
+    )
+    testthat::expect_identical(
+      p$resumen_tabla$meta$consultas$conciliacion$estado, "conciliado"
+    )
+    testthat::expect_identical(
+      grepl("999.0", x$sql, fixed = TRUE), !length(modo)
+    )
+  }
+  plan <- suppressWarnings(suppressMessages(plan_perfilado_dbi(
+    con, tabla, cadenas_ausencia = list(k = "s/d"),
+    sentinelas_numericos = list(k = 999)
+  )))
+  emitidas <- as.numeric(p$resumen_tabla$meta$consultas$emitidas)
+  testthat::expect_gte(emitidas, as.numeric(attr(plan, "total_minimo")))
+  testthat::expect_lte(emitidas, as.numeric(attr(plan, "total_maximo")))
+  testthat::expect_identical(attr(plan, "duplicados_exactos")$modo, "lista_muestra")
+  # Si los topes cortan la muestra, la lista seria de una parte: no hay cifra.
+  p <- perfil(max_celdas_muestra = 6)
+  x <- p$resumen_tabla$meta$duplicados_exactos
+  testthat::expect_identical(x$estado, "no_disponible")
+  testthat::expect_false("pendiente" %in% names(x))
+  testthat::expect_identical(
+    p$resumen_tabla$meta$consultas$conciliacion$estado, "conciliado"
+  )
+}
+
+test_that("el criterio nombra los centinelas numericos solo si el motor agrupa", {
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbExecute(con, "CREATE TABLE micro (k VARCHAR, n DOUBLE, f TIMESTAMP)")
+  DBI::dbExecute(con, "CREATE TABLE nano (k VARCHAR, n DOUBLE, f TIMESTAMP_NS)")
+  criterio <- function(tabla, ...) {
+    plan <- attr(suppressWarnings(suppressMessages(plan_perfilado_dbi(
+      con, tabla, sentinelas_numericos = list(n = 999), ...
+    ))), "duplicados_exactos")
+    c(plan$modo, grepl("sentinelas_numericos", plan$criterio, fixed = TRUE))
+  }
+  expect_identical(criterio("micro"), c("consulta", "TRUE"))
+  texto <- list(k = "s/d")
+  expect_identical(criterio("micro", cadenas_ausencia = texto),
+                   c("perfil_muestra", "FALSE"))
+  expect_identical(criterio("nano", cadenas_ausencia = texto),
+                   c("lista_muestra", "TRUE"))
+})
+
+test_that("DuckDB cuenta los duplicados con TIMESTAMP_NS y ausencia declarada en un texto", {
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  .de_ausencia_submicro(con, "lupa_de_submicro", "VARCHAR", "TIMESTAMP_NS", "")
+})
+
+test_that("SQL Server cuenta los duplicados con DATETIME2 y ausencia declarada en un texto", {
+  con <- .de_conectar_mssql()
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  .de_ausencia_submicro(con, "lupa_de_submicro", "NVARCHAR(20)", "DATETIME2", "N")
+})

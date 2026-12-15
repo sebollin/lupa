@@ -579,7 +579,8 @@ muestra en R y, si el motor o la muestra no pueden reproducirla sin perder
 distinciones, la cifra queda \code{NA} con su \code{motivo}. \code{fuente} dice de dónde
 sale: la consulta al motor o \code{perfil_muestra}, cuando una columna de texto
 con ausencia declarada no deja contarlas en el motor y la muestra lee la
-tabla entera.
+tabla entera (con instantes de más precisión que el microsegundo las cuenta
+igual el motor, con lo que leyó la muestra).
 Una \code{fecha} declarada queda también en \code{resumen_tabla$meta$fecha_hora}, con
 \code{resumen_tabla$meta$fecha_declarada = TRUE}, aunque no haya muestra
 (\code{bloque_muestra = "solo_agregados"}); sin \code{fecha}, esos campos no están.

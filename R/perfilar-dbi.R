@@ -26893,7 +26893,9 @@
 #'   duplicadas: en `modo = "perfil_muestra"` la cifra sale de la muestra si lee
 #'   la tabla entera, sin consulta, y en `modo = "lista"` la consulta depende de
 #'   leer enteros los valores distintos de un texto con ausencia declarada y no
-#'   entra en `total_minimo`.
+#'   entra en `total_minimo`. Con instantes de más precisión que el microsegundo,
+#'   que R no distingue, `modo = "lista_muestra"`: la consulta va después de la
+#'   muestra si ésta lee la tabla entera, y sólo entra en `total_maximo`.
 #'
 #'   Contar sólo el motor daría juicios falsos con números ciertos: una tabla
 #'   chica con una columna de geometría en texto pide pocas lecturas —magnitud
@@ -29744,7 +29746,8 @@ print.plan_perfilado_dbi <- function(x, ...) {
                                 tipo_mixto = NULL, fechas_marcadas = NULL,
                                 bits = NULL,
                                 columnas_orden = NULL,
-                                almacenamiento_sqlite) {
+                                almacenamiento_sqlite,
+                                columnas_escrituras = character()) {
   cobertura <- .cobertura_dbi_vacia()
   # Una columna enmascarada (DDM de SQL Server) no entra en la muestra: sus
   # valores son la mascara -`xxxx`, `1900-01-01`, `0`- y la muestra publicaba
@@ -31027,6 +31030,12 @@ print.plan_perfilado_dbi <- function(x, ...) {
        valores_protegidos = valores_protegidos,
        columnas_de_fechas = columnas_de_fechas,
        rellenos = rellenos, rellenos_detalle = rellenos_detalle,
+       # Los valores declarados ausentes de los textos que pide quien llama:
+       # viajan en el bloque, nunca en el perfil.
+       escrituras = if (length(columnas_escrituras)) .escrituras_de_muestra_dbi(
+         conexion, columnas_escrituras, datos_crudos_muestra, datos_muestra,
+         tipos_motor, argumentos
+       ),
        aplicabilidad_no_logica = resuelto$reglas,
        desglose_sin_utilizables = tryCatch(
          .desglose_sin_utilizables_perfil_dbi(
@@ -33439,7 +33448,18 @@ print.plan_perfilado_dbi <- function(x, ...) {
       ausencia_declarada$sentinelas_numericos,
       ausencia_declarada$cadenas_ausencia,
       con_muestra = .solicita_muestra_dbi(bloque_muestra),
-      con_lista = con_lista
+      con_lista = con_lista,
+      con_submicro = identical(universo, "tabla_completa") &&
+        !isTRUE(ausencia_declarada$en_bloques) &&
+        any(vapply(seq_along(campos), function(i) {
+          tipo <- .atributo_columna_dbi(esquema$tipos_motor, campos[[i]], i) %||%
+            NA_character_
+          if (is.na(tipo) || !nzchar(tipo)) {
+            tipo <- .atributo_columna_dbi(tipos_declarados, campos[[i]], i) %||%
+              NA_character_
+          }
+          .es_tipo_submicro_dbi(tipo)
+        }, logical(1L)))
     )
   }
   # Sin nombres leidos no hay columnas que comparar, pero no porque la tabla no
@@ -35618,7 +35638,8 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #'   distinciones, la cifra queda `NA` con su `motivo`. `fuente` dice de dónde
 #'   sale: la consulta al motor o `perfil_muestra`, cuando una columna de texto
 #'   con ausencia declarada no deja contarlas en el motor y la muestra lee la
-#'   tabla entera.
+#'   tabla entera (con instantes de más precisión que el microsegundo las cuenta
+#'   igual el motor, con lo que leyó la muestra).
 #'   Una `fecha` declarada queda también en `resumen_tabla$meta$fecha_hora`, con
 #'   `resumen_tabla$meta$fecha_declarada = TRUE`, aunque no haya muestra
 #'   (`bloque_muestra = "solo_agregados"`); sin `fecha`, esos campos no están.
@@ -36243,6 +36264,21 @@ perfilar_dbi <- function(conexion, tabla,
   resumen <- lectura_perfil$resumen
   bloque <- lectura_perfil$bloque
   lectura_perfil <- NULL
+  # Antes del cierre de estabilidad, que mira lo que leyo toda la corrida.
+  tardios <- .duplicados_con_lista_de_muestra_dbi(
+    conexion, preparacion, presupuesto, resumen, bloque, tabla_metricas_sql
+  )
+  resumen <- tardios$resumen
+  bloque <- tardios$bloque
+  bloque$escrituras <- NULL
+  if (isTRUE(tardios$emitida) && is.data.frame(plan_ejecutado)) {
+    clase_tardia <- as.character(plan_ejecutado$clase_consulta) %in%
+      .clase_consulta_por_etapa_dbi(
+        "duplicados_exactos", as.character(plan_ejecutado$clase_consulta)
+      )
+    plan_ejecutado$n_consultas[clase_tardia] <- 1
+  }
+  tardios <- NULL
   cierre_perfil <- .cierre_lectura_perfilar_dbi(
     conexion = conexion, tabla = tabla, preparacion = preparacion,
     presupuesto = presupuesto, resumen = resumen, plan = plan, bloque = bloque,
@@ -38373,7 +38409,10 @@ perfilar_dbi <- function(conexion, tabla,
       } else NULL,
       tipo_mixto = preparacion$tipo_mixto,
       fechas_marcadas = preparacion$fechas_marcadas, bits = preparacion$bits,
-      almacenamiento_sqlite = preparacion$almacenamiento_sqlite
+      almacenamiento_sqlite = preparacion$almacenamiento_sqlite,
+      columnas_escrituras = if (identical(
+        preparacion$plan_duplicados$modo, "lista_muestra"
+      )) preparacion$plan_duplicados$por_lista else character()
     )
   } else {
     .registrar_etapa_dbi(

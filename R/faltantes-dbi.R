@@ -398,6 +398,12 @@
   escrituras <- raw[.mascara_ausencia_declarada_entrada(
     raw, policy$numericos, policy$cadenas, convencion = crudos$convencion
   )]
+  .escrituras_para_el_motor_dbi(escrituras)
+}
+
+# `NULL` si no se pueden mandar: son demasiadas, o un texto tiene bytes
+# invalidos.
+.escrituras_para_el_motor_dbi <- function(escrituras) {
   if (length(escrituras) > .COTA_ESCRITURAS_AUSENCIA_DBI) return(NULL)
   escrituras <- enc2utf8(escrituras)
   if (!all(validUTF8(escrituras))) return(NULL)
@@ -3412,6 +3418,12 @@
 # `con_muestra` el modo es `"perfil_muestra"`: la cifra sale de la muestra de la
 # misma corrida si lee la tabla entera, que es lo que pasa por omision
 # (`.completar_desde_perfil_dbi()`). Sin muestra queda `"no_disponible"`.
+# `con_submicro`: la tabla tiene un instante de mas precision que el
+# microsegundo (`datetime2`, `TIMESTAMP_NS`), que un doble de R confunde con su
+# vecino, y la muestra no puede contar sus duplicados. Entonces, si solo faltan
+# textos, el modo es `"lista_muestra"`: la consulta al motor se manda despues de
+# leer la muestra, con las escrituras que guarda la tabla entera
+# (`.duplicados_con_lista_de_muestra_dbi()`).
 #
 # El plan no lee la tabla (`lectura$medida = FALSE`). Si lo que decide es lo que
 # guarda una columna sin tipo, la consulta queda en el techo
@@ -3421,7 +3433,7 @@
 .duplicados_sin_ausencia_declarada_dbi <- function(
     conexion, plan, campos, columna_sql, lectura, tipos_declarados,
     tipos_motor, sentinelas_numericos, cadenas_ausencia, con_muestra,
-    con_lista = character()) {
+    con_lista = character(), con_submicro = FALSE) {
   if (!is.list(plan) || !identical(plan$modo, "consulta") ||
       length(plan$expresiones) != length(campos)) {
     return(plan)
@@ -3432,16 +3444,7 @@
   )
   por_lista <- intersect(ausencia$texto, con_lista)
   sin_leer <- setdiff(names(ausencia$motivos), por_lista)
-  if (length(sin_leer)) {
-    campo <- campos[campos %in% sin_leer][[1L]]
-    por_medir <- all(sin_leer %in% ausencia$por_medir)
-    plan <- .duplicados_sin_motor_dbi(
-      plan, campo, ausencia$causas[[campo]], con_muestra
-    )
-    # Lo que no se midio puede resultar legible: la corrida la manda.
-    if (por_medir) plan$n_consultas_max <- 1L
-    return(plan)
-  }
+  sin_envolver <- plan
   envueltas <- FALSE
   for (i in seq_along(campos)) {
     condicion_de <- ausencia$condiciones[[campos[[i]]]]
@@ -3459,6 +3462,28 @@
       plan$criterio,
       "Una celda declarada en `sentinelas_numericos` se agrupa como `NULL`, como en `perfilar()`."
     )
+  }
+  if (length(sin_leer)) {
+    campo <- campos[campos %in% sin_leer][[1L]]
+    envuelto <- plan
+    plan <- .duplicados_sin_motor_dbi(
+      sin_envolver, campo, ausencia$causas[[campo]], con_muestra
+    )
+    # Lo que no se midio puede resultar legible: la corrida la manda.
+    if (all(sin_leer %in% ausencia$por_medir)) plan$n_consultas_max <- 1L
+    if (isTRUE(con_muestra) && isTRUE(con_submicro) &&
+        all(sin_leer %in% ausencia$texto)) {
+      plan$modo <- "lista_muestra"
+      plan$expresiones <- envuelto$expresiones
+      plan$criterio <- envuelto$criterio
+      plan$por_lista <- ausencia$texto
+      plan$n_consultas_max <- 1L
+      plan$motivo <- paste(
+        plan$motivo_motor, "La consulta se manda despu\u00e9s de leer la muestra,",
+        "si lee la tabla entera, con las escrituras que guarda cada texto."
+      )
+    }
+    return(plan)
   }
   if (length(por_lista)) {
     plan$modo <- "lista"
@@ -3509,6 +3534,10 @@
       ))
     }
   }
+  .duplicados_con_escrituras_dbi(conexion, plan, campos, escrituras)
+}
+
+.duplicados_con_escrituras_dbi <- function(conexion, plan, campos, escrituras) {
   for (campo in plan$por_lista) {
     condicion <- escrituras[[campo]]$condicion(
       .citar_identificador_dbi(conexion, campo)
@@ -3969,6 +3998,84 @@
   politica$aplicabilidad <- union(as.character(politica$aplicabilidad), campo)
   resumen$meta$politica_ausencia <- politica
   resumen
+}
+
+# Las escrituras declaradas de `columnas` en una muestra que leyo la tabla
+# entera, como las deja `.escrituras_ausencia_dbi()`: `crudos` son los valores
+# como los entrego el motor y `datos` los que perfilo `perfilar()`, que es
+# quien dice cuales son ausencia.
+.escrituras_de_muestra_dbi <- function(conexion, columnas, crudos, datos,
+                                       tipos_motor, argumentos) {
+  salida <- list()
+  motor <- .motor_faltantes_dbi(.senas_conexion_dbi(conexion))
+  for (campo in columnas) {
+    i <- .indice_nombre(campo, names(datos))
+    j <- .indice_nombre(campo, names(crudos))
+    if (is.na(i) || is.na(j)) next
+    mascara <- .mascara_ausencia_declarada_entrada(
+      datos[[i]],
+      .sentinelas_de_columna(argumentos[["sentinelas_numericos"]], campo),
+      .cadenas_de_columna(argumentos[["cadenas_ausencia"]], campo)
+    )
+    if (length(mascara) != NROW(crudos[[j]])) next
+    escrituras <- .escrituras_para_el_motor_dbi(
+      unique(as.character(crudos[[j]])[mascara])
+    )
+    expresion <- local({
+      tipo <- .atributo_columna_dbi(tipos_motor, campo) %||% NA_character_
+      function(ref) .sql_texto_binario_faltantes_dbi(ref, motor, tipo = tipo)
+    })
+    salida[[campo]] <- .escrituras_ausencia_dbi(conexion, escrituras, expresion)
+  }
+  salida
+}
+
+# Las filas duplicadas en modo `"lista_muestra"`: la consulta que el resumen no
+# podia escribir, mandada despues de leer la tabla entera en la muestra, con las
+# escrituras de cada texto que son ausencia. El perfil de la muestra lleva la
+# misma cifra, como cuando el motor la dio antes
+# (`.reconciliar_duplicados_muestra_dbi()`). Si la muestra es una parte no se
+# manda, y la cifra queda pendiente para `.completar_desde_perfil_dbi()`.
+.duplicados_con_lista_de_muestra_dbi <- function(conexion, preparacion,
+                                                 presupuesto, resumen, bloque,
+                                                 tabla_sql) {
+  salida <- list(resumen = resumen, bloque = bloque, emitida = FALSE)
+  plan <- preparacion$plan_duplicados
+  if (!is.list(plan) || !identical(plan$modo, "lista_muestra") ||
+      !.perfil_cubre_tabla_dbi(bloque$perfil, preparacion) ||
+      !all(plan$por_lista %in% names(bloque$escrituras))) {
+    return(salida)
+  }
+  antes <- presupuesto$usadas
+  duplicados <- .calcular_duplicados_exactos_dbi(
+    conexion, tabla_sql, .duplicados_con_escrituras_dbi(
+      conexion, plan, preparacion$campos, bloque$escrituras
+    ), preparacion$dialecto, preparacion$universo, presupuesto = presupuesto
+  )
+  salida$emitida <- presupuesto$usadas > antes
+  if (!identical(duplicados$estado, "calculado")) {
+    duplicados$pendiente <- TRUE
+    duplicados$motivo_motor <- duplicados$motivo
+    salida$resumen$meta$duplicados_exactos <- duplicados
+    return(salida)
+  }
+  salida$resumen$meta$duplicados_exactos <- duplicados
+  perfil <- .actualizar_duplicados_perfil_muestra(
+    bloque$perfil, as.integer(duplicados$filas_duplicadas),
+    as.integer(duplicados$filas_en_grupos_duplicados),
+    preparacion$n_total
+  )
+  diagnosticos <- perfil$cobertura_diagnosticos
+  if (is.data.frame(diagnosticos) && "diagnostico" %in% names(diagnosticos)) {
+    diagnosticos <- diagnosticos[
+      !as.character(diagnosticos$diagnostico) %in% "filas_duplicadas", ,
+      drop = FALSE
+    ]
+    rownames(diagnosticos) <- NULL
+    perfil$cobertura_diagnosticos <- diagnosticos
+  }
+  salida$bloque$perfil <- perfil
+  salida
 }
 
 # La columna como entra a las magnitudes: lo declarado ausente se vuelve `NULL`,
