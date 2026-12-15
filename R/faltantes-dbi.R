@@ -308,7 +308,7 @@
       !any(deteccion$mascara_numerica)) {
     return(FALSE)
   }
-  formas <- trimws(textos)
+  formas <- .recortar_borde_texto(textos)
   # Los presentes de la inferencia, que no cuenta un blanco: con mas de un 20 %
   # de celdas de solo un espacio duro la columna se daba por no numerica.
   presentes <- .presentes_para_convertir(textos)
@@ -754,7 +754,7 @@
 # inferencia (`.presentes_para_convertir()`): con el de ASCII, una celda de solo
 # un espacio duro bajaba aca la proporcion de numeros y en la memoria no.
 .formas_pares_texto_dbi <- function(analizables, cuentas) {
-  texto <- trimws(analizables)
+  texto <- .recortar_borde_texto(analizables)
   presentes <- .presentes_para_convertir(analizables)
   indice <- rep(NA_integer_, length(texto))
   if (!any(presentes)) {

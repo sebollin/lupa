@@ -1653,7 +1653,9 @@
   if (is.list(x) || inherits(x, c("Date", "POSIXt", "difftime"))) return(NULL)
   if (is.numeric(x)) return(.cifras_de_numeros(x))
   if (!is.character(x)) return(NULL)
-  t <- .recortar_bytes(x)
+  # Con el borde del lector, despues del recorte en bytes que tolera lo que no
+  # es UTF-8 valido, como en `.forma_de_fecha()`.
+  t <- .recortar_borde_texto(.recortar_bytes(x))
   salida <- rep(NA_character_, length(t))
   # Lo que la lectura numerica del paquete lee: con punto o coma, con signo, en
   # notacion cientifica (`"1019433e0"`, `"+2499716.0"`). Un numero con
@@ -2374,7 +2376,7 @@
     # Rodriguez Silva"- se tragaba el espacio de la prosa que la cita, "La
     # relacion [valor protegido] -> [valor protegido]es exacta". Medido. El
     # valor recortado tapa lo mismo: esta adentro del relleno.
-    salida <- .recortar_bytes(c(crudos, formateados))
+    salida <- .recortar_borde_texto(.recortar_bytes(c(crudos, formateados)))
     if (de_fechas) salida <- salida[!.forma_de_fecha(salida)]
     rellenos <- .rellenos_de_columna(x)
     if (length(rellenos)) {
@@ -2533,7 +2535,7 @@
       if (is.numeric(x) && !inherits(x, c("Date", "POSIXt"))) {
         as.numeric(x)
       } else if (is.character(x) || is.factor(x)) {
-        suppressWarnings(as.numeric(trimws(as.character(x))))
+        suppressWarnings(as.numeric(.recortar_borde_texto(as.character(x))))
       } else {
         numeric()
       }

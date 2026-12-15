@@ -6938,7 +6938,9 @@
         }
         evaluados <- evaluados + 1L
         valores <- lapply(posicion, function(j) {
-          suppressWarnings(as.integer(trimws(as.character(datos[[j]]))))
+          suppressWarnings(as.integer(
+            .recortar_borde_texto(as.character(datos[[j]]))
+          ))
         })
         names(valores) <- c("anio", "mes", "dia")
         presentes <- Reduce(`&`, lapply(valores, Negate(is.na)))

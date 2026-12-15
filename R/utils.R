@@ -2690,7 +2690,7 @@ match <- function(x, table, nomatch = NA_integer_, incomparables = NULL) {
                                           convencion = NULL,
                                           valores_leidos = NULL,
                                           recortado = FALSE) {
-  if (!recortado) texto <- trimws(as.character(texto))
+  if (!recortado) texto <- .recortar_borde_texto(as.character(texto))
   salida <- rep(NA_integer_, length(texto))
   if (!length(texto) || !length(sentinelas_numericos)) return(salida)
   if (is.null(valores_leidos)) {

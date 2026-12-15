@@ -506,7 +506,7 @@
   }
   if (is.character(x) || is.factor(x)) {
     if (inferencia$tipo %in% c("entero", "doble")) {
-      texto <- trimws(as.character(x))
+      texto <- .recortar_borde_texto(as.character(x))
       # Con la convencion decimal que el perfil publica para la columna, no con
       # un `sub(",", ".")` propio: ver `.leer_numeros_texto()`. Lo que esa
       # convencion no puede leer se cuenta abajo como excluido.
@@ -550,7 +550,7 @@
       # y 100 con `calculados_sobre_valores` con `muestra = 50`. Los cien
       # valores quedaban afuera en los dos casos; lo unico que cambiaba era si
       # se decia.
-      # `!is.na(x)` y no `nzchar(texto)`: `trimws()` convierte `" "` en `""`, y el
+      # `!is.na(x)` y no `nzchar(texto)`: el recorte convierte `" "` en `""`, y el
       # `nzchar()` descartaba los blancos de la cuenta. Un blanco NO es una
       # ausencia declarada -el paquete lo cuenta en `n_blancos`, lo sospecha en
       # `n_faltantes_disfrazados` y deja `n_faltantes` en cero-, asi que su
@@ -642,9 +642,8 @@
         sum(formatos$n[formatos$estado == "confirmado" &
           formatos$granularidad == "mes"], na.rm = TRUE)
       } else 0L
-      valores <- trimws(as.character(x))
       # Un blanco es un valor PRESENTE que no llego a fecha, igual que un texto
-      # ilegible: `trimws()` lo deja en `""` y el `nzchar()` lo descartaba de la
+      # ilegible: el recorte lo deja en `""` y un `nzchar()` lo descartaba de la
       # cuenta. No es una ausencia declarada -eso es `NA`, y se informa en
       # `n_faltantes`-. Mismo arreglo que en la conversion a numero.
       presentes <- !is.na(x)
@@ -2392,13 +2391,15 @@
 
 # El texto de una celda en la forma con que se lo lee como numero: declarado
 # (`.declarar_utf8_valido()`), sin lo que no es UTF-8 valido -que no es un
-# numero en ninguna sesion- y recortado. La comparten la descomposicion del
-# numero regional y la conversion de tipo de `aplicar()`.
+# numero en ninguna sesion- y recortado con el borde del paquete
+# (`.recortar_borde_texto()`), el mismo con que se lee una fecha y se reconoce un
+# centinela. La comparten la descomposicion del numero regional y la conversion de
+# tipo de `aplicar()`.
 .texto_legible_recortado <- function(x) {
   texto <- .texto_para_operar(as.character(x))
   invalidos <- !is.na(texto) & Encoding(texto) != "latin1" & !validUTF8(texto)
   texto[invalidos] <- NA_character_
-  trimws(texto)
+  .recortar_borde_texto(texto)
 }
 
 # La moneda que acompana a un numero escrito como texto. La comparten la forma
@@ -2775,9 +2776,10 @@
 # barata con que el analisis decide si mira la columna (al menos el 80 % de los
 # valores presentes), y la hacen igual sus dos caminos. La moneda delante es la
 # misma que acepta la forma completa (`.moneda_delante_numero`): si no, un
-# valor que la forma cuenta podia quedar fuera antes de preguntarle.
+# valor que la forma cuenta podia quedar fuera antes de preguntarle. Y el borde,
+# el de los lectores (`.recortar_espacios_borde()`).
 .patron_inicio_numero_texto <- paste0(
-  "^[[:space:]]*", .moneda_delante_numero, "?[+-]?(?:[0-9]|[.,][0-9])"
+  "^[\\s\\p{Z}]*", .moneda_delante_numero, "?[+-]?(?:[0-9]|[.,][0-9])"
 )
 
 .inicio_numero_texto <- function(x) {
@@ -2851,11 +2853,14 @@
 # `NaN` e `Inf` escritos siguen siendo `NaN` e `Inf`: el resumen los cuenta en
 # sus propios campos y no en el maximo.
 #
-# `recortado` lo pasa quien ya recorto el texto: `trimws()` es la operacion mas
-# cara de esta lectura, y la columna se lee varias veces por perfil.
+# El borde que se quita es el del paquete (`.recortar_borde_texto()`): con
+# `trimws()`, un `-999` declarado y escrito con un espacio duro al borde era un
+# faltante disfrazado para la deteccion y un texto ilegible para el resumen.
+# `recortado` lo pasa quien ya lo recorto: la columna se lee varias veces por
+# perfil.
 .normalizar_numeros_texto <- function(texto, convencion = NULL,
                                       recortado = FALSE) {
-  if (!recortado) texto <- trimws(as.character(texto))
+  if (!recortado) texto <- .recortar_borde_texto(as.character(texto))
   con_separador <- !is.na(texto) & grepl("[.,]", texto, perl = TRUE)
   if (!any(con_separador)) {
     return(texto)
@@ -2914,7 +2919,7 @@
 # numeros para el, sino numeros escritos como texto, que cuenta y convierte
 # `.componentes_numero_texto()`.
 .leer_numeros_texto <- function(texto, convencion = NULL) {
-  texto <- trimws(as.character(texto))
+  texto <- .recortar_borde_texto(as.character(texto))
   normalizado <- .normalizar_numeros_texto(texto, convencion, recortado = TRUE)
   .solo_formas_numero(suppressWarnings(as.numeric(normalizado)), texto)
 }
@@ -2999,7 +3004,7 @@
 .partir_celdas_multivaluadas <- function(textos, delimitador) {
   piezas <- strsplit(textos, delimitador, fixed = TRUE)
   largos <- lengths(piezas)
-  partes <- trimws(unlist(piezas, use.names = FALSE))
+  partes <- .recortar_borde_texto(unlist(piezas, use.names = FALSE))
   celda <- rep.int(seq_along(textos), largos)
   vacias <- tabulate(celda[!nzchar(partes)], nbins = length(textos))
   validas <- largos >= 2L & vacias == 0L
@@ -3024,7 +3029,7 @@
   vacio <- list()
   if (!is.character(x) && !is.factor(x)) return(vacio)
   textos <- as.character(x)
-  presentes <- !is.na(textos) & nzchar(trimws(textos))
+  presentes <- !is.na(textos) & nzchar(.recortar_borde_texto(textos))
   n_presentes <- sum(presentes)
   if (n_presentes < 2L) return(vacio)
 
@@ -3083,7 +3088,7 @@
       indices_resto <- which(presentes & !grepl(
         "[,;|]", textos, perl = TRUE
       ))
-      resto <- trimws(textos[indices_resto])
+      resto <- .recortar_borde_texto(textos[indices_resto])
       tipos_resto <- .tipo_parte_multivaluada(resto)
     }
     if (length(resto)) {

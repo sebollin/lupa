@@ -6083,7 +6083,7 @@ rbind.plan_limpieza <- function(..., deparse.level = 1) {
   # agrupados de a tres sin cero adelante cuando el separador se lee como miles.
   candidatos <- which(presentes & partes$compatible)
   if (length(candidatos)) {
-    cuerpo <- trimws(as.character(partes$cuerpo[candidatos]))
+    cuerpo <- .recortar_borde_texto(as.character(partes$cuerpo[candidatos]))
     sin_lectura <- if (length(convencion) == 1L &&
                        convencion %in% c("decimal_coma", "decimal_punto")) {
       leidos <- .leer_numeros_texto(cuerpo, convencion)

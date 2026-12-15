@@ -244,13 +244,13 @@ inferir_tipo <- function(x, umbral = 0.8, muestra = 1e5) {
   }
 
   valores <- .texto_analizable(muestreo$valores)$valores
-  valores <- trimws(valores)
-  # Un blanco no es un valor presente, con el borde del paquete: una celda de
-  # solo un espacio duro es un blanco para el perfil y para la conversion
+  # Con el borde del paquete, que es el de los lectores: lo que aca cuenta como
+  # numero o como fecha es lo que ellos leen. Y un blanco no es un valor presente:
+  # una celda de solo un espacio duro lo es para el perfil y para la conversion
   # (`.presentes_para_convertir()`). Contada aca, doce fechas y un blanco daban
   # compatibilidad 12/13 y el plan bloqueaba la conversion.
+  valores <- .recortar_borde_texto(valores)
   valores <- valores[!is.na(valores) & nzchar(valores)]
-  valores <- valores[nzchar(.recortar_espacios_borde(valores))]
   n <- length(valores)
   if (!n) {
     candidatos <- data.frame(
@@ -292,19 +292,8 @@ inferir_tipo <- function(x, umbral = 0.8, muestra = 1e5) {
   horas <- clases$horas
   estructura_id <- clases$estructura_id
 
-  # Las fechas se cuentan con el borde con que se leen: el detector y
-  # `.parsear_fechas()` recortan con `.recortar_espacios_borde()`, el borde de
-  # `n_espacios_borde`, y `trimws()` deja un espacio duro o de cifra. Con las
-  # formas sin ese recorte, doce fechas ISO con U+205F al borde se leian 12 de
-  # 12 y la columna se tipaba `texto`, sin `formatos_fecha_mixtos`. Se recortan
-  # las formas, no las filas: los pesos y los indices siguen valiendo.
-  vocabulario_fechas <- vocabulario
-  formas_fechas <- .recortar_espacios_borde(formas)
-  if (!identical(formas_fechas, formas)) {
-    vocabulario_fechas$valores <- formas_fechas
-  }
   formatos <- .detectar_formatos_fecha_interno(
-    valores, muestra = muestra, vocabulario = vocabulario_fechas
+    valores, muestra = muestra, vocabulario = vocabulario
   )
   # `valores` ya es la muestra de la columna. Restituir el alcance exterior
   # evita que el resultado del perfil declare como completo un vector
@@ -472,7 +461,9 @@ print.inferencia_tipo <- function(x, ...) {
     # esta frase miraba solo `omitidos_precision`, que el resumen declara para
     # los enteros mayores que 2^53, y dejaba afuera los decimales de 18 cifras
     # que el plan si marca destructivos. Ver `.cifras_que_redondea_un_doble()`.
-    redondeados <- .cifras_que_redondea_un_doble(trimws(texto), leidos)
+    redondeados <- .cifras_que_redondea_un_doble(
+      .recortar_borde_texto(texto), leidos
+    )
     if (any(redondeados)) {
       doble <- " de las que guarda un n\u00famero de doble precisi\u00f3n"
       riesgos <- c(riesgos, plural(
@@ -683,8 +674,8 @@ print.inferencia_tipo <- function(x, ...) {
     # Lo que no empieza con el numero y trae moneda la lleva delante.
     delante_candidatos[revisar] <- en_cuerpo &
       nzchar(as.character(partes$moneda)) &
-      !grepl("^[+-]?[[:space:]]*[0-9]", .recortar_bytes(crudo[revisar]),
-             perl = TRUE, useBytes = TRUE)
+      !grepl("^[+-]?[[:space:]]*[0-9]",
+             .recortar_borde_texto(legible[revisar]), perl = TRUE)
   }
   salida[candidatos] <- relleno
   delante[candidatos] <- delante_candidatos
