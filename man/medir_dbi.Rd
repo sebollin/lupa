@@ -48,7 +48,9 @@ columna que el controlador no lee con fidelidad no se lee por bloques: un
 \code{BIT} de MySQL leído con RMySQL llega como \code{0} aunque el bit esté
 encendido, y una regla sobre sus valores queda \code{no_medible} en las dos
 vías. \code{\link[=medir]{medir()}} sobre una tabla que el usuario leyó con RMySQL no puede
-saberlo: mide esos \code{0}.}
+saberlo: mide esos \code{0}. Con RMariaDB, un \code{BIT(n)} de varios bits se mide por
+el número que guarda, como en \code{\link[=perfilar_dbi]{perfilar_dbi()}}; ese controlador lo entrega
+como bytes, y \code{\link[=medir]{medir()}} sobre la tabla leída compara esos bytes.}
 
 \item{bloque_filas}{Cantidad de filas por bloque cuando
 \code{estrategia_no_sql = "bloques"}. \code{NULL} elige el tamaño automático.}

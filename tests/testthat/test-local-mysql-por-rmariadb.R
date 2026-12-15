@@ -31,3 +31,7 @@ test_that("una fecha de MySQL leida con RMariaDB no se resume como un numero", {
     expect_equal(f$n_fechas_resumidas, 32)
   })
 })
+
+test_that("un BIT se mide por su numero, con RMariaDB sobre MySQL", {
+  .mbm_probar("mysql_rmariadb")
+})

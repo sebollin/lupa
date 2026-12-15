@@ -627,7 +627,9 @@
         "PAD_CHAR_TO_FULL_LENGTH", sql_mode, fixed = TRUE, useBytes = TRUE
       ),
       lower_i_es_i = identical(as.character(info$li[[1L]]), "i"),
-      es_rmysql = inherits(conexion, "MySQLConnection"),
+      # Por el paquete: RMariaDB entrega una clase del mismo nombre cuando el
+      # servidor es MySQL, y lee los `BIT` y los `FLOAT` como son.
+      es_rmysql = identical(.controlador_dbi(conexion), "RMySQL"),
       es_mariadb = grepl("mariadb", .minusculas_ascii(as.character(info$ver[[1L]])),
                          fixed = TRUE, useBytes = TRUE)
     ))
@@ -1345,6 +1347,13 @@
         tp_base <- .minusculas_ascii(as.character(info$data_type[[i]]))
         tipos_base[[col_real]] <- tp_base
         tipos[[col_real]] <- .mayusculas_ascii(as.character(info$column_type[[i]]))
+        # Un `BIT` de varios bits llega como bytes; se mide por el numero que
+        # guarda (`.lectura_convertida_medicion_dbi()`).
+        if (identical(tp_base, "bit") && identical(clases[[col_real]], "otro") &&
+            !isTRUE(sesion$es_rmysql)) {
+          proto[[col_real]] <- .prototipo_bit_dbi(info$column_type[[i]])
+          clases[[col_real]] <- .clase_r_columna_dbi(proto[[col_real]])
+        }
         cn <- as.character(info$collation_name[[i]])
         if (!is.na(cn) && nzchar(cn)) {
           cotejamientos[[col_real]] <- cn
@@ -1936,13 +1945,31 @@
   )
 }
 
-# `money` de PostgreSQL se lee por `NUMERIC`, como en `perfilar_dbi()`: el motor
-# no lo convierte a doble -la sentencia fallaba entera- y RPostgres no entrega su
-# valor (`1.10` llega `0`).
-.lectura_money_dbi <- function(ref, tipo_base, motor) {
+# La clase con que se mide un `BIT(n)` leido como numero: la mas chica en que
+# entran sus `n` bits.
+.prototipo_bit_dbi <- function(tipo) {
+  ancho <- suppressWarnings(as.numeric(gsub("[^0-9]", "", as.character(tipo)[1L])))
+  if (isTRUE(ancho <= 31)) return(integer())
+  if (isTRUE(ancho <= 53) || !.bit64_disponible_dbi()) return(numeric())
+  bit64::integer64()
+}
+
+# Las columnas que se leen convertidas, como en `perfilar_dbi()`, porque el
+# controlador no entrega su valor. `money` de PostgreSQL, por `NUMERIC`: el motor no
+# lo convierte a doble -la sentencia fallaba entera- y en RPostgres `1.10` llega
+# `0`. Un `BIT` de varios bits de MySQL o MariaDB, por el numero que guarda:
+# RMariaDB entrega sus bytes, y comparados con un 5 no coincidia ninguno.
+.lectura_convertida_medicion_dbi <- function(ref, esq, columna, motor) {
+  tipo_base <- if (!is.null(esq$tipos_base)) esq$tipos_base[[columna]] else NA_character_
   if (identical(motor, "postgresql") && identical(tipo_base, "money")) {
-    paste0("CAST(", ref, " AS NUMERIC)")
-  } else ref
+    return(paste0("CAST(", ref, " AS NUMERIC)"))
+  }
+  if (motor %in% c("mysql", "mariadb") && identical(tipo_base, "bit") &&
+      !isTRUE(esq$sesion$es_rmysql) &&
+      !identical(unname(esq$clases[columna]), "logico")) {
+    return(paste0("CAST(", ref, " AS UNSIGNED)"))
+  }
+  ref
 }
 
 .columna_sql_medicion <- function(conexion, esq, columna, motor, alias = NULL,
@@ -1957,7 +1984,7 @@
   }
   tipo <- esq$tipos[[columna]]
   tipo_base <- if (!is.null(esq$tipos_base)) esq$tipos_base[[columna]] else NA_character_
-  ref <- .lectura_money_dbi(ref, tipo_base, motor)
+  ref <- .lectura_convertida_medicion_dbi(ref, esq, columna, motor)
   lectura_controlador <- FALSE
   if (identical(motor, "postgresql") && identical(tipo_base, "float4")) {
     ref <- .lectura_real_postgresql_dbi(ref, version = esq$sesion$version_num)
@@ -4897,20 +4924,23 @@
     nueva
   }
   cols_sql <- .proyeccion_tipo_mixto_dbi(conexion, cols, cols_sql, tipo_mixto)
-  de_money <- vapply(cols, function(columna) {
-    identical(motor, "postgresql") &&
-      identical(esq$tipos_base[[columna]], "money")
-  }, logical(1L))
-  cols_sql[de_money] <- paste0(
-    .lectura_money_dbi(cols_sql[de_money], "money", motor), " AS ", cols_sql[de_money]
-  )
+  tipos_leidos <- if (motor %in% c("mysql", "mariadb")) esq$tipos else
+    esq$tipos_base %||% esq$tipos
+  for (k in seq_along(cols)) {
+    leida <- .lectura_convertida_medicion_dbi(cols_sql[[k]], esq, cols[[k]], motor)
+    if (!identical(leida, cols_sql[[k]])) {
+      cols_sql[[k]] <- paste0(leida, " AS ", cols_sql[[k]])
+      # Un `BIT` leido como numero es un `BIGINT UNSIGNED`: desde 2^63 llega con
+      # signo, y lo corrige la misma marca.
+      if (identical(esq$tipos_base[[cols[[k]]]], "bit")) {
+        tipos_leidos[[cols[[k]]]] <- "BIGINT UNSIGNED"
+      }
+    }
+  }
   # Las fechas que el controlador no sabe leer (`infinity`) llegan con lo que
   # guarda el motor: ver `.fechas_marcadas_dbi()`.
   fechas_marcadas <- .fechas_marcadas_dbi(
-    conexion, cols, esq$prototipo,
-    if (motor %in% c("mysql", "mariadb")) esq$tipos else
-      esq$tipos_base %||% esq$tipos,
-    nombres_tabla = esq$campos
+    conexion, cols, esq$prototipo, tipos_leidos, nombres_tabla = esq$campos
   )
   cols_sql <- .proyeccion_fechas_marcadas_dbi(
     conexion, cols, cols_sql, fechas_marcadas
@@ -5200,7 +5230,9 @@
 #'   `BIT` de MySQL leído con RMySQL llega como `0` aunque el bit esté
 #'   encendido, y una regla sobre sus valores queda `no_medible` en las dos
 #'   vías. [medir()] sobre una tabla que el usuario leyó con RMySQL no puede
-#'   saberlo: mide esos `0`.
+#'   saberlo: mide esos `0`. Con RMariaDB, un `BIT(n)` de varios bits se mide por
+#'   el número que guarda, como en [perfilar_dbi()]; ese controlador lo entrega
+#'   como bytes, y [medir()] sobre la tabla leída compara esos bytes.
 #' @param bloque_filas Cantidad de filas por bloque cuando
 #'   `estrategia_no_sql = "bloques"`. `NULL` elige el tamaño automático.
 #' @param tamano_lote Tope opcional de métricas por consulta consolidada. `NULL`
