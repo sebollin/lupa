@@ -3573,7 +3573,10 @@ perfilar <- function(datos,
   # vez, por posicion, y todo lo lee de ahi: ver `.marcas_limpieza_con_estado()`.
   # Los diagnosticos de ausencia solo apartan las marcas que siguen siendo
   # marcas.
-  marcas_limpieza <- .marcas_limpieza_con_estado(datos)
+  marcas_limpieza <- .marcas_limpieza_con_estado(datos, list(
+    sentinelas_numericos = sentinelas_numericos,
+    cadenas_ausencia = cadenas_ausencia
+  ))
   marcas_reconocidas <- .marcas_limpieza_reconocidas(marcas_limpieza)
   # Antes de cualquier analisis: las columnas de texto que no declaran su
   # codificacion la declaran. Ver `.marcar_utf8_tabla()`.

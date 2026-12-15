@@ -378,13 +378,13 @@
 # perfil en `general$marcas_limpieza` -sin `huella` ni `grupo`- y lo unico que
 # leen los hallazgos de las marcas, el diagnostico de ausencia, la deriva y el
 # plan: una columna con el mismo nombre en otra posicion no es la marca.
-.marcas_limpieza_con_estado <- function(datos) {
+.marcas_limpieza_con_estado <- function(datos, declaradas = list()) {
   marcas <- .marcas_limpieza_tabla(datos)
   ubicadas <- .posicion_marcas_limpieza(datos, marcas)
   marcas$posicion <- ubicadas$posicion
   marcas$ordinal <- ubicadas$ordinal
   marcas$estado <- ubicadas$estado
-  grupos <- .grupos_marca_vigentes(datos, marcas)
+  grupos <- .grupos_marca_vigentes(datos, marcas, declaradas)
   marcas$grupo <- grupos$grupo
   marcas$estado[grupos$grupo & !grupos$vigente] <- "desactualizada"
   marcas
@@ -549,10 +549,11 @@
 # nombre, una `.ausente_x` del usuario repetida junto a la marca quedaba fuera
 # sin que nadie le calculara la huella, y el grupo salia `ok` en una tabla sin
 # ninguna fila duplicada. Una marca de grupo toda `NA` es la de una tabla sin
-# duplicados: vale si hoy tampoco los hay.
+# duplicados: vale si hoy tampoco los hay. `declaradas`: la ausencia declarada del
+# perfil que la lee, con la que se cuentan las filas duplicadas de hoy.
 # Devuelve, alineados con las filas de `marcas`, `grupo` (es una marca de grupo
 # que coincide) y `vigente` (y sus grupos son los de hoy).
-.grupos_marca_vigentes <- function(datos, marcas) {
+.grupos_marca_vigentes <- function(datos, marcas, declaradas = list()) {
   n <- nrow(marcas)
   salida <- list(grupo = logical(n), vigente = logical(n))
   if (!n) return(salida)
@@ -572,7 +573,9 @@
     salida$grupo[[k]] <- TRUE
     if (is.null(hoy)) {
       hoy <- tryCatch(
-        .grupos_filas_duplicadas(.seleccionar_columnas(datos, which(!fuera))),
+        .grupos_filas_duplicadas(.datos_con_ausencia_del_plan(
+          .seleccionar_columnas(datos, which(!fuera)), declaradas
+        )),
         error = function(e) FALSE
       )
     }
@@ -2613,9 +2616,11 @@
 #' `99999999` que se repite en la cédula de una tabla de movimientos—: no se
 #' publica, se declara y se resuelve con los rellenos de esa columna, o la
 #' acción queda `bloqueada`. Un centinela declarado que no aparece en ninguna
-#' protegida se publica: es la declaración del usuario. Las acciones de filas
-#' duplicadas llevan la misma declaración y siguen la misma regla: lo tapado se
-#' resuelve si da las filas que contó el perfil, o quedan `bloqueada`.
+#' protegida se publica: es la declaración del usuario. Las acciones que
+#' comparan celdas —filas, claves y columnas duplicadas, columna constante,
+#' atípicos— llevan la declaración en `parametros`, leen esas celdas como `NA` y
+#' siguen la misma regla: lo tapado se resuelve si así cambian lo que el plan
+#' estima, o quedan `bloqueada`.
 #'
 #' `marcar_filas_duplicadas` añade dos columnas. `.fila_duplicada` reproduce la
 #' semántica de [duplicated()] y marca sólo las apariciones posteriores;
@@ -3779,10 +3784,10 @@ planificar_limpieza <- function(perfil, datos = NULL,
           "vuelve a contar esas filas como duplicadas exactas."
         ), n_participantes, TRUE,
         estado = if (con_lista) "bloqueada" else "lista", aplicar = !con_lista,
-        parametros = c(list(
+        parametros = list(
           columna_marca = ".fila_duplicada",
           columna_grupo = ".grupo_duplicado"
-        ), declaradas), orden = 30L, grupo = grupo_hallazgo,
+        ), orden = 30L, grupo = grupo_hallazgo,
         decision_grupo = "recomendada",
         recomendacion_grupo = "marcar_filas_duplicadas"
       ))
@@ -3793,8 +3798,8 @@ planificar_limpieza <- function(perfil, datos = NULL,
           "el orden de entrada pasa a determinar qu\u00e9 registro sobrevive."
         ), perfil$general$filas_duplicadas, FALSE,
         estado = if (con_lista) "bloqueada" else "lista",
-        aplicar = FALSE, parametros = declaradas, orden = 35L,
-        grupo = grupo_hallazgo, decision_grupo = "recomendada",
+        aplicar = FALSE, orden = 35L, grupo = grupo_hallazgo,
+        decision_grupo = "recomendada",
         recomendacion_grupo = "marcar_filas_duplicadas",
         destructiva = TRUE
       ))
@@ -4236,6 +4241,7 @@ planificar_limpieza <- function(perfil, datos = NULL,
   resultado <- .conversiones_tras_ausencia_plan(
     resultado, datos, datos_conversion
   )
+  resultado <- .declaracion_en_plan(resultado, declaradas)
   class(resultado) <- c("plan_limpieza", "data.frame")
   # El plan se arma desde `perfil$hallazgos`, asi que por construccion no puede
   # tener una accion para un diagnostico que no se evaluo. Quien trabaja desde
@@ -6497,10 +6503,31 @@ rbind.plan_limpieza <- function(..., deparse.level = 1) {
              logical(1L)))
 }
 
-# La ausencia declarada con que el perfil conto las filas duplicadas, para las
-# acciones que las buscan en los datos: `"S/D"` declarado y `NA` son la misma
-# celda, y el plan no espera que otra accion la haya convertido. Vacia sin nada
-# declarado.
+# Las acciones que vuelven a buscar en los datos lo que conto el perfil: filas,
+# claves y columnas iguales, una columna constante, valores atipicos. El perfil lo
+# conto con la ausencia declarada en `NA`, y ellas comparan las celdas guardadas:
+# sin la declaracion, `aplicar()` no encontraba lo que el plan estimaba -quedaban
+# `fallida`- o encontraba de mas -el `-999` de una clave, o un `-999` recortado al
+# limite de los atipicos, que pasaba a parecer un valor-. Todas la llevan en
+# `parametros` (`.declaracion_en_plan()`) y leen con ella
+# (`.datos_con_ausencia_del_plan()`). Una accion nueva que compare celdas va en
+# esta lista.
+.ACCIONES_QUE_COMPARAN <- c(
+  "marcar_filas_duplicadas", "conservar_primera_duplicada",
+  "conservar_mas_completa", "marcar_claves_duplicadas",
+  "marcar_columnas_duplicadas", "eliminar_columna_duplicada",
+  "eliminar_columna_constante", "marcar_outliers", "winsorizar_outliers"
+)
+
+.declaracion_en_plan <- function(plan, declaradas) {
+  if (!length(declaradas)) return(plan)
+  for (i in which(plan$estrategia %in% .ACCIONES_QUE_COMPARAN)) {
+    plan$parametros[[i]] <- c(as.list(plan$parametros[[i]]), declaradas)
+  }
+  plan
+}
+
+# La ausencia declarada del perfil, para esas acciones. Vacia sin nada declarado.
 .declaracion_ausencia_plan <- function(meta) {
   salida <- list(
     sentinelas_numericos = .declaracion_desde_meta(meta, "sentinelas_numericos"),
@@ -6514,29 +6541,35 @@ rbind.plan_limpieza <- function(..., deparse.level = 1) {
 }
 
 # Una conversion comprobada sin las cadenas declaradas de su columna cuenta con
-# que `convertir_ausencias_textuales` las quite antes. Si esa accion espera al
-# usuario -el perfil no guardo que textos decidio-, la conversion la espera con
-# ella: activa sola, encontraba la cadena guardada y quedaba `fallida`.
+# que `convertir_ausencias_textuales` las quite antes: lo dice, y no las cuenta
+# entre las que cambia. Si esa accion espera al usuario -el perfil no guardo que
+# textos decidio-, la conversion la espera con ella: activa sola, encontraba la
+# cadena guardada y quedaba `fallida`.
 .conversiones_tras_ausencia_plan <- function(plan, datos, datos_conversion) {
   if (is.null(datos) || !nrow(plan)) return(plan)
-  conversiones <- which(plan$aplicar & plan$estrategia %in% c(
+  conversiones <- which(plan$estado == "lista" & plan$estrategia %in% c(
     "convertir_numero_regional", "convertir_fecha_confirmada", "convertir_tipo"
   ))
   for (j in conversiones) {
     k <- .indice_nombre(plan$columna[[j]], names(datos))
-    if (is.na(k) || identical(sum(is.na(datos[[k]])),
-                              sum(is.na(datos_conversion[[k]])))) next
+    if (is.na(k)) next
+    presentes <- sum(!is.na(datos[[k]]))
+    sin_declaradas <- sum(!is.na(datos_conversion[[k]]))
+    if (identical(presentes, sin_declaradas)) next
+    if (isTRUE(plan$n_afectadas[[j]] == presentes)) {
+      plan$n_afectadas[[j]] <- as.numeric(sin_declaradas)
+    }
     previa <- plan$estrategia == "convertir_ausencias_textuales" &
       .nombres_para_operar(plan$columna) %in%
         .nombres_para_operar(plan$columna[[j]])
+    plan$justificacion[[j]] <- paste0(
+      plan$justificacion[[j]], " La columna tiene celdas declaradas ausentes ",
+      "que no se leen con esta conversi\u00f3n: necesita que se aplique tambi\u00e9n ",
+      "`convertir_ausencias_textuales`, que va antes."
+    )
     if (any(plan$aplicar[previa])) next
     plan$aplicar[[j]] <- FALSE
     plan$recomendada[[j]] <- FALSE
-    plan$justificacion[[j]] <- paste0(
-      plan$justificacion[[j]], " La columna tiene celdas declaradas ausentes ",
-      "que este plan no convierte solo; activar esta acci\u00f3n junto con ",
-      "`convertir_ausencias_textuales`."
-    )
   }
   plan
 }
@@ -6545,6 +6578,12 @@ rbind.plan_limpieza <- function(..., deparse.level = 1) {
 # centinela que la proteccion tapo en el plan (`valores_enmascarados`) son los
 # rellenos de cada columna que lo declara, como en
 # `.valores_sentinelas_accion()`.
+.columna_con_ausencia_del_plan <- function(datos, indice, declaradas) {
+  .datos_con_ausencia_del_plan(
+    .seleccionar_columnas(datos, indice), declaradas
+  )[[1L]]
+}
+
 .datos_con_ausencia_del_plan <- function(datos, declaradas) {
   sentinelas <- declaradas[["sentinelas_numericos"]]
   cadenas <- declaradas[["cadenas_ausencia"]]
@@ -7037,7 +7076,9 @@ rbind.plan_limpieza <- function(..., deparse.level = 1) {
     ))
   }
   if (identical(estrategia, "marcar_claves_duplicadas")) {
-    marca <- .filas_claves_duplicadas(datos, parametros$clave)
+    marca <- .filas_claves_duplicadas(
+      .datos_con_ausencia_del_plan(datos, parametros), parametros$clave
+    )
     posicion_marca <- match(
       .nombres_para_operar(parametros$columna_marca),
       .nombres_para_operar(names(datos))
@@ -7071,7 +7112,9 @@ rbind.plan_limpieza <- function(..., deparse.level = 1) {
     ))
   }
   if (identical(estrategia, "conservar_mas_completa")) {
-    conservar <- .conservar_mas_completa(datos, parametros$clave)
+    conservar <- .conservar_mas_completa(
+      .datos_con_ausencia_del_plan(datos, parametros), parametros$clave
+    )
     retiradas <- .filtrar_filas(datos, !conservar)
     datos <- .filtrar_filas(datos, conservar)
     return(list(
@@ -7088,9 +7131,12 @@ rbind.plan_limpieza <- function(..., deparse.level = 1) {
     indice_1 <- .indice_columna(datos, parametros$columna_1)
     repetidas <- as.character(parametros$columna_2)
     if (!length(repetidas)) .indice_columna(datos, parametros$columna_2)
+    primera <- .columna_con_ausencia_del_plan(datos, indice_1, parametros)
     for (repetida in repetidas) {
       indice_2 <- .indice_columna(datos, repetida)
-      if (!.contenido_igual(datos[[indice_1]], datos[[indice_2]])) {
+      if (!.contenido_igual(primera, .columna_con_ausencia_del_plan(
+        datos, indice_2, parametros
+      ))) {
         .detener("Las columnas dejaron de tener contenido duplicado.", call. = FALSE)
       }
     }
@@ -7153,7 +7199,8 @@ rbind.plan_limpieza <- function(..., deparse.level = 1) {
   if (identical(estrategia, "eliminar_columna_constante")) {
     indice <- .indice_columna(datos, columna)
     x <- datos[[indice]]
-    if (length(unique(x[!is.na(x)])) > 1L) {
+    visto <- .columna_con_ausencia_del_plan(datos, indice, parametros)
+    if (length(unique(visto[!is.na(visto)])) > 1L) {
       .detener("La columna dej\u00f3 de ser constante.", call. = FALSE)
     }
     retirada <- list(nombre = columna, posicion = indice, valores = x)
@@ -7322,6 +7369,14 @@ rbind.plan_limpieza <- function(..., deparse.level = 1) {
       )
     }
     dentro_outliers <- .mascara_aplicabilidad_accion(original, columna, parametros)
+  }
+  # Un centinela declarado no es un extremo: ni se marca ni se recorta.
+  if (estrategia %in% .estrategias_outliers) {
+    visto <- .columna_con_ausencia_del_plan(datos, indice, parametros)
+    declarada <- is.na(visto) & !is.na(x)
+    if (any(declarada)) {
+      dentro_outliers <- (dentro_outliers %||% TRUE) & !declarada
+    }
   }
   if (identical(estrategia, "marcar_outliers")) {
     marca <- .marca_outliers(x, dentro_outliers)
@@ -7945,7 +8000,9 @@ aplicar <- function(plan, datos, permitir_eliminacion = FALSE,
   valores <- NULL
 
   if (identical(tipo, "filas_duplicadas")) {
-    grupos <- .grupos_filas_duplicadas(datos)$grupos
+    grupos <- .grupos_filas_duplicadas(
+      .datos_con_ausencia_del_plan(datos, parametros)
+    )$grupos
     indices <- utils::head(which(!is.na(grupos)), max_ejemplos)
     indices_protegidas <- .indice_nombre(columnas_protegidas, names(datos))
     columnas_protegidas <- names(datos)[
@@ -7986,6 +8043,9 @@ aplicar <- function(plan, datos, permitir_eliminacion = FALSE,
     return(.recortar_ejemplos(evidencia, max_ejemplos))
   }
   indice <- .indice_columna(datos, columna)
+  if (tipo %in% c("outliers", "constante")) {
+    datos[[indice]] <- .columna_con_ausencia_del_plan(datos, indice, parametros)
+  }
   # Estos ejemplos se le MUESTRAN al usuario para que decida, asi que lo
   # declarado `bytes` se rinde a la forma que publica la consola. Sin esto,
   # `guiar_limpieza()` -que es exportada- moria con el error crudo de R "no se

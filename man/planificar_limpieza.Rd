@@ -581,9 +581,11 @@ personal cuando el centinela declarado aparece en una protegida —el
 \code{99999999} que se repite en la cédula de una tabla de movimientos—: no se
 publica, se declara y se resuelve con los rellenos de esa columna, o la
 acción queda \code{bloqueada}. Un centinela declarado que no aparece en ninguna
-protegida se publica: es la declaración del usuario. Las acciones de filas
-duplicadas llevan la misma declaración y siguen la misma regla: lo tapado se
-resuelve si da las filas que contó el perfil, o quedan \code{bloqueada}.
+protegida se publica: es la declaración del usuario. Las acciones que
+comparan celdas —filas, claves y columnas duplicadas, columna constante,
+atípicos— llevan la declaración en \code{parametros}, leen esas celdas como \code{NA} y
+siguen la misma regla: lo tapado se resuelve si así cambian lo que el plan
+estima, o quedan \code{bloqueada}.
 
 \code{marcar_filas_duplicadas} añade dos columnas. \code{.fila_duplicada} reproduce la
 semántica de \code{\link[=duplicated]{duplicated()}} y marca sólo las apariciones posteriores;

@@ -1553,14 +1553,17 @@
 
 - Con ausencia declarada (`cadenas_ausencia`, `sentinelas_numericos`), el plan
   trata esas celdas como las contó el perfil:
-  - `marcar_filas_duplicadas` y `conservar_primera_duplicada` comparan las filas
-    con esas celdas como `NA`, aunque ninguna otra acción las convierta, y llevan
-    la declaración en `parametros`. Marcar sigue siendo lo que se recomienda;
-    quitar filas hay que elegirlo;
+  - las acciones que vuelven a comparar celdas (filas, claves y columnas
+    duplicadas, columna constante, atípicos) las leen como `NA`, aunque ninguna
+    otra acción las convierta, y llevan la declaración en `parametros`. Marcar
+    sigue siendo lo que se recomienda; quitar filas o columnas hay que elegirlo;
+  - `marcar_outliers` y `winsorizar_outliers` ya no tocan un centinela declarado:
+    un `-999` se recortaba al límite y pasaba a parecer un valor;
   - las conversiones a fecha, a número o de tipo se comprueban sin las cadenas
     declaradas, que `convertir_ausencias_textuales` quita antes: un
-    `"01/01/1900"` declarado ya no impide convertir una columna de fechas ISO. Si
-    esa acción queda para activar a mano, la conversión la espera;
+    `"01/01/1900"` declarado ya no impide convertir una columna de fechas ISO. La
+    justificación dice que necesita esa acción, `n_afectadas` no cuenta esas
+    celdas, y si la acción queda para activar a mano, la conversión la espera;
   - un centinela numérico sí cuenta, porque convertirlo lo decide el usuario:
     juntar `"-999,00"` y `"-999"` en un solo número sigue siendo destructivo.
 - La reparación de texto ya no da por `reparado` lo que sólo existe en la
