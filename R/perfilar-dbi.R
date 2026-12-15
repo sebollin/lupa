@@ -30063,11 +30063,16 @@ print.plan_perfilado_dbi <- function(x, ...) {
 # `timestamp`, `timestamptz`, `timestamp with time zone`, `TIMESTAMP_MS`,
 # `datetime`, `datetime2`, `datetimeoffset`, `smalldatetime`. `date`, `time`,
 # `timetz` e `interval` no son instantes. En SQLite el tipo declarado no hace al
-# valor: un `TIMESTAMP` guarda un numero o un texto, y decide el prototipo.
+# valor: un `TIMESTAMP` guarda un numero o un texto, y decide el prototipo. Y en
+# SQL Server `timestamp` no es una fecha: es el nombre viejo de `rowversion`,
+# ocho bytes que cuentan las escrituras de la base, y su moda sigue la regla del
+# binario.
 .es_instante_dbi <- function(prototipo, tipo, conexion) {
   if (inherits(prototipo, "POSIXt")) return(TRUE)
-  if (grepl("sqlite", .senas_conexion_dbi(conexion), fixed = TRUE,
-            useBytes = TRUE)) {
+  senas <- .senas_conexion_dbi(conexion)
+  if (grepl("sqlite", senas, fixed = TRUE, useBytes = TRUE)) return(FALSE)
+  if (grepl("sql server|microsoft sql|sqlserver|mssql", senas, perl = TRUE) &&
+      .minusculas_ascii(trimws(as.character(tipo)[1L])) %in% "timestamp") {
     return(FALSE)
   }
   .tipo_instante_motor_dbi(tipo)
