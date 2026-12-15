@@ -3372,8 +3372,11 @@
       guardada <- .condicion_centinelas_declarados_dbi(
         conexion, politica_numeros, ref
       )
+      # Solo la celda guardada como numero: SQLite convierte un texto a numero
+      # por su comienzo, y `hola` valia 0 y `999 kg`, 999.
       if (is.null(guardada)) escrita else {
-        paste0("(", escrita, " OR ", guardada, ")")
+        paste0("(", escrita, " OR (typeof(", ref,
+               ") IN ('integer', 'real') AND ", guardada, "))")
       }
     }
     return(list(

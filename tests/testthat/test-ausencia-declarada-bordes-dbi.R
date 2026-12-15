@@ -46,3 +46,41 @@ test_that("ningun byte de la tabla aborta la corrida con ausencia declarada", {
     }
   }
 })
+
+test_that("un texto de una columna numerica de SQLite no es un centinela por su comienzo", {
+  skip_if_not_installed("RSQLite")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  # SQLite lee 'hola' como 0 y '999 kg' como 999.
+  celdas <- c("1", "2", "'hola'", "'999 kg'", "'999-A'", "0", "999", "999.0", "NULL")
+  guardado <- c("1", "2", "hola", "999 kg", "999-A", "0", "999", "999", NA)
+  y <- c(10, 20, 30, 40, 50, 9999, 60, 70, 80)
+  for (tipo in c("INTEGER", "REAL", "NUMERIC")) {
+    DBI::dbExecute(con, "DROP TABLE IF EXISTS t")
+    DBI::dbExecute(con, paste0("CREATE TABLE t (v ", tipo, ", y REAL)"))
+    for (i in seq_along(celdas)) DBI::dbExecute(con, paste0(
+      "INSERT INTO t VALUES (", celdas[[i]], ", ", y[[i]], ")"
+    ))
+    for (centinela in c(0, 999)) {
+      declaracion <- list(
+        sentinelas_numericos = list(v = centinela),
+        aplicabilidad = list(y = ~ !is.na(v))
+      )
+      memoria <- suppressWarnings(do.call(perfilar, c(
+        list(data.frame(v = guardado, y = y), fecha = "2026-01-15",
+             analizar_dependencias = FALSE), declaracion
+      )))$columnas
+      for (via in names(vias_bordes)) {
+        x <- do.call(perfil_bordes, c(
+          list(con, "t"), declaracion, vias_bordes[[via]]
+        ))$resumen_tabla$columnas
+        # Sin muestra no hay con que comprobar la regla: no se publica.
+        if (identical(via, "agregados") && is.na(x$media[2])) next
+        for (campo in c("n_aplicables", "media", "maximo")) {
+          expect_equal(as.numeric(x[[campo]][2]), as.numeric(memoria[[campo]][2]),
+                       info = paste(tipo, centinela, via, campo))
+        }
+      }
+    }
+  }
+})
