@@ -32220,6 +32220,9 @@ print.plan_perfilado_dbi <- function(x, ...) {
   list(resumen = resumen, perfil = perfil)
 }
 
+# El motivo del resumen habla de las filas que el midio: la muestra de una columna
+# con regla puede no tener el valor que lo disparo, y sus cifras no se tapan
+# (`.extremos_bajo_2_53_dbi()`).
 .aplicar_guardas_salida_muestra_dbi <- function(
     resultado, incluir_valores = TRUE, columnas_decimal = character(),
     motivos_decimal = NULL) {
@@ -32312,7 +32315,11 @@ print.plan_perfilado_dbi <- function(x, ...) {
     }
     if (is.list(perfil) && is.data.frame(perfil$columnas)) {
       perfil$columnas <- .enmascarar_campos_muestra_dbi(
-        perfil$columnas, columnas_decimal
+        perfil$columnas, setdiff(columnas_decimal, Filter(function(campo) {
+          .extremos_bajo_2_53_dbi(
+            perfil$columnas, campo, perfil$meta[["sentinelas_numericos"]]
+          )
+        }, columnas_decimal))
       )
     }
   }

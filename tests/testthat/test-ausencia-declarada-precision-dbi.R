@@ -270,3 +270,25 @@ test_that("las filas con decimales que el doble junta las cuenta el motor", {
   expect_identical(x$fuente, "perfil_muestra")
   expect_identical(x$conciliacion, "conciliado")
 })
+
+test_that("un decimal ancho que la muestra no mide no tapa sus cifras", {
+  con <- conexion_precision()
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  # El resumen no traduce esta regla y mide todas las filas; la muestra la aplica.
+  leer <- function(k, ...) {
+    cargar_precision(con, c(x = "DECIMAL(38,2)"), list(
+      c("'ok'", "1.25"), c("'ok'", "2.50"), c("'ok'", "3.75"),
+      c(paste0("'", k, "'"), "123456789012345678901.25")
+    ))
+    p <- perfil_precision(con, "t", aplicabilidad = list(
+      x = ~ nchar(k) == 2 & substr(k, 1, 1) == "o"
+    ), ...)
+    lapply(list(p$resumen_tabla$columnas, p$perfil_muestra$columnas), function(x) {
+      as.numeric(x[2, c("minimo", "maximo", "media", "mediana", "desvio")])
+    })
+  }
+  x <- leer("no")
+  expect_true(all(is.na(x[[1]][1:2])))
+  expect_equal(x[[2]], c(1.25, 3.75, 2.5, 2.5, 1.25))
+  expect_true(all(is.na(leer("ok")[[2]])))
+})

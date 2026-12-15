@@ -1086,48 +1086,43 @@
   )
 }
 
+# Si cada valor que midio la fila de `campo` llego exacto a un doble: lo dicen los
+# extremos que publica. El redondeo es monotono, y si quedan por debajo de 2^53
+# ninguno lo paso. Con un centinela de 2^53 o mas no se sabe, porque pudo llevarse
+# un valor vecino. `NA` si la fila no tiene ninguna magnitud.
+.extremos_bajo_2_53_dbi <- function(columnas, campo, sentinelas_numericos) {
+  fila <- columnas[.nombres_presentes(columnas$columna, campo), , drop = FALSE]
+  if (!all(c("minimo", "maximo") %in% names(fila))) return(NA)
+  cifras <- unlist(lapply(
+    fila[intersect(.CAMPOS_MAGNITUD_MUESTRA_DBI, names(fila))],
+    function(x) suppressWarnings(as.numeric(x))
+  ))
+  if (!any(!is.na(cifras))) return(NA)
+  centinelas <- suppressWarnings(as.numeric(unlist(
+    .sentinelas_de_columna(sentinelas_numericos, campo)
+  )))
+  extremos <- suppressWarnings(as.numeric(c(fila$minimo, fila$maximo)))
+  !any(abs(centinelas) >= .MAX_ENTERO_EXACTO_DBI, na.rm = TRUE) &&
+    all(is.finite(extremos) & abs(extremos) < .MAX_ENTERO_EXACTO_DBI)
+}
+
 # De las columnas de numeros que guardan un entero ancho, las que no lo midieron:
-# esta en filas donde su regla no se cumple, o que la muestra no leyo. Lo dicen
-# los extremos que se iban a publicar: el redondeo es monotono, y si quedan por
-# debajo de 2^53 cada valor medido llego exacto. Con un centinela de 2^53 o mas
-# no se sabe, porque pudo llevarse un valor vecino.
+# esta en filas donde su regla no se cumple, o que la muestra no leyo.
 .anchas_sin_medir_tipo_mixto_dbi <- function(resultado, tipo_mixto,
                                              sentinelas_numericos,
                                              resumen_leido = FALSE) {
   columnas <- as.character(tipo_mixto$columna[
     as.character(tipo_mixto$clase) == "numeros" & tipo_mixto$ancho %in% TRUE
   ])
-  partes <- list(
+  partes <- Filter(is.data.frame, list(
     resultado$perfil_muestra$columnas,
     if (isTRUE(resumen_leido)) resultado$resumen_tabla$columnas
-  )
-  partes <- Filter(function(x) {
-    is.data.frame(x) && all(c("columna", "minimo", "maximo") %in% names(x))
-  }, partes)
-  exacta <- function(campo) {
-    centinelas <- suppressWarnings(as.numeric(unlist(
-      .sentinelas_de_columna(sentinelas_numericos, campo)
-    )))
-    if (any(abs(centinelas) >= .MAX_ENTERO_EXACTO_DBI, na.rm = TRUE)) {
-      return(FALSE)
-    }
-    con_cifras <- FALSE
-    for (parte in partes) {
-      fila <- parte[.nombres_presentes(parte$columna, campo), , drop = FALSE]
-      cifras <- unlist(lapply(
-        fila[intersect(.CAMPOS_MAGNITUD_MUESTRA_DBI, names(fila))],
-        function(x) suppressWarnings(as.numeric(x))
-      ))
-      if (!any(!is.na(cifras))) next
-      con_cifras <- TRUE
-      extremos <- suppressWarnings(as.numeric(c(fila$minimo, fila$maximo)))
-      if (!all(is.finite(extremos) & abs(extremos) < .MAX_ENTERO_EXACTO_DBI)) {
-        return(FALSE)
-      }
-    }
-    con_cifras
-  }
-  columnas[vapply(columnas, exacta, logical(1L))]
+  ))
+  columnas[vapply(columnas, function(campo) {
+    exacta <- vapply(partes, .extremos_bajo_2_53_dbi, NA, campo = campo,
+                     sentinelas_numericos = sentinelas_numericos)
+    any(exacta %in% TRUE) && !any(exacta %in% FALSE)
+  }, logical(1L))]
 }
 
 # Las columnas de numeros que guardan un entero ancho, salvo las de `exactas`
