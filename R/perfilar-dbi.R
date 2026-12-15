@@ -11569,6 +11569,16 @@
   if (isTRUE(.es_numerico_dbi(prototipo, tipo))) "numerica" else "no_numerica"
 }
 
+# Cuantos valores entran en las magnitudes, desde las cuentas publicadas.
+# `n_valores_excluidos_resumen` cuenta los `NaN` y `n_validos` ya no los tiene:
+# restarlos otra vez dejaba sin ningun valor utilizable, y sin ceros ni
+# negativos, a una columna con tantos `NaN` como numeros.
+.utilizables_dbi <- function(validos, excluidos, n_nan) {
+  n_nan <- suppressWarnings(as.numeric(n_nan))
+  n_nan <- if (length(n_nan)) ifelse(is.finite(n_nan), n_nan, 0) else 0
+  pmin(validos, validos + n_nan - excluidos)
+}
+
 # Lo que es cada columna del resumen, para decidir el estado de sus
 # magnitudes: `clase` (`numerica`, `fecha`, `no_numerica`, o `NA` si una
 # columna de texto no tiene un tipo decidido), `n_validos`, `n_usables` -los
@@ -11597,7 +11607,16 @@
     )
   }, character(1L))
   validos <- numero("n_validos")
-  usables <- validos - numero("n_valores_excluidos_resumen")
+  propios <- resumen$hechos_columnas
+  n_nan <- numero("n_nan")
+  de_la_via <- vapply(nombres, function(nombre) {
+    valor <- suppressWarnings(as.numeric(propios[[nombre]][["n_nan"]]))
+    if (length(valor) == 1L) valor else NA_real_
+  }, numeric(1L), USE.NAMES = FALSE)
+  usables <- .utilizables_dbi(
+    validos, numero("n_valores_excluidos_resumen"),
+    ifelse(is.na(n_nan), de_la_via, n_nan)
+  )
   hechos <- data.frame(
     columna = nombres, clase = clase, n_validos = validos,
     n_usables = usables, n_excl_disfrazados = NA_real_,
@@ -11608,7 +11627,6 @@
   # La clase de la via vale para lo que el esquema lee como no numerico (un
   # texto con numeros); las cuentas publicadas, cuando estan, son las de la
   # via.
-  propios <- resumen$hechos_columnas
   for (nombre in intersect(names(propios), nombres)) {
     h <- propios[[nombre]]
     j <- match(nombre, nombres)
@@ -11671,7 +11689,11 @@
       }
       n <- numero(cuenta$n)
     }
-    if (!is.na(n)) salida[[campo]] <- list(n_usables = n)
+    nan <- agregados$nan[[campo]]
+    n_nan <- if (is.list(nan) && isTRUE(nan$ok)) numero(nan$valor) else NA_real_
+    hecho <- list(n_usables = n, n_nan = n_nan)
+    hecho <- hecho[!is.na(unlist(hecho))]
+    if (length(hecho)) salida[[campo]] <- hecho
   }
   salida
 }
@@ -11756,7 +11778,7 @@
     usables <- if (length(estado) == 1L && !is.na(estado) &&
                    startsWith(estado, "sin_valores")) {
       0
-    } else validos - excluidos
+    } else .utilizables_dbi(validos, excluidos, campo("n_nan", j))
     salida[[nombres[[j]]]] <- list(
       clase = if (tipo %in% c("entero", "doble", "integer64")) {
         "numerica"
@@ -12780,13 +12802,13 @@
   con_valor <- presentes - excluidos
   if (isTRUE(al_azar) && !is.null(resumen)) {
     validos <- leer("n_validos", resumen)
-    excluidos_tabla <- leer("n_valores_excluidos_resumen", resumen)
-    if (!is.finite(excluidos_tabla)) excluidos_tabla <- 0
+    utilizables <- leer("n_utilizables_dbi", resumen)
+    if (!is.finite(utilizables)) utilizables <- validos
     # La moda cuenta los presentes; una magnitud, los valores que entran en ella.
     de_moda <- identical(metrica, "moda")
     if (.muestra_sin_azar_que_explique_dbi(
       if (de_moda) presentes else con_valor, leer("n"),
-      if (de_moda) validos else validos - excluidos_tabla, leer("n", resumen)
+      if (de_moda) validos else utilizables, leer("n", resumen)
     )) return(FALSE)
   }
   distintos <- leer("n_distintos")
@@ -13209,6 +13231,8 @@
   if (!is.list(resultado) || !is.list(resultado$resumen_tabla)) {
     return(resultado)
   }
+  utilizables <- resultado$resumen_tabla$utilizables_dbi
+  resultado$resumen_tabla$utilizables_dbi <- NULL
   if (is.null(resultado$perfil_muestra)) {
     # Se pidio la muestra y no se leyo (por ejemplo, el presupuesto la corto):
     # la corroboracion se declara no disponible, con el motivo de la muestra,
@@ -13288,8 +13312,14 @@
     } else character(),
     parcial$columnas, resumen$meta$entero_minimo_duckdb
   ))
+  comparado <- resumen
+  if (is.data.frame(utilizables) && is.data.frame(comparado$columnas)) {
+    comparado$columnas$n_utilizables_dbi <- utilizables$n_usables[
+      match(as.character(comparado$columnas$columna), utilizables$columna)
+    ]
+  }
   corroboracion <- .cobertura_corroboracion_bloques_dbi(
-    resumen, perfil, protegidas = protegidas,
+    comparado, perfil, protegidas = protegidas,
     columnas_codigo = columnas_codigo,
     columnas_opcionales = columnas_opcionales, aplicabilidad = aplicabilidad,
     sentinelas_numericos = sentinelas_numericos,
@@ -14296,6 +14326,19 @@
     return(TRUE)
   }
   any(abs(extremos) >= .MAX_ENTERO_EXACTO_DBI)
+}
+
+# La moda que escribio el motor. El infinito de un `numeric` de PostgreSQL viene
+# como `Infinity`, y se publica `Inf`, como el de un `double precision` y el de
+# la muestra.
+.texto_moda_decimal_dbi <- function(valor, tipo) {
+  texto <- .texto_moda(valor)
+  if (.tipo_declarado_decimal_dbi(tipo)) .infinito_como_r(texto) else texto
+}
+
+.infinito_como_r <- function(texto) {
+  infinito <- match(texto, c("Infinity", "-Infinity"))
+  ifelse(is.na(infinito), texto, c("Inf", "-Inf")[infinito])
 }
 
 .extremos_basicos_moda_dbi <- function(agregados, columna) {
@@ -20531,7 +20574,10 @@
         } else if (moda_instante) {
           .texto_instante_doble_dbi(celda$valor[[1L]], tipo_operacion, conexion)
         } else {
-          tryCatch(.texto_moda(celda$valor), error = function(e) e)
+          tryCatch(
+            .texto_moda_decimal_dbi(celda$valor, tipo_operacion),
+            error = function(e) e
+          )
         }
         # Un `BIT(1)` que el motor agrupo como numero: la moda es el logico que
         # lee la muestra (ver `.columnas_bit_dbi()`).
@@ -28954,7 +29000,11 @@ print.plan_perfilado_dbi <- function(x, ...) {
         !grepl("^[+-]?[0-9]+$", texto, perl = TRUE)
       if (es_decimal && any(texto_no_entero)) {
         convertido_decimal <- suppressWarnings(as.numeric(texto))
-        if (all(is.na(texto) | !is.na(convertido_decimal))) {
+        # El `NaN` de un `numeric` de PostgreSQL se lee, y es `NaN`: no es un
+        # texto que no se pudo leer. Tomado por eso, la columna entera quedaba
+        # como texto, con la moda `NaN` y sin media.
+        if (all(is.na(texto) | !is.na(convertido_decimal) |
+                  .minusculas_ascii(texto) %in% "nan")) {
           datos[[posicion]] <- convertido_decimal
           next
         }
@@ -30933,6 +30983,8 @@ print.plan_perfilado_dbi <- function(x, ...) {
   if (!is.list(resultado$resumen_tabla)) return(resultado)
   hechos <- .hechos_columnas_dbi(resultado, preparacion)
   resultado$resumen_tabla$hechos_columnas <- NULL
+  # Lo usa y lo quita `.agregar_cobertura_corroboracion_dbi()`.
+  resultado$resumen_tabla$utilizables_dbi <- hechos[c("columna", "n_usables")]
   resultado <- .declarar_sin_valor_dbi(resultado, preparacion)
   universo <- if (!is.null(preparacion$universo)) preparacion$universo else
     resultado$resumen_tabla$meta$universo
@@ -37993,7 +38045,9 @@ perfilar_dbi <- function(conexion, tabla,
     excluidos <- suppressWarnings(as.numeric(fila$n_valores_excluidos_resumen))
     hechos[[campo]] <- list(
       clase = "numerica", n_validos = validos,
-      n_usables = if (sin_utilizables) 0 else validos - excluidos,
+      n_usables = if (sin_utilizables) 0 else {
+        .utilizables_dbi(validos, excluidos, fila$n_nan)
+      },
       estado_memoria = estado
     )
     # Que hay entre los no nulos y cuantos entran en las magnitudes, contado

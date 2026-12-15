@@ -1277,7 +1277,11 @@
         moda_precalculada$datos, "frecuencia"
       )
       valor_moda <- if (isTRUE(celda$ok)) tryCatch(
-        .texto_moda(celda$valor), error = function(e) e
+        .texto_moda_decimal_dbi(
+          celda$valor, .atributo_columna_dbi(tipos_motor, campo, posicion_campo) %||%
+            .atributo_columna_dbi(tipos, campo, posicion_campo)
+        ),
+        error = function(e) e
       ) else NULL
       if (!isTRUE(celda$ok) || !isTRUE(frecuencia$ok) ||
           inherits(valor_moda, "error")) {

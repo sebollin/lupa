@@ -2881,7 +2881,7 @@
   }
   gana <- .menor_numero_escrito(celdas[cuentas == maximo])
   if (is.null(gana)) return(NULL)
-  list(moda = gana, frecuencia = maximo)
+  list(moda = .infinito_como_r(gana), frecuencia = maximo)
 }
 
 # En la muestra, la moda de una columna de numeros que quedo como texto: un entero
