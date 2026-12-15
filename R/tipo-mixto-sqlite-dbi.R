@@ -293,8 +293,11 @@
 # `numeros`: las columnas de afinidad numerica que se leen como texto y guardan
 # tambien numeros. Un centinela guardado como numero se reconoce por su valor:
 # en una `REAL`, `999` se escribe `999.0`.
+# `escrituras`: por columna de texto, las que la corrida ya leyo enteras
+# (`.escrituras_ausencia_dbi()`).
 .lectura_ausencia_dbi <- function(prototipo, campos, tipo_mixto,
-                                  almacenamiento, medida = TRUE) {
+                                  almacenamiento, medida = TRUE,
+                                  escrituras = NULL) {
   structure(
     list(
       prototipo = .prototipo_lectura_tipo_mixto_dbi(
@@ -303,7 +306,7 @@
       prototipo_numeros = prototipo,
       numeros = .columnas_texto_guardado_perfil_dbi(tipo_mixto),
       tipo_mixto = tipo_mixto, almacenamiento = almacenamiento,
-      medida = isTRUE(medida)
+      medida = isTRUE(medida), escrituras = escrituras
     ),
     class = "lupa_lectura_ausencia_dbi"
   )

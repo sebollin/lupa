@@ -2751,13 +2751,17 @@
 # publica los lleva tapados (`.tapar_centros_sql_dbi()`). Los junta
 # `perfilar_dbi()` mientras corre; fuera de una corrida no se guarda nada.
 .activar_centros_motor <- function() {
-  previos <- .CONTEXTO_MOTOR$centros
+  previos <- list(
+    centros = .CONTEXTO_MOTOR$centros, escrituras = .CONTEXTO_MOTOR$escrituras
+  )
   .CONTEXTO_MOTOR$centros <- character()
+  .CONTEXTO_MOTOR$escrituras <- character()
   invisible(previos)
 }
 
-.fijar_centros_motor <- function(centros) {
-  .CONTEXTO_MOTOR$centros <- centros
+.fijar_centros_motor <- function(previos) {
+  .CONTEXTO_MOTOR$centros <- previos$centros
+  .CONTEXTO_MOTOR$escrituras <- previos$escrituras
   invisible(NULL)
 }
 
@@ -2787,6 +2791,44 @@
     }
   }
   sql
+}
+
+# Las escrituras guardadas que la corrida mando en un `IN`
+# (`.escrituras_ausencia_dbi()`): la lista entera, como va en el SQL. Con
+# `incluir_valores = FALSE` sale tapada de todo lo que se publica
+# (`.tapar_escrituras_dbi()`). Se juntan y se devuelven con los centros.
+.sumar_escrituras_motor <- function(lista) {
+  if (is.null(.CONTEXTO_MOTOR$escrituras) || is.na(lista)) {
+    return(invisible(NULL))
+  }
+  .CONTEXTO_MOTOR$escrituras <- unique(c(.CONTEXTO_MOTOR$escrituras, lista))
+  invisible(NULL)
+}
+
+.tapar_escrituras_dbi <- function(x, listas = .CONTEXTO_MOTOR$escrituras) {
+  if (!length(listas)) return(x)
+  listas <- listas[.orden_por_bytes(-nchar(listas, type = "bytes"))]
+  tapada <- paste0(" IN (", .LITERAL_MOTOR_OMITIDO, ")")
+  tapar <- function(v) {
+    for (lista in listas) {
+      v <- gsub(lista, tapada, v, fixed = TRUE, useBytes = TRUE)
+    }
+    v
+  }
+  recorrer <- function(v) {
+    if (is.character(v)) {
+      con_lista <- which(grepl(" IN (", v, fixed = TRUE, useBytes = TRUE))
+      if (length(con_lista)) v[con_lista] <- tapar(v[con_lista])
+    } else if (is.list(v)) {
+      for (i in seq_along(v)) {
+        if (is.character(v[[i]]) || is.list(v[[i]])) {
+          v[[i]] <- recorrer(v[[i]])
+        }
+      }
+    }
+    v
+  }
+  recorrer(x)
 }
 
 # Suma `nuevos` a los que ya hay y devuelve los de antes, para reponerlos con
@@ -19340,6 +19382,14 @@
         conexion, tabla_sql, columna_crudos, policy, presupuesto,
         etapa = "conteos", universo = universo, alias = alias
       )
+      # Las escrituras declaradas valen para la tabla que se leyo: cada
+      # consulta sobre una muestra del motor lee otras filas.
+      if (!is.null(presupuesto) && identical(universo, "tabla_completa")) {
+        presupuesto$escrituras_ausencia[[campo]] <- .escrituras_ausencia_dbi(
+          conexion, .escrituras_de_crudos_dbi(crudos, policy),
+          .expresion_crudos_dbi(conexion, campo, nombres_sql[[campo]], policy)
+        )
+      }
       # Es una consulta condicional, como las guardas numericas: el plan la
       # deja en el techo y la cuenta la corrida que la manda.
       if (isTRUE(policy$texto_guardado) && !is.null(presupuesto) &&
@@ -22326,6 +22376,7 @@
     )
   }, logical(1L))
   names(es_numerico_faltantes) <- campos
+  if (!is.null(presupuesto)) presupuesto$escrituras_ausencia <- list()
   # La regla lee antes sus columnas sin la ausencia declarada, como en
   # `perfilar()`; la que no se puede leer asi no se aplica y se declara.
   aplicabilidad_sql <- .reglas_sin_ausencia_declarada_dbi(
@@ -22495,7 +22546,9 @@
     unicidad_estructural = unicidad_estructural
   )
   duplicados_exactos <- .calcular_duplicados_exactos_dbi(
-    conexion, tabla_metricas_sql, plan_duplicados, dialecto, universo,
+    conexion, tabla_metricas_sql, .duplicados_con_lista_dbi(
+      conexion, plan_duplicados, campos, presupuesto$escrituras_ausencia
+    ), dialecto, universo,
     presupuesto = presupuesto
   )
   sql_conteo_registro <- if (is.null(conteo) || is.null(conteo$sql)) {
@@ -27005,7 +27058,9 @@ plan_perfilado_dbi <- function(conexion, tabla,
     medir_tipos = FALSE,
     ausencia_declarada = list(
       sentinelas_numericos = sentinelas_numericos,
-      cadenas_ausencia = cadenas_ausencia
+      cadenas_ausencia = cadenas_ausencia,
+      columnas_opcionales = columnas_opcionales,
+      en_bloques = !is.null(bloque_filas)
     )
   )
   # El plan rechaza el tope que la corrida rechaza, en el mismo punto.
@@ -29744,7 +29799,8 @@ print.plan_perfilado_dbi <- function(x, ...) {
   # Una columna de SQLite sin afinidad, o que mezcla un BLOB, no se envuelve ni
   # se afirma.
   lectura_ausencia <- .lectura_ausencia_dbi(
-    prototipo, campos, tipo_mixto, almacenamiento_sqlite
+    prototipo, campos, tipo_mixto, almacenamiento_sqlite,
+    escrituras = presupuesto$escrituras_ausencia
   )
   ausencia_de <- function(columnas) {
     .envolturas_ausencia_declarada_columnas_dbi(
@@ -32123,6 +32179,8 @@ print.plan_perfilado_dbi <- function(x, ...) {
     if (is.data.frame(resumen$sql) && "sql" %in% names(resumen$sql)) {
       resumen$sql$sql <- .tapar_centros_sql_dbi(resumen$sql$sql)
     }
+    resumen <- .tapar_escrituras_dbi(resumen)
+    perfil <- .tapar_escrituras_dbi(perfil)
   }
   # `n_faltantes_disfrazados` describe el mismo universo que las demas
   # metricas de la muestra. Si ese universo quedo vacio o inestable, no puede
@@ -33154,14 +33212,26 @@ print.plan_perfilado_dbi <- function(x, ...) {
     .almacenamiento_sqlite_dbi(conexion, campos, tipos_pragma, prototipo),
     medida = FALSE
   )
+  # Las columnas de texto de las que la corrida va a leer los valores
+  # distintos: con ellos sabe que escrituras son ausencia declarada, y la
+  # muestra las lee en `NULL`. Son las que cuentan sus faltantes disfrazados
+  # sobre la tabla (`.politicas_faltantes_dbi()`).
+  con_lista <- if (is.list(ausencia_declarada) &&
+                   identical(universo, "tabla_completa") &&
+                   is.finite(muestra) && !isTRUE(ausencia_declarada$en_bloques) &&
+                   .faltantes_dbi_motor_texto(.senas_conexion_dbi(conexion))) {
+    campos[!.nombres_presentes(campos, c(
+      ausencia_declarada$columnas_opcionales, names(reglas_aplicabilidad)
+    ))]
+  } else character()
   toca_ausencia_declarada <- function(columnas) {
-    is.list(ausencia_declarada) && length(columnas) > 0L && length(
-      .envolturas_ausencia_declarada_columnas_dbi(
-        conexion, columnas, campos, lectura_sin_medir, tipos_declarados,
-        esquema$tipos_motor, ausencia_declarada$sentinelas_numericos,
-        ausencia_declarada$cadenas_ausencia
-      )$envolturas
-    ) > 0L
+    if (!is.list(ausencia_declarada) || !length(columnas)) return(FALSE)
+    ausencia <- .envolturas_ausencia_declarada_columnas_dbi(
+      conexion, columnas, campos, lectura_sin_medir, tipos_declarados,
+      esquema$tipos_motor, ausencia_declarada$sentinelas_numericos,
+      ausencia_declarada$cadenas_ausencia
+    )
+    length(ausencia$envolturas) > 0L || any(ausencia$texto %in% con_lista)
   }
   if (isTRUE(orden_garantizado_unico) &&
       toca_ausencia_declarada(orden_muestra)) {
@@ -33321,8 +33391,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
       ausencia_declarada$sentinelas_numericos,
       ausencia_declarada$cadenas_ausencia,
       con_muestra = .solicita_muestra_dbi(bloque_muestra),
-      lista_posible = identical(universo, "muestra_motor") ||
-        is.finite(muestra)
+      con_lista = con_lista
     )
   }
   # Sin nombres leidos no hay columnas que comparar, pero no porque la tabla no
@@ -35719,7 +35788,9 @@ perfilar_dbi <- function(conexion, tabla,
     reglas_aplicabilidad = aplicabilidad,
     ausencia_declarada = list(
       sentinelas_numericos = sentinelas_numericos,
-      cadenas_ausencia = argumentos_muestra[["cadenas_ausencia"]]
+      cadenas_ausencia = argumentos_muestra[["cadenas_ausencia"]],
+      columnas_opcionales = columnas_opcionales,
+      en_bloques = !is.null(bloque_filas)
     )
   )
   .exigir_celdas_muestra_dbi(preparacion, max_celdas_muestra)

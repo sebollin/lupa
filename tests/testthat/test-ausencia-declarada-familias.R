@@ -1095,7 +1095,7 @@ test_that("el motivo de los duplicados del motor dice que se declaro", {
   on.exit(DBI::dbDisconnect(con), add = TRUE)
   DBI::dbWriteTable(con, "t", d)
   p <- suppressMessages(suppressWarnings(perfilar_dbi(
-    con, "t", fecha = fecha_fija_familias, muestra = 2L,
+    con, "t", fecha = fecha_fija_familias, bloque_muestra = "solo_agregados",
     sentinelas_numericos = list(x = -707)
   )))
   cobertura <- as.data.frame(p$resumen_tabla$cobertura)
@@ -1251,12 +1251,17 @@ test_that("orden_muestra ordena la muestra del motor sin la ausencia declarada",
 }
 
 test_that("orden_muestra sobre una celda de texto declarada no afirma reproducibilidad", {
+  # Sin los valores distintos de la columna (la cota, o una corrida que no los
+  # lee) el motor no sabe que escrituras son ausencia declarada.
+  local_mocked_bindings(
+    .COTA_CARDINALIDAD_AUSENCIA_DBI = 1L, .package = "lupa"
+  )
   skip_if_not_installed("DBI")
   skip_if_not_installed("RSQLite")
   d <- data.frame(clave = sprintf("m%02d", 1:30), importe = (1:30) * 10L)
   d$clave[1L] <- "zz_sin"
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
-  on.exit(DBI::dbDisconnect(con))
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
   DBI::dbWriteTable(con, "t", d)
   m <- .muestreo_cadenas_familias(
     con, "t", muestra = 3L, orden_muestra = "clave", cadenas_ausencia = "zz_sin"
@@ -1267,13 +1272,18 @@ test_that("orden_muestra sobre una celda de texto declarada no afirma reproducib
 })
 
 test_that("orden_muestra con varias celdas de texto declaradas lo dice", {
+  # Sin los valores distintos de la columna (la cota, o una corrida que no los
+  # lee) el motor no sabe que escrituras son ausencia declarada.
+  local_mocked_bindings(
+    .COTA_CARDINALIDAD_AUSENCIA_DBI = 1L, .package = "lupa"
+  )
   skip_if_not_installed("DBI")
   skip_if_not_installed("RSQLite")
   id <- seq_len(30L)
   d <- data.frame(id = id, estado = rep(c("A", "B"), 15L), importe = id * 10)
   d$estado[1:5] <- "SIN_DATO"
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
-  on.exit(DBI::dbDisconnect(con))
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
   DBI::dbWriteTable(con, "t", d)
   m <- .muestreo_cadenas_familias(
     con, "t", muestra = 5L, orden_muestra = c("estado", "id"),
@@ -1300,12 +1310,17 @@ test_that("orden_muestra sobre un texto unico enteramente declarado no afirma re
 })
 
 test_that("orden_muestra con una cadena declarada no afirma reproducibilidad en DuckDB", {
+  # Sin los valores distintos de la columna (la cota, o una corrida que no los
+  # lee) el motor no sabe que escrituras son ausencia declarada.
+  local_mocked_bindings(
+    .COTA_CARDINALIDAD_AUSENCIA_DBI = 1L, .package = "lupa"
+  )
   skip_if_not_installed("DBI")
   skip_if_not_installed("duckdb")
   d <- data.frame(clave = sprintf("m%02d", 1:30), importe = (1:30) * 10L)
   d$clave[1L] <- "0_sin"
   con <- DBI::dbConnect(duckdb::duckdb(dbdir = ":memory:"))
-  on.exit(DBI::dbDisconnect(con, shutdown = TRUE))
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
   DBI::dbWriteTable(con, "t", d)
   m <- .muestreo_cadenas_familias(
     con, "t", muestra = 3L, orden_muestra = "clave", cadenas_ausencia = "0_sin"
@@ -1316,6 +1331,11 @@ test_that("orden_muestra con una cadena declarada no afirma reproducibilidad en 
 })
 
 test_that("el motivo del orden dice columna por columna que se envolvio", {
+  # Sin los valores distintos de la columna (la cota, o una corrida que no los
+  # lee) el motor no sabe que escrituras son ausencia declarada.
+  local_mocked_bindings(
+    .COTA_CARDINALIDAD_AUSENCIA_DBI = 1L, .package = "lupa"
+  )
   skip_if_not_installed("DBI")
   skip_if_not_installed("RSQLite")
   id <- 1:30
@@ -1324,7 +1344,7 @@ test_that("el motivo del orden dice columna por columna que se envolvio", {
   d$estado[c(1L, 4L)] <- "SIN_DATO"
   d$prioridad[c(2L, 7L)] <- -707L
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
-  on.exit(DBI::dbDisconnect(con))
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
   DBI::dbWriteTable(con, "t", d)
   m <- .muestreo_cadenas_familias(
     con, "t", muestra = 6L, orden_muestra = c("estado", "prioridad", "id"),
@@ -1340,12 +1360,17 @@ test_that("el motivo del orden dice columna por columna que se envolvio", {
 })
 
 test_that("la huella con una clave de texto declarada no afirma reproducibilidad", {
+  # Sin los valores distintos de la columna (la cota, o una corrida que no los
+  # lee) el motor no sabe que escrituras son ausencia declarada.
+  local_mocked_bindings(
+    .COTA_CARDINALIDAD_AUSENCIA_DBI = 1L, .package = "lupa"
+  )
   skip_if_not_installed("DBI")
   skip_if_not_installed("RSQLite")
   d <- data.frame(prioridad = sprintf("SIN_DATO_%02d", 1:30),
                   importe = (1:30)^2)
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
-  on.exit(DBI::dbDisconnect(con))
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
   DBI::dbWriteTable(con, "t", d)
   m <- .muestreo_cadenas_familias(
     con, "t", muestra = 1L, clave = "prioridad", cadenas_ausencia = d$prioridad
@@ -1356,12 +1381,17 @@ test_that("la huella con una clave de texto declarada no afirma reproducibilidad
 })
 
 test_that("la muestra del motor decide por la lectura efectiva de una columna mixta de SQLite", {
+  # Sin los valores distintos de la columna (la cota, o una corrida que no los
+  # lee) el motor no sabe que escrituras son ausencia declarada.
+  local_mocked_bindings(
+    .COTA_CARDINALIDAD_AUSENCIA_DBI = 1L, .package = "lupa"
+  )
   skip_if_not_installed("DBI")
   skip_if_not_installed("RSQLite")
   # Una columna con tipo declarado numerico (o sin tipo) que guarda un texto
   # se lee como texto; la cadena declarada en ella no se lee como NULL.
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
-  on.exit(DBI::dbDisconnect(con))
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
   for (tipo in c("INTEGER", "NUMERIC", "REAL", "BOOLEAN", "DATE", "")) {
     DBI::dbExecute(con, "DROP TABLE IF EXISTS t")
     DBI::dbExecute(con, paste0("CREATE TABLE t (clave ", tipo, ", importe INTEGER)"))
@@ -1597,9 +1627,9 @@ test_that("los duplicados del resumen no cuentan la celda declarada segun el tip
   skip_if_not_installed("RSQLite")
   # Las celdas declaradas se igualan a los `NULL` de la tabla. Con una cadena, o
   # en una columna sin afinidad, el motor no las lee como `NULL`: por omision la
-  # cuenta es la de `perfil_muestra`, que lee la tabla entera; con una parte, no
-  # la hay. Con un centinela guardado como numero junto a un texto, la da el
-  # motor.
+  # cuenta es la de `perfil_muestra`, que lee la tabla entera. Con una parte, la
+  # da el motor si la corrida leyo los valores distintos del texto; de una
+  # columna sin afinidad no los lee.
   contar <- function(tipo, marca, ...) {
     con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
     on.exit(DBI::dbDisconnect(con))
@@ -1619,20 +1649,13 @@ test_that("los duplicados del resumen no cuentan la celda declarada segun el tip
       maximo = as.numeric(attr(plan, "total_maximo"))
     )
   }
-  casos <- c(
-    lapply(c("", "BLOB", "INTEGER", "REAL", "TEXT"), function(tipo) {
-      list(tipo = tipo, marca = "'qq'", da = FALSE,
-           args = list(cadenas_ausencia = "qq"))
-    }),
-    lapply(c("", "BLOB"), function(tipo) {
-      list(tipo = tipo, marca = "999", da = FALSE,
+  casos <- unlist(lapply(c("", "BLOB", "INTEGER", "REAL", "TEXT"), function(tipo) {
+    list(
+      list(tipo = tipo, marca = "'qq'", args = list(cadenas_ausencia = "qq")),
+      list(tipo = tipo, marca = "999",
            args = list(sentinelas_numericos = list(k = 999)))
-    }),
-    lapply(c("INTEGER", "REAL", "TEXT"), function(tipo) {
-      list(tipo = tipo, marca = "999", da = TRUE,
-           args = list(sentinelas_numericos = list(k = 999)))
-    })
-  )
+    )
+  }), recursive = FALSE)
   for (caso in casos) for (muestra in c(Inf, 8, 3)) {
     info <- paste0("[", caso$tipo, "] ", caso$marca, " muestra ", muestra)
     x <- do.call(contar, c(
@@ -1643,15 +1666,16 @@ test_that("los duplicados del resumen no cuentan la celda declarada segun el tip
     if (muestra >= 8) {
       expect_identical(as.numeric(x$muestra$filas_duplicadas), 4, info = info)
     }
-    if (muestra >= 8 || caso$da) {
+    con_lista <- nzchar(caso$tipo) && caso$tipo != "BLOB"
+    if (muestra >= 8 || con_lista) {
       expect_identical(x$resumen$estado, "calculado", info = info)
       expect_identical(as.numeric(x$resumen$filas_duplicadas), 4, info = info)
       expect_identical(as.numeric(x$resumen$filas_en_grupos_duplicados), 6,
                        info = info)
       expect_false(any(sin_medir), info = info)
-      if (!caso$da) {
-        expect_identical(x$resumen$fuente, "perfil_muestra", info = info)
-      }
+      expect_identical(x$resumen$fuente, if (is.infinite(muestra) || !con_lista) {
+        "perfil_muestra"
+      } else "sql_groupby_canonico", info = info)
     } else {
       expect_identical(x$resumen$estado, "no_disponible", info = info)
       expect_true(is.na(x$resumen$filas_duplicadas), info = info)
@@ -1663,8 +1687,10 @@ test_that("los duplicados del resumen no cuentan la celda declarada segun el tip
     # La consulta que seguro no se manda no se promete.
     expect_gte(x$emitidas, x$minimo, label = paste(info, "emitidas"))
     expect_lte(x$emitidas, x$maximo, label = paste(info, "emitidas"))
-    if (identical(caso$tipo, "TEXT") && !caso$da) {
-      expect_identical(x$plan$modo, "perfil_muestra", info = info)
+    if (identical(caso$tipo, "TEXT")) {
+      expect_identical(x$plan$modo, if (is.infinite(muestra)) {
+        "perfil_muestra"
+      } else "lista", info = info)
       expect_identical(as.numeric(x$plan$n_consultas), 0, info = info)
       expect_match(x$plan$motivo, "sale de `perfil_muestra`", fixed = TRUE)
     }
@@ -1926,5 +1952,115 @@ test_that("la muestra reconoce un centinela numerico en una columna REAL que gua
                   info = info)
       expect_equal(media(dato), media(verdad), info = info)
     }
+  }
+})
+
+test_that("los duplicados del motor reconocen toda escritura declarada que la corrida leyo", {
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("RSQLite")
+  # Con una muestra que es una parte, la corrida lee los valores distintos del
+  # texto: las celdas declaradas, escritas como sea, se igualan a los `NULL`.
+  # `N/D` la reconoce el paquete pero no esta declarada: sigue siendo un valor.
+  enie <- "a\u00f1o"
+  escrituras <- list(
+    sentinelas = c("999", "999.0", " 999", "9.99e2"),
+    cadenas = c("NA", " na ", "sin 'dato'", "SIN 'DATO'", "x\\y"),
+    acentos = c(enie, toupper(enie))
+  )
+  argumentos <- list(
+    sentinelas_numericos = list(k = 999),
+    cadenas_ausencia = list(k = c("na", "sin 'dato'", "x\\y", enie)),
+    analizar_dependencias = FALSE, fecha = fecha_fija_familias
+  )
+  motores <- c("sqlite", if (requireNamespace("duckdb", quietly = TRUE)) "duckdb")
+  for (motor in motores) for (cual in names(escrituras)) {
+    # DuckDB no agrupa en binario un texto con acentos, haya o no ausencia
+    # declarada: la consulta falla y no hay cifra.
+    if (identical(motor, "duckdb") && identical(cual, "acentos")) next
+    k <- c(escrituras[[cual]], NA, NA, "N/D", "N/D", "b", "99", "999 x")
+    d <- data.frame(id = 1L, k = k, stringsAsFactors = FALSE)
+    con <- if (identical(motor, "sqlite")) {
+      DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+    } else DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), ":memory:")
+    DBI::dbWriteTable(con, "t", d)
+    memoria <- suppressWarnings(do.call(perfilar, c(list(d), argumentos)))$general
+    p <- suppressMessages(suppressWarnings(do.call(
+      perfilar_dbi, c(list(con, "t", muestra = 3L), argumentos)
+    )))
+    plan <- suppressMessages(suppressWarnings(do.call(plan_perfilado_dbi, c(
+      list(con, "t", muestra = 3L),
+      argumentos[c("sentinelas_numericos", "cadenas_ausencia")]
+    ))))
+    info <- paste(motor, cual)
+    duplicados <- p$resumen_tabla$meta$duplicados_exactos
+    expect_identical(duplicados$estado, "calculado", info = info)
+    expect_identical(duplicados$fuente, "sql_groupby_canonico", info = info)
+    expect_equal(as.numeric(memoria$filas_duplicadas),
+                 length(escrituras[[cual]]) + 2, info = info)
+    for (campo in c("filas_duplicadas", "filas_en_grupos_duplicados")) {
+      expect_equal(as.numeric(duplicados[[campo]]),
+                   as.numeric(memoria[[campo]]), info = paste(info, campo))
+    }
+    # El plan la anuncia como condicional.
+    emitidas <- as.numeric(p$resumen_tabla$meta$consultas$emitidas)
+    expect_identical(attr(plan, "duplicados_exactos")$modo, "lista", info = info)
+    fila <- plan[grepl("duplicados exactos", plan$clase_consulta, fixed = TRUE), ]
+    expect_identical(c(fila$n_consultas, fila$n_consultas_max), c(0, 1),
+                     info = info)
+    expect_gte(emitidas, as.numeric(attr(plan, "total_minimo")))
+    expect_lte(emitidas, as.numeric(attr(plan, "total_maximo")))
+    # Sin valores, las escrituras guardadas no salen en ningun SQL publicado.
+    textos <- function(x) unlist(rapply(
+      unclass(x), function(v) v, classes = "character", how = "unlist"
+    ), use.names = FALSE)
+    lista <- " IN ('"
+    expect_true(any(grepl(lista, textos(p$resumen_tabla$meta), fixed = TRUE)),
+                info = info)
+    privado <- suppressMessages(suppressWarnings(do.call(perfilar_dbi, c(
+      list(con, "t", muestra = 3L, orden_muestra = "k", incluir_valores = FALSE),
+      argumentos
+    ))))
+    expect_identical(
+      privado$resumen_tabla$meta$duplicados_exactos$filas_duplicadas,
+      duplicados$filas_duplicadas, info = info
+    )
+    publicados <- textos(privado)
+    expect_false(any(grepl(lista, publicados, fixed = TRUE)), info = info)
+    tapada <- paste0(" IN (", lupa:::.LITERAL_MOTOR_OMITIDO, ")")
+    expect_true(any(grepl(tapada, publicados, fixed = TRUE)), info = info)
+    DBI::dbDisconnect(con)
+  }
+})
+
+test_that("con una lista de escrituras incompleta no hay cifra de duplicados", {
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("RSQLite")
+  d <- data.frame(id = 1L, k = c("NA", " na ", NA, "a", "a", "b"))
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "t", d)
+  contar <- function(muestra = 2L) {
+    perfil_dbi_familias(con, "t", cadenas_ausencia = list(k = "na"),
+                        muestra = muestra)$resumen_tabla$meta$duplicados_exactos
+  }
+  expect_identical(contar()$estado, "calculado")
+  expect_equal(contar()$filas_duplicadas, 3)
+  # Mas escrituras que las que entran en un `IN`, y mas valores distintos que la
+  # cota de la lectura.
+  for (cota in c(".COTA_ESCRITURAS_AUSENCIA_DBI", ".COTA_CARDINALIDAD_AUSENCIA_DBI")) {
+    local({
+      do.call(local_mocked_bindings, c(
+        stats::setNames(list(1L), cota), list(.package = "lupa")
+      ))
+      x <- contar()
+      expect_identical(x$estado, "no_disponible", info = cota)
+      expect_true(is.na(x$filas_duplicadas), info = cota)
+      expect_match(x$motivo, "no se leyeron enteros sus valores distintos",
+                   fixed = TRUE, info = cota)
+      # Con la tabla entera leida la cifra sale de la muestra.
+      x <- contar(Inf)
+      expect_identical(x$fuente, "perfil_muestra", info = cota)
+      expect_equal(x$filas_duplicadas, 3, info = cota)
+    })
   }
 })

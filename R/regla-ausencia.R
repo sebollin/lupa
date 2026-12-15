@@ -277,8 +277,11 @@
 # las columnas de texto (una cadena `"-1"` no toca un `integer` ni una fecha).
 # `centinelas_fecha` tampoco: su promesa hoy es acusar la fecha en
 # `fecha_centinela`.
+# `convencion`: la convencion decimal de la columna, cuando `x` son sus valores
+# distintos y no sus celdas (la via DBI la decide con las cuentas).
 .mascara_ausencia_declarada_entrada <- function(x, sentinelas_numericos = NULL,
-                                                cadenas_ausencia = NULL) {
+                                                cadenas_ausencia = NULL,
+                                                convencion = NULL) {
   n <- NROW(x)
   vacia <- rep(FALSE, n)
   if (!n || .es_columna_compuesta(x) || (is.list(x) && !is.factor(x)) ||
@@ -311,9 +314,11 @@
     !is.na(normalizados) & normalizados %in% cadenas
   } else rep(FALSE, length(valores))
   if (length(declarados)) {
-    convencion <- .analizar_numeros_texto(
-      textos, vocabulario = if (isTRUE(vocabulario$usar)) valores
-    )$convencion
+    if (is.null(convencion)) {
+      convencion <- .analizar_numeros_texto(
+        textos, vocabulario = if (isTRUE(vocabulario$usar)) valores
+      )$convencion
+    }
     leidos <- .leer_numeros_texto_centinela(normalizados, convencion)
     mascara <- mascara | (!is.na(normalizados) & !is.na(leidos) &
       !is.na(.identidades_sentinelas_texto(

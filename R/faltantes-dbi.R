@@ -378,6 +378,73 @@
   }
 }
 
+# Con mas escrituras declaradas que esta cota la lista no se manda en un `IN`:
+# la misma que pone `medir_dbi()` a sus listas (`max_valores_in`).
+.COTA_ESCRITURAS_AUSENCIA_DBI <- 500L
+
+# Las escrituras guardadas de una columna de texto que son ausencia declarada,
+# entre los valores distintos que leyo `.faltantes_dbi_texto_crudos()`, con la
+# mascara de `perfilar()`: todas las formas de una cadena (` s/d `, `S/D`) y de
+# un centinela (`999.0`, `9.99e2`). Solo lo declarado: lo que el paquete
+# reconoce por su lista se cuenta, pero no se lee como ausente. `NULL` si no se
+# leyeron enteros o no se pueden mandar al motor: un texto con bytes invalidos,
+# o demasiadas.
+.escrituras_de_crudos_dbi <- function(lectura, policy) {
+  if (isTRUE(lectura$sin_valores)) return(character())
+  crudos <- lectura$crudos
+  # Los pares sin convencion son los de una lectura cortada por la cota.
+  if (!is.list(crudos) || is.null(crudos$convencion)) return(NULL)
+  raw <- crudos$valores[!is.na(crudos$valores)]
+  escrituras <- raw[.mascara_ausencia_declarada_entrada(
+    raw, policy$numericos, policy$cadenas, convencion = crudos$convencion
+  )]
+  if (length(escrituras) > .COTA_ESCRITURAS_AUSENCIA_DBI) return(NULL)
+  escrituras <- enc2utf8(escrituras)
+  if (!all(validUTF8(escrituras))) return(NULL)
+  escrituras
+}
+
+# Lo que hace falta para reconocer en el SQL las `escrituras` de una columna:
+# `condicion(ref)` compara `expresion(ref)`, la misma expresion binaria con que
+# se leyeron los valores distintos, asi que la colacion no junta ni separa nada
+# que la lectura no haya juntado. `NULL` si no hay lista.
+.escrituras_ausencia_dbi <- function(conexion, escrituras, expresion) {
+  if (is.null(escrituras)) return(NULL)
+  force(expresion)
+  motor <- .motor_faltantes_dbi(.senas_conexion_dbi(conexion))
+  lista <- if (length(escrituras)) {
+    paste0(" IN (", paste(vapply(escrituras, function(texto) {
+      .citar_texto_centinela_dbi(conexion, motor, texto)
+    }, character(1L), USE.NAMES = FALSE), collapse = ", "), ")")
+  } else NA_character_
+  # Son valores guardados: con `incluir_valores = FALSE` no se publican.
+  .sumar_escrituras_motor(lista)
+  list(
+    n = length(escrituras),
+    condicion = function(ref) {
+      if (is.na(lista)) NULL else paste0(expresion(ref), lista)
+    }
+  )
+}
+
+# La expresion binaria de `.faltantes_dbi_texto_crudos()` para cualquier
+# referencia a la columna (`lupa_orden.k`). `leida` es la columna como la lee el
+# resumen: si no es su identificador (un `char(n)` de PostgreSQL se lee sin el
+# relleno), solo se puede escribir como se leyo, sin calificar.
+.expresion_crudos_dbi <- function(conexion, campo, leida, policy) {
+  motor <- .motor_faltantes_dbi(.senas_conexion_dbi(conexion))
+  cita <- .citar_identificador_dbi(conexion, campo)
+  directa <- isTRUE(policy$texto_guardado) ||
+    identical(as.character(leida), as.character(cita))
+  force(policy)
+  function(ref) {
+    base <- if (isTRUE(policy$texto_guardado)) {
+      .expresion_texto_guardado_dbi(ref)
+    } else if (directa) ref else leida
+    .sql_texto_binario_faltantes_dbi(base, motor, tipo = policy$tipo_motor)
+  }
+}
+
 .plegar_distintos_faltantes_dbi <- function(datos, policy, universo,
                                             sql, motor, cota) {
   vacio <- list(
@@ -393,6 +460,7 @@
     }
     return(list(
       ok = isTRUE(vacio$exacta), decision = vacio, sql = sql,
+      sin_valores = is.data.frame(datos) && !nrow(datos),
       metadatos = list(n_distintos_crudos = 0L, cota = cota, motor = motor)
     ))
   }
@@ -405,7 +473,7 @@
       "faltantes disfrazados."
     )
     return(list(
-      ok = FALSE, decision = vacio, sql = sql,
+      ok = FALSE, decision = vacio, sql = sql, sin_valores = TRUE,
       metadatos = list(n_distintos_crudos = 0L, cota = cota, motor = motor)
     ))
   }
@@ -3268,14 +3336,15 @@
 # con la condicion de `.envolturas_ausencia_declarada_columnas_dbi()` sobre la
 # columna guardada.
 #
-# Si alguna columna no se puede leer asi -cadenas en un texto, una columna de
-# SQLite sin afinidad, un centinela en un texto, que puede estar escrito de otra
-# forma-, el motor no las cuenta. Con `con_muestra` el modo es
-# `"perfil_muestra"`: la cifra sale de la muestra de la misma corrida si lee la
-# tabla entera, que es lo que pasa por omision
+# Un texto con ausencia declarada solo se puede leer asi con sus escrituras
+# guardadas, que la corrida conoce si leyo enteros sus valores distintos
+# (`con_lista`: las columnas de las que los lee). Si son las unicas pendientes el
+# modo es `"lista"`: la consulta es condicional y la resuelve
+# `.duplicados_con_lista_dbi()`. Si alguna columna no se puede leer asi -una de
+# SQLite sin afinidad, un texto sin lista-, el motor no las cuenta. Con
+# `con_muestra` el modo es `"perfil_muestra"`: la cifra sale de la muestra de la
+# misma corrida si lee la tabla entera, que es lo que pasa por omision
 # (`.completar_desde_perfil_dbi()`). Sin muestra queda `"no_disponible"`.
-# `lista_posible`: la corrida lee los valores distintos de cada texto, y un
-# centinela en un texto sigue contandose en el motor.
 #
 # El plan no lee la tabla (`lectura$medida = FALSE`). Si lo que decide es lo que
 # guarda una columna sin tipo, la consulta queda en el techo
@@ -3285,7 +3354,7 @@
 .duplicados_sin_ausencia_declarada_dbi <- function(
     conexion, plan, campos, columna_sql, lectura, tipos_declarados,
     tipos_motor, sentinelas_numericos, cadenas_ausencia, con_muestra,
-    lista_posible) {
+    con_lista = character()) {
   if (!is.list(plan) || !identical(plan$modo, "consulta") ||
       length(plan$expresiones) != length(campos)) {
     return(plan)
@@ -3294,30 +3363,16 @@
     conexion, campos, campos, lectura, tipos_declarados, tipos_motor,
     sentinelas_numericos, cadenas_ausencia
   )
-  sin_leer <- c(
-    names(ausencia$motivos),
-    if (!isTRUE(lista_posible)) ausencia$por_escritura
-  )
+  por_lista <- intersect(ausencia$texto, con_lista)
+  sin_leer <- setdiff(names(ausencia$motivos), por_lista)
   if (length(sin_leer)) {
     campo <- campos[campos %in% sin_leer][[1L]]
-    plan$modo <- if (isTRUE(con_muestra)) "perfil_muestra" else "no_disponible"
-    # Lo que no se midio puede resultar legible: la corrida la manda.
-    plan$n_consultas_max <- if (all(sin_leer %in% ausencia$por_medir)) {
-      plan$n_consultas
-    } else 0L
-    plan$n_consultas <- 0L
-    plan$expresiones <- character()
-    plan$motivo_motor <- paste0(
-      "No se cuentan filas duplicadas exactas en el motor porque la columna `",
-      campo, "` ", ausencia$causas[[campo]] %||% paste(
-        "es de texto y tiene centinelas num\u00e9ricos declarados, que pueden",
-        "estar escritos de m\u00e1s de una forma"
-      ),
-      ": el agrupamiento no lee esas celdas como NULL como `perfilar()`."
+    por_medir <- all(sin_leer %in% ausencia$por_medir)
+    plan <- .duplicados_sin_motor_dbi(
+      plan, campo, ausencia$causas[[campo]], con_muestra
     )
-    plan$motivo <- paste(plan$motivo_motor, if (isTRUE(con_muestra)) {
-      "La cifra sale de `perfil_muestra` si la muestra lee la tabla entera."
-    })
+    # Lo que no se midio puede resultar legible: la corrida la manda.
+    if (por_medir) plan$n_consultas_max <- 1L
     return(plan)
   }
   envueltas <- FALSE
@@ -3338,7 +3393,73 @@
       "Una celda declarada en `sentinelas_numericos` se agrupa como `NULL`, como en `perfilar()`."
     )
   }
+  if (length(por_lista)) {
+    plan$modo <- "lista"
+    plan$por_lista <- por_lista
+    plan$con_muestra <- isTRUE(con_muestra)
+    plan$n_consultas <- 0L
+    plan$n_consultas_max <- 1L
+    plan$motivo <- paste0(
+      "La consulta se manda si la corrida lee enteros los valores distintos de ",
+      paste0("`", por_lista, "`", collapse = ", "),
+      ", que tienen ausencia declarada en un texto; si no, la cifra sale de ",
+      "`perfil_muestra` si la muestra lee la tabla entera."
+    )
+    return(plan)
+  }
   if (length(ausencia$por_medir)) plan$depende_lectura <- ausencia$por_medir
+  plan
+}
+
+.duplicados_sin_motor_dbi <- function(plan, campo, causa, con_muestra) {
+  plan$modo <- if (isTRUE(con_muestra)) "perfil_muestra" else "no_disponible"
+  plan$n_consultas <- 0L
+  plan$n_consultas_max <- 0L
+  plan$expresiones <- character()
+  plan$motivo_motor <- paste0(
+    "No se cuentan filas duplicadas exactas en el motor porque la columna `",
+    campo, "` ", causa,
+    ": el agrupamiento no lee esas celdas como NULL como `perfilar()`."
+  )
+  plan$motivo <- paste(plan$motivo_motor, if (isTRUE(con_muestra)) {
+    "La cifra sale de `perfil_muestra` si la muestra lee la tabla entera."
+  })
+  plan
+}
+
+# El plan en modo `"lista"`, resuelto despues de leer los valores distintos:
+# cada texto se agrupa con sus escrituras declaradas en `NULL`, y pasa a
+# `"consulta"`. Una sola columna sin su lista entera deja la cuenta a la
+# muestra: con una lista parcial no se publica una cifra.
+.duplicados_con_lista_dbi <- function(conexion, plan, campos, escrituras) {
+  if (!is.list(plan) || !identical(plan$modo, "lista")) return(plan)
+  for (campo in plan$por_lista) {
+    if (!is.list(escrituras[[campo]])) {
+      return(.duplicados_sin_motor_dbi(
+        plan, campo, paste(
+          "es de texto, tiene ausencia declarada y no se leyeron enteros sus",
+          "valores distintos"
+        ), plan$con_muestra
+      ))
+    }
+  }
+  for (campo in plan$por_lista) {
+    condicion <- escrituras[[campo]]$condicion(
+      .citar_identificador_dbi(conexion, campo)
+    )
+    if (is.null(condicion)) next
+    i <- match(campo, campos)
+    plan$expresiones[[i]] <- paste0(
+      "CASE WHEN ", condicion, " THEN NULL ELSE ", plan$expresiones[[i]], " END"
+    )
+  }
+  plan$modo <- "consulta"
+  plan$criterio <- paste(
+    plan$criterio,
+    "Una celda de texto declarada ausente se agrupa como `NULL`, como en",
+    "`perfilar()`: las escrituras son las que la corrida ley\u00f3 en la columna."
+  )
+  plan$motivo <- NA_character_
   plan
 }
 
@@ -3355,6 +3476,10 @@
       "tiene centinelas num\u00e9ricos declarados que el motor no compara",
       "exactos"
     ),
+    centinelas_escritura = paste(
+      "es de texto y tiene centinelas num\u00e9ricos declarados, que pueden",
+      "estar escritos de m\u00e1s de una forma"
+    ),
     "tiene cadenas de ausencia declaradas"
   )
 }
@@ -3367,9 +3492,14 @@
 # controlador. Por columna:
 # * `envolturas`, `function(ref, cruda)`, y `condiciones`, `function(ref)`, de
 #   `.envoltura_ausencia_declarada_dbi()`;
-# * `por_escritura`: las envueltas de texto. El SQL reconoce la forma canonica de
-#   cada centinela (`999`); la memoria, tambien las otras que se leen igual
-#   (`999.0`, `9.99e2`);
+#   Una columna de texto solo se envuelve con sus escrituras leidas
+#   (`lectura$escrituras`): el SQL no sabe que `S/D` es ` s/d `, ni que `9.99e2`
+#   es 999;
+# * `texto`: las de texto que la declaracion alcanza;
+# * `canonicas`: por columna de texto sin escrituras leidas y solo con
+#   centinelas, la envoltura que reconoce la forma canonica de cada uno (`999`).
+#   No alcanza para afirmar una cifra: la usa la regla de `aplicabilidad`, que
+#   entra en el SQL antes de leer los valores;
 # * el motivo de la que el motor no puede leer asi (`motivos`), su causa sin el
 #   nombre de la columna (`causas`) y el de una regla que la lee
 #   (`motivos_regla`). Entran las de la lista cerrada de
@@ -3386,7 +3516,7 @@
   vacio <- list(
     envolturas = list(), condiciones = list(), motivos = list(),
     causas = list(), motivos_regla = list(), por_medir = character(),
-    por_escritura = character()
+    texto = character(), canonicas = list()
   )
   if (!length(columnas) ||
       (!.hay_sentinelas_declarados(sentinelas_numericos) &&
@@ -3431,14 +3561,35 @@
       )
       next
     }
+    leida <- .atributo_columna_dbi(prototipo, campos[[indice]], indice)
     resultado <- .envoltura_ausencia_declarada_dbi(
-      conexion, campos[[indice]],
-      .atributo_columna_dbi(prototipo, campos[[indice]], indice),
+      conexion, campos[[indice]], leida,
       politicas[[campos[[indice]]]], sentinelas_numericos, cadenas_ausencia,
       politica_numeros = if (
         .nombres_para_operar(nombre) %in% .nombres_para_operar(lectura$numeros)
       ) politicas_numeros[[campos[[indice]]]]
     )
+    if ((is.character(leida) || is.factor(leida)) && length(resultado)) {
+      salida$texto <- c(salida$texto, nombre)
+      escritas <- lectura$escrituras[[campos[[indice]]]]
+      if (is.list(escritas)) {
+        if (escritas$n > 0L) {
+          salida$condiciones[[nombre]] <- escritas$condicion
+          salida$envolturas[[nombre]] <- .envoltura_escrituras_dbi(
+            escritas$condicion
+          )
+        }
+        next
+      }
+      if (is.function(resultado$envoltura)) {
+        salida$canonicas[[nombre]] <- resultado$envoltura
+        resultado <- list(causa = "centinelas_escritura", motivo = paste0(
+          "la regla lee `", nombre, "`, que tiene centinelas declarados en un ",
+          "texto, y la corrida no ley\u00f3 enteros sus valores para saber si ",
+          "est\u00e1n escritos de otra forma"
+        ))
+      }
+    }
     if (length(resultado$motivo)) {
       causa <- .causa_ausencia_declarada_dbi(resultado$causa)
       salida$causas[[nombre]] <- causa
@@ -3447,10 +3598,6 @@
     } else if (is.function(resultado$envoltura)) {
       salida$envolturas[[nombre]] <- resultado$envoltura
       salida$condiciones[[nombre]] <- resultado$condicion
-      leida <- .atributo_columna_dbi(prototipo, campos[[indice]], indice)
-      if (is.character(leida) || is.factor(leida)) {
-        salida$por_escritura <- c(salida$por_escritura, nombre)
-      }
     }
   }
   if (!isTRUE(lectura$medida) && is.data.frame(lectura$almacenamiento)) {
@@ -3459,6 +3606,13 @@
     )
   }
   salida
+}
+
+.envoltura_escrituras_dbi <- function(condicion) {
+  force(condicion)
+  function(ref, cruda = ref) {
+    paste0("CASE WHEN ", condicion(cruda), " THEN NULL ELSE ", ref, " END")
+  }
 }
 
 # En una lectura sin medir, las columnas con ausencia declarada cuya decision
@@ -3524,8 +3678,10 @@
     conexion, unique(unlist(leidas_por)), campos, lectura, tipos_declarados,
     tipos_motor, sentinelas_numericos, cadenas_ausencia
   )
-  envolturas <- ausencia$envolturas
-  motivos <- ausencia$motivos_regla
+  envolturas <- c(ausencia$envolturas, ausencia$canonicas)
+  motivos <- ausencia$motivos_regla[
+    setdiff(names(ausencia$motivos_regla), names(ausencia$canonicas))
+  ]
   if (!length(envolturas) && !length(motivos)) return(aplicabilidad_sql)
   salida <- if (length(envolturas)) retraducir(envolturas) else aplicabilidad_sql
   for (j in seq_along(aplicabilidad)) {

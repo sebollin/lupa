@@ -170,9 +170,9 @@
   `orden_muestra` leen sus columnas con la ausencia declarada en `NULL`, como
   la muestra de `perfilar()`, y si la declaración toca una de ellas la
   unicidad se verifica aunque el catálogo la garantice para los valores
-  guardados; una columna con cadenas declaradas en un texto, que el motor no
-  lee como `NULL`, se lee guardada, el motivo lo dice columna por columna y la
-  reproducibilidad de la muestra no se afirma. Es texto lo que la muestra lee
+  guardados; una columna que el motor no puede leer así (un texto cuyas
+  escrituras la corrida no leyó) se lee guardada, el motivo lo dice columna por
+  columna y la reproducibilidad de la muestra no se afirma. Es texto lo que la muestra lee
   como texto: en SQLite también una columna de tipo declarado numérico, o sin
   tipo, que guarda texto; y con `bloque_filas` cuentan las columnas por las
   que ordena la fuente (su clave primaria). En SQLite la lista es cerrada: una
@@ -183,8 +183,14 @@
   el SQL no puede decidir así (las filas duplicadas, y las cifras de una columna
   cuya regla lee una de esas columnas) sale de `perfil_muestra` cuando la
   muestra lee la tabla entera, como pasa por omisión: `calculado`, con las
-  cifras de `perfilar()` y sin otra consulta. Si la muestra es una parte, queda
-  `no_disponible` con el motivo. El plan no promete la consulta de duplicados
+  cifras de `perfilar()` y sin otra consulta. Si la muestra es una parte, los
+  duplicados del motor, el orden y la huella reconocen las celdas declaradas de
+  un texto por las escrituras que la corrida leyó en la columna y que
+  `perfilar()` lee como ausencia (`S/D`, ` s/d `, `999.0`, `9.99e2`), comparadas
+  en binario; con `incluir_valores = FALSE` esas escrituras no salen en el SQL
+  publicado. Si la corrida no las leyó enteras (más de 100.000 valores
+  distintos, más de 500 escrituras, una columna opcional o con su propia
+  regla), queda `no_disponible` con el motivo. El plan no promete la consulta de duplicados
   que no se va a mandar, y `attr(plan, "duplicados_exactos")` dice de dónde sale
   la cifra; la que depende de lo que guarde una columna queda fuera de
   `total_minimo` o sólo en `total_maximo`. En
