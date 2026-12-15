@@ -4273,17 +4273,6 @@
   ))
 }
 
-# Las cifras que declara el tipo de un decimal: 18 en `numeric(18,2)`. `NA` si no
-# las dice.
-.precision_declarada_dbi <- function(tipo) {
-  limpio <- gsub("[[:space:]]+", "", .minusculas_ascii(as.character(tipo)))
-  partes <- regmatches(limpio, regexec(
-    "^(?:decimal|numeric|number)\\(([0-9]+)(?:,[0-9]+)?\\)", limpio, perl = TRUE
-  ))
-  if (!length(partes) || length(partes[[1L]]) != 2L) return(NA_integer_)
-  as.integer(partes[[1L]][[2L]])
-}
-
 # ---- Los instantes que la muestra no distingue ----------------------------
 #
 # Un instante llega a R como un doble, que lejos de 1970 no separa un
