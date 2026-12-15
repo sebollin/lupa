@@ -1110,6 +1110,10 @@ test_that("el motivo de los duplicados del motor dice que se declaro", {
   expect_false(grepl("cadenas de ausencia", motivo, fixed = TRUE))
 })
 
+# Esta prueba cuida que NO se publique. Si el calculo deja de reconocer las
+# cadenas declaradas, la comprobacion lo ve, retiene la cifra, y la prueba sigue
+# verde: ese defecto lo muestran la anterior y la siguiente, que esperan la cifra.
+# La pone roja una comprobacion que aprueba siempre.
 test_that("el resumen SQL no publica sobre todas las filas una regla que no lee la ausencia declarada", {
   skip_if_not_installed("DBI")
   skip_if_not_installed("RSQLite")
