@@ -614,9 +614,10 @@ perfilar_dbi(
   [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
   para analizar la muestra. `columnas_codigo` vale además en
   `resumen_tabla`: `media`, `mediana` y `desvio` de una columna
-  declarada quedan en `NA` y `resumen_tabla$cobertura` lo declara con
-  estado `no_aplica`. Sus nombres se validan contra las columnas de la
-  tabla aunque no haya muestra. Un nombre abreviado vale lo mismo que el
+  declarada quedan en `NA`, `no_aplica` con el motivo del código si la
+  columna tiene valores, y `resumen_tabla$cobertura` lo declara una vez
+  por columna. Sus nombres se validan contra las columnas de la tabla
+  aunque no haya muestra. Un nombre abreviado vale lo mismo que el
   entero, como lo completa R al llamar a
   [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md):
   `proteger = FALSE` es `proteger_datos_personales = FALSE` también para
@@ -1290,12 +1291,62 @@ Un estado que afirma un valor (`calculado`, `estimado`,
 `observado_muestra`) nunca se publica con el valor ausente. Si el valor
 falta, el registro dice por qué: `sin_valores` cuando la columna no
 tiene valores no nulos en la tabla completa (en la muestra,
-`no_disponible` con `muestra_inestable:sin_valores_validos`);
-`no_aplica` para una métrica numérica sobre una columna que no lo es,
-para el desvío con menos de dos valores y para la moda cuando ningún
-valor de la tabla se repite; `no_disponible` en cualquier otro caso,
-también la moda de una muestra sin repetidos, porque la tabla puede
-tenerla.
+`no_disponible` con `muestra_inestable:sin_valores_validos`; si tiene
+valores no nulos y ninguno entra en las magnitudes, el motivo dice qué
+hay: faltantes disfrazados, `NaN` o infinitos, o textos que no se leen
+como número); `no_aplica` para una métrica numérica sobre una columna
+que no lo es, para el desvío con menos de dos valores y para la moda
+cuando ningún valor de la tabla se repite; `no_disponible` en cualquier
+otro caso, también la moda de una muestra sin repetidos, porque la tabla
+puede tenerla.
+
+Las magnitudes de una columna de texto numérico con `cadenas_ausencia`
+declaradas reusan la lectura de valores crudos de la regla de ausencia y
+publican `metodo = "texto_numerico"` con el `consulta_id` de esa
+lectura. Con `muestra = Inf`, la lectura por omisión, la tabla entera ya
+está en el perfil de la muestra y la regla de ausencia no manda esa
+lectura: las magnitudes salen del perfil de
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
+sobre todas las filas, con `metodo = "perfil_muestra"`, como en la
+muestra del motor. Sus estados son los de una columna numérica:
+`calculado`, `estimado` u `observado_muestra` según el universo,
+`no_solicitado` para lo no pedido en `metricas`, `sin_valores` sin
+valores y `no_aplica` para el desvío con menos de dos valores. Una
+columna que la memoria no lee como número conserva su `no_aplica`. Cada
+valor distinto se lee y se agrega como en
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md):
+la media y el desvío son el doble más cercano de los exactos, y un
+entero que un doble no sostiene, entre los valores que entran en las
+magnitudes, deja sus cifras sin publicar (`omitidos_precision`) aunque
+la columna se lea como `doble` o tenga valores no finitos. El signo de
+un cero (`-0` frente a `0`) en el mínimo, el máximo o la mediana puede
+diferir del de
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md),
+que conserva el del primer cero en el orden de las filas. Con más filas
+que las que
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
+usa para inferir el tipo, lo decide su inferencia sobre una muestra
+uniforme de filas de ese tamaño, sacada de los valores y sus cuentas; si
+con las cuentas la decisión puede cambiar según qué filas caen en la
+muestra, las magnitudes quedan `no_disponible` y el motivo dice qué la
+cambia. La decisión supone que la muestra de
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md) no
+depende de los valores de la columna:
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md) la
+elige por la huella de la tabla entera, y una tabla construida para
+inclinar esa huella puede llevar a que el motor publique cifras (las
+correctas de la tabla entera) donde
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
+sobre la tabla leída clasifica distinto. Con más de 100.000 valores
+distintos se leen los más frecuentes, el `NULL` primero, y la columna
+conserva su `no_aplica` sólo si ninguna fila no leída la haría numérica.
+Con `muestra = Inf` en la tabla completa la regla de ausencia no lee los
+valores crudos, y un texto con números conserva su `no_aplica`.
+
+El estado de cada magnitud sigue una precedencia, la misma en las tres
+vías: `no_solicitado`, `omitido_por_privacidad`, el `no_aplica` de una
+columna no numérica, sin valores, `columnas_codigo`, el desvío con menos
+de dos valores y la cifra.
 
 En una muestra, `error_esperado` vale `no_estimado` para metricas cuyo
 error podria calcularse bajo un plan probabilistico pero no se calculo,
@@ -1882,15 +1933,22 @@ Cuenta, con la regla de
 los valores presentes que no entraron en las magnitudes: los centinelas
 declarados, los `NaN` y los infinitos. Publica `NA`, nunca un cero por
 omisión, cuando el SQL no puede establecer esa cuenta: la columna no
-tiene magnitudes SQL (un texto con números, por ejemplo); no se pidieron
-magnitudes; sin centinelas declarados, una magnitud no pedida o que
-quedó sin calcular —porque el motor no pudo, o porque queda `no_aplica`,
-como el desvío cuando una `aplicabilidad` deja un solo valor finito—,
-salvo que el motor haya contado aparte los valores finitos (lo hace
-cuando encuentra infinitos); una `aplicabilidad` quedó sin aplicar; o,
-con centinelas declarados, el resumen no leyó los extremos de una
-columna que puede guardar infinitos (sin `"basicos"` ni `"desvio"` y con
-`incluir_valores = FALSE`, por ejemplo). Coincide con la cifra de
+tiene magnitudes SQL (un texto con números, por ejemplo, salvo que tenga
+`cadenas_ausencia` declaradas y la regla de ausencia haya leído sus
+valores crudos: entonces las magnitudes y esta cuenta salen de esos
+valores con la regla de
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md), y
+la cuenta se publica con o sin `"validos"` y aunque las magnitudes
+pedidas sean privadas, porque se leyeron todos los valores); no se
+pidieron magnitudes; sin centinelas declarados, una magnitud no pedida o
+que quedó sin calcular —porque el motor no pudo, o porque queda
+`no_aplica`, como el desvío cuando una `aplicabilidad` deja un solo
+valor finito—, salvo que el motor haya contado aparte los valores
+finitos (lo hace cuando encuentra infinitos); una `aplicabilidad` quedó
+sin aplicar; o, con centinelas declarados, el resumen no leyó los
+extremos de una columna que puede guardar infinitos (sin `"basicos"` ni
+`"desvio"` y con `incluir_valores = FALSE`, por ejemplo). Coincide con
+la cifra de
 [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
 sobre la tabla leída en R salvo donde el controlador entrega otra cosa
 que lo guardado. Un centinela declarado en una columna `FLOAT`/`REAL` de

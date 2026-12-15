@@ -402,9 +402,14 @@ la <code>Š</code> de <code>MILOŠ</code>, y con los mismos bytes el texto solo 
 dos lecturas vale. Que haya mojibake al lado no es evidencia sobre el resto,
 tampoco cuando los pega un espacio duro, un guion blando, un signo o un
 emoji. Una celda también puede mezclar mojibake de dos tablas: <code>cafÃ©</code> junto
-a una <code>Ĺ</code> y un espacio duro, que en Windows-1250 son una <code>Š</code>. La celda se
-repara entera, pero sale <code>reparado</code> sólo si esa reparación no cambió nada
-que el detector no acuse, no dejó ninguna secuencia sin decodificar —leída
+a una <code>Ĺ</code> y un espacio duro, que en Windows-1250 son una <code>Š</code>. En una
+corrida de mojibake el detector puede reconocer sólo algunas letras (el
+cirílico de Windows-1251, el griego de Windows-1253): la corrida se lee
+entera, y sólo es texto aparte la secuencia pegada que el detector no
+reconoce y que, leída como bytes, da un carácter de uso privado o sin
+asignar. La celda se repara entera, pero sale <code>reparado</code> sólo si esa
+reparación no cambió nada que el detector no acuse, no dejó ninguna
+secuencia sin decodificar —leída
 con cualquiera de las tablas de la reparación por subcadenas, salvo que lo
 que lee sea un no carácter—, el detector ya no acusa nada en la celda y los
 mismos bytes no tienen otra lectura que valga tanto: otra tabla que lee la
@@ -418,11 +423,43 @@ sistema o si la lectura propia tampoco las tiene. El sistema y las
 extensiones de escritura salen de la base de datos de
 Unicode 16.0.0 (licencia de Unicode v3, ver <code>inst/COPYRIGHTS</code>). Tampoco sale
 <code>reparado</code> la
-reparación que arma un punto sin asignar que la celda no traía. Si no,
+reparación que arma un punto sin asignar que la celda no traía, ni la que
+arma en una segunda pasada un ideograma o los puntos suspensivos mongoles a
+partir de una vocal acentuada, un espacio duro y una ligadura OE: ese
+carácter sólo existe en la lectura de la reparación y la celda no trae esa
+escritura en ningún otro lado. Un control C1 que continúa una secuencia
+UTF-8 válida deja dos lecturas sólo si la celda da otra prueba de que trae
+C1 como dato: otro control que ninguna lectura consume. Sin esa prueba, la
+lectura que lo consume es la única. Con MacRoman, cp437 o KOI8-R como tabla
+del paso tampoco es única la unidad de dos bytes que el detector no acusa
+sola y empieza con un separador o una puntuación, ni el símbolo común que
+desaparece de
+la salida cuando la escritura que se pierde está en la parte legítima de la
+celda,
+fuera de las corridas de mojibake. Si no,
 sale <code>reparado_parcialmente</code>: no se aplica sola y la reparación entera queda
 como propuesta. Se aplica con <code>aplicar_parciales = TRUE</code>, después de mirarla
 en la evidencia: puede acertar (<code>MILOŠ</code>) o cambiar una letra bien escrita
 (<code>PÅ</code>).
+Una celda reparada puede tener todavía un tramo roto al menos dos veces:
+una de las tablas que usa la reparación, también KOI8-R, cp437 o
+MacRoman, o una de cp866, cp850, Windows-1256, ISO-8859-5 e ISO-8859-7, lo
+lee tal como está escrito, sin tomar un espacio duro escrito en la
+salida como parte de un carácter roto (en ruso tipografiado va después
+de cada palabra de una letra), y lo que lee se vuelve a leer con la misma
+tabla, o con otra si algo de lo que arma lo escribe una tabla web, sin
+armar un control C1 (una palabra rota dos veces con KOI8-R pegada a una
+palabra hebrea que sí se reparó).
+Ese tramo no cambia el estado, porque texto legítimo como un diagrama con
+cuadros se lee igual: la celda se aplica, la parte reparada es correcta y
+el tramo queda como estaba, y el registro de <code>aplicar()</code> cuenta, en un
+aviso dentro de la justificación de la acción, las celdas que la acción
+cambió, ya restringida a su aplicabilidad. El aviso puede caer sobre
+texto que no está roto: un diagrama con cuadros, caracteres de uso
+privado o una etiqueta con un signo suelto de otra escritura. No se avisa
+lo roto una sola vez, que es igual a una letra legítima pegada a un
+signo, ni lo roto con otras tablas (KOI8-U, Mac Cyrillic, Windows-1255,
+ISO-8859-8, entre otras).
 Unos mismos bytes pueden parecer un control: el segundo byte de una «Á» mal
 leída es un C1, el de una «í» un guion blando, y <code>c2 80</code> es la huella de un
 euro de Windows-1252 leído como latin-1. Lo que la reparación reemplaza no

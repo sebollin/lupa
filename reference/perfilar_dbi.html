@@ -654,8 +654,9 @@ cualquier motor. Mismo nombre y valores que en <code><a href="medir_dbi.html">me
 <dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>
 <dd><p>Argumentos enviados a <code><a href="perfilar.html">perfilar()</a></code> para analizar la muestra.
 <code>columnas_codigo</code> vale además en <code>resumen_tabla</code>: <code>media</code>, <code>mediana</code> y
-<code>desvio</code> de una columna declarada quedan en <code>NA</code> y
-<code>resumen_tabla$cobertura</code> lo declara con estado <code>no_aplica</code>. Sus nombres se
+<code>desvio</code> de una columna declarada quedan en <code>NA</code>, <code>no_aplica</code> con el
+motivo del código si la columna tiene valores, y
+<code>resumen_tabla$cobertura</code> lo declara una vez por columna. Sus nombres se
 validan contra las columnas de la tabla aunque no haya muestra. Un nombre
 abreviado vale lo mismo que el entero, como lo completa R al llamar a
 <code><a href="perfilar.html">perfilar()</a></code>: <code>proteger = FALSE</code> es <code>proteger_datos_personales = FALSE</code>
@@ -1268,11 +1269,50 @@ materializada en el spool.</p>
 nunca se publica con el valor ausente. Si el valor falta, el registro dice
 por qué: <code>sin_valores</code> cuando la columna no tiene valores no nulos en la
 tabla completa (en la muestra, <code>no_disponible</code> con
-<code>muestra_inestable:sin_valores_validos</code>); <code>no_aplica</code> para una métrica
+<code>muestra_inestable:sin_valores_validos</code>; si tiene valores no nulos y
+ninguno entra en las magnitudes, el motivo dice qué hay: faltantes
+disfrazados, <code>NaN</code> o infinitos, o textos que no se leen como número); <code>no_aplica</code>
+para una métrica
 numérica sobre una columna que no lo es, para el desvío con menos de dos
 valores y para la moda cuando ningún valor de la tabla se repite;
 <code>no_disponible</code> en cualquier otro caso, también la moda de una muestra sin
 repetidos, porque la tabla puede tenerla.</p>
+<p>Las magnitudes de una columna de texto numérico con <code>cadenas_ausencia</code>
+declaradas reusan la lectura de valores crudos de la regla de ausencia y
+publican <code>metodo = "texto_numerico"</code> con el <code>consulta_id</code> de esa lectura.
+Con <code>muestra = Inf</code>, la lectura por omisión, la tabla entera ya está en el
+perfil de la muestra y la regla de ausencia no manda esa lectura: las
+magnitudes salen del perfil de <code><a href="perfilar.html">perfilar()</a></code> sobre todas las filas, con
+<code>metodo = "perfil_muestra"</code>, como en la muestra del motor.
+Sus estados son los de una columna numérica: <code>calculado</code>, <code>estimado</code> u
+<code>observado_muestra</code> según el universo, <code>no_solicitado</code> para lo no pedido en
+<code>metricas</code>, <code>sin_valores</code> sin valores y <code>no_aplica</code> para el desvío con menos
+de dos valores. Una columna que la memoria no lee como número conserva su
+<code>no_aplica</code>. Cada valor distinto se lee y se agrega como en <code><a href="perfilar.html">perfilar()</a></code>: la
+media y el desvío son el doble más cercano de los exactos, y un entero que
+un doble no sostiene, entre los valores que entran en las magnitudes, deja
+sus cifras sin publicar (<code>omitidos_precision</code>) aunque la columna se lea
+como <code>doble</code> o tenga valores no finitos. El signo de un cero (<code>-0</code> frente a
+<code>0</code>) en el mínimo, el máximo o la mediana puede diferir del de
+<code><a href="perfilar.html">perfilar()</a></code>, que conserva el del primer cero en el orden de las filas.
+Con más filas que las que <code><a href="perfilar.html">perfilar()</a></code> usa para inferir el tipo, lo decide
+su inferencia sobre una muestra uniforme de filas de ese tamaño, sacada de
+los valores y sus cuentas; si con las cuentas la decisión puede cambiar
+según qué filas caen en la muestra, las magnitudes quedan <code>no_disponible</code>
+y el motivo dice qué la cambia. La decisión supone que la muestra de
+<code><a href="perfilar.html">perfilar()</a></code> no depende de los valores de la columna: <code><a href="perfilar.html">perfilar()</a></code> la elige
+por la huella de la tabla entera, y una tabla construida para inclinar esa
+huella puede llevar a que el motor publique cifras (las correctas de la
+tabla entera) donde <code><a href="perfilar.html">perfilar()</a></code> sobre la tabla leída clasifica distinto.
+Con más de 100.000 valores
+distintos se leen los más frecuentes, el <code>NULL</code> primero, y la columna
+conserva su <code>no_aplica</code> sólo si ninguna fila no leída la haría numérica.
+Con <code>muestra = Inf</code> en la tabla completa la regla de ausencia no lee los
+valores crudos, y un texto con números conserva su <code>no_aplica</code>.</p>
+<p>El estado de cada magnitud sigue una precedencia, la misma en las tres
+vías: <code>no_solicitado</code>, <code>omitido_por_privacidad</code>, el <code>no_aplica</code> de una
+columna no numérica, sin valores, <code>columnas_codigo</code>, el desvío con menos de
+dos valores y la cifra.</p>
 <p>En una muestra, <code>error_esperado</code> vale <code>no_estimado</code> para metricas cuyo error
 podria calcularse bajo un plan probabilistico pero no se calculo,
 <code>no_estimable</code> para la moda, la mediana y la cardinalidad observada, que no
@@ -1808,7 +1848,12 @@ con la regla de <code><a href="perfilar.html">perfilar()</a></code>, los valores
 magnitudes: los centinelas declarados, los <code>NaN</code> y los infinitos. Publica
 <code>NA</code>, nunca un cero por omisión, cuando el SQL no puede establecer esa
 cuenta: la columna no tiene magnitudes SQL (un texto con números, por
-ejemplo); no se pidieron magnitudes; sin centinelas declarados, una magnitud
+ejemplo, salvo que tenga <code>cadenas_ausencia</code> declaradas y la regla de
+ausencia haya leído sus valores crudos: entonces las magnitudes y esta
+cuenta salen de esos valores con la regla de <code><a href="perfilar.html">perfilar()</a></code>, y la cuenta se
+publica con o sin <code>"validos"</code> y aunque las magnitudes pedidas sean
+privadas, porque se leyeron todos los valores); no se pidieron
+magnitudes; sin centinelas declarados, una magnitud
 no pedida o que quedó sin calcular —porque el motor no pudo, o porque queda
 <code>no_aplica</code>, como el desvío cuando una <code>aplicabilidad</code> deja un solo valor
 finito—, salvo que el motor haya contado aparte los valores finitos (lo hace

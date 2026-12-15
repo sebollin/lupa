@@ -348,46 +348,80 @@ de `MILOŠ`, y con los mismos bytes el texto solo no dice cuál de las dos
 lecturas vale. Que haya mojibake al lado no es evidencia sobre el resto,
 tampoco cuando los pega un espacio duro, un guion blando, un signo o un
 emoji. Una celda también puede mezclar mojibake de dos tablas: `cafÃ©`
-junto a una `Ĺ` y un espacio duro, que en Windows-1250 son una `Š`. La
-celda se repara entera, pero sale `reparado` sólo si esa reparación no
-cambió nada que el detector no acuse, no dejó ninguna secuencia sin
-decodificar —leída con cualquiera de las tablas de la reparación por
-subcadenas, salvo que lo que lee sea un no carácter—, el detector ya no
-acusa nada en la celda y los mismos bytes no tienen otra lectura que
-valga tanto: otra tabla que lee la misma corrida, una pasada más que la
-salida todavía admite (la OE francesa o un signo de apertura de pregunta
-rotos dos veces) o un control C1 suelto que puede ser el dato. Otra
-lectura cuenta salvo que traiga un no carácter, un control o un punto
-sin asignar: un signo de la escritura común (puntuación, dígitos, marcas
-compartidas) cuenta siempre, y una letra, o un signo que Unicode ata a
-ciertos sistemas, si el resto de la celda tiene letras de ese sistema o
-si la lectura propia tampoco las tiene. El sistema y las extensiones de
-escritura salen de la base de datos de Unicode 16.0.0 (licencia de
-Unicode v3, ver `inst/COPYRIGHTS`). Tampoco sale `reparado` la
-reparación que arma un punto sin asignar que la celda no traía. Si no,
-sale `reparado_parcialmente`: no se aplica sola y la reparación entera
-queda como propuesta. Se aplica con `aplicar_parciales = TRUE`, después
-de mirarla en la evidencia: puede acertar (`MILOŠ`) o cambiar una letra
-bien escrita (`PÅ`). Unos mismos bytes pueden parecer un control: el
-segundo byte de una «Á» mal leída es un C1, el de una «í» un guion
-blando, y `c2 80` es la huella de un euro de Windows-1252 leído como
-latin-1. Lo que la reparación reemplaza no cuenta como carácter
-invisible y ninguna otra acción del plan lo toca: aunque se desmarque
-`reparar_codificacion`, la secuencia queda entera y el perfil siguiente
-la sigue encontrando. Lo mismo si el motor no puede reparar la celda, o
-si la repara sólo en parte: sus letras rotas quedan como están, también
-las de otra tabla (la `Ĺ` y el espacio duro de antes no se separan). Un
-espacio duro o un guion blando que con la letra de delante forman una
-secuencia de otra tabla quedan como están aunque el texto esté bien
-escrito (la `Š` y el espacio duro de un texto checo leen una R cirílica
-en Windows-1257; una palabra cirílica, un espacio duro y una raya, una
-marca samaritana): con los mismos bytes podrían ser una letra rota. Los
-controles que la reparación deja como están, como un U+0081 suelto o un
-guion blando fuera de una letra rota, se diagnostican y se quitan,
-también en una celda con mojibake, salvo que quitarlos vuelva reparable
-la celda: entonces la acción la deja como está, para que el resultado no
-dependa de si corre antes o después de `reparar_codificacion`. El perfil
-cuenta un invisible entre los que se pueden eliminar
+junto a una `Ĺ` y un espacio duro, que en Windows-1250 son una `Š`. En
+una corrida de mojibake el detector puede reconocer sólo algunas letras
+(el cirílico de Windows-1251, el griego de Windows-1253): la corrida se
+lee entera, y sólo es texto aparte la secuencia pegada que el detector
+no reconoce y que, leída como bytes, da un carácter de uso privado o sin
+asignar. La celda se repara entera, pero sale `reparado` sólo si esa
+reparación no cambió nada que el detector no acuse, no dejó ninguna
+secuencia sin decodificar —leída con cualquiera de las tablas de la
+reparación por subcadenas, salvo que lo que lee sea un no carácter—, el
+detector ya no acusa nada en la celda y los mismos bytes no tienen otra
+lectura que valga tanto: otra tabla que lee la misma corrida, una pasada
+más que la salida todavía admite (la OE francesa o un signo de apertura
+de pregunta rotos dos veces) o un control C1 suelto que puede ser el
+dato. Otra lectura cuenta salvo que traiga un no carácter, un control o
+un punto sin asignar: un signo de la escritura común (puntuación,
+dígitos, marcas compartidas) cuenta siempre, y una letra, o un signo que
+Unicode ata a ciertos sistemas, si el resto de la celda tiene letras de
+ese sistema o si la lectura propia tampoco las tiene. El sistema y las
+extensiones de escritura salen de la base de datos de Unicode 16.0.0
+(licencia de Unicode v3, ver `inst/COPYRIGHTS`). Tampoco sale `reparado`
+la reparación que arma un punto sin asignar que la celda no traía, ni la
+que arma en una segunda pasada un ideograma o los puntos suspensivos
+mongoles a partir de una vocal acentuada, un espacio duro y una ligadura
+OE: ese carácter sólo existe en la lectura de la reparación y la celda
+no trae esa escritura en ningún otro lado. Un control C1 que continúa
+una secuencia UTF-8 válida deja dos lecturas sólo si la celda da otra
+prueba de que trae C1 como dato: otro control que ninguna lectura
+consume. Sin esa prueba, la lectura que lo consume es la única. Con
+MacRoman, cp437 o KOI8-R como tabla del paso tampoco es única la unidad
+de dos bytes que el detector no acusa sola y empieza con un separador o
+una puntuación, ni el símbolo común que desaparece de la salida cuando
+la escritura que se pierde está en la parte legítima de la celda, fuera
+de las corridas de mojibake. Si no, sale `reparado_parcialmente`: no se
+aplica sola y la reparación entera queda como propuesta. Se aplica con
+`aplicar_parciales = TRUE`, después de mirarla en la evidencia: puede
+acertar (`MILOŠ`) o cambiar una letra bien escrita (`PÅ`). Una celda
+reparada puede tener todavía un tramo roto al menos dos veces: una de
+las tablas que usa la reparación, también KOI8-R, cp437 o MacRoman, o
+una de cp866, cp850, Windows-1256, ISO-8859-5 e ISO-8859-7, lo lee tal
+como está escrito, sin tomar un espacio duro escrito en la salida como
+parte de un carácter roto (en ruso tipografiado va después de cada
+palabra de una letra), y lo que lee se vuelve a leer con la misma tabla,
+o con otra si algo de lo que arma lo escribe una tabla web, sin armar un
+control C1 (una palabra rota dos veces con KOI8-R pegada a una palabra
+hebrea que sí se reparó). Ese tramo no cambia el estado, porque texto
+legítimo como un diagrama con cuadros se lee igual: la celda se aplica,
+la parte reparada es correcta y el tramo queda como estaba, y el
+registro de `aplicar()` cuenta, en un aviso dentro de la justificación
+de la acción, las celdas que la acción cambió, ya restringida a su
+aplicabilidad. El aviso puede caer sobre texto que no está roto: un
+diagrama con cuadros, caracteres de uso privado o una etiqueta con un
+signo suelto de otra escritura. No se avisa lo roto una sola vez, que es
+igual a una letra legítima pegada a un signo, ni lo roto con otras
+tablas (KOI8-U, Mac Cyrillic, Windows-1255, ISO-8859-8, entre otras).
+Unos mismos bytes pueden parecer un control: el segundo byte de una «Á»
+mal leída es un C1, el de una «í» un guion blando, y `c2 80` es la
+huella de un euro de Windows-1252 leído como latin-1. Lo que la
+reparación reemplaza no cuenta como carácter invisible y ninguna otra
+acción del plan lo toca: aunque se desmarque `reparar_codificacion`, la
+secuencia queda entera y el perfil siguiente la sigue encontrando. Lo
+mismo si el motor no puede reparar la celda, o si la repara sólo en
+parte: sus letras rotas quedan como están, también las de otra tabla (la
+`Ĺ` y el espacio duro de antes no se separan). Un espacio duro o un
+guion blando que con la letra de delante forman una secuencia de otra
+tabla quedan como están aunque el texto esté bien escrito (la `Š` y el
+espacio duro de un texto checo leen una R cirílica en Windows-1257; una
+palabra cirílica, un espacio duro y una raya, una marca samaritana): con
+los mismos bytes podrían ser una letra rota. Los controles que la
+reparación deja como están, como un U+0081 suelto o un guion blando
+fuera de una letra rota, se diagnostican y se quitan, también en una
+celda con mojibake, salvo que quitarlos vuelva reparable la celda:
+entonces la acción la deja como está, para que el resultado no dependa
+de si corre antes o después de `reparar_codificacion`. El perfil cuenta
+un invisible entre los que se pueden eliminar
 (`n_invisibles_eliminables`) sólo donde la acción puede quitarlo; el
 control que la acción deja así sigue contando en
 `n_controles_invisibles`, y si es el único el hallazgo dice que ninguna

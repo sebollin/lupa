@@ -4,6 +4,123 @@
 
 ### Perfilado
 
+- [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+  publica las magnitudes de una columna de texto con números y
+  `cadenas_ausencia` declaradas (mínimo, máximo, media, mediana, desvío,
+  ceros, negativos y excluidos) con los valores crudos que ya leyó la
+  regla de ausencia, sin consultas nuevas, y son las de
+  [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
+  sobre la tabla leída en R. Cada valor distinto se lee con la lectura
+  de la memoria (convención decimal de la columna, notación científica,
+  espacios, centinelas y cadenas numéricas declaradas, la guarda de los
+  enteros que un doble no sostiene: `omitidos_precision` deja esas
+  cifras sin publicar) y se agrega como ella: la media y el desvío son
+  el doble más cercano de los exactos, también con valores enormes, y la
+  mediana promedia las dos centrales como
+  [`median()`](https://rdrr.io/r/stats/median.html). Llevan los estados
+  de una columna numérica (`calculado`, `estimado` u `observado_muestra`
+  según el universo, `no_solicitado` según `metricas`, `sin_valores`,
+  `no_aplica` para el desvío con un solo valor) y el `sql` de la
+  consulta que las respalda. Con más filas que las que
+  [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
+  usa para inferir el tipo, el tipo lo decide su inferencia sobre una
+  muestra uniforme de filas del mismo tamaño, sacada de los pares
+  (valor, cuenta) sin reconstruir la columna, con la convención decimal
+  de la columna entera; si con las cuentas la decisión puede cambiar
+  según qué filas caen en la muestra (una proporción de números cerca
+  del 80 %, unos pocos `sí`/`no` en una bandera 0/1, una letra suelta
+  que sólo es un literal lógico si su par cae en la muestra, la
+  proporción de valores distintos de un código cerca de la de un
+  identificador), las magnitudes se declaran `no_disponible` con esa
+  causa. Cada condición se decide con la probabilidad del muestreo sin
+  reposición, exacta o acotada, y no con una aproximación; las dos de un
+  identificador (estructura y distintos) se acotan juntas. Con
+  `muestra = Inf`, la lectura por omisión, la tabla entera ya está en el
+  perfil de la muestra: las magnitudes de un texto numérico con
+  `cadenas_ausencia` declaradas salen de ese perfil, como en la muestra
+  del motor, en lugar de quedar en el `no_aplica` del controlador. El
+  signo de un cero (`-0` frente a `0`) en el mínimo, el máximo o la
+  mediana puede diferir del de
+  [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md),
+  que conserva el del primer cero en el orden de las filas; el valor es
+  el mismo. La decisión supone que la muestra de
+  [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
+  no depende de los valores de la columna:
+  [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
+  la elige por la huella de la tabla entera, y una tabla construida para
+  inclinar esa huella (con otra columna cuyos valores eligen qué filas
+  entran) puede llevar a que el motor publique cifras —las correctas de
+  la tabla entera— donde
+  [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
+  sobre la tabla leída clasifica distinto. Con más de 100.000 valores
+  distintos se leen los más frecuentes —el `NULL` primero—, los mismos
+  en todos los motores, y sólo se decide lo que vale para cualquier
+  resto; si la consulta leyó todas las filas, se decide con todas. Una
+  columna categórica, toda `NULL` o de una tabla vacía sigue en
+  `no_aplica`, y un byte que no es UTF-8 válido ya no interrumpe el
+  perfil. `n_valores_excluidos_resumen` es la cifra de la memoria: el
+  texto lee todos sus valores, así que la cuenta se publica con o sin
+  `validos` y aunque las magnitudes pedidas sean privadas (la columna
+  numérica la deja en `NA` donde el motor no la puede establecer). Las
+  filas privadas no llevan sentencia ni identificador de consulta.
+
+- [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md):
+  la guarda de los enteros escritos como texto que un doble no
+  representa mira los valores que entran en las magnitudes, sin importar
+  el tipo inferido ni lo que se excluyó. Una cadena de ausencia
+  declarada (`S/D`), un decimal declarado como ausencia (`10.1` en
+  `cadenas_ausencia` o en `sentinelas_numericos`, que hacía inferir
+  `doble`), un texto que no se lee como número o un valor que no es
+  finito (`Inf`, `NaN`, `1e400`) ya no la apagan. Se publicaba
+  `9007199254740992` como máximo de una columna cuyo máximo es
+  `9007199254740993`; ahora el máximo exacto va en `maximo_exacto` y las
+  medidas en doble quedan sin cifra (`omitidos_precision`). Con
+  decimales entre esos valores no hay extremos exactos que publicar, y
+  todo queda sin cifra. La guarda decide solo lo que el redondeo cambia:
+  el desglose de los no finitos (`n_nan`, `n_infinito_positivo`,
+  `n_infinito_negativo`) y el hallazgo `valores_no_finitos` se
+  conservan, y los límites de Tukey (con sus hallazgos) se evalúan si
+  sus cuartiles y límites no dependen de valores de 2^53 o más. Un
+  entero escrito con más cifras de las que un doble alcanza es un valor
+  y no un infinito, en el resumen, en los límites de Tukey y en la traza
+  de los hallazgos. Vale también para el resumen y el perfil de la
+  muestra de
+  [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md).
+
+- [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+  ya no pierde el perfil de la muestra entero cuando una columna de
+  `periodos` no se lee como fecha en ella (una fecha guardada como
+  número en SQLite, un texto que no es fecha): cada periodo se decide
+  por separado, con la lectura de
+  [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
+  (`aplicabilidad` y `columnas_opcionales` incluidas) y la misma clase
+  de fecha que el resumen; sólo se quita el periodo que no se lee, y la
+  cobertura lo nombra. No se adivina una fecha por el tamaño de un
+  número. Por la vía de la muestra del motor, una tabla vacía conserva
+  la clase de cada columna (una fecha sigue siendo fecha y su periodo da
+  cero filas, también en MariaDB), y una regla de `aplicabilidad` que no
+  da un valor lógico sobre la tabla materializada se declara una vez, en
+  vez de dejar el resumen sin cifras.
+
+- En el resumen SQL, el estado de cada magnitud sigue una sola
+  precedencia en las tres vías (directa, muestra del motor y por
+  bloques): no pedida, privada, columna no numérica, sin valores,
+  `columnas_codigo`, desvío con un solo valor y la cifra. La decide una
+  sola función con lo que cada vía sabe de la columna —el tipo que
+  infiere para un texto, cuántos valores tiene aunque `validos` no se
+  haya pedido y cuántos quedaron fuera de las magnitudes—, y no con lo
+  que quedó publicado. Las magnitudes de una columna numérica de
+  `columnas_codigo` que no se publican (media, mediana, desvío) quedan
+  `no_aplica` con el motivo del código si la columna tiene valores; una
+  columna de fechas no es un código y conserva sus cifras; una columna
+  sin valores no publica ceros ni negativos, como la memoria, y si
+  ninguno de sus valores no nulos entra en las magnitudes el motivo dice
+  qué hay (faltantes disfrazados, no finitos o textos que no se leen
+  como número, cada valor en una sola clase); el conteo de faltantes
+  disfrazados nunca hereda el estado de una magnitud (con `con_muestra`
+  y con `solo_agregados`); la declaración se aplica una vez y su fila de
+  cobertura no se repite.
+
 - [`print()`](https://rdrr.io/r/base/print.html) de un plan de
   [`plan_perfilado_dbi()`](https://sebollin.github.io/lupa/reference/plan_perfilado_dbi.md)
   con `bloque_filas` ya no aborta: el plan por bloques no guardaba
@@ -17,12 +134,12 @@
   [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
   los centinelas declarados, `NaN` e infinitos (SQLite guarda `NaN` como
   `NULL`: en su base no hay `NaN` que contar), y queda en `NA` donde el
-  SQL no la puede establecer con esa regla —un texto con números,
-  `metricas` sin magnitudes, una `aplicabilidad` que no se traduce,
-  magnitudes que el motor no pudo calcular o una columna con centinelas
-  declarados cuyos extremos no leyó—, en vez de un cero que no se midió
-  o, con centinelas declarados, una cuenta que dejaba afuera los
-  infinitos.
+  SQL no la puede establecer con esa regla —un texto con números sin la
+  lectura de valores crudos de la regla de ausencia, `metricas` sin
+  magnitudes, una `aplicabilidad` que no se traduce, magnitudes que el
+  motor no pudo calcular o una columna con centinelas declarados cuyos
+  extremos no leyó—, en vez de un cero que no se midió o, con centinelas
+  declarados, una cuenta que dejaba afuera los infinitos.
   [`?perfilar_dbi`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
   dice dónde difiere de
   [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
@@ -1122,6 +1239,16 @@
 
 ### Medir la calidad
 
+- [`medir_dbi()`](https://sebollin.github.io/lupa/reference/medir_dbi.md)
+  ya no aborta con `RatioCobertura` cuando la tabla de entidad está
+  vacía, la clave queda toda en `NULL` o la `aplicabilidad` no deja
+  filas: la métrica queda `sin_valores` con el motivo de
+  [`medir()`](https://sebollin.github.io/lupa/reference/medir.md), en el
+  mismo orden en que
+  [`medir()`](https://sebollin.github.io/lupa/reference/medir.md) lo
+  decide (referencial sin claves, entidad vacía, universo aplicable
+  vacío, atributos sin valores), y el resto de la medición sigue.
+
 - `Formato` y `DesactualizacionPorFormato` con `expresion_regular` ven
   un doble que vale un entero con sus dígitos: `3e9` se evalúa como
   `3000000000` y no como `3e+09`, así que `^[0-9]+$` lo acepta, en
@@ -1674,6 +1801,59 @@
   (`resumen_tabla$meta$tipos_motor`).
 
 ### Limpieza
+
+- La reparación de texto ya no da por `reparado` lo que sólo existe en
+  la lectura que arma la propia reparación: una vocal acentuada, un
+  espacio duro y una ligadura OE ya no se convierten en un ideograma o
+  en los puntos suspensivos mongoles, sino que quedan como propuesta
+  (`reparado_parcialmente`). Una segunda pasada sostiene `reparado` si
+  lo que lee es mojibake que el detector reconoce o si arma texto que
+  escriben las tablas web, como una palabra rota dos veces o una tilde
+  suelta, o marcas de combinación (un signo árabe o hebreo) sin consumir
+  un espacio duro ni un guion blando. Un control C1 que continúa una
+  secuencia UTF-8 válida deja dos lecturas sólo si la celda trae otra
+  prueba de que el control es un dato; sin esa prueba, la lectura que lo
+  consume es la única, así que `Ångström`, `ąžuolas`, `хорошо`, `محمد` o
+  `Café™` rotos una vez con latin-1 o Windows-1252 se siguen reparando.
+  Tampoco se da por reparada una celda con MacRoman, cp437 o KOI8-R como
+  tabla del paso cuando una unidad de dos bytes que el detector no acusa
+  sola empieza con un separador o una puntuación, ni cuando un símbolo
+  común desaparece de la salida y la escritura que se pierde está en la
+  parte legítima de la celda, fuera del mojibake; una palabra rota dos
+  veces en MacRoman y la K y la O mayúsculas cirílicas de KOI8-R se
+  siguen reparando. Una celda que se repara por partes no queda como
+  propuesta sólo porque una parte no terminó por el camino que
+  decodifica lo acusado: esa parte se juzga entera, así que el árabe, el
+  georgiano o el vietnamita rotos con MacRoman y con otra tabla se
+  reparan. La celda sigue como propuesta si esa lectura no es de una
+  sola escritura, si consume un espacio duro o un guion blando que el
+  otro camino dejaba, o si otra parte de la celda consumió un control C1
+  o todavía se lee con alguna tabla. Un control C1 que cierra una
+  secuencia lo decide la regla del C1 aunque el tramo traiga un espacio
+  duro en otra letra de la misma escritura (una palabra hebrea con
+  puntos o un agudo combinante rotos dos veces). El registro de
+  [`aplicar()`](https://sebollin.github.io/lupa/reference/planificar_limpieza.md)
+  avisa, en la justificación de la acción, cuántas celdas reparadas
+  todavía tienen un tramo que se lee como roto al menos dos veces —una
+  tabla de las que usa la reparación, también KOI8-R, cp437 o MacRoman,
+  o una de cp866, cp850, Windows-1256, ISO-8859-5 e ISO-8859-7, lo lee
+  tal como está escrito, sin tomar un espacio duro escrito en la salida
+  como parte de un carácter roto, y lo que lee se vuelve a leer sin
+  armar un control C1—, como una palabra rota dos veces con KOI8-R
+  pegada a una palabra hebrea que sí se reparó. El aviso no cambia el
+  estado: un diagrama con cuadros o una etiqueta cirílica con espacio
+  duro se leen igual, y la prosa rusa con espacio duro después de las
+  palabras de una letra no se avisa. Cuenta las celdas que la acción
+  cambió, ya restringida a su aplicabilidad, una vez por valor distinto,
+  y un valor que no es UTF-8 en otra fila no la hace fallar. Puede caer
+  sobre texto que no está roto: un diagrama con cuadros, caracteres de
+  uso privado o una etiqueta con un signo suelto de otra escritura. No
+  avisa lo roto una sola vez ni lo roto con otras tablas. Un tramo de
+  cuatro bytes empezado con `F4` que arma un carácter del plano 16
+  detrás del mojibake queda como propuesta. Ninguna de estas reglas sube
+  una celda a `reparado`: sólo la bajan, así que lo que antes salía como
+  propuesta sigue saliendo así. En los casos dudosos la celda no se
+  aplica sola.
 
 - [`planificar_limpieza()`](https://sebollin.github.io/lupa/reference/planificar_limpieza.md)
   convierte en `convertir_ausencias_textuales` exactamente los textos
