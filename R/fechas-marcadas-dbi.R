@@ -39,13 +39,23 @@
 # El motor que guarda valores de fecha que su controlador lee mal: `NA` en los
 # demas, que no llevan auxiliar. En MariaDB depende del controlador: RMySQL
 # entrega las fechas como texto y no inventa ninguna.
+#
+# Un servidor del protocolo de PostgreSQL anterior a la 8.4 no admite `infinity`
+# en una `DATE`, y la comparacion haria fallar la sentencia entera. Es el caso de
+# Redshift abierto con `RPostgres::Postgres()`: la clase no lo nombra y la
+# conexion informa la version 8.0.2. Se lee de ahi, sin preguntarle al motor; una
+# version que el controlador no da no excluye a nadie.
 .motor_fecha_marcada_dbi <- function(conexion) {
   if (inherits(conexion, "MariaDBConnection")) return("mariadb")
   senas <- .senas_conexion_dbi(conexion)
   if (grepl("redshift", senas, fixed = TRUE, useBytes = TRUE)) {
     return(NA_character_)
   }
-  if (grepl("postgres|pqconnection", senas, perl = TRUE)) return("postgresql")
+  if (grepl("postgres|pqconnection", senas, perl = TRUE)) {
+    version <- .version_servidor_postgresql_dbi(conexion)
+    if (!is.na(version) && version < 80400L) return(NA_character_)
+    return("postgresql")
+  }
   if (grepl("duckdb", senas, fixed = TRUE, useBytes = TRUE)) return("duckdb")
   NA_character_
 }

@@ -48,6 +48,36 @@ test_that("solo llevan auxiliar las columnas de fecha de los motores que hacen f
   )
 })
 
+test_that("Redshift por RPostgres no recibe un `infinity`, y PostgreSQL si", {
+  con <- .fma_conexion("postgresql")
+  prototipo <- data.frame(f = as.Date(character()), t = as.POSIXct(character()))
+  informa <- NULL
+  testthat::local_mocked_bindings(
+    .info_dbi_corrida = function(conexion) informa, .package = "lupa"
+  )
+  marcadas <- function(...) {
+    informa <<- list(dbname = "dw", ...)
+    .fechas_marcadas_dbi(con, names(prototipo), prototipo, c("date", "timestamp"))
+  }
+  # Lo que informa libpq ante un Redshift, entero o escrito.
+  expect_null(marcadas(db.version = 80002L))
+  expect_null(marcadas(server.version = 80002L, db.version = 80002L))
+  expect_null(marcadas(db.version = "8.0.2"))
+  expect_null(marcadas(db.version = 80323L))
+  # Sin auxiliar, la proyeccion es la de siempre.
+  expect_identical(
+    .proyeccion_fechas_marcadas_dbi(con, names(prototipo), c("f", "t"), NULL),
+    c("f", "t")
+  )
+  # PostgreSQL, desde la version que admite `infinity` en una `DATE`, y uno que
+  # no dice cual es.
+  for (version in list(80400L, 90325L, "9.3.25", 160015L, "16.0")) {
+    expect_identical(marcadas(db.version = version)$motor, rep("postgresql", 2L),
+                     info = version)
+  }
+  expect_identical(marcadas()$motor, rep("postgresql", 2L))
+})
+
 test_that("cada motor dice lo que su controlador no lee", {
   pg <- .expresion_fecha_marcada_dbi("postgresql", "x")
   expect_match(pg, "x = 'infinity'", fixed = TRUE)
