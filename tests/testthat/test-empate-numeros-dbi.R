@@ -130,3 +130,87 @@ test_that("en `numeric` de PostgreSQL 1.0 y 1.00 son la misma celda", {
     }
   })
 })
+
+# Desde 2^63 un entero no entra en `integer64`: la muestra lo deja como texto y
+# desempataba letra por letra ("18446744073709551615" antes que
+# "9223372036854775808"), con una divergencia falsa o, con la muestra del motor,
+# dos modas distintas sin aviso.
+.emp_desde_2_63 <- function(motor, tipos, bloques = TRUE) {
+  .mlo_con_tablas(motor, "lupa_emp", function(con) {
+    for (tipo in tipos) {
+      .mlo_borrar(con, "lupa_emp")
+      DBI::dbExecute(con, paste0(
+        "CREATE TABLE lupa_emp (id INTEGER NOT NULL PRIMARY KEY, x ", tipo, ")"
+      ))
+      celdas <- c(rep(c("18446744073709551615", "9223372036854775808"), 3L), "1")
+      DBI::dbExecute(con, paste0(
+        "INSERT INTO lupa_emp VALUES ",
+        paste0("(", 1:7, ", ", celdas, ")", collapse = ", ")
+      ))
+      vias <- list(
+        omision = list(), bloques = list(bloque_filas = 3L),
+        muestra = list(universo = "muestra_motor", muestra_motor = 1000),
+        opcional = list(columnas_opcionales = "x")
+      )
+      for (via in names(vias)[c(TRUE, bloques, TRUE, TRUE)]) {
+        r <- .mlo_callar(do.call(perfilar_dbi, c(
+          list(con, "lupa_emp", fecha = "2026-01-15"), vias[[via]]
+        )))
+        info <- paste(motor, tipo, via)
+        for (bloque in c("resumen_tabla", "perfil_muestra")) {
+          z <- r[[bloque]]$columnas
+          z <- z[z$columna == "x", ]
+          if (via == "bloques" && bloque == "resumen_tabla" && is.na(z$moda)) next
+          expect_identical(z$moda, "9223372036854775808", info = info)
+          expect_equal(as.numeric(z$frecuencia_moda), 3, info = info)
+        }
+        cb <- r$resumen_tabla$cobertura
+        expect_false("x::moda" %in% cb$elemento[cb$estado == "divergencia"],
+                     info = info)
+      }
+    }
+  })
+}
+
+test_that("desde 2^63 el resumen y la muestra dan la misma moda en DuckDB", {
+  .emp_desde_2_63("duckdb", c("UBIGINT", "HUGEINT", "DECIMAL(20,0)"),
+                  bloques = FALSE)
+})
+
+test_that("desde 2^63 el resumen y la muestra dan la misma moda en MySQL", {
+  .emp_desde_2_63("mysql", c("BIGINT UNSIGNED", "BIT(64)", "DECIMAL(20,0)"))
+})
+
+test_that("desde 2^63 el resumen y la muestra dan la misma moda en MariaDB", {
+  .emp_desde_2_63("mariadb", c("BIGINT UNSIGNED", "BIT(64)", "DECIMAL(20,0)"))
+})
+
+test_that("desde 2^63 el resumen y la muestra dan la misma moda en PostgreSQL", {
+  .emp_desde_2_63("pg", c("numeric", "numeric(20,0)"))
+})
+
+test_that("la moda de un numero como texto solo cambia entre empatadas", {
+  menor <- "9223372036854775808"
+  mayor <- "18446744073709551615"
+  ajustar <- function(x, columnas, regla = NULL) {
+    datos <- data.frame(id = seq_along(x), x = x, stringsAsFactors = FALSE)
+    perfil <- suppressMessages(perfilar(
+      datos, fecha = "2026-01-15", aplicabilidad = regla
+    ))
+    .moda_numeros_como_texto_dbi(
+      perfil, datos, columnas, list(aplicabilidad = regla)
+    )$columnas[2L, ]
+  }
+  expect_identical(ajustar(c(mayor, menor, mayor, menor), "x")$moda, menor)
+  # La mas repetida sigue siendo la moda, aunque no sea la menor.
+  expect_identical(ajustar(c(mayor, menor, mayor), "x")$moda, mayor)
+  # Una columna de texto de la tabla no es de numeros: no se toca.
+  expect_identical(ajustar(c(mayor, menor, mayor, menor), character())$moda, mayor)
+  # Sin repetidas no hay moda.
+  expect_identical(ajustar(c(mayor, menor), "x")$moda, NA_character_)
+  # Las filas a las que la columna no aplica no cuentan: el 5 no gana.
+  expect_identical(ajustar(
+    c(mayor, menor, mayor, menor, "5", "5"), "x",
+    list(x = ~ id < 5)
+  )$moda, menor)
+})

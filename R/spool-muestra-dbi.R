@@ -1846,6 +1846,9 @@
           perfil, datos, proyeccion_muestra$columnas_binarias,
           proyeccion_muestra$columnas_binarias_prefijo
         )
+        perfil <- .moda_numeros_como_texto_dbi(
+          perfil, datos, columnas_castadas, args
+        )
       }
       if (!is.null(datos_completos) && nrow(datos_completos) != nrow(datos)) {
         if (length(args$periodos)) {
@@ -2879,6 +2882,39 @@
   gana <- .menor_numero_escrito(celdas[cuentas == maximo])
   if (is.null(gana)) return(NULL)
   list(moda = gana, frecuencia = maximo)
+}
+
+# En la muestra, la moda de una columna de numeros que quedo como texto: un entero
+# desde 2^63 no entra en `integer64`, y `perfilar()` desempata un texto letra por
+# letra. De 9223372036854775808 y 18446744073709551615, con la misma frecuencia,
+# tomaba el segundo, y el resumen el primero. Solo cambia cual de las empatadas
+# se publica.
+.moda_numeros_como_texto_dbi <- function(perfil, datos, columnas,
+                                         politica = NULL) {
+  if (!is.list(perfil) || !is.data.frame(perfil$columnas) ||
+      !is.data.frame(datos) ||
+      !all(c("moda", "frecuencia_moda") %in% names(perfil$columnas))) {
+    return(perfil)
+  }
+  politica[["sentinelas_numericos"]] <- NULL
+  no_aplica <- NULL
+  for (columna in intersect(as.character(columnas), names(datos))) {
+    valores <- datos[[match(columna, names(datos))]]
+    j <- .indice_nombre(columna, as.character(perfil$columnas$columna))
+    if (!is.character(valores) || is.na(j) ||
+        is.na(perfil$columnas$moda[[j]])) next
+    if (is.null(no_aplica)) {
+      no_aplica <- .mascaras_ausencia_muestra_dbi(datos, politica)
+    }
+    moda <- .moda_numero_escrito_dbi(
+      valores[!is.na(valores) & !no_aplica(columna, valores)]
+    )
+    if (!is.null(moda) && !is.na(moda$moda) &&
+        isTRUE(moda$frecuencia == perfil$columnas$frecuencia_moda[[j]])) {
+      perfil$columnas$moda[[j]] <- moda$moda
+    }
+  }
+  perfil
 }
 
 # El menor de unos numeros escritos sin exponente, por su valor exacto y no por

@@ -30153,6 +30153,9 @@ print.plan_perfilado_dbi <- function(x, ...) {
     perfil, datos_muestra, proyeccion_muestra$columnas_binarias,
     proyeccion_muestra$columnas_binarias_prefijo
   )
+  perfil <- .moda_numeros_como_texto_dbi(
+    perfil, datos_muestra, columnas_castadas, argumentos
+  )
   # El desvio de un decimal que llego como doble: ver
   # `.tapar_desvio_decimal_doble_perfil_dbi()`.
   perfil <- .tapar_desvio_decimal_doble_perfil_dbi(
