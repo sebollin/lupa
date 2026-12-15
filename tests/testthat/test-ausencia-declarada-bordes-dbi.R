@@ -129,3 +129,33 @@ test_that("lo que el motor no midio por filas que no aplican sale de la muestra"
                    "omitido_por_privacidad")
   expect_identical(estado(perfil(), "dni", "moda"), "no_aplica")
 })
+
+test_that("una fecha que MariaDB puede entregar como texto no se decide en el SQL", {
+  # Con una fecha cero o incompleta la muestra lee la columna como texto, y una
+  # cadena declarada con forma de fecha saca celdas que el SQL veria como valor.
+  campos <- c("f", "h", "k")
+  prototipo <- data.frame(
+    f = as.Date(character()), h = as.POSIXct(character(), tz = "UTC"),
+    k = character()
+  )
+  decidir <- function(clase, cadenas) {
+    .envolturas_ausencia_declarada_columnas_dbi(
+      structure(list(), class = clase), campos, campos,
+      .lectura_ausencia_dbi(prototipo, campos, NULL, NULL),
+      c("DATE", "DATETIME", "VARCHAR(20)"), NULL, NULL, cadenas
+    )
+  }
+  for (cadenas in list(c("s/d", "2024-05-00"), "0000-00-00 00:00:00")) {
+    x <- decidir("MariaDBConnection", cadenas)
+    expect_identical(names(x$motivos), c("f", "h", "k"))
+    expect_match(x$motivos$f, "fechas cero o incompletas")
+    expect_identical(x$texto, "k")
+  }
+  # Sin forma de fecha, o donde una fecha nunca llega como texto, no hay nada que
+  # decidir.
+  expect_identical(names(decidir("MariaDBConnection", "s/d")$motivos), "k")
+  expect_identical(names(decidir("duckdb_connection", "2024-05-00")$motivos), "k")
+  expect_identical(
+    names(decidir("MariaDBConnection", list(k = "2024-05-00"))$motivos), "k"
+  )
+})

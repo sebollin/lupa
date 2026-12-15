@@ -3307,6 +3307,20 @@
   if (!length(condicion)) NULL else condicion[[1L]]
 }
 
+# Una columna de fecha no tiene cadenas de ausencia, salvo en MariaDB: si guarda
+# una fecha cero o incompleta (`0000-00-00`, `2024-05-00`), la muestra la lee
+# como texto (`.fecha_cero_a_texto_dbi()`), y ahi una cadena con forma de fecha
+# declara celdas. Que la guarde se sabe al leerla.
+.fecha_que_puede_ser_texto_dbi <- function(conexion, nombre, prototipo_campo,
+                                           cadenas_ausencia) {
+  if (!inherits(conexion, "MariaDBConnection") ||
+      !inherits(prototipo_campo, c("Date", "POSIXt"))) return(FALSE)
+  cadenas <- tryCatch(
+    .cadenas_de_columna(cadenas_ausencia, nombre), error = function(e) NULL
+  )
+  any(grepl("^[[:space:]]*[0-9]{4}-[0-9]{2}-[0-9]{2}", cadenas, useBytes = TRUE))
+}
+
 # Como lee una regla de `aplicabilidad` una columna con ausencia declarada, en
 # el SQL del motor: `perfilar()` evalua la regla sobre la tabla con esas celdas
 # en `NA`, y `~ edad >= 18` con `edad = -999` declarado deja la fila
@@ -3335,6 +3349,15 @@
     cadenas_ausencia, politica_numeros = NULL) {
   # Las funciones que devuelve la leen cuando quien llama ya paso a otra columna.
   force(politica_numeros)
+  if (.fecha_que_puede_ser_texto_dbi(
+    conexion, nombre, prototipo_campo, cadenas_ausencia
+  )) {
+    return(list(causa = "fecha_texto", motivo = paste0(
+      "la regla lee `", nombre, "`, una fecha con cadenas de ausencia ",
+      "declaradas que valen solo si guarda fechas cero o incompletas, y el ",
+      "resumen no lo sabe antes de leerla"
+    )))
+  }
   if (inherits(prototipo_campo, c("Date", "POSIXt")) ||
       is.logical(prototipo_campo)) {
     return(list())
@@ -3570,6 +3593,10 @@
 .causa_ausencia_declarada_dbi <- function(causa) {
   switch(
     as.character(causa %||% "")[1L],
+    fecha_texto = paste(
+      "es una fecha con cadenas de ausencia declaradas, que valen solo si",
+      "guarda fechas cero o incompletas"
+    ),
     centinelas_texto = paste(
       "tiene centinelas num\u00e9ricos declarados escritos como texto, y este",
       "motor no recorta los blancos como R"
