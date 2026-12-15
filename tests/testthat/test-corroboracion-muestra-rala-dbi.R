@@ -136,6 +136,37 @@ test_that("un NA que la muestra no explica sigue siendo una divergencia, y al re
   )))
 })
 
+test_that("un presente que el resumen excluye no es un valor con que calcular", {
+  skip_if_not_installed("DBI")
+  # 380 filas sin dato y 20 con valor: un centinela declarado, un infinito, un
+  # `NaN` y los dos juntos. Las primeras cuarenta no traen ninguno.
+  con <- .cmr_con("duckdb")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbExecute(con, paste(
+    "CREATE TABLE t AS SELECT i AS id, CASE WHEN i < 381 THEN -999 ELSE i END AS centinela,",
+    "CASE WHEN i < 381 THEN 'Infinity'::DOUBLE ELSE i END AS infinito,",
+    "CASE WHEN i < 381 THEN 'NaN'::DOUBLE ELSE i END AS nan,",
+    "CASE WHEN i < 200 THEN -999 WHEN i < 381 THEN 'NaN'::DOUBLE ELSE i END AS junto",
+    "FROM range(1, 401) r(i)"
+  ))
+  divergen <- function(...) .cmr_divergen(suppressWarnings(suppressMessages(perfilar_dbi(
+    con, "t", fecha = "2026-01-15", muestra = 40L, sentinelas_numericos = -999, ...
+  ))))
+  expect_identical(divergen(orden_muestra = "id"), character())
+  expect_identical(divergen(clave = "id"), character())
+  # Si la muestra si trajo un valor, un `NA` no se explica.
+  columnas <- data.frame(
+    columna = c("todos", "uno"), n = 40, n_aplicables = 40, n_faltantes = 0,
+    n_distintos = c(1, 2), n_valores_excluidos_resumen = c(40, 39), n_nan = 0
+  )
+  explicado <- function(metrica, columna) {
+    .na_explicado_por_muestra_dbi(metrica, columnas, columna)
+  }
+  expect_true(explicado("media", "todos"))
+  expect_false(explicado("media", "uno"))
+  expect_true(explicado("desvio", "uno"))
+})
+
 test_that("que un NA se explique lo deciden las cuentas de la muestra", {
   columnas <- data.frame(
     columna = c("vacia", "uno", "distintos", "repetidos", "infinita"), n = 6, n_aplicables = 6,

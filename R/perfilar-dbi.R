@@ -12731,8 +12731,9 @@
 # cuentas de la propia muestra; un `NA` que esas cuentas no explican -la muestra
 # trajo con que calcularla- sigue siendo una divergencia. Tampoco lo explica una
 # muestra con mas faltantes que la tabla entera (`resumen`), que no es una
-# submuestra suya: es un controlador que perdio los valores. Los infinitos
-# cuentan como presentes y no entran en ninguna magnitud (ver `perfilar()`).
+# submuestra suya: es un controlador que perdio los valores. Los presentes que el
+# resumen deja fuera -un centinela declarado, un infinito, un texto que no se lee
+# como numero- no son valores con que calcular una magnitud.
 .na_explicado_por_muestra_dbi <- function(metrica, columnas, columna,
                                           resumen = NULL) {
   leer <- function(campo, de = columnas) {
@@ -12745,8 +12746,13 @@
   if (!is.finite(presentes)) return(FALSE)
   en_tabla <- if (is.null(resumen)) NA_real_ else leer("n_faltantes", resumen)
   if (is.finite(en_tabla) && en_tabla < faltantes) return(FALSE)
-  infinitos <- c(leer("n_infinito_positivo"), leer("n_infinito_negativo"))
-  con_valor <- presentes - sum(infinitos[is.finite(infinitos)])
+  # Un `NaN` es un excluido y ya cuenta entre los faltantes.
+  excluidos <- leer("n_valores_excluidos_resumen") - leer("n_nan")
+  if (!is.finite(excluidos)) {
+    infinitos <- c(leer("n_infinito_positivo"), leer("n_infinito_negativo"))
+    excluidos <- sum(infinitos[is.finite(infinitos)])
+  }
+  con_valor <- presentes - excluidos
   distintos <- leer("n_distintos")
   isTRUE(switch(
     metrica,
