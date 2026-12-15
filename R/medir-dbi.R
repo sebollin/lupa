@@ -1936,6 +1936,15 @@
   )
 }
 
+# `money` de PostgreSQL se lee por `NUMERIC`, como en `perfilar_dbi()`: el motor
+# no lo convierte a doble -la sentencia fallaba entera- y RPostgres no entrega su
+# valor (`1.10` llega `0`).
+.lectura_money_dbi <- function(ref, tipo_base, motor) {
+  if (identical(motor, "postgresql") && identical(tipo_base, "money")) {
+    paste0("CAST(", ref, " AS NUMERIC)")
+  } else ref
+}
+
 .columna_sql_medicion <- function(conexion, esq, columna, motor, alias = NULL,
                                   normalizar_nan = TRUE) {
   ref <- .citar_col_dbi(conexion, columna)
@@ -1948,6 +1957,7 @@
   }
   tipo <- esq$tipos[[columna]]
   tipo_base <- if (!is.null(esq$tipos_base)) esq$tipos_base[[columna]] else NA_character_
+  ref <- .lectura_money_dbi(ref, tipo_base, motor)
   lectura_controlador <- FALSE
   if (identical(motor, "postgresql") && identical(tipo_base, "float4")) {
     ref <- .lectura_real_postgresql_dbi(ref, version = esq$sesion$version_num)
@@ -4887,6 +4897,13 @@
     nueva
   }
   cols_sql <- .proyeccion_tipo_mixto_dbi(conexion, cols, cols_sql, tipo_mixto)
+  de_money <- vapply(cols, function(columna) {
+    identical(motor, "postgresql") &&
+      identical(esq$tipos_base[[columna]], "money")
+  }, logical(1L))
+  cols_sql[de_money] <- paste0(
+    .lectura_money_dbi(cols_sql[de_money], "money", motor), " AS ", cols_sql[de_money]
+  )
   # Las fechas que el controlador no sabe leer (`infinity`) llegan con lo que
   # guarda el motor: ver `.fechas_marcadas_dbi()`.
   fechas_marcadas <- .fechas_marcadas_dbi(

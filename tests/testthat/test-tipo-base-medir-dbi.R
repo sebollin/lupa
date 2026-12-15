@@ -140,3 +140,72 @@ test_that("el tipo base se lee tambien con el esquema y la base en el nombre", {
     }
   })
 })
+
+test_that("un `money` de PostgreSQL se mide por el valor que guarda", {
+  for (motor in c("pg", "pg93")) {
+    .mlo_con_tablas(motor, "lupa_tbm_comun", function(con) {
+      quitar <- function() {
+        .mlo_borrar(con, "lupa_tbm_comun")
+        .mlo_callar(DBI::dbExecute(con, "DROP DOMAIN IF EXISTS lupa_tbm_t1"))
+      }
+      quitar()
+      on.exit(quitar(), add = TRUE)
+      DBI::dbExecute(con, "CREATE DOMAIN lupa_tbm_t1 AS money")
+      DBI::dbExecute(con, "CREATE TABLE lupa_tbm_comun (id integer, m money, d lupa_tbm_t1)")
+      DBI::dbExecute(con, paste(
+        "INSERT INTO lupa_tbm_comun VALUES (1, '1.10', '1.10'), (2, '2500.50', '2500.50'),",
+        "(3, '1.10', '1.10'), (4, NULL, NULL)"
+      ))
+      # La memoria es la de los valores que guarda la tabla.
+      nucleo <- metricas_nucleo()
+      valor <- c(1.10, 2500.50, 1.10, NA)
+      datos <- list(lupa_tbm_comun = data.frame(id = 1:4, m = valor, d = valor))
+      for (columna in c("m", "d")) {
+        regla <- stats::as.formula(paste0("~ is.na(", columna, ") | ", columna, " > 2"))
+        # Esta no se traduce: un valor que se calcula con una funcion de R.
+        en_r <- stats::as.formula(paste0(
+          "~ is.na(", columna, ") | nchar(format(", columna, ")) > 3"
+        ))
+        metricas <- list(
+          instanciar(especializar(nucleo$NoNulo, "N"), "lupa_tbm_comun", columna),
+          instanciar(especializar(nucleo$ValoresPosiblesPorExtension, "V",
+                                  valores = 1.10), "lupa_tbm_comun", columna),
+          instanciar(especializar(nucleo$ReglaIntegridadIntraEntidad, "R",
+                                  regla = regla), "lupa_tbm_comun", c("id", columna)),
+          instanciar(especializar(nucleo$ReglaIntegridadIntraEntidad, "F",
+                                  regla = en_r), "lupa_tbm_comun", c("id", columna))
+        )
+        cuentas <- function(x) paste0(x$numerador, "/", x$denominador)
+        for (metrica in metricas) {
+          m <- modelo(metrica)
+          medido <- .mlo_callar(medir_dbi(m, con, estrategia_no_sql = "bloques"))
+          memoria <- .mlo_callar(medir(m, datos, detalle = "resumen"))
+          expect_identical(cuentas(medido), cuentas(memoria),
+                           info = paste(motor, columna, metrica$nombre))
+        }
+      }
+    })
+  }
+})
+
+test_that("un dominio que queda sin medir dice como se mide", {
+  .mlo_con_tablas("pg", "lupa_tbm_comun", function(con) {
+    quitar <- function() {
+      .mlo_borrar(con, "lupa_tbm_comun")
+      .mlo_callar(DBI::dbExecute(con, "DROP DOMAIN IF EXISTS lupa_tbm_t1"))
+    }
+    quitar()
+    on.exit(quitar(), add = TRUE)
+    DBI::dbExecute(con, "CREATE DOMAIN lupa_tbm_t1 AS char(5)")
+    DBI::dbExecute(con, "CREATE TABLE lupa_tbm_comun (x lupa_tbm_t1)")
+    DBI::dbExecute(con, "INSERT INTO lupa_tbm_comun VALUES ('ab'), ('cd')")
+    m <- modelo(instanciar(especializar(
+      metricas_nucleo()$ValoresPosiblesPorExtension, "V", valores = "ab   "
+    ), "lupa_tbm_comun", "x"))
+    sin_medir <- attr(.mlo_callar(medir_dbi(m, con)), "cobertura_metricas")
+    expect_match(sin_medir$motivo, "char(n)", fixed = TRUE)
+    expect_match(sin_medir$como_resolverlo, "estrategia_no_sql = \"bloques\"", fixed = TRUE)
+    medido <- .mlo_callar(medir_dbi(m, con, estrategia_no_sql = "bloques"))
+    expect_equal(c(medido$numerador, medido$denominador), c(1, 2))
+  })
+})
