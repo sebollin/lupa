@@ -2184,3 +2184,24 @@ test_that("lo que sale de la muestra entera tiene el estado que le daria el resu
                  info = campo)
   }
 })
+
+test_that("la verificacion del orden da nombre a la columna envuelta", {
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("RSQLite")
+  # SQL Server rechaza una tabla derivada con una columna sin nombre: la
+  # unicidad no se verificaba y la muestra no se afirmaba reproducible.
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "t", data.frame(k = c("a", "na", "b"), n = 1:3))
+  verificacion <- function(...) {
+    perfil_dbi_familias(con, "t", muestra = 2L, orden_muestra = c("n", "k"), ...)$
+      perfil_muestra$meta$origen_dbi$muestreo
+  }
+  x <- verificacion(cadenas_ausencia = list(k = "NA"))
+  expect_true(x$reproducible)
+  expect_match(x$sql_verificacion_orden,
+               "SELECT `n`, CASE WHEN .* END AS `lupa_orden_2` FROM `t`")
+  # Sin ausencia declarada, la consulta de siempre.
+  expect_match(verificacion()$sql_verificacion_orden, "SELECT `n`, `k` FROM `t`",
+               fixed = TRUE)
+})

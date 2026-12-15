@@ -23282,10 +23282,17 @@
 .verificar_orden_dbi <- function(conexion, tabla_sql, orden_sql, dialecto,
                                  presupuesto = NULL) {
   alias <- .citar_identificador_dbi(conexion, "n_grupos_repetidos")
+  # Una columna envuelta por su ausencia declarada es una expresion, y SQL
+  # Server rechaza una tabla derivada con una columna sin nombre.
+  elegidas <- vapply(seq_along(orden_sql), function(i) {
+    if (!startsWith(orden_sql[[i]], "CASE WHEN ")) return(orden_sql[[i]])
+    paste0(orden_sql[[i]], " AS ",
+           .citar_identificador_dbi(conexion, paste0("lupa_orden_", i)))
+  }, character(1L))
   sql <- paste0(
     "SELECT ", .conteo_sql_dbi("COUNT(*)", .senas_conexion_dbi(conexion)),
     " AS ", alias, " FROM (SELECT ",
-    paste(orden_sql, collapse = ", "), " FROM ", tabla_sql,
+    paste(elegidas, collapse = ", "), " FROM ", tabla_sql,
     " GROUP BY ", paste(orden_sql, collapse = ", "),
     " HAVING COUNT(*) > 1)", dialecto$alias_tabla("lupa_orden_repetido")
   )
