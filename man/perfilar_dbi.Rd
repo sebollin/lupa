@@ -1605,13 +1605,8 @@ llama divergencia a la diferencia que ese criterio explica —menos
 distintos en el resumen SQL, con la moda y la frecuencia que de ahí se
 siguen, o una moda empatada que cada lado desempata con su orden—: la deja
 en una fila \code{no_corroborada} con ese motivo.
-Entre decimales empatados, el resumen SQL publica como moda el primero en
-el orden de texto de la base, y el de la muestra leída en R
-(\code{bloque_muestra = "con_muestra"}) elige el mismo: la consulta de la
-muestra le pregunta a la base cómo ordena los números escritos. Si la
-respuesta no es la de un orden conocido, la muestra elige el primero byte
-a byte, y su moda puede ser otra de las empatadas, con la misma
-frecuencia.
+Entre números empatados la moda es el menor por su valor, como en
+\code{\link[=perfilar]{perfilar()}}, cualquiera sea el tipo, la vía y las \code{metricas} pedidas.
 En SQL Server, el resumen SQL aplica la igualdad de texto que ignora los
 espacios finales; la vía por bloques compara en R los valores que recibió
 y, por eso, puede contar \code{"A1"} y \code{"A1 "} como distintos en

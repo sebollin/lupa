@@ -1630,16 +1630,12 @@
   # Lo que la muestra trae para la moda no son columnas de la tabla: se aparta
   # antes de perfilar (`.alinear_moda_spool_dbi()`).
   instantes_escritos <- NULL
-  sonda_orden <- NULL
   para_moda <- proyeccion_muestra$columnas_moda
   aparte <- which(names(datos_materializados) %in% names(para_moda))
   if (length(aparte)) {
     de_columna <- unname(para_moda[names(datos_materializados)[aparte]])
     traidas <- as.list(.seleccionar_columnas(datos_materializados, aparte))
-    instantes_escritos <- stats::setNames(
-      traidas[!is.na(de_columna)], de_columna[!is.na(de_columna)]
-    )
-    if (anyNA(de_columna)) sonda_orden <- traidas[[which(is.na(de_columna))]]
+    instantes_escritos <- stats::setNames(traidas, de_columna)
     datos_materializados <- .seleccionar_columnas(datos_materializados, -aparte)
   }
   conversion_muestra <- .convertir_enteros_ancho_muestra_dbi(
@@ -2386,7 +2382,7 @@
     tipos = preparacion$esquema$tipos_motor %||% preparacion$tipos,
     conexion = conexion, prototipo = preparacion$prototipo,
     textos = datos_materializados, instantes = instantes_escritos,
-    sonda_orden = sonda_orden, politica = argumentos_ausencia
+    politica = argumentos_ausencia
   )
   columnas <- alineada$columnas
   sql <- alineada$sql
@@ -2658,8 +2654,7 @@
 
 .alinear_moda_spool_dbi <- function(columnas, sql, datos, campos, tipos,
                                     conexion, prototipo = NULL, textos = NULL,
-                                    instantes = NULL, sonda_orden = NULL,
-                                    politica = NULL) {
+                                    instantes = NULL, politica = NULL) {
   sin_cambios <- list(columnas = columnas, sql = sql)
   if (!is.data.frame(datos) || !is.data.frame(sql) || !nrow(sql) ||
       !is.data.frame(columnas) ||
@@ -2712,15 +2707,12 @@
       )
     } else {
       posicion_texto <- .indice_nombre(campo, names(textos))
-      clave <- .clave_moda_escrita_dbi(
-        conexion, tipo, .atributo_columna_dbi(prototipo, campo, i), v,
-        c(columnas$minimo[[j]], columnas$maximo[[j]])
-      )
-      if (is.na(posicion_texto) || is.na(clave) ||
-          !is.character(textos[[posicion_texto]])) NULL else {
-        .moda_numero_escrito_dbi(
-          textos[[posicion_texto]][cuentan()], clave, sonda_orden
-        )
+      if (is.na(posicion_texto) || !is.character(textos[[posicion_texto]]) ||
+          !.moda_la_escribe_el_motor_dbi(
+            conexion, tipo, .atributo_columna_dbi(prototipo, campo, i), v,
+            c(columnas$minimo[[j]], columnas$maximo[[j]])
+          )) NULL else {
+        .moda_numero_escrito_dbi(textos[[posicion_texto]][cuentan()])
       }
     }
     if (!is.null(moda)) {
@@ -2828,40 +2820,32 @@
   )
 }
 
-# Con que desempata la via SQL la moda de un numero que publica escrito por el
-# motor: "texto" o "numero", preguntado a las mismas funciones que arman su
-# sentencia. `NA` si la via SQL publica el numero que lee R -el entero que entra,
-# el real, el decimal de SQLite-: ahi la moda de `perfilar()` es la misma. Un
-# entero que no entro en ningun entero de R quedo en la muestra como texto, y el
-# motor lo ordena como numero.
-.clave_moda_escrita_dbi <- function(conexion, tipo, prototipo, v, extremos) {
-  decimal <- .tipo_declarado_decimal_dbi(tipo)
-  if (!decimal) {
-    return(if (is.character(v) && .tipo_declarado_entero_ancho_dbi(tipo)) {
-      "numero"
-    } else NA_character_)
+# Si la via SQL publica la moda de un numero como la escribe el motor, preguntado
+# a la misma funcion que arma su sentencia. Donde publica el numero que lee R -el
+# entero que entra, el real, el decimal de SQLite- la moda de `perfilar()` es la
+# misma. Un entero que no entro en ningun entero de R quedo en la muestra como
+# texto.
+.moda_la_escribe_el_motor_dbi <- function(conexion, tipo, prototipo, v,
+                                          extremos) {
+  if (!.tipo_declarado_decimal_dbi(tipo)) {
+    return(is.character(v) && .tipo_declarado_entero_ancho_dbi(tipo))
   }
   extremos <- suppressWarnings(as.numeric(extremos))
-  entero_doble <- .entero_doble_ancho_moda_dbi(
-    prototipo, tipo, if (all(is.finite(extremos))) extremos
-  )
   valor <- .expresion_decimal_moda_dbi(
-    conexion, "numero", tipo, entero_doble = entero_doble
+    conexion, "numero", tipo, entero_doble = .entero_doble_ancho_moda_dbi(
+      prototipo, tipo, if (all(is.finite(extremos))) extremos
+    )
   )
-  if (identical(valor, "numero")) return(NA_character_)
-  .orden_moda_dbi(conexion, "texto", tipo,
-                  orden_numerico_sql = if (entero_doble) "numero")
+  !identical(valor, "numero")
 }
 
-# La moda de una columna de numeros, contada sobre lo que escribio el motor y con
-# el desempate de la via SQL (`.clave_moda_escrita_dbi()` y, para el texto, la
-# intercalacion que respondio `.sonda_orden_numeros_dbi()`). No hace falta
-# preguntar si el doble alcanza para cada celda: `DECIMAL(38,4)` con
-# 700000000000000000000000000 tiene una sola cifra significativa y el doble
-# guarda 699999999999999981813497856. `moda = NA` si ninguna celda se repite.
-# `NULL` si la columna no trae numeros escritos, o un entero escrito de otra
-# forma no se puede ordenar.
-.moda_numero_escrito_dbi <- function(texto, clave, sonda_orden = NULL) {
+# La moda de una columna de numeros, contada sobre lo que escribio el motor y,
+# entre las empatadas, la menor. No hace falta preguntar si el doble alcanza para
+# cada celda: `DECIMAL(38,4)` con 700000000000000000000000000 tiene una sola
+# cifra significativa y el doble guarda 699999999999999981813497856.
+# `moda = NA` si ninguna celda se repite. `NULL` si la columna no trae numeros
+# escritos, o uno escrito de otra forma no se puede ordenar.
+.moda_numero_escrito_dbi <- function(texto) {
   texto <- trimws(as.character(texto))
   texto <- texto[!is.na(texto) & nzchar(texto)]
   if (!length(texto)) return(NULL)
@@ -2878,25 +2862,29 @@
   if (maximo < 2L && length(texto) > 1L) {
     return(list(moda = NA_character_, frecuencia = maximo))
   }
-  empatadas <- celdas[cuentas == maximo]
-  gana <- if (identical(clave, "numero")) {
-    .menor_entero_escrito(empatadas)
-  } else {
-    empatadas[[.orden_numeros_escritos(empatadas, sonda_orden)[[1L]]]]
-  }
+  gana <- .menor_numero_escrito(celdas[cuentas == maximo])
   if (is.null(gana)) return(NULL)
   list(moda = gana, frecuencia = maximo)
 }
 
-# El menor de unos enteros escritos, por su valor exacto y no por el doble.
-.menor_entero_escrito <- function(textos) {
-  if (!all(grepl("^[+-]?[0-9]+$", textos, perl = TRUE))) return(NULL)
-  partes <- .partes_entero_texto(textos)
-  hay_negativos <- any(partes$negativos)
-  cuales <- if (hay_negativos) which(partes$negativos) else seq_along(textos)
-  orden <- cuales[.orden_por_bytes(
-    nchar(partes$digitos[cuales]), partes$digitos[cuales],
-    decreasing = hay_negativos
-  )]
-  textos[[orden[[1L]]]]
+# El menor de unos numeros escritos sin exponente, por su valor exacto y no por
+# el doble. Como en el motor, `-Infinity` va antes que todos, y despues de todos
+# van `Infinity` y `NaN`.
+.menor_numero_escrito <- function(textos) {
+  if (length(textos) == 1L) return(textos)
+  especial <- match(.minusculas_ascii(textos), c("-infinity", "infinity", "nan"))
+  if (any(especial %in% 1L)) return(textos[[match(1L, especial)]])
+  numeros <- textos[is.na(especial)]
+  if (!length(numeros)) return(textos[[which.min(especial)]])
+  if (!all(grepl("^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)$", numeros,
+                 perl = TRUE))) return(NULL)
+  entera <- sub("^0+", "", sub("[.].*$", "", sub("^[+-]", "", numeros)))
+  fraccion <- sub("0+$", "", sub("^[^.]*[.]?", "", numeros))
+  negativos <- startsWith(numeros, "-") & nzchar(paste0(entera, fraccion))
+  cuales <- if (any(negativos)) which(negativos) else seq_along(numeros)
+  orden <- .orden_por_bytes(
+    nchar(entera[cuales]), entera[cuales], fraccion[cuales],
+    decreasing = any(negativos)
+  )
+  numeros[[cuales[[orden[[1L]]]]]]
 }

@@ -20360,10 +20360,7 @@
       entero_doble = moda_entero_doble
     )
     orden_moda_sql <- .orden_moda_dbi(
-      conexion, valor_moda_sql, tipo_operacion,
-      orden_numerico_sql = if (isTRUE(moda_entero_doble)) {
-        columna_moda_sql
-      } else NULL
+      conexion, columna_moda_sql, valor_moda_sql, tipo_operacion
     )
     texto_instante_sql <- .valor_instante_moda_dbi(conexion, moda_instante)
     guardian_moda <- moda_guardian
@@ -22406,10 +22403,7 @@
       entero_doble = entero_doble
     )
     orden_moda_sql <- .orden_moda_dbi(
-      conexion, valor_moda_sql, tipo_motor_de(campo),
-      orden_numerico_sql = if (isTRUE(entero_doble)) {
-        columna_moda_sql
-      } else NULL
+      conexion, columna_moda_sql, valor_moda_sql, tipo_motor_de(campo)
     )
     texto_instante_sql <- .valor_instante_moda_dbi(
       conexion,
@@ -28463,8 +28457,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
   } else Inf
   # Lo que hace falta para que la moda de la muestra sea la de la via SQL, en
   # columnas propias despues de las de la tabla y sin otra consulta: los
-  # instantes que el doble no distingue, escritos por el motor, y como ordena el
-  # motor un numero escrito, si hay decimales que desempatar.
+  # instantes que el doble no distingue, escritos por el motor.
   columnas_moda <- character()
   if (isTRUE(con_moda)) {
     tipos_moda <- tipos_motor %||% tipos_declarados
@@ -28477,7 +28470,6 @@ print.plan_perfilado_dbi <- function(x, ...) {
       ))
       columnas_moda[[alias]] <<- columna
     }
-    hay_decimales <- FALSE
     for (i in seq_along(campos)) {
       tipo <- .atributo_columna_dbi(tipos_moda, campos[[i]], i) %||%
         NA_character_
@@ -28488,13 +28480,6 @@ print.plan_perfilado_dbi <- function(x, ...) {
         ),
         paste0("lupa_instante_", i), as.character(campos[[i]])
       )
-      hay_decimales <- hay_decimales ||
-        (castadas[[i]] && .tipo_declarado_decimal_dbi(tipo))
-    }
-    # Vale para todas las columnas: no describe a ninguna.
-    if (hay_decimales) {
-      agregar(.sonda_orden_numeros_dbi(conexion), "lupa_orden_numeros",
-              NA_character_)
     }
   }
   list(
@@ -28635,15 +28620,14 @@ print.plan_perfilado_dbi <- function(x, ...) {
   columna_sql
 }
 
-.orden_moda_dbi <- function(conexion, valor_sql, tipo,
-                            orden_numerico_sql = NULL) {
+# Con que se ordenan los grupos empatados: la columna, que es la del `GROUP BY`,
+# y no el texto con que se la escribe. Un decimal se ordenaba por ese texto, y
+# entre diez nueves y diez dieces ganaba "10": `perfilar()` publica 9, y la
+# corroboracion declaraba una divergencia que no existe. Solo un binario, cuyo
+# valor es una huella, se ordena por lo escrito.
+.orden_moda_dbi <- function(conexion, columna_sql, valor_sql, tipo) {
   senas <- .senas_conexion_dbi(conexion)
-  if (isTRUE(.tipo_declarado_entero_ancho_dbi(tipo)) &&
-      length(orden_numerico_sql) == 1L && !is.na(orden_numerico_sql) &&
-      nzchar(orden_numerico_sql)) {
-    return(as.character(orden_numerico_sql))
-  }
-  if (!.es_tipo_binario_muestra_dbi(tipo, senas)) return(valor_sql)
+  if (!.es_tipo_binario_muestra_dbi(tipo, senas)) return(columna_sql)
   if (grepl("postgres|pqconnection", senas, perl = TRUE)) {
     return(paste0("convert_to(", valor_sql, ", 'UTF8')"))
   }
@@ -30666,53 +30650,6 @@ print.plan_perfilado_dbi <- function(x, ...) {
     "CASE WHEN ", expr, " < '", limites[[1L]], "' OR ", expr, " >= '",
     limites[[2L]], "'", desfase, " THEN ", sprintf(plantilla, valor), " END"
   )
-}
-
-# Como ordena el motor un numero escrito. La via SQL desempata la moda de un
-# decimal por su texto (`.orden_moda_dbi()`), con la intercalacion de la base: en
-# bytes, `1.5` va antes que `12.5`; con la de una base PostgreSQL en
-# `en_US.UTF-8` o `es_UY.UTF-8`, que mira primero las cifras, despues. La
-# muestra trae tres respuestas de la base en una columna constante: si el guion
-# pesa (4), si pesa el punto (2) y si, a igualdad de lo demas, el guion va antes
-# (1). `NULL` donde el texto se compara por sus bytes.
-.sonda_orden_numeros_dbi <- function(conexion) {
-  senas <- .senas_conexion_dbi(conexion)
-  texto <- if (grepl("postgres|pqconnection", senas, perl = TRUE)) {
-    "CAST('%s' AS text)"
-  } else if (grepl("sql server|microsoft sql|sqlserver|mssql", senas,
-                   perl = TRUE)) {
-    "CONVERT(varchar(100), '%s')"
-  } else if (.es_mysql_dbi(senas)) {
-    "CAST('%s' AS CHAR)"
-  } else return(NULL)
-  antes <- function(a, b, peso) paste0(
-    "CASE WHEN ", sprintf(texto, a), " < ", sprintf(texto, b), " THEN ", peso,
-    " ELSE 0 END"
-  )
-  paste(antes("-2", "1", 4L), antes("1.5", "12", 2L), antes("-2", "2", 1L),
-        sep = " + ")
-}
-
-# El orden de unos numeros escritos segun el motor, como lo da `order()`, con lo
-# que respondio `.sonda_orden_numeros_dbi()`. Solo se imita un orden verificado
-# contra un motor: los bytes (7); las intercalaciones de glibc, que miran primero
-# las cifras y despues los bytes (1) o, antes de la 2.28, donde estan el guion y
-# el punto (0); y las de Windows, donde el guion solo desempata (2). Con otra
-# respuesta, o sin ninguna, la clave es fija -los bytes-, y la ayuda de
-# `perfilar_dbi()` lo dice: suponer un orden publicaria otra de las modas
-# empatadas como si fuera la de la via SQL.
-.orden_numeros_escritos <- function(textos, sonda = NULL) {
-  sonda <- suppressWarnings(as.integer(as.character(sonda)[1L]))
-  guion <- startsWith(textos, "-")
-  if (sonda %in% 2L) return(.orden_por_bytes(sub("^-", "", textos), guion))
-  if (!sonda %in% c(0L, 1L)) return(.orden_por_bytes(textos))
-  if (sonda == 0L) {
-    punto <- regexpr(".", textos, fixed = TRUE, useBytes = TRUE)
-    donde <- paste0(ifelse(guion, "-", ""),
-                    ifelse(punto > 0L, sprintf("%02d", punto), ""))
-    return(.orden_por_bytes(gsub("[-.]", "", textos), donde))
-  }
-  .orden_por_bytes(gsub("[-.]", "", textos), textos)
 }
 
 # El texto de un instante como la celda del motor: el segundo en UTC y la
@@ -33686,13 +33623,8 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #'   distintos en el resumen SQL, con la moda y la frecuencia que de ahí se
 #'   siguen, o una moda empatada que cada lado desempata con su orden—: la deja
 #'   en una fila `no_corroborada` con ese motivo.
-#'   Entre decimales empatados, el resumen SQL publica como moda el primero en
-#'   el orden de texto de la base, y el de la muestra leída en R
-#'   (`bloque_muestra = "con_muestra"`) elige el mismo: la consulta de la
-#'   muestra le pregunta a la base cómo ordena los números escritos. Si la
-#'   respuesta no es la de un orden conocido, la muestra elige el primero byte
-#'   a byte, y su moda puede ser otra de las empatadas, con la misma
-#'   frecuencia.
+#'   Entre números empatados la moda es el menor por su valor, como en
+#'   [perfilar()], cualquiera sea el tipo, la vía y las `metricas` pedidas.
 #'   En SQL Server, el resumen SQL aplica la igualdad de texto que ignora los
 #'   espacios finales; la vía por bloques compara en R los valores que recibió
 #'   y, por eso, puede contar `"A1"` y `"A1 "` como distintos en

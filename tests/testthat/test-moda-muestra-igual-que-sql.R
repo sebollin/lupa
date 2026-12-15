@@ -8,8 +8,8 @@
 # - `DECIMAL(38,4)` con 700000000000000000000000000 salia
 #   `699999999999999981813497856`: una sola cifra significativa, y el doble no
 #   es ese numero;
-# - entre dos empatados, la via SQL elige por el texto del motor y la muestra
-#   elegia por el numero.
+# - entre dos empatados, la via SQL elegia por el texto del motor y la muestra
+#   por el numero: eligen el menor las dos (`test-empate-numeros-dbi.R`).
 testthat::skip_on_cran()
 
 .mms_duckdb <- function() {
@@ -285,53 +285,31 @@ test_that("dos modas empatadas se desempatan igual en la muestra y en la via SQL
   }
 })
 
-test_that("el desempate por texto sigue la intercalacion del motor", {
-  numeros <- c("-5", "-4", "4", "5", "-45", "45", "4.5", "45.1", "-4.5", "1.5",
-               "15", "1.25", "12.5", "125")
-  ordenar <- function(sonda) {
-    numeros[lupa:::.orden_numeros_escritos(numeros, sonda)]
-  }
-  por_bytes <- c("-4", "-4.5", "-45", "-5", "1.25", "1.5", "12.5", "125", "15",
-                 "4", "4.5", "45", "45.1", "5")
-  expect_identical(ordenar(NULL), por_bytes)
-  expect_identical(ordenar(7), por_bytes)
-  # El de `sort` con `LC_ALL=es_UY.UTF-8` (glibc 2.35): primero las cifras.
-  expect_identical(ordenar("1"), c(
-    "1.25", "12.5", "125", "1.5", "15", "-4", "4", "-4.5", "-45", "4.5", "45",
-    "45.1", "-5", "5"
-  ))
-  # El de SQL Server con `Modern_Spanish_CI_AS` y las demas de Windows: el punto
-  # pesa y el guion solo desempata.
-  expect_identical(ordenar(2), c(
-    "1.25", "1.5", "12.5", "125", "15", "4", "-4", "4.5", "-4.5", "45", "-45",
-    "45.1", "5", "-5"
-  ))
-  # El de PostgreSQL sobre una glibc anterior a la 2.28.
-  expect_identical(ordenar(0), c(
-    "125", "1.25", "12.5", "15", "1.5", "4", "-4", "45", "-45", "-4.5", "4.5",
-    "45.1", "5", "-5"
-  ))
-  # Una respuesta que no es la de un orden verificado: la clave fija.
-  for (sonda in c(3, 4, 5, 6)) {
-    expect_identical(ordenar(sonda), por_bytes, info = sonda)
-  }
-  # La moda empatada, con cada una.
-  moda <- function(sonda) {
-    lupa:::.moda_numero_escrito_dbi(rep(c("1.50", "12.50"), 2L), "texto", sonda)$moda
-  }
-  expect_identical(moda(NULL), "1.5")
-  expect_identical(moda(1), "12.5")
-  # La pregunta viaja en la sentencia de la muestra donde la base tiene una
-  # intercalacion; en DuckDB el texto se compara por sus bytes.
-  testthat::local_mocked_bindings(
-    .senas_conexion_dbi = function(conexion) conexion, .package = "lupa"
+test_that("entre numeros escritos gana el menor, por su valor exacto", {
+  gana <- function(...) lupa:::.menor_numero_escrito(c(...))
+  expect_identical(gana("10", "9"), "9")
+  expect_identical(gana("-9", "-10"), "-10")
+  expect_identical(gana("1", "-0.5", "-0.25"), "-0.5")
+  expect_identical(gana("0.5", "0.05", ".06"), "0.05")
+  expect_identical(gana("2.5", "2"), "2")
+  # El cero con signo no es negativo.
+  expect_identical(gana("-0.00", "-0.01"), "-0.01")
+  # Iguales como dobles.
+  expect_identical(gana("100000000000000000001", "100000000000000000000.5"),
+                   "100000000000000000000.5")
+  expect_identical(gana("-9007199254740992.1", "-9007199254740992.2"),
+                   "-9007199254740992.2")
+  # Los de `numeric` en PostgreSQL que no son un numero, en su orden.
+  expect_identical(gana("NaN", "Infinity", "7"), "7")
+  expect_identical(gana("7", "-Infinity"), "-Infinity")
+  expect_identical(gana("NaN", "Infinity"), "Infinity")
+  # Lo que no sabe leer no lo ordena.
+  expect_null(gana("1e5", "2"))
+  # Sin ceros a la derecha, una celda escrita de dos maneras es una.
+  expect_identical(
+    lupa:::.moda_numero_escrito_dbi(c("12.50", "1.50", "12.5", "1.5", "1")),
+    list(moda = "1.5", frecuencia = 2L)
   )
-  for (motor in c("pqconnection postgres", "microsoft sql server",
-                  "mariadbconnection rmariadb")) {
-    expect_match(lupa:::.sonda_orden_numeros_dbi(motor), "'1.5'", fixed = TRUE,
-                 info = motor)
-  }
-  expect_null(lupa:::.sonda_orden_numeros_dbi("duckdb_connection duckdb"))
 })
 
 test_that("la moda de la muestra cuenta las filas a las que la columna aplica", {

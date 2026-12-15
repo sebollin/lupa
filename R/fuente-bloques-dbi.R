@@ -2464,10 +2464,7 @@
         conexion, columna_moda_sql, tipo, entero_doble = entero_doble
       )
       orden_moda_sql <- .orden_moda_dbi(
-        conexion, valor_moda_sql, tipo,
-        orden_numerico_sql = if (isTRUE(entero_doble)) {
-          columna_moda_sql
-        } else NULL
+        conexion, columna_moda_sql, valor_moda_sql, tipo
       )
       # Un decimal solo se resuelve en el motor si este lo devuelve como texto
       # exacto. Si el dialecto no tiene esa forma, la expresion es la misma
