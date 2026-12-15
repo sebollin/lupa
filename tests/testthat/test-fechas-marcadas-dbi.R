@@ -64,6 +64,8 @@ test_that("Redshift por RPostgres no recibe un `infinity`, y PostgreSQL si", {
   expect_null(marcadas(server.version = 80002L, db.version = 80002L))
   expect_null(marcadas(db.version = "8.0.2"))
   expect_null(marcadas(db.version = 80323L))
+  expect_null(marcadas(server.version = "", db.version = "8.0.2"))
+  expect_null(marcadas(db.version = "PostgreSQL 8.0.2 on i686-pc-linux-gnu, Redshift 1.0"))
   # Sin auxiliar, la proyeccion es la de siempre.
   expect_identical(
     .proyeccion_fechas_marcadas_dbi(con, names(prototipo), c("f", "t"), NULL),
@@ -71,11 +73,36 @@ test_that("Redshift por RPostgres no recibe un `infinity`, y PostgreSQL si", {
   )
   # PostgreSQL, desde la version que admite `infinity` en una `DATE`, y uno que
   # no dice cual es.
-  for (version in list(80400L, 90325L, "9.3.25", 160015L, "16.0")) {
+  for (version in list(80400L, 90325L, "9.3.25", 160015L, "16.0",
+                       "PostgreSQL 16.2 (Debian 16.2-1) on x86_64", "16beta1")) {
     expect_identical(marcadas(db.version = version)$motor, rep("postgresql", 2L),
                      info = version)
   }
   expect_identical(marcadas()$motor, rep("postgresql", 2L))
+})
+
+test_that("ninguna via escribe `infinity` para un servidor que no lo admite", {
+  expect_false(.admite_infinity_postgresql_dbi(80002L))
+  expect_false(.admite_infinity_postgresql_dbi(80323))
+  for (version in list(80400L, 160015, NA_integer_, NULL, character())) {
+    expect_true(.admite_infinity_postgresql_dbi(version))
+  }
+  # La de `medir_dbi()`, que escribe la epoca de una fecha.
+  epoca <- function(version) .epoca_con_infinitos_dbi("epoca", "x", "postgresql", version)
+  expect_identical(epoca(80002L), "epoca")
+  expect_identical(epoca(80323L), "epoca")
+  expect_match(epoca(90325L), "x = 'infinity'", fixed = TRUE)
+  expect_match(epoca(NA), "x = 'infinity'", fixed = TRUE)
+  # Desde la 9.6 el motor da la epoca de un infinito.
+  expect_identical(epoca(160015L), "epoca")
+  # Y quien escriba el literal en otro lado tiene que preguntar: los unicos dos
+  # sitios son los que lo hacen.
+  ns <- asNamespace("lupa")
+  escriben <- Filter(function(nombre) {
+    f <- get(nombre, envir = ns)
+    is.function(f) && any(grepl("= 'infinity'", deparse(body(f)), fixed = TRUE))
+  }, ls(ns, all.names = TRUE))
+  expect_setequal(escriben, c(".expresion_fecha_marcada_dbi", ".epoca_con_infinitos_dbi"))
 })
 
 test_that("cada motor dice lo que su controlador no lee", {

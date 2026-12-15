@@ -33,6 +33,17 @@
 # la muestra. Con un infinito leido como `Inf`, las cuentas son las de
 # `perfilar()` en memoria.
 
+# Si a un servidor del protocolo de PostgreSQL se le puede escribir `infinity`
+# como fecha. Antes de la 8.4 una `DATE` no lo admite y la sentencia entera falla.
+# Es el caso de Redshift abierto con `RPostgres::Postgres()`: la clase no lo
+# nombra y la conexion informa la version 8.0.2. Una version que no se sabe no
+# excluye a nadie. Es la unica respuesta: toda via que escribe ese literal
+# pregunta aca.
+.admite_infinity_postgresql_dbi <- function(version) {
+  version <- suppressWarnings(as.numeric(version))
+  length(version) != 1L || is.na(version) || version >= 80400
+}
+
 .PREFIJO_FECHA_MARCADA_DBI <- "__lupa_fecha_marcada_"
 .PREFIJO_SIN_SIGNO_DBI <- "__lupa_sin_signo_"
 
@@ -40,11 +51,9 @@
 # demas, que no llevan auxiliar. En MariaDB depende del controlador: RMySQL
 # entrega las fechas como texto y no inventa ninguna.
 #
-# Un servidor del protocolo de PostgreSQL anterior a la 8.4 no admite `infinity`
-# en una `DATE`, y la comparacion haria fallar la sentencia entera. Es el caso de
-# Redshift abierto con `RPostgres::Postgres()`: la clase no lo nombra y la
-# conexion informa la version 8.0.2. Se lee de ahi, sin preguntarle al motor; una
-# version que el controlador no da no excluye a nadie.
+# Un servidor que no admite `infinity` tampoco lleva la marca: ver
+# `.admite_infinity_postgresql_dbi()`. La version se lee de la conexion, sin
+# preguntarle al motor.
 .motor_fecha_marcada_dbi <- function(conexion) {
   if (inherits(conexion, "MariaDBConnection")) return("mariadb")
   senas <- .senas_conexion_dbi(conexion)
@@ -53,7 +62,7 @@
   }
   if (grepl("postgres|pqconnection", senas, perl = TRUE)) {
     version <- .version_servidor_postgresql_dbi(conexion)
-    if (!is.na(version) && version < 80400L) return(NA_character_)
+    if (!.admite_infinity_postgresql_dbi(version)) return(NA_character_)
     return("postgresql")
   }
   if (grepl("duckdb", senas, fixed = TRUE, useBytes = TRUE)) return("duckdb")
@@ -537,7 +546,7 @@
 # `EXTRACT(EPOCH)` de PostgreSQL daba 0 antes de la 9.6.
 .epoca_con_infinitos_dbi <- function(epoca, x, motor, version = NA_real_) {
   tipo <- if (identical(motor, "duckdb")) "DOUBLE" else if (
-    identical(motor, "postgresql") &&
+    identical(motor, "postgresql") && .admite_infinity_postgresql_dbi(version) &&
       !(length(version) == 1L && !is.na(version) && version >= 90600)
   ) "DOUBLE PRECISION" else return(epoca)
   paste0(
