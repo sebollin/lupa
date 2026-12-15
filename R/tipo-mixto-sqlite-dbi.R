@@ -282,6 +282,54 @@
   prototipo
 }
 
+# Con que lectura se decide la ausencia declarada de cada columna: el prototipo
+# de la lectura efectiva, y lo que guarda cada columna de SQLite
+# (`almacenamiento`, de `.preparar_dbi()`), con el que se arma la lista cerrada
+# de `.ausencia_sin_leer_sqlite_dbi()`. Es lo unico que acepta
+# `.envolturas_ausencia_declarada_columnas_dbi()`: con el prototipo crudo del
+# controlador, una columna sin tipo llega como logica y una `INTEGER` que guarda
+# texto como numero, y lo declarado en ellas quedaba leido como un valor.
+# `medida = FALSE` es la de quien decide sin haber medido la tabla (el plan).
+# `numeros`: las columnas de afinidad numerica que se leen como texto y guardan
+# tambien numeros. Un centinela guardado como numero se reconoce por su valor:
+# en una `REAL`, `999` se escribe `999.0`.
+.lectura_ausencia_dbi <- function(prototipo, campos, tipo_mixto,
+                                  almacenamiento, medida = TRUE) {
+  structure(
+    list(
+      prototipo = .prototipo_lectura_tipo_mixto_dbi(
+        prototipo, campos, tipo_mixto
+      ),
+      prototipo_numeros = prototipo,
+      numeros = .columnas_texto_guardado_perfil_dbi(tipo_mixto),
+      tipo_mixto = tipo_mixto, almacenamiento = almacenamiento,
+      medida = isTRUE(medida)
+    ),
+    class = "lupa_lectura_ausencia_dbi"
+  )
+}
+
+# Lo que guarda cada columna de una tabla de SQLite, con su afinidad: `medido`
+# es el atributo `almacenamiento` de `.detectar_tipo_mixto_sqlite_dbi()`, y la
+# mascara queda en `NA` donde no se midio (el plan, o una deteccion que no
+# corrio). `NULL` en otro motor.
+.almacenamiento_sqlite_dbi <- function(conexion, campos, tipos_pragma,
+                                       prototipo, medido = NULL) {
+  if (!.es_sqlite_tipo_mixto_dbi(conexion) || !length(campos)) return(NULL)
+  mascara <- rep(NA_integer_, length(campos))
+  if (is.data.frame(medido)) {
+    mascara <- as.integer(medido$mascara[match(
+      .nombres_para_operar(as.character(campos)),
+      .nombres_para_operar(as.character(medido$columna))
+    )])
+  }
+  data.frame(
+    columna = as.character(campos),
+    afinidad = .afinidades_sqlite_dbi(tipos_pragma, campos, prototipo),
+    mascara = mascara, stringsAsFactors = FALSE
+  )
+}
+
 # Las columnas de SQLite cuya ausencia declarada el motor no lee como NULL por
 # como se leen, con la causa. Una lista cerrada: la columna sin afinidad (sin
 # tipo declarado, `BLOB` o `ANY`) se lee por lo que guarda cada fila, y eso se

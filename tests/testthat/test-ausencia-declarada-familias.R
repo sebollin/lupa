@@ -1538,3 +1538,309 @@ test_that("el resumen no publica magnitudes con un centinela declarado que no pu
   muestra <- as.data.frame(p$perfil_muestra$columnas)
   expect_equal(muestra$minimo[muestra$columna == "x"], 1700000000)
 })
+
+sqlite_familias <- function(tabla, tipo, datos) {
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  DBI::dbExecute(con, paste0(
+    "CREATE TABLE ", tabla, " (id INTEGER PRIMARY KEY NOT NULL, k ", tipo,
+    ", v INTEGER)"
+  ))
+  DBI::dbWriteTable(con, tabla, datos, append = TRUE)
+  con
+}
+
+perfil_dbi_familias <- function(con, tabla, ...) {
+  suppressMessages(suppressWarnings(perfilar_dbi(
+    con, tabla, fecha = fecha_fija_familias, analizar_dependencias = FALSE, ...
+  )))
+}
+
+disfrazados_resumen <- function(p, columna = "k") {
+  sql <- p$resumen_tabla$sql
+  sql <- sql[sql$columna == columna & sql$metrica == "n_faltantes_disfrazados", ]
+  columnas <- as.data.frame(p$resumen_tabla$columnas)
+  list(
+    n = as.numeric(columnas$n_faltantes_disfrazados[columnas$columna == columna]),
+    validos = as.numeric(columnas$n_validos[columnas$columna == columna]),
+    estado = as.character(sql$estado), motivo = as.character(sql$motivo)
+  )
+}
+
+test_that("los duplicados del resumen no cuentan la celda declarada segun el tipo declarado", {
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("RSQLite")
+  # Las celdas declaradas se igualan a los `NULL` de la tabla. Con una cadena, o
+  # en una columna sin afinidad, el motor no las lee como `NULL` y el resumen no
+  # da la cuenta; con un centinela guardado como numero junto a un texto, si.
+  contar <- function(tipo, marca, ...) {
+    con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+    on.exit(DBI::dbDisconnect(con))
+    DBI::dbExecute(con, paste0("CREATE TABLE t (k ", tipo, ", v INTEGER)"))
+    DBI::dbExecute(con, paste0(
+      "INSERT INTO t VALUES (", marca, ", 7), (NULL, 7), (", marca,
+      ", 7), (NULL, 7), ('u1', 1), ('u2', 2), ('u2', 2), ('u3', 3)"
+    ))
+    p <- perfil_dbi_familias(con, "t", ...)
+    plan <- suppressMessages(suppressWarnings(plan_perfilado_dbi(con, "t", ...)))
+    list(
+      resumen = p$resumen_tabla$meta$duplicados_exactos,
+      muestra = p$perfil_muestra$general,
+      emitidas = as.numeric(p$resumen_tabla$meta$consultas$emitidas),
+      minimo = as.numeric(attr(plan, "total_minimo")),
+      maximo = as.numeric(attr(plan, "total_maximo"))
+    )
+  }
+  casos <- c(
+    lapply(c("", "BLOB", "INTEGER", "REAL", "TEXT"), function(tipo) {
+      list(tipo = tipo, marca = "'qq'", da = FALSE,
+           args = list(cadenas_ausencia = "qq"))
+    }),
+    lapply(c("", "BLOB"), function(tipo) {
+      list(tipo = tipo, marca = "999", da = FALSE,
+           args = list(sentinelas_numericos = list(k = 999)))
+    }),
+    lapply(c("INTEGER", "REAL", "TEXT"), function(tipo) {
+      list(tipo = tipo, marca = "999", da = TRUE,
+           args = list(sentinelas_numericos = list(k = 999)))
+    })
+  )
+  for (caso in casos) {
+    info <- paste0("[", caso$tipo, "] ", caso$marca)
+    x <- do.call(contar, c(list(caso$tipo, caso$marca), caso$args))
+    expect_identical(as.numeric(x$muestra$filas_duplicadas), 4, info = info)
+    expect_identical(as.numeric(x$muestra$filas_en_grupos_duplicados), 6,
+                     info = info)
+    if (caso$da) {
+      expect_identical(x$resumen$estado, "calculado", info = info)
+      expect_identical(as.numeric(x$resumen$filas_duplicadas), 4, info = info)
+      expect_identical(as.numeric(x$resumen$filas_en_grupos_duplicados), 6,
+                       info = info)
+    } else {
+      expect_identical(x$resumen$estado, "no_disponible", info = info)
+      expect_true(is.na(x$resumen$filas_duplicadas), info = info)
+      expect_match(x$resumen$motivo, "la columna `k`", fixed = TRUE, info = info)
+    }
+    # El plan no sabe que guarda la columna: su rango cubre las dos salidas.
+    expect_gte(x$emitidas, x$minimo, label = paste(info, "emitidas"))
+    expect_lte(x$emitidas, x$maximo, label = paste(info, "emitidas"))
+  }
+})
+
+test_that("una regla lee la columna sin tipo o de numeros con su ausencia declarada", {
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("RSQLite")
+  # La regla deja a `v` sin la fila de la celda declarada: el resumen publica
+  # esa media o no publica ninguna.
+  valores <- list(cadena = c("'a'", "'b'", "'qq'", "'c'", "NULL"),
+                  centinela = c("1", "'x'", "999", "4", "NULL"))
+  declaracion <- list(cadena = list(cadenas_ausencia = "qq"),
+                      centinela = list(sentinelas_numericos = list(k = 999)))
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con))
+  for (tipo in c("", "BLOB", "INTEGER", "REAL", "TEXT")) {
+    for (nombre in names(valores)) {
+      info <- paste0("[", tipo, "] ", nombre)
+      DBI::dbExecute(con, "DROP TABLE IF EXISTS t")
+      DBI::dbExecute(con, paste0("CREATE TABLE t (k ", tipo, ", v INTEGER)"))
+      DBI::dbExecute(con, paste0("INSERT INTO t VALUES ", paste0(
+        "(", valores[[nombre]], ", ", 1:5 * 10, ")", collapse = ", "
+      )))
+      p <- do.call(perfil_dbi_familias, c(
+        list(con, "t", aplicabilidad = list(v = ~ !is.na(k))),
+        declaracion[[nombre]]
+      ))
+      resumen <- as.data.frame(p$resumen_tabla$columnas)
+      muestra <- as.data.frame(p$perfil_muestra$columnas)
+      expect_equal(muestra$media[muestra$columna == "v"], 70 / 3, info = info)
+      media <- resumen$media[resumen$columna == "v"]
+      if (identical(nombre, "centinela") && tipo %in% c("INTEGER", "REAL", "TEXT")) {
+        expect_equal(media, 70 / 3, info = info)
+      } else {
+        expect_true(is.na(media), info = info)
+        expect_true("v" %in% p$resumen_tabla$meta$politica_ausencia$sin_universo,
+                    info = info)
+      }
+    }
+  }
+})
+
+test_that("los faltantes disfrazados de la muestra se llevan a la tabla sobre el universo de la columna", {
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("RSQLite")
+  # `k` se aplica en 12 de las 60 filas y 2 de esas 12 son declaradas.
+  d <- data.frame(
+    id = 1:60, k = c("qq", "qq", paste0("a", 3:60)), v = rep(1:0, c(12, 48))
+  )
+  for (tipo in c("", "TEXT")) {
+    con <- sqlite_familias("t", tipo, d)
+    perfil <- function(...) disfrazados_resumen(perfil_dbi_familias(
+      con, "t", cadenas_ausencia = "qq", aplicabilidad = list(k = ~ v == 1), ...
+    ))
+    # Las primeras filas no son una muestra al azar.
+    x <- perfil(orden_muestra = "id", muestra = 6L)
+    expect_identical(x$estado, "no_disponible", info = tipo)
+    expect_true(is.na(x$n), info = tipo)
+    expect_match(x$motivo, "2 en 6 filas donde la columna se aplica", fixed = TRUE)
+    expect_match(x$motivo, "`orden_muestra`", fixed = TRUE)
+    # Todo el universo de la columna, aunque no toda la tabla.
+    x <- perfil(orden_muestra = "id", muestra = 12L)
+    expect_identical(x$estado, "calculado", info = tipo)
+    expect_identical(x$n, 2, info = tipo)
+    x <- perfil(muestra = 60L)
+    expect_identical(x$estado, "calculado", info = tipo)
+    expect_identical(x$n, 2, info = tipo)
+    # Elegida por la huella de la clave: estimada dentro del universo.
+    estados <- character()
+    for (n in c(10L, 20L, 30L, 40L, 50L)) {
+      p <- perfil_dbi_familias(
+        con, "t", cadenas_ausencia = "qq", aplicabilidad = list(k = ~ v == 1),
+        clave = "id", muestra = n
+      )
+      x <- disfrazados_resumen(p)
+      m <- as.data.frame(p$perfil_muestra$columnas)
+      m <- m[m$columna == "k", ]
+      estados <- c(estados, x$estado)
+      if (m$n_aplicables == 12) {
+        expect_identical(x$estado, "calculado", info = paste(tipo, n))
+      } else if (m$n_faltantes_disfrazados == 0) {
+        expect_identical(x$estado, "no_disponible", info = paste(tipo, n))
+      } else {
+        expect_identical(x$estado, "estimado", info = paste(tipo, n))
+        expect_equal(
+          x$n, min(round(m$n_faltantes_disfrazados * 12 / m$n_aplicables), 12),
+          info = paste(tipo, n)
+        )
+      }
+      if (!is.na(x$n)) expect_lte(x$n, x$validos)
+    }
+    expect_true("estimado" %in% estados, info = tipo)
+    # Sin saber en cuantas filas se aplica la columna no hay a que escalar.
+    x <- disfrazados_resumen(perfil_dbi_familias(
+      con, "t", cadenas_ausencia = "qq", clave = "id", muestra = 40L,
+      aplicabilidad = list(k = ~ nchar(as.character(v)) == 1L & v == 1)
+    ))
+    expect_identical(x$estado, "no_disponible", info = tipo)
+    expect_true(is.na(x$n), info = tipo)
+    DBI::dbDisconnect(con)
+  }
+})
+
+test_that("la cuenta llevada de la muestra a la tabla sigue una sola regla", {
+  cuenta <- function(en_muestra, filas, aplicables, tabla, universo, validos = NA,
+                     metodo = lupa:::.METODO_MUESTRA_HUELLA_MOTOR) {
+    lupa:::.disfrazados_segun_muestra_dbi(
+      en_muestra, filas, aplicables, tabla, universo, validos, metodo
+    )
+  }
+  orden <- "primeras_filas_segun_orden"
+  x <- cuenta(3, 10, 5, 100, 40, 40)
+  expect_identical(x[c("n", "estado")], list(n = 24, estado = "estimado"))
+  expect_identical(cuenta(3, 10, 5, 100, 40, 20)$n, 20)
+  expect_identical(cuenta(3, 10, 5, 100, 5, 5)$estado, "calculado")
+  expect_identical(cuenta(0, 10, 5, 100, 5, 5, orden)$n, 0)
+  expect_identical(cuenta(0, 100, 5, 100, NA, 5, orden)$estado, "calculado")
+  for (x in list(
+    cuenta(3, 10, 5, 100, 40, 40, orden),
+    cuenta(3, 10, 5, 100, 40, 40, "primeras_filas_sin_orden_garantizado"),
+    cuenta(3, 10, 5, 100, 40, 40, NA_character_),
+    cuenta(3, 10, 5, 100, NA, 40), cuenta(0, 10, 5, 100, 40, 40),
+    cuenta(0, 10, 0, 100, 40, 40)
+  )) {
+    expect_identical(x$estado, "no_disponible")
+    expect_true(is.na(x$n))
+    expect_match(x$motivo, "`perfil_muestra` cont", fixed = TRUE)
+  }
+})
+
+test_that("sin muestra el resumen dice que no conto la ausencia declarada", {
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("RSQLite")
+  d <- data.frame(id = 1:5, k = c("a", "b", "qq", "c", "d"), v = 1:5)
+  for (tipo in c("", "BLOB", "INTEGER", "TEXT")) {
+    con <- sqlite_familias("t", tipo, d)
+    p <- perfil_dbi_familias(
+      con, "t", cadenas_ausencia = list(k = "qq"), bloque_muestra = "solo_agregados"
+    )
+    x <- disfrazados_resumen(p)
+    expect_identical(x$estado, "no_disponible", info = tipo)
+    expect_match(x$motivo, "`cadenas_ausencia`", fixed = TRUE, info = tipo)
+    expect_match(x$motivo, "con_muestra", fixed = TRUE, info = tipo)
+    # Solo la columna que la declaracion alcanza, y nada sin declaraciones.
+    expect_length(disfrazados_resumen(p, "v")$estado, 0L)
+    p <- perfil_dbi_familias(con, "t", bloque_muestra = "solo_agregados")
+    expect_length(disfrazados_resumen(p)$estado, 0L)
+    DBI::dbDisconnect(con)
+  }
+})
+
+test_that("todo el que decide sobre la ausencia declarada en SQL usa la lectura efectiva", {
+  # La ausencia declarada de una columna depende de como se lee, y el prototipo
+  # del controlador no lo dice: una columna sin tipo de SQLite llega como
+  # logica y una `INTEGER` que guarda texto como numero. Quien lee en SQL una
+  # columna con ausencia declarada pasa por
+  # `.envolturas_ausencia_declarada_columnas_dbi()`, que solo acepta
+  # `.lectura_ausencia_dbi()`. Esta lista es la de las funciones que ven a la
+  # vez un prototipo y una declaracion, con lo que hacen; una nueva hace fallar
+  # la prueba: o pasa por esa funcion, o se agrega aca con su razon.
+  conocidas <- c(
+    .envolturas_ausencia_declarada_columnas_dbi = "la puerta",
+    .envoltura_ausencia_declarada_dbi = "una columna, para la puerta",
+    .preparar_dbi = "arma la lectura",
+    .bloque_muestra_dbi = "arma la lectura: orden y huella de la muestra",
+    .resumen_tabla_dbi = "recibe la lectura",
+    .disfrazados_sin_contar_resumen_dbi = "recibe la lectura",
+    .politicas_faltantes_dbi = "la cuenta: el texto guardado llega aparte",
+    .politica_ausencia_resumen_dbi = "magnitudes de las columnas numericas",
+    .compilar_plan_perfilado_dbi = "pasa la lectura al resumen",
+    .ejecutar_resumen_perfilar_dbi = "pasa la lectura al resumen",
+    plan_perfilado_dbi = "cuenta consultas",
+    .plan_corrida_perfilar_dbi = "cuenta consultas",
+    .faltantes_texto_guardado_max_dbi = "cuenta consultas",
+    .perfilar_dbi_bloques = "lo declarado se decide en R sobre lo leido",
+    .perfil_muestra_spool_dbi = "lo declarado se decide en R sobre lo leido",
+    .periodo_por_bloques_dbi = "lo declarado se decide en R sobre lo leido"
+  )
+  espacio <- asNamespace("lupa")
+  nombres <- ls(espacio, all.names = TRUE)
+  nombres <- nombres[vapply(nombres, function(n) {
+    is.function(get(n, envir = espacio, inherits = FALSE))
+  }, logical(1L))]
+  simbolos <- lapply(stats::setNames(nombres, nombres), function(n) {
+    f <- get(n, envir = espacio, inherits = FALSE)
+    textos <- character()
+    recorrer <- function(x) {
+      if (is.character(x)) textos <<- c(textos, x)
+      if (is.call(x)) for (i in seq_along(x)) {
+        if (!identical(x[[i]], quote(expr = ))) recorrer(x[[i]])
+      }
+    }
+    recorrer(body(f))
+    unique(c(names(formals(f)), all.names(body(f)), textos))
+  })
+  con_alguno <- function(buscados) {
+    nombres[vapply(simbolos, function(s) any(buscados %in% s), logical(1L))]
+  }
+  prototipo <- con_alguno(c(
+    "prototipo", "prototipo_campo", "prototipo_lectura", "prototipo_numeros",
+    "proto"
+  ))
+  declaracion <- con_alguno(c(
+    "sentinelas_numericos", "cadenas_ausencia", "ausencia_declarada",
+    ".sentinelas_de_columna", ".cadenas_de_columna",
+    ".politicas_faltantes_dbi", ".condicion_centinelas_declarados_dbi",
+    ".envoltura_ausencia_declarada_dbi"
+  ))
+  expect_setequal(intersect(prototipo, declaracion), names(conocidas))
+  # Y la decision por columna se pide solo desde la puerta.
+  llaman <- function(funcion) setdiff(con_alguno(funcion), funcion)
+  expect_identical(llaman(".envoltura_ausencia_declarada_dbi"),
+                   ".envolturas_ausencia_declarada_columnas_dbi")
+  expect_setequal(llaman(".condicion_centinelas_declarados_dbi"), c(
+    ".envoltura_ausencia_declarada_dbi", ".politica_ausencia_resumen_dbi"
+  ))
+  expect_error(
+    lupa:::.envolturas_ausencia_declarada_columnas_dbi(
+      NULL, "k", "k", data.frame(k = logical()), NULL, NULL, NULL, "qq"
+    ), "lectura_ausencia_dbi", fixed = TRUE
+  )
+})

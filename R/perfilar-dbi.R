@@ -6694,6 +6694,14 @@
     }
   }
 
+  # Las filas duplicadas que el plan anuncia sin saber que guarda una columna con
+  # ausencia declarada (`.duplicados_sin_ausencia_declarada_dbi()`).
+  duplicados <- preparacion$plan_duplicados
+  if (isTRUE(datos_sql) && is.list(duplicados) &&
+      length(duplicados$depende_lectura)) {
+    omitibles <- omitibles + as.numeric(duplicados$n_consultas)
+  }
+
   n_columnas <- length(es_numerico)
   n_numericas <- sum(es_numerico, na.rm = TRUE)
   tipos <- vapply(seq_along(preparacion$campos), function(i) {
@@ -22301,7 +22309,7 @@
                                 bloque_muestra = NULL,
                                 aplicabilidad_sql = NULL,
                                 texto_guardado = character(),
-                                ausencia_sin_leer = character()) {
+                                lectura_ausencia) {
   if (is.null(dialecto)) dialecto <- .dialectos_dbi()$limit
   if (is.null(campos_consolidados)) campos_consolidados <- campos
   if (is.null(campos_sql_consolidados)) {
@@ -22321,9 +22329,8 @@
   # La regla lee antes sus columnas sin la ausencia declarada, como en
   # `perfilar()`; la que no se puede leer asi no se aplica y se declara.
   aplicabilidad_sql <- .reglas_sin_ausencia_declarada_dbi(
-    conexion, aplicabilidad_sql, aplicabilidad, campos, prototipo,
-    tipos_declarados, tipos_motor, es_numerico_faltantes,
-    sentinelas_numericos, cadenas_ausencia
+    conexion, aplicabilidad_sql, aplicabilidad, campos, lectura_ausencia,
+    tipos_declarados, tipos_motor, sentinelas_numericos, cadenas_ausencia
   )
 
   # Una regla de `aplicabilidad` que llego traducida entra en la expresion de
@@ -23144,54 +23151,16 @@
   if (isTRUE(ausencia$activa)) {
     meta$politica_ausencia <- .meta_politica_ausencia_dbi(ausencia)
   }
-  # La columna cuya ausencia declarada el resumen no lee como NULL
-  # (`.ausencia_sin_leer_sqlite_dbi()`) no publica sus cuentas de presencia y
-  # ausencia: contarian como valida la celda declarada.
-  # Tambien la que la declaracion alcanza (una cadena o un centinela en un
-  # texto, un centinela en un numero) y cuyos faltantes disfrazados este
-  # resumen no conto: sin ellos, la celda declarada quedaba contada como
-  # valida (la coleccion, que no cuenta disfrazados, publicaba una tabla
-  # completa).
-  if (.hay_sentinelas_declarados(sentinelas_numericos) ||
-      length(cadenas_ausencia)) {
-    politicas_alcance <- if (isTRUE(contar_faltantes)) {
-      politicas_faltantes
-    } else {
-      tryCatch(.politicas_faltantes_dbi(
-        conexion, campos, prototipo, tipos_declarados, tipos_motor,
-        es_numerico_faltantes, sentinelas_numericos, cadenas_ausencia,
-        texto_guardado = texto_guardado
-      ), error = function(e) list())
-    }
-    disfrazados_contados <- if ("n_faltantes_disfrazados" %in% names(columnas)) {
-      stats::setNames(
-        suppressWarnings(as.numeric(columnas$n_faltantes_disfrazados)),
-        as.character(columnas$columna)
-      )
-    } else numeric()
-    for (campo in campos) {
-      policy <- politicas_alcance[[campo]]
-      if (!is.list(policy) || campo %in% names(ausencia_sin_leer)) next
-      cadenas_campo <- tryCatch(
-        .cadenas_de_columna(cadenas_ausencia, campo), error = function(e) NULL
-      )
-      centinelas_campo <- tryCatch(
-        .sentinelas_numericos_declarados(
-          .sentinelas_de_columna(sentinelas_numericos, campo)
-        ),
-        error = function(e) numeric()
-      )
-      alcanza <- (identical(policy$clase, "textual") &&
-                    (length(cadenas_campo) || length(centinelas_campo))) ||
-        (identical(policy$clase, "numerica") && length(centinelas_campo))
-      if (!isTRUE(alcanza)) next
-      contado <- disfrazados_contados[campo]
-      if (length(contado) == 1L && !is.na(contado)) next
-      ausencia_sin_leer[[campo]] <- "sus faltantes disfrazados no se contaron"
-    }
-  }
+  # Las columnas que la ausencia declarada alcanza y cuyos faltantes disfrazados
+  # este resumen no conto, con la causa (`.disfrazados_sin_contar_resumen_dbi()`).
+  ausencia_sin_leer <- .disfrazados_sin_contar_resumen_dbi(
+    conexion, campos, prototipo, tipos_declarados, tipos_motor,
+    es_numerico_faltantes, sentinelas_numericos, cadenas_ausencia,
+    texto_guardado, lectura_ausencia, columnas, sql
+  )
   sin_leer <- .disfrazados_sin_contar_dbi(
-    columnas, sql, ausencia_sin_leer, sentinelas_numericos, cadenas_ausencia
+    columnas, sql, ausencia_sin_leer, sentinelas_numericos, cadenas_ausencia,
+    sin_muestra = identical(bloque_muestra, "solo_agregados")
   )
   columnas <- sin_leer$columnas
   sql <- sin_leer$sql
@@ -25649,7 +25618,7 @@
 
 # El motivo de una cuenta que el resumen no pudo hacer con la ausencia
 # declarada de `columna`: que declaracion (por su argumento: el texto declarado
-# no entra en el motivo), por que, y donde esta la cifra que la cuenta.
+# no entra en el motivo) y por que.
 .motivo_ausencia_sin_contar_dbi <- function(columna, causa,
                                             sentinelas_numericos,
                                             cadenas_ausencia) {
@@ -25665,8 +25634,70 @@
     if (length(declaradas)) {
       paste0(" (", paste(declaradas, collapse = " y "), ")")
     } else "",
-    ": ", causa, ". La cuenta que la aplica es la de `perfil_muestra`."
+    ": ", causa, "."
   )
+}
+
+# Las columnas que la ausencia declarada alcanza (una cadena o un centinela en
+# un texto, un centinela en un numero) y cuyos faltantes disfrazados el resumen
+# no conto, con la causa: las de la lista cerrada de
+# `.ausencia_sin_leer_sqlite_dbi()`, las que tienen una regla de
+# `aplicabilidad` o son opcionales -su cuenta la hace la muestra- y las que la
+# consulta no pudo contar. Sin ellas, la celda declarada quedaba contada como
+# valida sin que nada lo dijera. El alcance no depende del universo: se decide
+# sin la regla ni las opcionales. Vacio sin declaraciones.
+.disfrazados_sin_contar_resumen_dbi <- function(
+    conexion, campos, prototipo, tipos_declarados, tipos_motor, es_numerico,
+    sentinelas_numericos, cadenas_ausencia, texto_guardado, lectura, columnas,
+    sql) {
+  if (!.hay_sentinelas_declarados(sentinelas_numericos) &&
+      !length(cadenas_ausencia)) {
+    return(character())
+  }
+  salida <- .ausencia_sin_leer_sqlite_dbi(
+    campos, lectura$almacenamiento, lectura$tipo_mixto, sentinelas_numericos,
+    cadenas_ausencia
+  )
+  politicas <- tryCatch(.politicas_faltantes_dbi(
+    conexion, campos, prototipo, tipos_declarados, tipos_motor, es_numerico,
+    sentinelas_numericos, cadenas_ausencia, texto_guardado = texto_guardado
+  ), error = function(e) list())
+  contados <- if ("n_faltantes_disfrazados" %in% names(columnas)) {
+    stats::setNames(
+      suppressWarnings(as.numeric(columnas$n_faltantes_disfrazados)),
+      as.character(columnas$columna)
+    )
+  } else numeric()
+  for (campo in campos) {
+    policy <- politicas[[campo]]
+    if (!is.list(policy) || campo %in% names(salida)) next
+    cadenas <- tryCatch(
+      .cadenas_de_columna(cadenas_ausencia, campo), error = function(e) NULL
+    )
+    centinelas <- tryCatch(
+      .sentinelas_numericos_declarados(
+        .sentinelas_de_columna(sentinelas_numericos, campo)
+      ),
+      error = function(e) numeric()
+    )
+    alcanza <- (identical(policy$clase, "textual") &&
+                  (length(cadenas) || length(centinelas))) ||
+      (identical(policy$clase, "numerica") && length(centinelas))
+    if (!isTRUE(alcanza)) next
+    contado <- contados[campo]
+    if (length(contado) == 1L && !is.na(contado)) next
+    motivo <- if (is.data.frame(sql)) {
+      as.character(sql$motivo[
+        as.character(sql$columna) %in% campo &
+          as.character(sql$metrica) %in% "n_faltantes_disfrazados"
+      ])
+    } else character()
+    motivo <- motivo[!is.na(motivo) & nzchar(motivo)]
+    salida[[campo]] <- if (length(motivo)) {
+      sub("[.]$", "", motivo[[1L]])
+    } else "este resumen no cuenta los faltantes disfrazados"
+  }
+  salida
 }
 
 # Los faltantes disfrazados de una columna cuya ausencia declarada el resumen
@@ -25675,40 +25706,155 @@
 # de lo guardado, como en `perfilar()`, que cuenta lo declarado como
 # disfrazado y no como faltante: no se tocan. El disfrazado queda `NA` y su
 # fila de `sql`, `no_disponible` con el motivo; con muestra, lo completa
-# `.disfrazados_desde_muestra_dbi()`.
+# `.disfrazados_desde_muestra_dbi()`. `sin_muestra`: la corrida no la pidio y
+# ninguna otra cuenta lo va a decir; si el resumen no tiene la metrica, se
+# agrega la fila.
 .disfrazados_sin_contar_dbi <- function(columnas, sql, ausencia_sin_leer,
                                         sentinelas_numericos = NULL,
-                                        cadenas_ausencia = NULL) {
+                                        cadenas_ausencia = NULL,
+                                        sin_muestra = FALSE) {
   salida <- list(columnas = columnas, sql = sql)
   if (!length(ausencia_sin_leer) || !is.data.frame(columnas) ||
-      !nrow(columnas) || !"n_faltantes_disfrazados" %in% names(columnas)) {
+      !nrow(columnas)) {
     return(salida)
   }
   nombres <- .nombres_para_operar(as.character(columnas$columna))
+  con_sql <- is.data.frame(sql) &&
+    all(c("columna", "metrica", "estado", "motivo") %in% names(sql))
   for (columna in names(ausencia_sin_leer)) {
     i <- which(nombres == .nombres_para_operar(columna))
     if (!length(i)) next
-    columnas$n_faltantes_disfrazados[i] <- NA
-    if (is.data.frame(sql) &&
-        all(c("columna", "metrica", "estado", "motivo") %in% names(sql))) {
-      filas <- .nombres_para_operar(as.character(sql$columna)) ==
-        .nombres_para_operar(columna) &
-        as.character(sql$metrica) %in% "n_faltantes_disfrazados"
-      filas[is.na(filas)] <- FALSE
-      sql$estado[filas] <- "no_disponible"
-      sql$motivo[filas] <- .motivo_ausencia_sin_contar_dbi(
-        columna, ausencia_sin_leer[[columna]], sentinelas_numericos,
-        cadenas_ausencia
+    if ("n_faltantes_disfrazados" %in% names(columnas)) {
+      columnas$n_faltantes_disfrazados[i] <- NA
+    }
+    if (!con_sql) next
+    motivo <- .motivo_ausencia_sin_contar_dbi(
+      columna, ausencia_sin_leer[[columna]], sentinelas_numericos,
+      cadenas_ausencia
+    )
+    if (isTRUE(sin_muestra)) {
+      motivo <- paste(
+        motivo,
+        "Para contarla, perfilar con `bloque_muestra = \"con_muestra\"`."
       )
+    }
+    filas <- .filas_disfrazados_sql_dbi(sql, columna)
+    if (any(filas)) {
+      sql$estado[filas] <- "no_disponible"
+      sql$motivo[filas] <- motivo
+    } else if (isTRUE(sin_muestra)) {
+      fila <- .marcar_nivel_sql_dbi(.registro_sql_dbi(
+        as.character(columnas$columna[[i[[1L]]]]), "n_faltantes_disfrazados",
+        "no_disponible", motivo, NA_character_, etapa = "faltantes_disfrazados"
+      ))
+      sql <- rbind(sql, fila[names(sql)])
+      rownames(sql) <- NULL
     }
   }
   list(columnas = columnas, sql = sql)
 }
 
+.filas_disfrazados_sql_dbi <- function(sql, columna) {
+  filas <- .nombres_para_operar(as.character(sql$columna)) ==
+    .nombres_para_operar(columna) &
+    as.character(sql$metrica) %in% "n_faltantes_disfrazados"
+  filas[is.na(filas)] <- FALSE
+  filas
+}
+
+# En cuantas filas de la tabla se aplica `columna`, segun el resumen: todas, o
+# las de su regla de `aplicabilidad` o las presentes de una opcional, que el
+# resumen conto. `NA` si no se sabe: la regla quedo sin aplicar (entonces
+# `n_aplicables` cuenta todas las filas) o el resumen es de una muestra del
+# motor y no de la tabla.
+.aplicables_tabla_dbi <- function(resumen, columna, posicion) {
+  if (!identical(as.character(resumen$meta$universo), "tabla_completa")) {
+    return(NA_real_)
+  }
+  operar <- .nombres_para_operar
+  sin_aplicar <- resumen$meta$politica_ausencia$sin_aplicar
+  if (is.data.frame(sin_aplicar) && any(
+    as.character(sin_aplicar$politica) %in% "aplicabilidad" &
+      operar(as.character(sin_aplicar$columna)) %in% operar(columna)
+  )) {
+    return(NA_real_)
+  }
+  aplicables <- if ("n_aplicables" %in% names(resumen$columnas)) {
+    resumen$columnas$n_aplicables[[posicion]]
+  } else resumen$meta$filas
+  aplicables <- suppressWarnings(as.numeric(aplicables))
+  if (length(aplicables) != 1L || !is.finite(aplicables)) NA_real_ else aplicables
+}
+
+# Los faltantes disfrazados de una columna con ausencia declarada que el resumen
+# no conto, segun lo que conto `perfil_muestra`. Una sola regla para toda
+# columna:
+# * la muestra lee todas las filas donde la columna se aplica: es la cuenta,
+#   `calculado`, sin escalar;
+# * lee una parte y la eligio la huella de la clave, que no mira la columna:
+#   `estimado`, escalada de las filas aplicables de la muestra a las de la tabla
+#   y nunca mayor que los validos del resumen;
+# * lee una parte que no es al azar (las primeras filas, con `orden_muestra` o
+#   sin un orden), no se sabe en cuantas filas de la tabla se aplica la columna,
+#   o la parte leida no vio ninguno: `no_disponible`, con lo que conto la
+#   muestra.
+# Devuelve `n`, `estado` y `motivo`.
+.disfrazados_segun_muestra_dbi <- function(en_muestra, filas_muestra,
+                                           aplicables_muestra, filas_tabla,
+                                           aplicables_tabla, validos, metodo) {
+  numero <- function(x) format(x, big.mark = "", scientific = FALSE)
+  con_universo <- !identical(aplicables_muestra, filas_muestra) ||
+    (!is.na(aplicables_tabla) && !identical(aplicables_tabla, filas_tabla))
+  contados <- paste0(
+    numero(en_muestra), " en ", numero(aplicables_muestra), " filas",
+    if (con_universo) " donde la columna se aplica" else ""
+  )
+  if (isTRUE(filas_muestra >= filas_tabla)) {
+    return(list(n = en_muestra, estado = "calculado", motivo = paste0(
+      "Contada en `perfil_muestra`, que lee la tabla entera."
+    )))
+  }
+  if (!is.na(aplicables_tabla) && aplicables_muestra >= aplicables_tabla) {
+    return(list(n = en_muestra, estado = "calculado", motivo = paste0(
+      "Contada en `perfil_muestra`, que lee las ", numero(aplicables_tabla),
+      " filas donde la columna se aplica."
+    )))
+  }
+  por_que <- if (!identical(metodo, .METODO_MUESTRA_HUELLA_MOTOR)) {
+    if (identical(metodo, "primeras_filas_segun_orden")) {
+      paste(
+        "que son las primeras seg\u00fan `orden_muestra` y no una muestra al",
+        "azar"
+      )
+    } else {
+      "que son las primeras que entreg\u00f3 el motor y no una muestra al azar"
+    }
+  } else if (is.na(aplicables_tabla)) {
+    "y el resumen no sabe en cu\u00e1ntas filas de la tabla se aplica la columna"
+  } else if (en_muestra <= 0 || aplicables_muestra <= 0) {
+    paste(
+      "que no son todas: que la muestra no haya visto ninguno no dice que la",
+      "tabla no los tenga"
+    )
+  } else NULL
+  if (!is.null(por_que)) {
+    return(list(n = NA_real_, estado = "no_disponible", motivo = paste0(
+      "`perfil_muestra` cont\u00f3 ", contados, ", ", por_que,
+      ": la cuenta no se lleva a la tabla."
+    )))
+  }
+  n <- round(en_muestra * aplicables_tabla / aplicables_muestra)
+  if (length(validos) == 1L && is.finite(validos)) n <- min(n, validos)
+  list(n = n, estado = "estimado", motivo = paste0(
+    "Estimada desde `perfil_muestra` (", contados, ", elegidas por la huella ",
+    "de la clave), escalada a las ", numero(aplicables_tabla), " de la tabla."
+  ))
+}
+
 # Los faltantes disfrazados que el resumen no conto (`resumen$ausencia_sin_leer`,
-# que este paso consume y saca), tomados de `perfil_muestra`, que si aplica la
-# declaracion, y escalados a las filas de la tabla: `estimado`, con el motivo,
-# o `calculado` si la muestra es la tabla entera.
+# que este paso consume y saca), con lo que conto `perfil_muestra`, que si
+# aplica la declaracion: ver `.disfrazados_segun_muestra_dbi()`. Sin muestra
+# quedan como los dejo el resumen.
 .disfrazados_desde_muestra_dbi <- function(estructura, sentinelas_numericos,
                                            cadenas_ausencia) {
   resumen <- estructura$resumen_tabla
@@ -25723,44 +25869,41 @@
       !is.data.frame(muestra$columnas)) {
     return(estructura)
   }
-  filas_muestra <- suppressWarnings(as.numeric(muestra$general$filas))
-  filas_tabla <- suppressWarnings(as.numeric(resumen$meta$filas))
-  if (length(filas_muestra) != 1L || !is.finite(filas_muestra) ||
-      filas_muestra <= 0 || length(filas_tabla) != 1L ||
-      !is.finite(filas_tabla)) {
+  uno <- function(x) {
+    x <- suppressWarnings(as.numeric(x))
+    if (length(x) == 1L && is.finite(x)) x else NA_real_
+  }
+  filas_muestra <- uno(muestra$general$filas)
+  filas_tabla <- uno(resumen$meta$filas)
+  if (is.na(filas_muestra) || filas_muestra <= 0 || is.na(filas_tabla)) {
     return(estructura)
   }
+  metodo <- as.character(
+    muestra$meta$origen_dbi$muestreo$metodo %||% NA_character_
+  )
   nombres <- .nombres_para_operar(as.character(columnas$columna))
   nombres_muestra <- .nombres_para_operar(as.character(muestra$columnas$columna))
-  completa <- isTRUE(filas_muestra >= filas_tabla)
   for (columna in names(sin_leer)) {
     i <- which(nombres == .nombres_para_operar(columna))
     j <- which(nombres_muestra == .nombres_para_operar(columna))
     if (length(i) != 1L || length(j) != 1L) next
-    en_muestra <- suppressWarnings(as.numeric(
-      muestra$columnas$n_faltantes_disfrazados[[j]]
-    ))
-    if (length(en_muestra) != 1L || is.na(en_muestra)) next
-    columnas$n_faltantes_disfrazados[i] <- if (completa) en_muestra else {
-      round(en_muestra * filas_tabla / filas_muestra)
-    }
+    en_muestra <- uno(muestra$columnas$n_faltantes_disfrazados[[j]])
+    if (is.na(en_muestra)) next
+    aplicables_muestra <- if ("n_aplicables" %in% names(muestra$columnas)) {
+      uno(muestra$columnas$n_aplicables[[j]])
+    } else filas_muestra
+    if (is.na(aplicables_muestra)) next
+    cuenta <- .disfrazados_segun_muestra_dbi(
+      en_muestra, filas_muestra, aplicables_muestra, filas_tabla,
+      .aplicables_tabla_dbi(resumen, columna, i),
+      uno(columnas$n_validos[[i]]), metodo
+    )
+    columnas$n_faltantes_disfrazados[i] <- cuenta$n
     if (is.data.frame(sql)) {
-      filas <- .nombres_para_operar(as.character(sql$columna)) ==
-        .nombres_para_operar(columna) &
-        as.character(sql$metrica) %in% "n_faltantes_disfrazados"
-      filas[is.na(filas)] <- FALSE
-      sql$estado[filas] <- if (completa) "calculado" else "estimado"
-      sql$motivo[filas] <- paste0(
-        if (completa) {
-          "Contada en `perfil_muestra`, que lee la tabla entera"
-        } else {
-          paste0(
-            "Estimada desde `perfil_muestra` (", format(en_muestra), " en ",
-            format(filas_muestra), " filas), escalada a las ",
-            format(filas_tabla), " de la tabla"
-          )
-        },
-        ". ", .motivo_ausencia_sin_contar_dbi(
+      filas <- .filas_disfrazados_sql_dbi(sql, columna)
+      sql$estado[filas] <- cuenta$estado
+      sql$motivo[filas] <- paste(
+        cuenta$motivo, .motivo_ausencia_sin_contar_dbi(
           columna, sin_leer[[columna]], sentinelas_numericos, cadenas_ausencia
         )
       )
@@ -25833,10 +25976,7 @@
         texto_guardado = .columnas_texto_guardado_perfil_dbi(
           preparacion$tipo_mixto
         ),
-        ausencia_sin_leer = .ausencia_sin_leer_sqlite_dbi(
-          preparacion$campos, preparacion$almacenamiento_sqlite,
-          preparacion$tipo_mixto, sentinelas_numericos, cadenas_ausencia
-        )
+        lectura_ausencia = preparacion$lectura_ausencia
       ),
       error = function(e) {
         # Una interrupcion o una conexion inutilizable no son sentencias que no
@@ -29496,7 +29636,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
                                 tipo_mixto = NULL, fechas_marcadas = NULL,
                                 bits = NULL,
                                 columnas_orden = NULL,
-                                almacenamiento_sqlite = NULL) {
+                                almacenamiento_sqlite) {
   cobertura <- .cobertura_dbi_vacia()
   # Una columna enmascarada (DDM de SQL Server) no entra en la muestra: sus
   # valores son la mascara -`xxxx`, `1900-01-01`, `0`- y la muestra publicaba
@@ -29591,31 +29731,19 @@ print.plan_perfilado_dbi <- function(x, ...) {
   # La decision sale de la lectura efectiva de cada columna, la de la muestra:
   # una columna de SQLite de afinidad numerica que guarda texto se lee como
   # texto (`tipo_mixto`), y una cadena declarada en ella no se lee como NULL.
-  prototipo_lectura <- .prototipo_lectura_tipo_mixto_dbi(
-    prototipo, campos, tipo_mixto
+  # Una columna de SQLite sin afinidad, o que mezcla un BLOB, no se envuelve ni
+  # se afirma.
+  lectura_ausencia <- .lectura_ausencia_dbi(
+    prototipo, campos, tipo_mixto, almacenamiento_sqlite
   )
-  # Lista cerrada: una columna de SQLite sin afinidad, o que mezcla un BLOB,
-  # con ausencia declarada que la alcanza no se envuelve ni se afirma
-  # (`.ausencia_sin_leer_sqlite_dbi()`).
-  cerrar_ausencia <- function(ausencia, columnas) {
-    causas <- .ausencia_sin_leer_sqlite_dbi(
-      columnas, almacenamiento_sqlite, tipo_mixto,
-      argumentos[["sentinelas_numericos"]], argumentos[["cadenas_ausencia"]]
+  ausencia_de <- function(columnas) {
+    .envolturas_ausencia_declarada_columnas_dbi(
+      conexion, columnas, campos, lectura_ausencia, tipos_declarados,
+      tipos_motor, argumentos[["sentinelas_numericos"]],
+      argumentos[["cadenas_ausencia"]]
     )
-    for (columna in names(causas)) {
-      ausencia$envolturas[[columna]] <- NULL
-      ausencia$causas[[columna]] <- causas[[columna]]
-      ausencia$motivos[[columna]] <- paste0(
-        "la columna `", columna, "` ", causas[[columna]]
-      )
-    }
-    ausencia
   }
-  ausencia_clave <- cerrar_ausencia(.envolturas_ausencia_declarada_columnas_dbi(
-    conexion, clave_huella_cols, campos, prototipo_lectura, tipos_declarados,
-    tipos_motor, argumentos[["sentinelas_numericos"]],
-    argumentos[["cadenas_ausencia"]]
-  ), clave_huella_cols)
+  ausencia_clave <- ausencia_de(clave_huella_cols)
   envolver_clave <- function(refs) {
     if (!length(ausencia_clave$envolturas)) return(refs)
     vapply(seq_along(refs), function(k) {
@@ -29632,11 +29760,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
   columnas_orden <- if (is.null(columnas_orden)) orden_muestra else {
     as.character(columnas_orden)
   }
-  ausencia_orden <- cerrar_ausencia(.envolturas_ausencia_declarada_columnas_dbi(
-    conexion, columnas_orden, campos, prototipo_lectura, tipos_declarados,
-    tipos_motor, argumentos[["sentinelas_numericos"]],
-    argumentos[["cadenas_ausencia"]]
-  ), columnas_orden)
+  ausencia_orden <- ausencia_de(columnas_orden)
   envolver_orden <- function(refs) {
     if (!length(ausencia_orden$envolturas) ||
         length(refs) != length(columnas_orden)) {
@@ -33013,10 +33137,17 @@ print.plan_perfilado_dbi <- function(x, ...) {
   # cuya ausencia declarada el motor no lee como `NULL` (cadenas en un texto)
   # se lee guardada, y la garantia vale para lo que se lee; lo que no se afirma
   # es la reproducibilidad (`.bloque_muestra_dbi()`).
+  # La lectura es la que no midio la tabla, tambien en la corrida: la medicion
+  # viene despues, y con ella el plan y la corrida contarian distinto.
+  lectura_sin_medir <- .lectura_ausencia_dbi(
+    prototipo, campos, NULL,
+    .almacenamiento_sqlite_dbi(conexion, campos, tipos_pragma, prototipo),
+    medida = FALSE
+  )
   toca_ausencia_declarada <- function(columnas) {
     is.list(ausencia_declarada) && length(columnas) > 0L && length(
       .envolturas_ausencia_declarada_columnas_dbi(
-        conexion, columnas, campos, prototipo, tipos_declarados,
+        conexion, columnas, campos, lectura_sin_medir, tipos_declarados,
         esquema$tipos_motor, ausencia_declarada$sentinelas_numericos,
         ausencia_declarada$cadenas_ausencia
       )$envolturas
@@ -33126,25 +33257,14 @@ print.plan_perfilado_dbi <- function(x, ...) {
   # ausencia declarada de una columna sin afinidad se lee como NULL
   # (`.ausencia_sin_leer_sqlite_dbi()`). No viaja en `tipo_mixto`, que se
   # publica.
-  medido_sqlite <- attr(tipo_mixto, "almacenamiento", exact = TRUE)
+  almacenamiento_sqlite <- .almacenamiento_sqlite_dbi(
+    conexion, campos, tipos_pragma, prototipo,
+    medido = attr(tipo_mixto, "almacenamiento", exact = TRUE)
+  )
   attr(tipo_mixto, "almacenamiento") <- NULL
-  almacenamiento_sqlite <- if (.es_sqlite_tipo_mixto_dbi(conexion) &&
-                               length(campos)) {
-    posicion_medida <- if (is.data.frame(medido_sqlite)) {
-      match(
-        .nombres_para_operar(as.character(campos)),
-        .nombres_para_operar(as.character(medido_sqlite$columna))
-      )
-    } else rep(NA_integer_, length(campos))
-    data.frame(
-      columna = as.character(campos),
-      afinidad = .afinidades_sqlite_dbi(tipos_pragma, campos, prototipo),
-      mascara = if (is.data.frame(medido_sqlite)) {
-        as.integer(medido_sqlite$mascara[posicion_medida])
-      } else rep(NA_integer_, length(campos)),
-      stringsAsFactors = FALSE
-    )
-  } else NULL
+  lectura_ausencia <- .lectura_ausencia_dbi(
+    prototipo, campos, tipo_mixto, almacenamiento_sqlite, medida = medir_tipos
+  )
   proyeccion_binaria <- .proyeccion_binaria_muestra_dbi(
     conexion, campos, lectura$proyeccion_sql,
     tipos_declarados = tipos_declarados,
@@ -33187,15 +33307,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
           "", as.character(esquema$campos_sql[[indice]]), perl = TRUE
         )
       },
-      prototipo, tipos_declarados, esquema$tipos_motor,
-      vapply(seq_along(campos), function(i) {
-        tipo <- .atributo_columna_dbi(tipos_declarados, campos[[i]], i) %||%
-          .atributo_columna_dbi(esquema$tipos_motor, campos[[i]], i) %||%
-          NA_character_
-        .es_numerico_dbi(
-          .atributo_columna_dbi(prototipo, campos[[i]], i) %||% NA, tipo
-        )
-      }, logical(1L)),
+      lectura_ausencia, tipos_declarados, esquema$tipos_motor,
       ausencia_declarada$sentinelas_numericos,
       ausencia_declarada$cadenas_ausencia
     )
@@ -33229,6 +33341,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
     campos_sql_bloques = proyeccion_binaria$campos_sql,
     tipo_mixto = tipo_mixto, fechas_marcadas = fechas_marcadas, bits = bits,
     almacenamiento_sqlite = almacenamiento_sqlite,
+    lectura_ausencia = lectura_ausencia,
     columnas_binarias_bloques = proyeccion_binaria$columnas_binarias,
     columnas_binarias_bloques_prefijo =
       proyeccion_binaria$columnas_binarias_prefijo,
@@ -33743,6 +33856,12 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #' hallazgos y severidades, y no se reemplaza con esta cifra. La cuenta SQL se
 #' publica como `calculado` solo cuando reproduce las guardas de [perfilar()];
 #' si no, queda `NA` y `resumen_tabla$cobertura` explica la degradacion.
+#' Con una ausencia declarada que el resumen no puede contar en una columna, la
+#' cifra sale de `perfil_muestra`: `calculado` si la muestra lee todas las filas
+#' donde la columna se aplica, `estimado` si la eligió la huella de la clave
+#' (llevada a esas filas de la tabla) y `no_disponible`, con lo que contó la
+#' muestra, si son las primeras filas, si no se sabe en cuántas se aplica la
+#' columna o si no vio ninguno.
 #' `universo = "muestra_motor"` sondea las formas declaradas por el adaptador y
 #' usa `TABLESAMPLE` cuando el motor lo acepta, o una función pseudoaleatoria con
 #' el límite del dialecto. Si ninguna forma es compatible, las métricas SQL
@@ -37311,11 +37430,7 @@ perfilar_dbi <- function(conexion, tabla,
       conexion, preparacion, aplicabilidad
     ),
     texto_guardado = .columnas_texto_guardado_perfil_dbi(preparacion$tipo_mixto),
-    ausencia_sin_leer = .ausencia_sin_leer_sqlite_dbi(
-      preparacion$campos, preparacion$almacenamiento_sqlite,
-      preparacion$tipo_mixto, sentinelas_numericos,
-      argumentos_muestra[["cadenas_ausencia"]]
-    )
+    lectura_ausencia = preparacion$lectura_ausencia
   )
 }
 

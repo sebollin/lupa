@@ -3178,12 +3178,16 @@
 # guardada (`cruda`): lo declarado se reconoce sobre la guardada, como en las
 # magnitudes, y no sobre una conversion. En DuckDB un `BIGINT` se lee como
 # `CAST(... AS DOUBLE)`, y el centinela exacto 2^53 + 1 comparado despues de la
-# conversion tambien era su vecino 2^53. Un `motivo` trae su `causa`
+# conversion tambien era su vecino 2^53. `politica_numeros`: la politica de los
+# centinelas de una columna de SQLite que se lee como texto y guarda tambien
+# numeros, que se comparan por su valor. Un `motivo` trae su `causa`
 # (`"cadenas"`, `"centinelas_texto"` o `"centinelas"`), para quien lo cuenta
 # con otras palabras.
 .envoltura_ausencia_declarada_dbi <- function(
     conexion, nombre, prototipo_campo, politica, sentinelas_numericos,
-    cadenas_ausencia) {
+    cadenas_ausencia, politica_numeros = NULL) {
+  # Las funciones que devuelve la leen cuando quien llama ya paso a otra columna.
+  force(politica_numeros)
   if (inherits(prototipo_campo, c("Date", "POSIXt")) ||
       is.logical(prototipo_campo)) {
     return(list())
@@ -3221,12 +3225,18 @@
       )))
     }
     condicion <- function(ref) {
-      paste0(.recorte_blancos_r_dbi(ref, motor), " IN (", formas, ")")
+      escrita <- paste0(.recorte_blancos_r_dbi(ref, motor), " IN (", formas, ")")
+      guardada <- .condicion_centinelas_declarados_dbi(
+        conexion, politica_numeros, ref
+      )
+      if (is.null(guardada)) escrita else {
+        paste0("(", escrita, " OR ", guardada, ")")
+      }
     }
     return(list(
       condicion = condicion,
       envoltura = function(ref, cruda = ref) {
-        paste0("CASE WHEN ", condicion(ref), " THEN NULL ELSE ", ref, " END")
+        paste0("CASE WHEN ", condicion(cruda), " THEN NULL ELSE ", ref, " END")
       }
     ))
   }
@@ -3255,48 +3265,44 @@
 # El agrupamiento de filas duplicadas del motor con la ausencia declarada en
 # `NULL`, como las cuenta `perfilar()`: la expresion de cada columna con celdas
 # declaradas pasa a `CASE WHEN <es declarada> THEN NULL ELSE <expresion> END`,
-# con la condicion de `.envoltura_ausencia_declarada_dbi()` sobre la columna
-# guardada. Una columna que no se puede leer asi (cadenas en un texto) deja el
-# agrupamiento sin calcular, con el motivo.
+# con la condicion de `.envolturas_ausencia_declarada_columnas_dbi()` sobre la
+# columna guardada. Una columna que no se puede leer asi (cadenas en un texto,
+# una columna de SQLite sin afinidad) deja el agrupamiento sin calcular, con el
+# motivo.
+# El plan no lee la tabla (`lectura$medida = FALSE`): si lo que decide es lo que
+# guarda la columna, deja la consulta anunciada y lo dice (`depende_lectura`),
+# porque la corrida puede no emitirla; `.cotas_datos_plan_dbi()` la saca del
+# minimo.
 .duplicados_sin_ausencia_declarada_dbi <- function(
-    conexion, plan, campos, columna_sql, prototipo, tipos_declarados,
-    tipos_motor, es_numerico, sentinelas_numericos, cadenas_ausencia) {
+    conexion, plan, campos, columna_sql, lectura, tipos_declarados,
+    tipos_motor, sentinelas_numericos, cadenas_ausencia) {
   if (!is.list(plan) || !identical(plan$modo, "consulta") ||
       length(plan$expresiones) != length(campos)) {
     return(plan)
   }
-  if (!.hay_sentinelas_declarados(sentinelas_numericos) &&
-      !length(cadenas_ausencia)) {
+  ausencia <- .envolturas_ausencia_declarada_columnas_dbi(
+    conexion, campos, campos, lectura, tipos_declarados, tipos_motor,
+    sentinelas_numericos, cadenas_ausencia
+  )
+  sin_leer <- setdiff(names(ausencia$motivos), ausencia$por_medir)
+  if (length(sin_leer)) {
+    campo <- sin_leer[[1L]]
+    plan$modo <- "no_disponible"
+    plan$n_consultas <- 0L
+    plan$expresiones <- character()
+    plan$motivo <- paste0(
+      "No se cuentan filas duplicadas exactas en el motor porque la columna `",
+      campo, "` ", ausencia$causas[[campo]],
+      ": el agrupamiento no lee esas celdas como NULL como `perfilar()`."
+    )
     return(plan)
   }
-  politicas <- if (.hay_sentinelas_declarados(sentinelas_numericos)) {
-    .politicas_faltantes_dbi(
-      conexion, campos, prototipo, tipos_declarados, tipos_motor,
-      es_numerico, sentinelas_numericos, cadenas_ausencia,
-      para_exclusion = TRUE
-    )
-  } else list()
   envueltas <- FALSE
   for (i in seq_along(campos)) {
-    campo <- campos[[i]]
-    resultado <- .envoltura_ausencia_declarada_dbi(
-      conexion, campo, .atributo_columna_dbi(prototipo, campo, i),
-      politicas[[campo]], sentinelas_numericos, cadenas_ausencia
-    )
-    if (length(resultado$motivo)) {
-      plan$modo <- "no_disponible"
-      plan$n_consultas <- 0L
-      plan$expresiones <- character()
-      plan$motivo <- paste0(
-        "No se cuentan filas duplicadas exactas en el motor porque la columna `",
-        campo, "` ", .causa_ausencia_declarada_dbi(resultado$causa),
-        ": el agrupamiento no lee esas celdas como NULL como `perfilar()`."
-      )
-      return(plan)
-    }
-    cruda <- columna_sql(campo)
-    if (!is.function(resultado$condicion) || is.na(cruda)) next
-    condicion <- resultado$condicion(cruda)
+    condicion_de <- ausencia$condiciones[[campos[[i]]]]
+    cruda <- columna_sql(campos[[i]])
+    if (!is.function(condicion_de) || is.na(cruda)) next
+    condicion <- condicion_de(cruda)
     if (is.null(condicion) || !length(condicion) || is.na(condicion)) next
     plan$expresiones[[i]] <- paste0(
       "CASE WHEN ", condicion, " THEN NULL ELSE ", plan$expresiones[[i]], " END"
@@ -3309,6 +3315,7 @@
       "Una celda declarada en `sentinelas_numericos` se agrupa como `NULL`, como en `perfilar()`."
     )
   }
+  if (length(ausencia$por_medir)) plan$depende_lectura <- ausencia$por_medir
   plan
 }
 
@@ -3330,49 +3337,117 @@
 }
 
 # Las columnas `columnas` como las lee la tabla de `perfilar()`, con su
-# ausencia declarada en `NULL`: por columna, la envoltura de
-# `.envoltura_ausencia_declarada_dbi()` (`envolturas`, `function(ref, cruda)`),
-# y el motivo de la que el motor no puede leer asi (`motivos`, y su causa sin
-# el nombre de la columna en `causas`).
+# ausencia declarada en `NULL`. Es la unica puerta para decidirlo: todo el que
+# lee en SQL una columna con ausencia declarada -los duplicados, una regla de
+# `aplicabilidad`, el orden y la huella de la muestra- pasa por aca, con la
+# lectura efectiva de `.lectura_ausencia_dbi()` y no con el prototipo del
+# controlador. Por columna:
+# * `envolturas`, `function(ref, cruda)`, y `condiciones`, `function(ref)`, de
+#   `.envoltura_ausencia_declarada_dbi()`;
+# * el motivo de la que el motor no puede leer asi (`motivos`), su causa sin el
+#   nombre de la columna (`causas`) y el de una regla que la lee
+#   (`motivos_regla`). Entran las de la lista cerrada de
+#   `.ausencia_sin_leer_sqlite_dbi()`, que nunca se envuelven;
+# * `por_medir`: en una lectura sin medir (el plan), las que lo que guarda la
+#   columna puede cambiar.
 .envolturas_ausencia_declarada_columnas_dbi <- function(
-    conexion, columnas, campos, prototipo, tipos_declarados, tipos_motor,
+    conexion, columnas, campos, lectura, tipos_declarados, tipos_motor,
     sentinelas_numericos, cadenas_ausencia) {
-  vacio <- list(envolturas = list(), motivos = list(), causas = list())
+  if (!inherits(lectura, "lupa_lectura_ausencia_dbi")) {
+    stop("La ausencia declarada se decide con `.lectura_ausencia_dbi()`.",
+         call. = FALSE)
+  }
+  vacio <- list(
+    envolturas = list(), condiciones = list(), motivos = list(),
+    causas = list(), motivos_regla = list(), por_medir = character()
+  )
   if (!length(columnas) ||
       (!.hay_sentinelas_declarados(sentinelas_numericos) &&
          !length(cadenas_ausencia))) {
     return(vacio)
   }
-  es_numerico <- vapply(seq_along(campos), function(i) {
-    tipo <- .atributo_columna_dbi(tipos_declarados, campos[[i]], i) %||%
-      .atributo_columna_dbi(tipos_motor, campos[[i]], i) %||% NA_character_
-    .es_numerico_dbi(.atributo_columna_dbi(prototipo, campos[[i]], i) %||% NA, tipo)
-  }, logical(1L))
-  politicas <- if (.hay_sentinelas_declarados(sentinelas_numericos)) {
+  prototipo <- lectura$prototipo
+  politicas_de <- function(prototipo) {
+    if (!.hay_sentinelas_declarados(sentinelas_numericos)) return(list())
+    es_numerico <- vapply(seq_along(campos), function(i) {
+      tipo <- .atributo_columna_dbi(tipos_declarados, campos[[i]], i) %||%
+        .atributo_columna_dbi(tipos_motor, campos[[i]], i) %||% NA_character_
+      .es_numerico_dbi(
+        .atributo_columna_dbi(prototipo, campos[[i]], i) %||% NA, tipo
+      )
+    }, logical(1L))
     .politicas_faltantes_dbi(
       conexion, campos, prototipo, tipos_declarados, tipos_motor,
       es_numerico, sentinelas_numericos, cadenas_ausencia,
       para_exclusion = TRUE
     )
+  }
+  politicas <- politicas_de(prototipo)
+  politicas_numeros <- if (length(lectura$numeros)) {
+    politicas_de(lectura$prototipo_numeros)
   } else list()
+  cerradas <- .ausencia_sin_leer_sqlite_dbi(
+    columnas, lectura$almacenamiento, lectura$tipo_mixto,
+    sentinelas_numericos, cadenas_ausencia
+  )
   salida <- vacio
   for (nombre in unique(as.character(columnas))) {
     indice <- .indice_nombre(nombre, campos)
     if (is.na(indice)) next
+    if (nombre %in% names(cerradas)) {
+      causa <- cerradas[[nombre]]
+      salida$causas[[nombre]] <- causa
+      salida$motivos[[nombre]] <- paste0("la columna `", nombre, "` ", causa)
+      salida$motivos_regla[[nombre]] <- paste0(
+        "la regla lee `", nombre, "`, que tiene ausencia declarada, y el ",
+        "resumen no la lee como NA dentro de la regla: la columna ", causa
+      )
+      next
+    }
     resultado <- .envoltura_ausencia_declarada_dbi(
       conexion, campos[[indice]],
       .atributo_columna_dbi(prototipo, campos[[indice]], indice),
-      politicas[[campos[[indice]]]], sentinelas_numericos, cadenas_ausencia
+      politicas[[campos[[indice]]]], sentinelas_numericos, cadenas_ausencia,
+      politica_numeros = if (
+        .nombres_para_operar(nombre) %in% .nombres_para_operar(lectura$numeros)
+      ) politicas_numeros[[campos[[indice]]]]
     )
     if (length(resultado$motivo)) {
       causa <- .causa_ausencia_declarada_dbi(resultado$causa)
       salida$causas[[nombre]] <- causa
       salida$motivos[[nombre]] <- paste0("la columna `", nombre, "` ", causa)
+      salida$motivos_regla[[nombre]] <- resultado$motivo
     } else if (is.function(resultado$envoltura)) {
       salida$envolturas[[nombre]] <- resultado$envoltura
+      salida$condiciones[[nombre]] <- resultado$condicion
     }
   }
+  if (!isTRUE(lectura$medida) && is.data.frame(lectura$almacenamiento)) {
+    salida$por_medir <- .ausencia_por_medir_sqlite_dbi(
+      columnas, salida, names(cerradas), sentinelas_numericos, cadenas_ausencia
+    )
+  }
   salida
+}
+
+# En una lectura sin medir, las columnas con ausencia declarada cuya decision
+# cambia segun lo que guarden: las de la lista cerrada, que se cierran porque no
+# se midieron, y las que se leen por su tipo declarado, que pueden guardar texto
+# o un BLOB. La de texto con cadenas declaradas no depende: no se lee como
+# `NULL` guarde lo que guarde.
+.ausencia_por_medir_sqlite_dbi <- function(columnas, ausencia, cerradas,
+                                           sentinelas_numericos,
+                                           cadenas_ausencia) {
+  columnas <- unique(as.character(columnas))
+  con_declaracion <- vapply(columnas, function(columna) {
+    length(tryCatch(.cadenas_de_columna(cadenas_ausencia, columna),
+                    error = function(e) NULL)) > 0L ||
+      length(tryCatch(.sentinelas_numericos_declarados(
+        .sentinelas_de_columna(sentinelas_numericos, columna)
+      ), error = function(e) numeric())) > 0L
+  }, logical(1L))
+  seguras <- setdiff(names(ausencia$motivos), cerradas)
+  setdiff(columnas[con_declaracion], seguras)
 }
 
 # El recorte de `trimws()` de R -espacio, tabulacion, salto de linea y retorno
@@ -3396,49 +3471,30 @@
 # Las reglas traducidas de `aplicabilidad` (`.aplicabilidad_sql_resumen_dbi()`)
 # con las columnas que leen sin su ausencia declarada: cada columna que una
 # regla nombra (`all.vars()`) entra con su envoltura
-# (`.envoltura_ausencia_declarada_dbi()`) y la regla se traduce otra vez, por
+# (`.envolturas_ausencia_declarada_columnas_dbi()`) y la regla se traduce otra vez, por
 # construccion, con el mismo traductor. Se resuelve antes de que la regla entre
 # en la expresion de su columna (`.columnas_con_regla_dbi()`): la expresion y
 # las cuentas del universo leen el mismo predicado, y la regla que no se puede
 # leer asi no entra en ninguna de las dos -la columna cuenta todas las filas y
 # la regla queda declarada sin aplicar, con el motivo-.
 .reglas_sin_ausencia_declarada_dbi <- function(
-    conexion, aplicabilidad_sql, aplicabilidad, campos, prototipo,
-    tipos_declarados, tipos_motor, es_numerico, sentinelas_numericos,
-    cadenas_ausencia) {
+    conexion, aplicabilidad_sql, aplicabilidad, campos, lectura,
+    tipos_declarados, tipos_motor, sentinelas_numericos, cadenas_ausencia) {
   retraducir <- attr(aplicabilidad_sql, "retraducir", exact = TRUE)
   if (!length(aplicabilidad_sql) || !is.list(aplicabilidad) ||
       is.null(names(aplicabilidad)) || !is.function(retraducir)) {
     return(aplicabilidad_sql)
   }
-  if (!.hay_sentinelas_declarados(sentinelas_numericos) &&
-      !length(cadenas_ausencia)) {
-    return(aplicabilidad_sql)
-  }
-  politicas <- if (.hay_sentinelas_declarados(sentinelas_numericos)) {
-    .politicas_faltantes_dbi(
-      conexion, campos, prototipo, tipos_declarados, tipos_motor,
-      es_numerico, sentinelas_numericos, cadenas_ausencia,
-      para_exclusion = TRUE
-    )
-  } else list()
   leidas_por <- lapply(aplicabilidad, function(f) {
     nombres <- if (inherits(f, "formula")) all.vars(f) else character()
     campos[.nombres_presentes(campos, nombres)]
   })
-  envolturas <- list()
-  motivos <- list()
-  for (nombre in unique(unlist(leidas_por))) {
-    resultado <- .envoltura_ausencia_declarada_dbi(
-      conexion, nombre,
-      .atributo_columna_dbi(prototipo, nombre, .indice_nombre(nombre, campos)),
-      politicas[[nombre]], sentinelas_numericos, cadenas_ausencia
-    )
-    if (length(resultado$motivo)) motivos[[nombre]] <- resultado$motivo
-    if (is.function(resultado$envoltura)) {
-      envolturas[[nombre]] <- resultado$envoltura
-    }
-  }
+  ausencia <- .envolturas_ausencia_declarada_columnas_dbi(
+    conexion, unique(unlist(leidas_por)), campos, lectura, tipos_declarados,
+    tipos_motor, sentinelas_numericos, cadenas_ausencia
+  )
+  envolturas <- ausencia$envolturas
+  motivos <- ausencia$motivos_regla
   if (!length(envolturas) && !length(motivos)) return(aplicabilidad_sql)
   salida <- if (length(envolturas)) retraducir(envolturas) else aplicabilidad_sql
   for (j in seq_along(aplicabilidad)) {

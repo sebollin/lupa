@@ -161,8 +161,8 @@
   `perfilar_dbi()`,
   las longitudes por bloques no cuentan la ausencia declarada; el agrupamiento
   de filas duplicadas del motor la agrupa como `NULL` (con cadenas declaradas
-  en un texto no se calcula y lo dice) y la recuenta de la muestra la lee como
-  `NA`; la regla de `aplicabilidad` se traduce con la columna envuelta, sin
+  en una columna que se lee como texto no se calcula y lo dice) y la recuenta
+  de la muestra la lee como `NA`; la regla de `aplicabilidad` se traduce con la columna envuelta, sin
   tocar los literales de la regla, reconoce el centinela sobre la columna
   guardada (en DuckDB un `BIGINT` exacto ya no se compara después de pasarlo a
   doble, que confundía 2^53 con 2^53 + 1) y recorta tabulaciones y saltos de
@@ -178,12 +178,22 @@
   que ordena la fuente (su clave primaria). En SQLite la lista es cerrada: una
   columna sin afinidad (sin tipo declarado, `BLOB` o `ANY`), que se lee por lo
   que guarda cada fila, o una que mezcla un BLOB, con ausencia declarada que la
-  alcanza, no se envuelve ni se afirma reproducible. En el resumen, las
-  cuentas de presencia y ausencia son las de lo guardado, como en `perfilar()`
-  (lo declarado es disfrazado, no faltante); los faltantes disfrazados que el
-  resumen no puede contar (una columna así, o una de texto con más valores
-  distintos que la cota de la cuenta) salen de `perfil_muestra` escalados a
-  la tabla, con estado `estimado` y el motivo; y una columna numérica cuyos
+  alcanza, no se envuelve ni se afirma reproducible. Los duplicados, la regla
+  de `aplicabilidad`, el orden y la huella lo deciden en un solo lugar: con una
+  de esas columnas, los duplicados del resumen quedan `no_disponible` y la
+  columna cuya regla la lee no publica sus cifras, con el motivo. El plan, que
+  no lee la tabla, deja esa consulta de duplicados fuera de `total_minimo`. En
+  el resumen, las cuentas de presencia y ausencia son las de lo guardado, como
+  en `perfilar()` (lo declarado es disfrazado, no faltante). Los faltantes
+  disfrazados que el resumen no puede contar (una columna así, una con
+  `aplicabilidad` u opcional, o una de texto con más valores distintos que la
+  cota de la cuenta) salen de `perfil_muestra`: `calculado` si la muestra lee
+  todas las filas donde la columna se aplica; `estimado`, llevados a esas filas
+  de la tabla y nunca más que los válidos, si la eligió la huella de la clave;
+  y `no_disponible`, con lo que contó la muestra, si son las primeras filas, si
+  no se sabe en cuántas se aplica la columna o si no vio ninguno. Con
+  `bloque_muestra = "solo_agregados"` la fila dice que no se contaron. Y una
+  columna numérica cuyos
   centinelas declarados el SQL no puede excluir no publica sus magnitudes
   (`no_disponible`, con el motivo) en vez de contarlos como valores. Lo que no se
   declara no cambia: una cadena no toca una columna numérica ni de fecha

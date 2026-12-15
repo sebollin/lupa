@@ -1317,7 +1317,8 @@
           enmascaradas = preparacion$enmascaradas,
           tipo_mixto = preparacion$tipo_mixto,
           fechas_marcadas = preparacion$fechas_marcadas,
-          bits = preparacion$bits
+          bits = preparacion$bits,
+          almacenamiento_sqlite = preparacion$almacenamiento_sqlite
         ),
         error = function(e) {
           .repropagar_transaccion_dbi(e)
