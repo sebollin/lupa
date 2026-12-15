@@ -247,3 +247,34 @@ test_that("una regla que la lectura no confirma no deja conclusiones", {
     expect_false("sin_valores" %in% parte$estados, info = info)
   }
 })
+
+test_that("la moda de numeros escritos recorta el borde del paquete y no lee bytes invalidos", {
+  # El espacio duro es borde, los ceros a la derecha no cuentan y el empate lo
+  # gana el menor.
+  escritos <- c("10.50", "10.5\u00a0", " 9.0", "9", "11")
+  expect_equal(.moda_numero_escrito_dbi(escritos),
+               list(moda = "9", frecuencia = 2L))
+  # Con un texto de bytes invalidos la columna no trae numeros escritos.
+  raro <- rawToChar(as.raw(c(0x39, 0xff)))
+  expect_null(.moda_numero_escrito_dbi(c(escritos, raro)))
+  expect_true(is.na(.numero_dbi(raro)))
+  expect_true(is.na(.escalar_finito_dbi(raro)))
+})
+
+test_that("los instantes escritos no entran en una lista que pasa el tope del motor", {
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  campos <- c("k", "f")
+  prototipo <- data.frame(k = character(), f = as.POSIXct(character(), tz = "UTC"))
+  pedir <- function() .con_instantes_escritos_dbi(
+    con, campos, campos, prototipo, c("VARCHAR", "TIMESTAMP"), NULL, "f",
+    marcadas = data.frame(columna = "f")
+  )
+  expect_identical(unname(pedir()$alias), "lupa_instante_2")
+  testthat::local_mocked_bindings(.tope_lista_select_dbi = function(conexion) 4)
+  expect_identical(unname(pedir()$alias), "lupa_instante_2")
+  testthat::local_mocked_bindings(.tope_lista_select_dbi = function(conexion) 3)
+  expect_length(pedir()$alias, 0L)
+  expect_identical(pedir()$expresiones, campos)
+})

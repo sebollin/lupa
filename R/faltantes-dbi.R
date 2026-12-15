@@ -4170,8 +4170,15 @@
 # detras de su columna, en el mismo elemento, como las auxiliares de las fechas.
 .con_instantes_escritos_dbi <- function(conexion, campos, expresiones, prototipo,
                                         tipos_motor, tipos_declarados,
-                                        columnas) {
+                                        columnas, marcadas = NULL) {
   alias <- character()
+  # En una lista cerca del tope del motor no hay lugar, y pegada detras de una
+  # marca le impediria a `.lista_select_dbi()` juntarlas: no se piden, y lo que
+  # el doble no distingue queda sin publicar.
+  if (length(campos) + NROW(marcadas) + length(columnas) >
+      .tope_lista_select_dbi(conexion)) {
+    return(list(expresiones = expresiones, alias = alias))
+  }
   for (campo in columnas) {
     i <- .indice_nombre(campo, campos)
     if (is.na(i) || length(expresiones) != length(campos)) next

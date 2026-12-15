@@ -29968,7 +29968,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
   )
   con_instantes <- .con_instantes_escritos_dbi(
     conexion, campos, proyeccion_muestra$campos_sql, prototipo, tipos_motor,
-    tipos_declarados, columnas_instantes
+    tipos_declarados, columnas_instantes, marcadas = fechas_marcadas
   )
   campos_sql_muestra <- con_instantes$expresiones
   columnas_castadas <- proyeccion_muestra$columnas_castadas
@@ -33330,12 +33330,13 @@ print.plan_perfilado_dbi <- function(x, ...) {
                         !isTRUE(ausencia_declarada$en_bloques) &&
                         .faltantes_dbi_motor_texto(.senas_conexion_dbi(conexion))) {
     Filter(function(campo) {
-      .nombres_presentes(campo, ausencia_declarada$columnas_opcionales) &&
-        !.nombres_presentes(campo, names(reglas_aplicabilidad)) &&
-        length(.cadenas_de_columna(
-          ausencia_declarada$cadenas_ausencia, campo
-        )) > 0L
-    }, campos)
+      length(.cadenas_de_columna(
+        ausencia_declarada$cadenas_ausencia, campo
+      )) > 0L
+    }, campos[
+      .nombres_presentes(campos, ausencia_declarada$columnas_opcionales) &
+        !.nombres_presentes(campos, names(reglas_aplicabilidad))
+    ])
   } else character()
   toca_ausencia_declarada <- function(columnas) {
     if (!is.list(ausencia_declarada) || !length(columnas)) return(FALSE)
