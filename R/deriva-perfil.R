@@ -7629,6 +7629,30 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   columnas[[campo]][[indice]]
 }
 
+# Si la columna esta declarada como fecha o instante, con el vocabulario de
+# memoria o con el del motor (`DATE`, `timestamptz`). `NA` si el resumen no
+# publica el tipo, como el de `perfilar_dbi()`.
+.declarada_fecha_equivalencia <- function(columnas, indice) {
+  if (!"tipo_declarado" %in% names(columnas)) return(NA)
+  tipo <- as.character(columnas[["tipo_declarado"]][[indice]])
+  if (length(tipo) != 1L || is.na(tipo)) return(NA)
+  grepl("^(fecha|date|timestamp|smalldatetime)",
+        .minusculas_ascii(trimws(tipo)), perl = TRUE)
+}
+
+# La moda infinita de una columna de fecha, con una sola escritura: el resumen
+# del motor publica la celda (`infinity`) y lo leido en R es `Inf`. Solo si un
+# lado dice que es una fecha y el otro no lo desmiente: `Inf` e `infinity` en una
+# columna de texto son dos valores.
+.infinito_fecha_equivalencia <- function(valor, es_fecha) {
+  if (!isTRUE(es_fecha) || !is.character(valor) || length(valor) != 1L ||
+      is.na(valor)) {
+    return(valor)
+  }
+  leido <- .leer_instante_motor_dbi(sub(" UTC$", "", valor))$segundos
+  if (is.infinite(leido)) as.character(leido) else valor
+}
+
 # La moda y el centinela pueden llegar como texto aunque la columna de origen
 # sea numerica: el perfil conserva esos valores en una forma publicable. Para
 # comparar hay que volver a leer solo los tipos numericos conocidos; una cadena
@@ -8180,6 +8204,13 @@ comparar_equivalencia <- function(anterior, actual, tolerancia) {
       b_comparable <- .valor_comparable_equivalencia(
         actual, campo, indice_b
       )
+      if (identical(campo, "moda")) {
+        fechas <- c(.declarada_fecha_equivalencia(anterior, indice_a),
+                    .declarada_fecha_equivalencia(actual, indice_b))
+        es_fecha <- any(fechas, na.rm = TRUE) && all(fechas, na.rm = TRUE)
+        a_comparable <- .infinito_fecha_equivalencia(a_comparable, es_fecha)
+        b_comparable <- .infinito_fecha_equivalencia(b_comparable, es_fecha)
+      }
       comparacion <- .comparar_valor_equivalencia(
         a_comparable, b_comparable, tipo_eje[[1L]], tolerancia
       )

@@ -1,0 +1,225 @@
+# ---- Las fechas que el controlador no sabe leer ---------------------------
+#
+# Un motor guarda en una columna de fecha valores que no son una fecha del
+# calendario de R, y el controlador los entrega como si lo fueran:
+#
+# * PostgreSQL y DuckDB guardan `infinity` y `-infinity`, el "sin fecha de fin"
+#   de tantas tablas. DuckDB los entrega como el ultimo valor que cabe en el tipo
+#   (`5881580-07-11` en una `DATE`, `294247-01-10` en un `TIMESTAMP`). RPostgres
+#   lee las letras como cifras: da una fecha entre los anos 63848 y 63849 -y
+#   `3432-06-30` para `-infinity`- que ademas cambia de una lectura a otra, y de
+#   una celda a otra de la misma lectura (medido: 11 valores distintos se
+#   contaban como 16 a 20 por bloques, y una relacion entera se perdia en 6 de 8
+#   corridas iguales).
+# * RPostgres tampoco lee los anos de mas de cuatro cifras (`12000-05-06` llega
+#   `1197-04-27`) ni los de antes de Cristo (`0045-03-15 BC` llega `0045-03-15`).
+#
+# Con esas fechas el maximo, la media, la mediana, el desvio, las fechas
+# futuras, los periodos y las relaciones salian falsos, y como calculados.
+#
+# Lo leido no alcanza para reconocerlas: `3432-06-30` es una fecha posible. Lo
+# dice el motor. Detras de cada columna de fecha viaja una columna auxiliar, nula
+# en las celdas que el controlador lee bien, con lo que la celda guarda: los
+# segundos desde 1970, infinitos para un infinito. La auxiliar se consume donde
+# entra todo valor del motor (`.traer_consulta_dbi()` y `.traer_filas_dbi()`),
+# como las de las columnas mezcladas de SQLite: nadie la ve despues, ni el
+# perfil, ni los topes de celdas y bytes, ni el archivo de la muestra. Con un
+# infinito leido como `Inf`, las cuentas son las de `perfilar()` en memoria.
+
+.PREFIJO_FECHA_MARCADA_DBI <- "__lupa_fecha_marcada_"
+
+# El motor que guarda valores de fecha que su controlador lee mal: `NA` en los
+# demas, que no llevan auxiliar.
+.motor_fecha_marcada_dbi <- function(conexion) {
+  senas <- .senas_conexion_dbi(conexion)
+  if (grepl("redshift", senas, fixed = TRUE, useBytes = TRUE)) {
+    return(NA_character_)
+  }
+  if (grepl("postgres|pqconnection", senas, perl = TRUE)) return("postgresql")
+  if (grepl("duckdb", senas, fixed = TRUE, useBytes = TRUE)) return("duckdb")
+  NA_character_
+}
+
+# La expresion de la auxiliar de la columna `x`. La comparacion contra el literal
+# vale para todos los tipos de fecha del motor -en DuckDB, tambien los de
+# segundos, milisegundos y nanosegundos- y para un dominio sobre ellos.
+# `EXTRACT(EPOCH)` no se usa con los infinitos: antes de PostgreSQL 9.6 daba 0.
+# Tampoco con una `DATE` (`solo_dia`): en esas versiones la convierte a un
+# instante, que no llega tan lejos, y la sentencia entera fallaba.
+.expresion_fecha_marcada_dbi <- function(motor, x, solo_dia = FALSE) {
+  infinitos <- function(tipo) paste0(
+    "CASE WHEN ", x, " = 'infinity' THEN CAST('Infinity' AS ", tipo, ") WHEN ",
+    x, " = '-infinity' THEN CAST('-Infinity' AS ", tipo, ")"
+  )
+  switch(
+    motor,
+    duckdb = paste0(infinitos("DOUBLE"), " END"),
+    postgresql = paste0(
+      infinitos("DOUBLE PRECISION"), " WHEN ", x, " < '0001-01-01' OR ", x,
+      " >= '10000-01-01' THEN ", if (isTRUE(solo_dia)) {
+        paste0("86400 * CAST(", x,
+               " - CAST('1970-01-01' AS DATE) AS DOUBLE PRECISION)")
+      } else paste0("CAST(EXTRACT(EPOCH FROM ", x, ") AS DOUBLE PRECISION)"),
+      " END"
+    )
+  )
+}
+
+# Las columnas de fecha de una tabla que se leen con auxiliar: una fila por
+# columna, con el nombre de su auxiliar -que no coincide con ninguna columna de
+# la tabla (`nombres_tabla`)-, si es una fecha sin hora (`solo_dia`) y si es un
+# instante sin zona (`sin_zona`). `NULL` si no hay ninguna. Que una columna es de
+# fecha lo dice la clase con que la entrega el controlador en la lectura sin
+# filas (`prototipo`, ver `.prototipo_temporal_dbi()`): asi entran los dominios
+# sobre un tipo de fecha, que PostgreSQL describe con su tipo base.
+.fechas_marcadas_dbi <- function(conexion, campos, prototipo,
+                                 tipos_motor = NULL, nombres_tabla = campos) {
+  if (is.null(prototipo) || !length(campos)) return(NULL)
+  motor <- .motor_fecha_marcada_dbi(conexion)
+  if (is.na(motor)) return(NULL)
+  campos <- as.character(campos)
+  posicion <- match(
+    .nombres_para_operar(campos), .nombres_para_operar(names(prototipo))
+  )
+  tipos <- vapply(seq_along(campos), function(i) {
+    tipo <- .atributo_columna_dbi(tipos_motor, campos[[i]], i) %||% NA_character_
+    .minusculas_ascii(trimws(as.character(tipo)[1L]))
+  }, character(1L))
+  es_fecha <- vapply(seq_along(campos), function(i) {
+    !is.na(posicion[[i]]) &&
+      inherits(prototipo[[posicion[[i]]]], c("Date", "POSIXct"))
+  }, logical(1L))
+  if (!any(es_fecha)) return(NULL)
+  indices <- which(es_fecha)
+  data.frame(
+    columna = campos[indices], motor = motor,
+    solo_dia = vapply(
+      posicion[indices], function(p) inherits(prototipo[[p]], "Date"), logical(1L)
+    ),
+    sin_zona = !grepl("^timestamptz|with time zone", tipos[indices],
+                      perl = TRUE),
+    auxiliar = .nombres_auxiliares_tipo_mixto_dbi(
+      .PREFIJO_FECHA_MARCADA_DBI, length(indices),
+      c(as.character(nombres_tabla), campos)
+    ),
+    stringsAsFactors = FALSE
+  )
+}
+
+# La proyeccion de lectura con las auxiliares: cada una va pegada detras de su
+# columna, en el mismo elemento, asi quien elige, cuenta o saca columnas por su
+# posicion no la ve. Solo la lleva la columna que se lee tal como esta en la
+# tabla: una con otra conversion ya tiene su propia lectura.
+.proyeccion_fechas_marcadas_dbi <- function(conexion, campos, expresiones,
+                                            marcadas) {
+  if (!NROW(marcadas) || !length(campos) ||
+      length(expresiones) != length(campos)) {
+    return(expresiones)
+  }
+  posiciones <- match(
+    .nombres_para_operar(marcadas$columna),
+    .nombres_para_operar(as.character(campos))
+  )
+  for (k in which(!is.na(posiciones))) {
+    i <- posiciones[[k]]
+    x <- .citar_identificador_dbi(conexion, marcadas$columna[[k]])
+    if (!identical(as.character(expresiones[[i]]), as.character(x))) next
+    expresiones[[i]] <- .con_fecha_marcada_dbi(conexion, x, x, marcadas, k)
+  }
+  expresiones
+}
+
+# Una expresion de la lista SELECT y, detras, la auxiliar de la fila `k`.
+.con_fecha_marcada_dbi <- function(conexion, expresion, x, marcadas, k) {
+  paste0(
+    expresion, ", ", .expresion_fecha_marcada_dbi(
+      marcadas$motor[[k]], x, marcadas$solo_dia[[k]]
+    ),
+    " AS ", .citar_identificador_dbi(conexion, marcadas$auxiliar[[k]])
+  )
+}
+
+# Las auxiliares de la lectura en curso. Las fija quien arma la proyeccion,
+# mientras lee esa tabla, y devuelve las anteriores: solo se consume una columna
+# que este aca, y una del usuario que se llame parecido se lee como cualquiera.
+.fijar_fechas_marcadas_dbi <- function(marcadas) {
+  previas <- .CONTEXTO_MOTOR$fechas_marcadas
+  .CONTEXTO_MOTOR$fechas_marcadas <- if (NROW(marcadas)) marcadas else NULL
+  invisible(previas)
+}
+
+.restaurar_fechas_marcadas_dbi <- function(previas) {
+  .CONTEXTO_MOTOR$fechas_marcadas <- previas
+  invisible(NULL)
+}
+
+# Consume las auxiliares: pone en cada celda marcada lo que el motor guarda y
+# saca la columna.
+.armar_fechas_marcadas_dbi <- function(datos) {
+  marcadas <- .CONTEXTO_MOTOR$fechas_marcadas
+  if (is.null(marcadas) || !is.data.frame(datos) || ncol(datos) < 2L) {
+    return(datos)
+  }
+  nombres <- as.character(names(datos))
+  posiciones <- match(marcadas$auxiliar, nombres)
+  quitar <- integer()
+  for (k in which(!is.na(posiciones) & posiciones > 1L)) {
+    p <- posiciones[[k]]
+    quitar <- c(quitar, p)
+    marca <- datos[[p]]
+    con_marca <- !is.na(marca)
+    if (!any(con_marca)) next
+    x <- datos[[p - 1L]]
+    if (!inherits(x, c("Date", "POSIXct"))) next
+    segundos <- as.numeric(marca[con_marca])
+    if (isTRUE(marcadas$sin_zona[[k]])) {
+      segundos <- .segundos_en_huso_dbi(segundos, x)
+    }
+    valores <- as.numeric(unclass(x))
+    valores[con_marca] <- if (inherits(x, "Date")) {
+      floor(segundos / 86400)
+    } else segundos
+    attributes(valores) <- attributes(x)
+    datos[[p - 1L]] <- valores
+  }
+  if (!length(quitar)) return(datos)
+  tipos <- attr(datos, "lupa_tipos_odbc", exact = TRUE)
+  if (length(tipos) == length(nombres)) tipos <- tipos[-quitar]
+  datos <- datos[-quitar]
+  if (!is.null(tipos)) attr(datos, "lupa_tipos_odbc") <- tipos
+  datos
+}
+
+# Los segundos de un instante sin zona como los entrega el controlador: RPostgres
+# lee la hora escrita en el huso de `timezone_out`, que es el de la columna ya
+# leida. El desfase de un ano que R no sabe leer es el del mismo dia de un ano
+# del ciclo de 400 -el calendario se repite- que si lee; antes de Cristo, el del
+# ano 1, la hora local de antes de los husos.
+.segundos_en_huso_dbi <- function(segundos, x) {
+  huso <- attr(x, "tzone", exact = TRUE)
+  finitos <- is.finite(segundos)
+  if (!inherits(x, "POSIXct") || !any(finitos) || !length(huso) ||
+      huso[[1L]] %in% c("", "UTC", "GMT", "Etc/UTC", "Etc/GMT")) {
+    return(segundos)
+  }
+  ciclo <- 146097 * 86400
+  s <- segundos[finitos]
+  referencia <- ifelse(
+    s >= 253402300800, s - ciclo * (1 + (s - 253402300800) %/% ciclo),
+    pmax(s, .SEGUNDO_ANO_UNO_DBI + 86400)
+  )
+  escrita <- format(
+    as.POSIXct(referencia, origin = "1970-01-01", tz = "UTC"),
+    "%Y-%m-%d %H:%M:%S"
+  )
+  local <- as.numeric(as.POSIXct(
+    .strptime_utc(escrita, "%Y-%m-%d %H:%M:%S")
+  ))
+  en_huso <- as.numeric(as.POSIXct(
+    .strptime_utc(escrita, "%Y-%m-%d %H:%M:%S", tz = huso[[1L]])
+  ))
+  desfase <- en_huso - local
+  desfase[is.na(desfase)] <- 0
+  segundos[finitos] <- s + desfase
+  segundos
+}

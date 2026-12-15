@@ -2800,7 +2800,8 @@
       clave_muestra_motor = if (!length(fuente$orden_expresiones)) {
         preparacion$clave_muestra_motor
       } else NULL,
-      tipo_mixto = preparacion$tipo_mixto
+      tipo_mixto = preparacion$tipo_mixto,
+      fechas_marcadas = preparacion$fechas_marcadas
     )
     perfil_muestra <- bloque_muestra$perfil
     if (!is.null(perfil_muestra) && nrow(resumen$cobertura)) {

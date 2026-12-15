@@ -1,0 +1,109 @@
+# La columna auxiliar con que el motor dice que guarda una celda de fecha que su
+# controlador no sabe leer. Sin servidor: la expresion, y lo que se hace con lo
+# que entrega RPostgres (medido sobre los servidores).
+testthat::skip_on_cran()
+
+.fma_conexion <- function(motor) {
+  structure(list(), class = switch(
+    motor, postgresql = "PqConnection", mariadb = "MariaDBConnection",
+    duckdb = "duckdb_connection", "SQLiteConnection"
+  ))
+}
+
+.fma_marcadas <- function(motor, columnas, sin_zona = TRUE) {
+  data.frame(
+    columna = columnas, motor = motor, solo_dia = FALSE, sin_zona = sin_zona,
+    auxiliar = paste0("__lupa_fecha_marcada_", seq_along(columnas)),
+    stringsAsFactors = FALSE
+  )
+}
+
+.fma_armar <- function(datos, marcadas) {
+  previas <- .fijar_fechas_marcadas_dbi(marcadas)
+  on.exit(.restaurar_fechas_marcadas_dbi(previas))
+  .armar_fechas_marcadas_dbi(datos)
+}
+
+test_that("solo llevan auxiliar las columnas de fecha de los motores que hacen falta", {
+  prototipo <- data.frame(id = integer(), f = as.Date(character()), n = numeric(),
+                          t = as.POSIXct(character(), tz = "UTC"), x = character())
+  marcadas <- function(motor, ...) .fechas_marcadas_dbi(
+    .fma_conexion(motor), names(prototipo), prototipo, ...
+  )
+  for (motor in c("postgresql", "duckdb")) {
+    m <- marcadas(motor)
+    expect_identical(m$columna, c("f", "t"), info = motor)
+    expect_identical(m$motor, rep(motor, 2L), info = motor)
+    expect_identical(m$solo_dia, c(TRUE, FALSE), info = motor)
+  }
+  expect_null(marcadas("sqlite"))
+  expect_null(.fechas_marcadas_dbi(.fma_conexion("postgresql"), "id", prototipo["id"]))
+  # Un instante con huso ya es absoluto; el nombre no choca con ninguna columna.
+  tipos <- c("int4", "date", "float8", "timestamptz", "text")
+  expect_identical(marcadas("postgresql", tipos_motor = tipos)$sin_zona, c(TRUE, FALSE))
+  expect_identical(
+    marcadas("postgresql", nombres_tabla = "__LUPA_FECHA_MARCADA_1")$auxiliar,
+    c("__lupa_fecha_marcada_1_", "__lupa_fecha_marcada_2")
+  )
+})
+
+test_that("cada motor dice lo que su controlador no lee", {
+  pg <- .expresion_fecha_marcada_dbi("postgresql", "x")
+  expect_match(pg, "x = 'infinity'", fixed = TRUE)
+  expect_match(pg, "x = '-infinity'", fixed = TRUE)
+  expect_match(pg, "x < '0001-01-01' OR x >= '10000-01-01'", fixed = TRUE)
+  # Antes de la 9.6 la epoca de un infinito era 0: no se la pide.
+  expect_lt(regexpr("infinity", pg), regexpr("EPOCH", pg))
+  # Ni la de una `DATE`, que ahi se convierte a un instante y no llega tan lejos.
+  dia <- .expresion_fecha_marcada_dbi("postgresql", "x", solo_dia = TRUE)
+  expect_false(grepl("EPOCH", dia, fixed = TRUE))
+  expect_match(dia, "x - CAST('1970-01-01' AS DATE)", fixed = TRUE)
+  expect_false(grepl("EPOCH", .expresion_fecha_marcada_dbi("duckdb", "x"), fixed = TRUE))
+})
+
+test_that("la celda marcada toma lo que guarda el motor, y la auxiliar no sale", {
+  # Lo que RPostgres entrega para `infinity`, `-infinity`, `12000-05-06` y
+  # `0045-03-15 BC`.
+  datos <- data.frame(id = 1:6)
+  datos$f <- as.Date(c(22600810, 534165, -282332, -702907, 19723, NA), origin = "1970-01-01")
+  datos$`__lupa_fecha_marcada_1` <- c(Inf, -Inf, 316527091200, -63549360000, NA, NA)
+  salida <- .fma_armar(datos, .fma_marcadas("postgresql", "f"))
+  expect_identical(names(salida), c("id", "f"))
+  expect_s3_class(salida$f, "Date")
+  expect_identical(as.numeric(salida$f), c(Inf, -Inf, 3663508, -735525, 19723, NA))
+  # Sin ninguna marcada, la columna es la que llego.
+  normal <- datos[5:6, ]
+  expect_identical(.fma_armar(normal, .fma_marcadas("postgresql", "f"))$f, normal$f)
+  # Fuera de una lectura con auxiliares, o con otro nombre, no se toca nada.
+  expect_identical(.fma_armar(datos, NULL), datos)
+  otras <- .fma_marcadas("postgresql", "f")
+  otras$auxiliar <- "__lupa_fecha_marcada_1_"
+  expect_identical(.fma_armar(datos, otras), datos)
+})
+
+test_that("los tipos que informa odbc siguen a sus columnas", {
+  datos <- data.frame(f = as.Date(c("2024-01-01", "2024-01-02")),
+                      m = c(NA, Inf), n = 1:2)
+  names(datos)[[2L]] <- "__lupa_fecha_marcada_1"
+  attr(datos, "lupa_tipos_odbc") <- c("9", "8", "4")
+  salida <- .fma_armar(datos, .fma_marcadas("postgresql", "f"))
+  expect_identical(attr(salida, "lupa_tipos_odbc"), c("9", "4"))
+})
+
+test_that("un instante sin zona queda en el huso con que lo lee el controlador", {
+  huso <- "America/Montevideo"
+  skip_if_not(huso %in% OlsonNames())
+  leer <- function(segundos, sin_zona, tz) {
+    datos <- data.frame(t = as.POSIXct(0, origin = "1970-01-01", tz = tz))
+    datos$`__lupa_fecha_marcada_1` <- segundos
+    .fma_armar(datos, .fma_marcadas("postgresql", "t", sin_zona))$t
+  }
+  # `12000-05-06 07:08:09` escrito en la tabla se lee a esa hora local.
+  segundos <- 316527116889
+  local <- leer(segundos, TRUE, huso)
+  expect_identical(attr(local, "tzone"), huso)
+  expect_identical(format(local, "%H:%M:%S"), "07:08:09")
+  expect_equal(as.numeric(leer(segundos, FALSE, huso)), segundos)
+  expect_equal(as.numeric(leer(segundos, TRUE, "UTC")), segundos)
+  expect_identical(as.numeric(leer(-Inf, TRUE, huso)), -Inf)
+})

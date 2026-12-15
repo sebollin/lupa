@@ -647,6 +647,13 @@
     finitos <- valores[is.finite(valores)]
     estado$n_ceros <- estado$n_ceros + sum(finitos == 0)
     estado$n_negativos <- estado$n_negativos + sum(finitos < 0)
+  } else if (inherits(valores, c("Date", "POSIXct"))) {
+    # Una fecha infinita (`infinity`) se cuenta aparte, como en `perfilar()`.
+    segundos <- as.numeric(valores)
+    estado$n_infinito_positivo <- estado$n_infinito_positivo +
+      sum(segundos == Inf, na.rm = TRUE)
+    estado$n_infinito_negativo <- estado$n_infinito_negativo +
+      sum(segundos == -Inf, na.rm = TRUE)
   }
   acumulador$estado_familia <- estado
   acumulador

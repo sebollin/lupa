@@ -1800,7 +1800,9 @@
     )
     return(.normalizar_blob_ausentes(.fecha_cero_del_controlador_dbi(
       conexion, .texto_del_controlador_dbi(
-        conexion, .armar_tipo_mixto_sqlite_dbi(conexion, valor)
+        conexion, .armar_fechas_marcadas_dbi(
+          .armar_tipo_mixto_sqlite_dbi(conexion, valor)
+        )
       )
     )))
   }
@@ -2007,9 +2009,13 @@
   }
   attr(datos, "lupa_tipos_odbc") <- tipos
   # La columna de SQLite que se lee en dos partes -ver
-  # `.proyeccion_tipo_mixto_dbi()`- vuelve a ser una antes de salir de aca.
+  # `.proyeccion_tipo_mixto_dbi()`- vuelve a ser una antes de salir de aca, y
+  # las fechas que el controlador lee mal llevan lo que guarda el motor (ver
+  # `.armar_fechas_marcadas_dbi()`).
   .normalizar_blob_ausentes(.texto_del_controlador_dbi(
-    conexion, .armar_tipo_mixto_sqlite_dbi(conexion, datos)
+    conexion, .armar_fechas_marcadas_dbi(
+      .armar_tipo_mixto_sqlite_dbi(conexion, datos)
+    )
   ))
 }
 
@@ -28078,11 +28084,15 @@ print.plan_perfilado_dbi <- function(x, ...) {
     conexion, campos, campos_sql, prototipo, tipos_declarados, dialecto,
     tipos_motor = NULL, version_sqlserver = NA_real_,
     max_largo_valor_vocabulario = .MAX_LARGO_VALOR_CASI_DUPLICADOS,
-    tipo_mixto = NULL, con_moda = FALSE) {
+    tipo_mixto = NULL, con_moda = FALSE, fechas_marcadas = NULL) {
   # Una columna de SQLite que guarda tipos distintos se lee por la forma que
-  # decidio la medicion en el motor (`.detectar_tipo_mixto_sqlite_dbi()`).
-  campos_sql <- .proyeccion_tipo_mixto_dbi(
-    conexion, campos, campos_sql, tipo_mixto
+  # decidio la medicion en el motor (`.detectar_tipo_mixto_sqlite_dbi()`), y una
+  # de fecha, con lo que el controlador no sabe leer al lado
+  # (`.fechas_marcadas_dbi()`).
+  campos_sql <- .proyeccion_fechas_marcadas_dbi(
+    conexion, campos, .proyeccion_tipo_mixto_dbi(
+      conexion, campos, campos_sql, tipo_mixto
+    ), fechas_marcadas
   )
   vacia <- list(
     campos_sql = campos_sql, columnas_castadas = character(),
@@ -28774,7 +28784,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
                                 tipos_pragma = NULL,
                                 duplicados_sql = NULL,
                                 clave_muestra_motor = NULL,
-                                tipo_mixto = NULL) {
+                                tipo_mixto = NULL, fechas_marcadas = NULL) {
   cobertura <- .cobertura_dbi_vacia()
   # Una columna enmascarada (DDM de SQL Server) no entra en la muestra: sus
   # valores son la mascara -`xxxx`, `1900-01-01`, `0`- y la muestra publicaba
@@ -28923,7 +28933,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
     conexion, campos, campos_sql, prototipo, tipos_declarados, dialecto,
     tipos_motor = tipos_motor,
     version_sqlserver = .version_servidor_sqlserver_dbi(conexion),
-    tipo_mixto = tipo_mixto
+    tipo_mixto = tipo_mixto, fechas_marcadas = fechas_marcadas
   )
   campos_sql_muestra <- proyeccion_muestra$campos_sql
   columnas_castadas <- proyeccion_muestra$columnas_castadas
@@ -30212,11 +30222,14 @@ print.plan_perfilado_dbi <- function(x, ...) {
 # y los de antes de Cristo, que DuckDB marca con `(BC)` despues de la fecha y
 # PostgreSQL con `BC` al final: `strptime()` no lee ni unos ni otros, y la cuenta
 # de dias es la del calendario gregoriano proleptico de los dos motores. Lee
-# tambien los anos como los escribe R (`900-01-01`, `-44-03-15`), sin `UTC`.
+# tambien los anos como los escribe R (`900-01-01`, `-44-03-15`), sin `UTC`, y su
+# infinito (`Inf`).
 # `NA` si el texto no es una fecha (`0000-00-00` de MySQL).
 .leer_instante_motor_dbi <- function(texto) {
   texto <- trimws(as.character(texto))
-  infinitos <- match(.minusculas_ascii(texto), c("infinity", "-infinity"))
+  infinitos <- match(
+    .minusculas_ascii(texto), c("infinity", "-infinity", "inf", "-inf")
+  )
   texto[is.na(texto)] <- ""
   partes <- regmatches(texto, regexec(paste0(
     "^(-?[0-9]+)-([0-9]{2})-([0-9]{2})( [(]BC[)])?",
@@ -30255,7 +30268,9 @@ print.plan_perfilado_dbi <- function(x, ...) {
   segundos <- dias * 86400 + numero(6L) * 3600 + numero(7L) * 60 + numero(8L) -
     desfase
   segundos[!validos] <- NA_real_
-  segundos[!is.na(infinitos)] <- c(Inf, -Inf)[infinitos[!is.na(infinitos)]]
+  segundos[!is.na(infinitos)] <- c(Inf, -Inf, Inf, -Inf)[
+    infinitos[!is.na(infinitos)]
+  ]
   fraccion <- sub("0+$", "", partes[9L, ])
   fraccion[is.na(fraccion)] <- ""
   list(segundos = segundos, fraccion = fraccion,
@@ -30266,12 +30281,15 @@ print.plan_perfilado_dbi <- function(x, ...) {
 # escribio el motor (`...00.123456`) y el doble con que la leyo el perfil de la
 # muestra (`...00.12345600128173828`). Con menos de un microsegundo de
 # diferencia, o de dos pasos del doble lejos de 1970, no es una divergencia entre
-# los dos bloques. Un infinito y la fecha que el controlador dio en su lugar si
-# lo son.
+# los dos bloques. Tampoco el infinito que el motor escribe `infinity` y R
+# `Inf`; un infinito y una fecha si lo son.
 .mismo_instante_dbi <- function(a, b) {
   textos <- sub(" UTC$", "", c(as.character(a)[1L], as.character(b)[1L]))
   if (anyNA(textos)) return(FALSE)
   leidos <- .leer_instante_motor_dbi(textos)
+  if (any(is.infinite(leidos$segundos))) {
+    return(identical(leidos$segundos[[1L]], leidos$segundos[[2L]]))
+  }
   if (!all(is.finite(leidos$segundos)) || !all(leidos$con_hora)) return(FALSE)
   t <- leidos$segundos + as.numeric(paste0("0.", leidos$fraccion))
   paso <- 2^(floor(log2(max(abs(t), 1))) - 52)
@@ -30310,6 +30328,10 @@ print.plan_perfilado_dbi <- function(x, ...) {
     if (length(x) != 1L || !is.finite(x)) return(NA_character_)
     return(.texto_instante_utc(as.POSIXct(x, origin = "1970-01-01", tz = "UTC")))
   }
+  # Un infinito, como lo escribe el motor (`.armar_fechas_marcadas_dbi()`).
+  if (length(x) == 1L && is.infinite(as.numeric(x))) {
+    return(if (as.numeric(x) > 0) "infinity" else "-infinity")
+  }
   .texto_instante_celda_dbi(x, .rejilla_instante_dbi(tipo, conexion))
 }
 
@@ -30345,9 +30367,10 @@ print.plan_perfilado_dbi <- function(x, ...) {
 # ese error sea menor que media rejilla; o sea, mientras la unidad sea menor que
 # la rejilla. Con microsegundos, entre 1697 y 2242 (|x| < 2^33 segundos); con
 # 100 ns, entre 1953 y 1987 (2^29). El dia de mas cubre el desfase horario que
-# un controlador suma o resta despues de armar el doble.
+# un controlador suma o resta despues de armar el doble. Un infinito es la celda
+# misma.
 .doble_distingue_instante_dbi <- function(x, rejilla) {
-  2^(floor(log2(abs(as.numeric(x)) + 86400)) - 52) < rejilla
+  is.infinite(as.numeric(x)) | 2^(floor(log2(abs(as.numeric(x)) + 86400)) - 52) < rejilla
 }
 
 # Los instantes que el doble puede no distinguir, escritos por el motor: la
@@ -32274,8 +32297,16 @@ print.plan_perfilado_dbi <- function(x, ...) {
     tipos_motor = esquema$tipos_motor,
     version_sqlserver = .version_servidor_sqlserver_dbi(conexion)
   )
-  proyeccion_binaria$campos_sql <- .proyeccion_tipo_mixto_dbi(
-    conexion, campos, proyeccion_binaria$campos_sql, tipo_mixto
+  # Las columnas de fecha que guardan lo que el controlador no sabe leer
+  # (`infinity`): ver `.fechas_marcadas_dbi()`.
+  fechas_marcadas <- .fechas_marcadas_dbi(
+    conexion, campos, prototipo, esquema$tipos_motor %||% tipos_declarados,
+    nombres_tabla = c(campos, names(prototipo))
+  )
+  proyeccion_binaria$campos_sql <- .proyeccion_fechas_marcadas_dbi(
+    conexion, campos, .proyeccion_tipo_mixto_dbi(
+      conexion, campos, proyeccion_binaria$campos_sql, tipo_mixto
+    ), fechas_marcadas
   )
   sql_tabla_dup <- esquema$sql_tabla %||% attr(catalogo_cardinalidad, "sql_tabla", exact = TRUE)
   tipos_pragma_dup <- tipos_pragma
@@ -32313,7 +32344,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
     campos = campos, campos_sql = lectura$campos_sql,
     campos_sql_proyeccion = lectura$proyeccion_sql,
     campos_sql_bloques = proyeccion_binaria$campos_sql,
-    tipo_mixto = tipo_mixto,
+    tipo_mixto = tipo_mixto, fechas_marcadas = fechas_marcadas,
     columnas_binarias_bloques = proyeccion_binaria$columnas_binarias,
     columnas_binarias_bloques_prefijo =
       proyeccion_binaria$columnas_binarias_prefijo,
@@ -33127,6 +33158,19 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #'   conocida:** una fecha con el mes o el día en cero (`2024-00-15`) llega como
 #'   otra fecha real y no se distingue; para verla, leer la columna como texto
 #'   (`CAST(columna AS CHAR)` en una vista).
+#' * **Fechas infinitas en PostgreSQL y DuckDB.** `infinity` y `-infinity` —el
+#'   «sin fecha de fin» de muchas tablas— se leen como `Inf` y `-Inf`, y se
+#'   cuentan como en `perfilar()`: en `n_infinito_positivo` y
+#'   `n_infinito_negativo`, con el hallazgo `valores_no_finitos`, fuera del
+#'   mínimo, el máximo, la media, la mediana y el desvío, sin ser fechas futuras,
+#'   y como fin abierto de un periodo. Ninguno de los dos controladores los
+#'   entrega —duckdb da la última fecha que cabe en el tipo y RPostgres una fecha
+#'   inventada, distinta en cada lectura—, así que cada columna de fecha se lee
+#'   con una columna auxiliar que dice qué guarda el motor; se ve en el SQL
+#'   publicado y no en los datos. En PostgreSQL la misma auxiliar trae los años
+#'   de más de cuatro cifras y los de antes de Cristo, que RPostgres tampoco lee.
+#'   La moda del resumen SQL es la celda del motor (`infinity`) y la de lo leído
+#'   en R, `Inf`: son el mismo valor para la corroboración.
 #' * **`NaN` en duckdb y PostgreSQL.** Ambos motores pueden conservar `NaN`,
 #'   pero `perfilar_dbi()` lo lleva a la misma regla que `perfilar()`: cuenta
 #'   como faltante, no cuenta como válido, distinto ni moda, y queda fuera de
@@ -34673,6 +34717,9 @@ perfilar_dbi <- function(conexion, tabla,
   # `.armar_tipo_mixto_sqlite_dbi()`).
   lectura_mixta_previa <- .fijar_lectura_tipo_mixto_dbi(preparacion$tipo_mixto)
   on.exit(.restaurar_lectura_tipo_mixto_dbi(lectura_mixta_previa), add = TRUE)
+  # Y las de sus fechas: ver `.armar_fechas_marcadas_dbi()`.
+  fechas_previas <- .fijar_fechas_marcadas_dbi(preparacion$fechas_marcadas)
+  on.exit(.restaurar_fechas_marcadas_dbi(fechas_previas), add = TRUE)
   centros_previos <- .activar_centros_motor()
   on.exit(.fijar_centros_motor(centros_previos), add = TRUE)
   trazador <- .trazador_tiempos_dbi(preparacion$instrumentar)
@@ -37146,7 +37193,8 @@ perfilar_dbi <- function(conexion, tabla,
       clave_muestra_motor = if (identical(preparacion$universo, "tabla_completa")) {
         preparacion$clave_muestra_motor
       } else NULL,
-      tipo_mixto = preparacion$tipo_mixto
+      tipo_mixto = preparacion$tipo_mixto,
+      fechas_marcadas = preparacion$fechas_marcadas
     )
   } else {
     .registrar_etapa_dbi(

@@ -1334,6 +1334,19 @@ qué columnas llegaron como texto por eso (\code{degradado}). Con \code{bloque_f
 conocida:} una fecha con el mes o el día en cero (\code{2024-00-15}) llega como
 otra fecha real y no se distingue; para verla, leer la columna como texto
 (\verb{CAST(columna AS CHAR)} en una vista).
+\item \strong{Fechas infinitas en PostgreSQL y DuckDB.} \code{infinity} y \code{-infinity} —el
+«sin fecha de fin» de muchas tablas— se leen como \code{Inf} y \code{-Inf}, y se
+cuentan como en \code{perfilar()}: en \code{n_infinito_positivo} y
+\code{n_infinito_negativo}, con el hallazgo \code{valores_no_finitos}, fuera del
+mínimo, el máximo, la media, la mediana y el desvío, sin ser fechas futuras,
+y como fin abierto de un periodo. Ninguno de los dos controladores los
+entrega —duckdb da la última fecha que cabe en el tipo y RPostgres una fecha
+inventada, distinta en cada lectura—, así que cada columna de fecha se lee
+con una columna auxiliar que dice qué guarda el motor; se ve en el SQL
+publicado y no en los datos. En PostgreSQL la misma auxiliar trae los años
+de más de cuatro cifras y los de antes de Cristo, que RPostgres tampoco lee.
+La moda del resumen SQL es la celda del motor (\code{infinity}) y la de lo leído
+en R, \code{Inf}: son el mismo valor para la corroboración.
 \item \strong{\code{NaN} en duckdb y PostgreSQL.} Ambos motores pueden conservar \code{NaN},
 pero \code{perfilar_dbi()} lo lleva a la misma regla que \code{perfilar()}: cuenta
 como faltante, no cuenta como válido, distinto ni moda, y queda fuera de

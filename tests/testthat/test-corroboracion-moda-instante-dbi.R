@@ -6,8 +6,7 @@
 testthat::skip_on_cran()
 
 test_that("la moda de un instante con fraccion no es una divergencia", {
-  # Una fecha que el controlador inventa en lugar de `infinity` no es el mismo
-  # instante, y se declara.
+  # El motor escribe `infinity` y R, `Inf`: son el mismo valor.
   skip_if_not_installed("DBI")
   skip_if_not_installed("duckdb")
   divergencias <- function(valor) {
@@ -29,13 +28,18 @@ test_that("la moda de un instante con fraccion no es una divergencia", {
                   "9999-12-31 23:59:59.999999", "2024-02-29 10:13:00")) {
     expect_equal(divergencias(valor)$n, 0, info = valor)
   }
-  infinita <- divergencias("infinity")
-  expect_equal(infinita$n, 1)
-  expect_match(infinita$detalle, "(SQL) = infinity", fixed = TRUE)
+  for (valor in c("infinity", "-infinity")) {
+    expect_equal(divergencias(valor)$n, 0, info = valor)
+  }
   mismo <- lupa:::.mismo_instante_dbi
   expect_false(mismo("2024-02-29 10:13:00.123456 UTC", "2024-02-29 10:13:00.123457 UTC"))
   expect_false(mismo("2024-02-29 10:13:00 UTC", NA))
   expect_false(mismo("2024-02-29", "2024-03-01"))
+  expect_true(mismo("infinity", "Inf UTC"))
+  expect_true(mismo("-infinity", "-Inf"))
+  expect_false(mismo("infinity", "-Inf UTC"))
+  # Una fecha que un controlador invente en lugar del infinito no lo es.
+  expect_false(mismo("infinity", "294247-01-10 04:00:54.775390625 UTC"))
 })
 
 test_that("un texto con forma de instante se compara como texto", {
