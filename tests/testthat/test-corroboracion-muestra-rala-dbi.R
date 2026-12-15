@@ -138,7 +138,7 @@ test_that("un NA que la muestra no explica sigue siendo una divergencia, y al re
 
 test_that("una muestra al azar que llega sin los valores de la tabla diverge", {
   skip_if_not_installed("DBI")
-  con <- .cmr_con("sqlite")
+  con <- .cmr_con("duckdb")
   on.exit(DBI::dbDisconnect(con), add = TRUE)
   # Cien faltantes en mil filas: la muestra perdida no tiene mas que la tabla.
   DBI::dbWriteTable(con, "t", data.frame(
@@ -176,6 +176,68 @@ test_that("una muestra al azar que llega sin los valores de la tabla diverge", {
   expect_identical(.cmr_divergen(correr(1L, clave = "id")), "x::desvio")
   # Las primeras cuarenta de un orden son todas nulas en la tabla misma.
   expect_identical(.cmr_divergen(correr(NULL, orden_muestra = "id")), character())
+})
+
+test_that("en SQLite la muestra por clave no es un sorteo y no acusa", {
+  skip_if_not_installed("DBI")
+  con <- .cmr_con("sqlite")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  n <- 20000L
+  datos <- data.frame(id = 16000000 + seq_len(n), x = 5, y = 5)
+  correr <- function() suppressWarnings(suppressMessages(perfilar_dbi(
+    con, "t", fecha = "2026-01-15", muestra = 200L, clave = "id"
+  )))
+  # La seleccion no mira los valores: las filas que trae, y el tramo mas largo
+  # sin ninguna, que es media tabla.
+  DBI::dbWriteTable(con, "t", datos)
+  r <- correr()
+  sql <- r$perfil_muestra$meta$origen_dbi$muestreo$sql_muestra
+  traidas <- sort(DBI::dbGetQuery(con, sql)$id) - 16000000
+  expect_length(traidas, 200L)
+  bordes <- c(0, traidas, n + 1)
+  k <- which.max(diff(bordes))
+  expect_gt(max(diff(bordes)), n * 0.4)
+  # Una columna llena solo en ese tramo, y otra solo fuera de el.
+  tramo <- seq(bordes[[k]] + 1, bordes[[k + 1L]] - 1)
+  datos$x[-tramo] <- NA
+  datos$y[tramo] <- NA
+  DBI::dbWriteTable(con, "t", datos, overwrite = TRUE)
+  r <- correr()
+  columnas <- r$perfil_muestra$columnas
+  expect_equal(columnas$n_faltantes[columnas$columna == "x"], 200)
+  expect_equal(columnas$n_faltantes[columnas$columna == "y"], 0)
+  expect_identical(.cmr_divergen(r), character())
+})
+
+test_that("una clave que se repite no es un sorteo y no acusa", {
+  skip_if_not_installed("DBI")
+  con <- .cmr_con("duckdb")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  # Cincuenta filas por clave, y la columna con valores en una clave de cada
+  # cinco: cien filas son dos claves, y suelen no traer ninguno.
+  DBI::dbExecute(con, paste(
+    "CREATE TABLE t AS SELECT (i // 50)::INTEGER AS id,",
+    "CASE WHEN (i // 50) % 5 = 0 THEN i % 2 END AS x FROM range(0, 20000) r(i)"
+  ))
+  r <- suppressWarnings(suppressMessages(perfilar_dbi(
+    con, "t", fecha = "2026-01-15", muestra = 100L, clave = "id"
+  )))
+  expect_null(r$perfil_muestra$meta$muestra_huella)
+  expect_identical(.cmr_divergen(r), character())
+})
+
+test_that("solo el MD5 de una clave unica cuenta como sorteo", {
+  con_huella <- function(funcion) {
+    .muestra_por_md5_dbi(list(meta = list(muestra_huella = list(funcion_hash = funcion))))
+  }
+  # Las de `.funcion_hash_motor_dbi()`.
+  motores <- c("postgresql", "duckdb", "mysql", "sqlserver", "sqlite")
+  expect_identical(
+    vapply(motores, function(m) con_huella(.funcion_hash_motor_dbi(m)), TRUE,
+           USE.NAMES = FALSE),
+    c(TRUE, TRUE, TRUE, TRUE, FALSE)
+  )
+  expect_false(.muestra_por_md5_dbi(list(meta = list())))
 })
 
 test_that("el azar decide con cuantos valores tiene la tabla", {

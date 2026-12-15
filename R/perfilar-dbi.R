@@ -12843,9 +12843,12 @@
 # de faltantes no llega toda nula en cuarenta filas (1e-41); una con un 1 % de
 # valores, seguido.
 #
-# Vale si las filas se eligieron por la huella de su clave
-# (`meta$muestra_huella`), que no mira los valores. Las primeras filas de un orden
-# pueden ser todas nulas sin que se haya perdido nada.
+# Vale si las filas se eligieron por el MD5 de su clave (`.muestra_por_md5_dbi()`),
+# que no mira los valores. Las primeras filas de un orden pueden ser todas nulas
+# sin que se haya perdido nada. Y SQLite, que no tiene MD5, ordena por una cuenta
+# que con claves seguidas no reparte como un sorteo: 200 filas de 20.000 dejaron
+# media tabla seguida sin ninguna, y una columna llena solo en ese tramo llega
+# toda nula. Ahi deciden las cuentas de la muestra, como con un orden.
 #
 # Que esa seleccion se porta como un sorteo se midio sobre las 116 columnas con
 # faltantes de 130 tablas publicas: en 24.000 muestras, un corte de 0,01 da una
@@ -12854,6 +12857,11 @@
 # declara desde 6 filas si la tabla tiene el 90 % de los valores, desde 20 con la
 # mitad y desde 132 con el 10 %; con menos, no se puede distinguir.
 .CORTE_VALORES_PERDIDOS_DBI <- 1e-6
+
+# Una clave que se repite no deja huella en el perfil: sus filas entran juntas.
+.muestra_por_md5_dbi <- function(perfil) {
+  isTRUE(perfil$meta$muestra_huella$funcion_hash %in% c("md5", "hashbytes_md5"))
+}
 
 .muestra_sin_azar_que_explique_dbi <- function(en_muestra, n, en_tabla, n_tabla) {
   cuentas <- c(en_muestra, n, en_tabla, n_tabla)
@@ -13088,7 +13096,7 @@
         explicado <- .es_na_corroboracion_dbi(b_crudo) &&
           .na_explicado_por_muestra_dbi(
             metrica, perfil$columnas, columna, resumen$columnas,
-            al_azar = !is.null(perfil$meta$muestra_huella)
+            al_azar = .muestra_por_md5_dbi(perfil)
           )
         if (explicado) sin_valores_muestra <- sin_valores_muestra + 1L
         !explicado
