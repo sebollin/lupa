@@ -1652,7 +1652,8 @@
 .plan_bloques_dbi <- function(conexion, preparacion, fuente, bloque_filas,
                               metricas, incluir_valores, tope_muestra,
                               emitidas, pruebas_fuente = 0, catalogo_aviso = 0,
-                              orden_muestra = preparacion$orden_muestra) {
+                              orden_muestra = preparacion$orden_muestra,
+                              ausencia = NULL) {
   fila <- function(clase, n, alcance, maximo = n) {
     data.frame(clase_consulta = clase, n_consultas = as.numeric(n),
                alcance = alcance, n_consultas_max = as.numeric(maximo),
@@ -1716,10 +1717,14 @@
     decimales <- sum(es_decimal)
     # La media y el desvio de los decimales van en lotes de una consulta
     # (`.sumas_exactas_decimales_dbi()`), los mismos que arma la corrida; si
-    # el motor rechaza uno, se parte hasta aislar la columna.
-    lotes <- if (any(c("basicos", "desvio") %in% metricas) && decimales > 0) {
+    # el motor rechaza uno, se parte hasta aislar la columna. Una columna con
+    # ausencia declarada no entra.
+    con_sumas <- es_decimal & !vapply(campos, function(campo) {
+      .con_ausencia_declarada_dbi(ausencia, campo)
+    }, logical(1L), USE.NAMES = FALSE)
+    lotes <- if (any(c("basicos", "desvio") %in% metricas) && any(con_sumas)) {
       .lotes_decimales_dbi(
-        senas, vapply(which(es_decimal), tipo_de, character(1L)),
+        senas, vapply(which(con_sumas), tipo_de, character(1L)),
         preparacion$tamano_lote_planos %||% .TAMANO_LOTE_PLANOS_DBI
       )
     } else list()
@@ -2211,22 +2216,6 @@
     temporal = preparacion$lista_campos$es_temporal,
     fechas_marcadas = preparacion$fechas_marcadas
   )
-  plan <- .plan_bloques_dbi(
-    conexion, preparacion, fuente, bloque_filas, metricas, incluir_valores,
-    .tope_muestra_plan_dbi(
-      preparacion$muestra, length(preparacion$campos), max_celdas_muestra,
-      max_bytes_muestra
-    ),
-    orden_muestra = orden_muestra_bloques,
-    emitidas = usadas_antes_fuente - catalogo_aviso,
-    pruebas_fuente = if (is.null(preparacion$presupuesto)) 0 else
-      preparacion$presupuesto$usadas - usadas_antes_fuente,
-    catalogo_aviso = catalogo_aviso
-  )
-  vigilante <- .iniciar_vigilante(
-    corrida_id = paste0("dbi-bloques-", as.integer(Sys.time())),
-    tope_bytes = max_bytes_procesamiento
-  )
   # La politica de ausencia declarada vale tambien aca: el resumen por bloques
   # es de la tabla completa, igual que el SQL.
   ausencia <- .politica_ausencia_bloques_dbi(
@@ -2253,6 +2242,22 @@
         senas = .senas_conexion_dbi(conexion)
       )
     }
+  )
+  plan <- .plan_bloques_dbi(
+    conexion, preparacion, fuente, bloque_filas, metricas, incluir_valores,
+    .tope_muestra_plan_dbi(
+      preparacion$muestra, length(preparacion$campos), max_celdas_muestra,
+      max_bytes_muestra
+    ),
+    orden_muestra = orden_muestra_bloques,
+    emitidas = usadas_antes_fuente - catalogo_aviso,
+    pruebas_fuente = if (is.null(preparacion$presupuesto)) 0 else
+      preparacion$presupuesto$usadas - usadas_antes_fuente,
+    catalogo_aviso = catalogo_aviso, ausencia = ausencia
+  )
+  vigilante <- .iniciar_vigilante(
+    corrida_id = paste0("dbi-bloques-", as.integer(Sys.time())),
+    tope_bytes = max_bytes_procesamiento
   )
   recorrido <- .recorrer_fuente_bloques_dbi(
     conexion, fuente, metricas, preparacion$prototipo, preparacion$tipos,
@@ -4517,10 +4522,7 @@
     # Las sumas exactas las hace el motor sobre la columna entera: con una
     # politica de ausencia declarada contarian lo que los bloques dejaron
     # afuera. Ahi la media y el desvio del decimal no se publican, y se dice.
-    con_ausencia <- !is.null(ausencia) && (
-      isTRUE(ausencia$con_universo(campo)) ||
-        length(ausencia$declarados(campo)) > 0L
-    )
+    con_ausencia <- .con_ausencia_declarada_dbi(ausencia, campo)
     if (con_ausencia && (media_pedida || desvio_pedido)) {
       motivo_ausencia <- fallo(paste(
         "La columna tiene una pol\u00edtica de ausencia declarada y la suma",

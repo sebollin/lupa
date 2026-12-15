@@ -6123,6 +6123,14 @@
   " la columna dio un valor l\u00f3gico en los primeros bloques y otro despu\u00e9s"
 )
 
+# Si una columna tiene declarado un universo o un centinela: el motor no le hace
+# las sumas exactas de un decimal, y el plan por bloques no las anuncia.
+.con_ausencia_declarada_dbi <- function(ausencia, campo) {
+  !is.null(ausencia) && (
+    isTRUE(ausencia$con_universo(campo)) || length(ausencia$declarados(campo)) > 0L
+  )
+}
+
 # La politica de ausencia declarada para la lectura por bloques. Los bloques
 # llegan a R, asi que se aplica con las reglas de `perfilar()` y no con SQL:
 # `.resolver_aplicabilidad()` para el universo de cada columna y

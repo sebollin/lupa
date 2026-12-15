@@ -6945,9 +6945,17 @@
   if (etapa %in% c("duplicados_exactos")) {
     return(buscar("duplicados exactos"))
   }
-  if (etapa %in% c("moda")) return(buscar("moda ("))
+  # Con `bloque_filas` la moda exacta y las cifras de los decimales tienen otra
+  # clase: sin ella se cobraban a los portones, y una moda que el plan preveia
+  # quedaba como una consulta no anunciada.
+  decimales <- buscar("de los decimales en el decimal")
+  if (etapa %in% c("moda")) {
+    clase <- buscar("moda (")
+    return(if (is.na(clase)) buscar("moda exacta en el motor") else clase)
+  }
   if (etapa %in% c("mediana", "medianas_consolidadas")) {
-    return(buscar("mediana ("))
+    clase <- buscar("mediana (")
+    return(if (is.na(clase)) decimales else clase)
   }
   if (etapa %in% c(
     "basicos", "basicos_escalados", "desvio", "media_desvio",
@@ -6956,6 +6964,7 @@
   )) {
     clase <- buscar("agregados planos")
     if (is.na(clase)) clase <- buscar("total exacto")
+    if (is.na(clase) && identical(etapa, "basicos")) clase <- decimales
     return(clase)
   }
   if (etapa %in% c("verificacion_orden")) {
@@ -27626,7 +27635,12 @@ plan_perfilado_dbi <- function(conexion, tabla,
       catalogo_aviso = .consultas_catalogo_aviso_dbi(
         conexion, tabla, preparacion
       ),
-      orden_muestra = NULL
+      orden_muestra = NULL,
+      ausencia = .politica_ausencia_bloques_dbi(list(
+        sentinelas_numericos = sentinelas_numericos,
+        columnas_opcionales = columnas_opcionales,
+        aplicabilidad = aplicabilidad_resumen
+      ), preparacion$campos)
     )
     # El plan por bloques reemplaza al anterior: las fechas, que la corrida
     # consulta igual, se le suman.
