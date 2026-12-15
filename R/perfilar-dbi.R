@@ -12356,13 +12356,24 @@
       }
       # La fila que la corroboracion leeria -la ultima comparable, como en
       # `.estado_corroborable_dbi()`-: si dice `no_disponible`, el resumen no
-      # dio un valor para comparar.
+      # dio un valor para comparar. El texto en una columna numerica si se
+      # compara, salvo que la muestra lo haya leido como fecha: el `desvio` y los
+      # ceros que trae son los de esas fechas, y en una columna declarada `TEXT`
+      # con lo mismo tampoco hay con que compararlos. Una `DATETIME` de SQLite,
+      # que tiene afinidad numerica y guarda texto, daba tres divergencias.
+      fecha_de_texto <- any(as.character(.valor_corroboracion_dbi(
+        perfil$columnas, columna, "tipo_inferido"
+      )) %in% c("fecha", "fecha-hora"))
       sin_valor <- vapply(.METRICAS_CORROBORACION_DBI, function(metrica) {
         indice <- .estado_corroborable_dbi(sql, columna, metrica)
         !is.null(indice) &&
           identical(as.character(sql$estado[[indice]]), "no_disponible") &&
           !.es_motivo_entero_64_dbi(as.character(sql$motivo[[indice]])) &&
-          !.no_disponible_que_se_compara_dbi(as.character(sql$motivo[[indice]]))
+          (!.no_disponible_que_se_compara_dbi(
+            as.character(sql$motivo[[indice]])
+          ) || (fecha_de_texto && .es_motivo_no_numero_dbi(
+            as.character(sql$motivo[[indice]])
+          )))
       }, logical(1L))
       if (any(sin_valor)) {
         agregar(
@@ -33695,7 +33706,9 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #'   de una columna compuesta, que la muestra no analiza: su motivo ya está
 #'   publicado, y una relectura daría lo mismo. Un `NaN` o un infinito sí se
 #'   compara, y un valor guardado como texto en una columna numérica también:
-#'   es la diferencia del motor que la corroboración existe para declarar. Lo que
+#'   es la diferencia del motor que la corroboración existe para declarar. Si la
+#'   muestra leyó ese texto como fechas —una `DATETIME` de SQLite escrita como
+#'   texto—, no: su `desvio` y sus ceros son los de las fechas. Lo que
 #'   no se comparó queda en `resumen_tabla$meta$corroboracion_bloques$no_comparadas`,
 #'   una fila por columna y métrica con su causa. Con una muestra que no cubre
 #'   la tabla, una métrica que la muestra no tiene porque no trajo con qué
