@@ -1307,8 +1307,9 @@ nombre. Cada fila cae en una sola categoría y la tabla se publica en
 (ausente o una fecha de \code{fin_abierto}), fin con una centinela declarada, fin
 con una fecha que suele ser centinela y no se declaró (con un aviso de
 posible fin abierto sin declarar: no se cuenta como período cerrado ni como
-inversión), sin inicio y ambos ausentes. \code{NULL} (por omisión) no agrega
-nada.}
+inversión), sin inicio y ambos ausentes. Una fila con un inicio o un fin
+escrito que no se lee como fecha (\code{2024-13-45}) no entra en ninguna, y el
+aviso dice cuántas son. \code{NULL} (por omisión) no agrega nada.}
 
 \item{resumen_fechas}{Si es \code{TRUE}, \code{columnas} agrega por columna de fecha
 \code{n_fechas_centinela} (y de ellas \code{n_fechas_centinela_declaradas} y

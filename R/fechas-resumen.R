@@ -260,7 +260,8 @@
 
 # La fila publicada de un periodo, desde la particion: con su proporcion de fin
 # abierto y el aviso cuando el fin trae una centinela conocida sin declarar.
-.fila_periodo <- function(p, particion, estado = "calculado", motivo = NA_character_) {
+.fila_periodo <- function(p, particion, estado = "calculado", motivo = NA_character_,
+                          n_ilegibles = 0) {
   cuentas <- particion[setdiff(names(particion), "conocidas_observadas")]
   base <- cuentas$n_cerrados_validos + cuentas$n_fin_antes_inicio +
     cuentas$n_fin_abierto_nulo + cuentas$n_fin_abierto_centinela +
@@ -286,6 +287,14 @@
     )
     aviso <- if (is.na(aviso)) mixto else paste(aviso, mixto)
   }
+  if (n_ilegibles > 0) {
+    ilegibles <- paste0(
+      n_ilegibles, if (n_ilegibles == 1) " fila tiene" else " filas tienen",
+      " un inicio o un fin que no se pudo leer como fecha: no se cuenta",
+      if (n_ilegibles == 1) "" else "n", " en ninguna de las categor\u00edas."
+    )
+    aviso <- if (is.na(aviso)) ilegibles else paste(aviso, ilegibles)
+  }
   data.frame(
     periodo = p$periodo, inicio = p$inicio, fin = p$fin,
     as.data.frame(cuentas, stringsAsFactors = FALSE),
@@ -310,6 +319,27 @@
       columnas = paste(p$malas, collapse = ", "), stringsAsFactors = FALSE
     )
   }))
+}
+
+# Los textos de una columna de un periodo que estan y no se leyeron como fecha
+# (`2024-13-45`). No son una ausencia -un nulo, un blanco, una cadena como `s/d`-:
+# un fin asi se contaba como fin abierto, y el periodo salia vigente.
+.textos_sin_fecha_periodo <- function(x, valores, regla) {
+  if (!(is.character(x) || is.factor(x)) || length(valores) != length(x)) {
+    return(rep(FALSE, length(x)))
+  }
+  ilegibles <- is.na(valores) & .presentes_para_convertir(x)
+  if (any(ilegibles)) {
+    textos <- .recortar_borde_texto(
+      .texto_analizable(as.character(x)[ilegibles])$valores
+    )
+    cadenas <- if (is.list(regla)) {
+      c(regla[["cadenas"]][["incorporadas"]], regla[["cadenas"]][["declaradas"]])
+    } else .cadenas_ausencia_columna(character(), NULL)
+    ilegibles[ilegibles] <- !(.minusculas_para_comparar(textos) %in%
+                                .minusculas_para_comparar(cadenas))
+  }
+  ilegibles
 }
 
 .evaluar_periodos <- function(datos, nombres, resultados, periodos, reglas,
@@ -349,8 +379,13 @@
     vi <- .dominio_valores(datos[[i]], resultados[[i]], universo)
     vf <- .dominio_valores(datos[[j]], resultados[[j]], universo)
     filas_universo <- which(universo)
-    inicio <- vi$valores[filas_universo]
-    fin <- vf$valores[filas_universo]
+    sin_fecha <- (.textos_sin_fecha_periodo(
+      datos[[i]], vi$valores, resultados[[i]]$regla_ausencia
+    ) | .textos_sin_fecha_periodo(
+      datos[[j]], vf$valores, resultados[[j]]$regla_ausencia
+    ))[filas_universo]
+    inicio <- vi$valores[filas_universo][!sin_fecha]
+    fin <- vf$valores[filas_universo][!sin_fecha]
     inicio[!is.finite(inicio)] <- NA_real_
     fin[!is.finite(fin)] <- NA_real_
     regla_inicio <- if (length(reglas) >= i) reglas[[i]] else NULL
@@ -365,7 +400,12 @@
     particion$conocidas_observadas <- vapply(
       particion$conocidas_observadas, .fecha_resumida, character(1L), clase = "fecha"
     )
-    filas[[length(filas) + 1L]] <- .fila_periodo(p, particion)
+    # `n` son todas las filas del periodo; las ilegibles no entran en ninguna
+    # categoria y el aviso dice cuantas son.
+    particion$n <- as.numeric(length(filas_universo))
+    filas[[length(filas) + 1L]] <- .fila_periodo(
+      p, particion, n_ilegibles = sum(sin_fecha)
+    )
   }
   tabla <- if (length(filas)) .apilar_filas(filas) else NULL
   if (!is.null(tabla)) rownames(tabla) <- NULL

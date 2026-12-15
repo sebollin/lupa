@@ -2412,8 +2412,9 @@
 #'   (ausente o una fecha de `fin_abierto`), fin con una centinela declarada, fin
 #'   con una fecha que suele ser centinela y no se declaró (con un aviso de
 #'   posible fin abierto sin declarar: no se cuenta como período cerrado ni como
-#'   inversión), sin inicio y ambos ausentes. `NULL` (por omisión) no agrega
-#'   nada.
+#'   inversión), sin inicio y ambos ausentes. Una fila con un inicio o un fin
+#'   escrito que no se lee como fecha (`2024-13-45`) no entra en ninguna, y el
+#'   aviso dice cuántas son. `NULL` (por omisión) no agrega nada.
 #' @param resumen_fechas Si es `TRUE`, `columnas` agrega por columna de fecha
 #'   `n_fechas_centinela` (y de ellas `n_fechas_centinela_declaradas` y
 #'   `n_fechas_fin_abierto`), `lectura_fechas_centinela`, `n_fechas_futuras`
