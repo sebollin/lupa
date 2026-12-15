@@ -149,3 +149,60 @@ test_that("perfilar_por() y perfilar_coleccion() cuentan los duplicados sin la a
   expect_equal(contar(cadenas_ausencia = "N/A"), 15)
   expect_equal(contar(cadenas_ausencia = "N/A", muestra = 10), 15)
 })
+
+test_that("la otra lectura alcanza a la columna cuya regla lee la celda declarada", {
+  # `y` no guarda ninguna, pero su regla lee `k`: en esa fila no se puede
+  # determinar, y antes se cumplia.
+  datos <- data.frame(k = c("a", "s/d", "b", "c", "d", "e", "f", "g"),
+                      y = c(10, 10000, 20, 30, 40, 50, 60, 70), z = 1:8)
+  regla <- list(aplicabilidad = list(y = ~ !is.na(k)))
+  perfil <- function(datos, ...) {
+    do.call(perfil_lectura, c(list(datos, ...), regla))
+  }
+  nuevo <- perfil(datos, cadenas_ausencia = "s/d")
+  viejo <- perfil(datos)
+  viejo$meta$cadenas_ausencia <- nuevo$meta$cadenas_ausencia
+  viejo$meta$lectura_ausencia <- NULL
+  r <- comparar_lectura(viejo, nuevo)
+  expect_true("rango" %in% r$aspecto[r$columna %in% "y"])
+  expect_equal(nrow(afirmadas(r)), 0L)
+  # Un cambio en una columna que no la lee se afirma.
+  otros <- datos
+  otros$z <- otros$z * 1000
+  r <- afirmadas(comparar_lectura(viejo, perfil(otros, cadenas_ausencia = "s/d")))
+  expect_true("rango" %in% r$aspecto)
+  expect_identical(unique(r$columna), "z")
+  # Lo mismo si lo que cambio es la declaracion.
+  sin_declarar <- perfil(datos)
+  r <- comparar_lectura(sin_declarar, nuevo)
+  expect_true("rango" %in% r$aspecto[r$columna %in% "y"])
+  expect_false("y" %in% afirmadas(r)$columna)
+})
+
+test_that("una declaracion que no encontro ninguna celda no frena nada", {
+  # El `s/d` lo reconoce el paquete solo, y el perfil viejo dice que es la unica
+  # marca que conto.
+  datos <- data.frame(k = c("s/d", "a", "b", "c", "d", "e"), y = 1:6)
+  leer <- function(datos, ..., viejo = FALSE) {
+    p <- perfil_lectura(datos, ...)
+    if (viejo) p$meta$lectura_ausencia <- NULL
+    p
+  }
+  viejo <- leer(datos, cadenas_ausencia = "no_existe", viejo = TRUE)
+  r <- comparar_lectura(viejo, leer(datos, cadenas_ausencia = "no_existe"))
+  expect_equal(nrow(r), 0L)
+  otros <- transform(datos, k = c("s/d", rep("zzz", 5)))
+  r <- comparar_lectura(viejo, leer(otros, cadenas_ausencia = "no_existe"))
+  expect_equal(nrow(afirmadas(r)), nrow(r))
+  expect_true("patron" %in% r$aspecto)
+  # La que si esta declarada, y la que el perfil no deja saber, siguen frenando.
+  con_celda <- leer(datos, cadenas_ausencia = "s/d", viejo = TRUE)
+  r <- comparar_lectura(con_celda, leer(otros, cadenas_ausencia = "s/d"))
+  expect_true("configuracion_lectura_ausencia" %in% r$aspecto)
+  protegido <- function(datos, ...) leer(
+    datos, cadenas_ausencia = "no_existe", columnas_personales = "k",
+    proteger_datos_personales = TRUE, ...
+  )
+  r <- comparar_lectura(protegido(datos, viejo = TRUE), protegido(otros))
+  expect_true("configuracion_lectura_ausencia" %in% r$aspecto)
+})

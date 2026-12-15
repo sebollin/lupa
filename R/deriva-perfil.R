@@ -5936,29 +5936,64 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
 }
 
 # Las columnas que guardan alguna celda declarada ausencia en alguno de los dos
-# perfiles. Hacen falta las dos cosas: que cuente faltantes disfrazados -lo
-# declarado se cuenta siempre, asi que con cero no hay ninguna- y que la
-# declaracion de ese perfil alcance la columna, comparado con el mismo sin ella
-# (`.valores_alcanzan_columna_deriva()`): la cuenta lleva tambien los de la lista
-# por omision. En las demas la regla con que se lee no cambia nada; si el perfil
-# no dice cuantos conto, la columna entra.
+# perfiles (`.guarda_declaradas_deriva()`), y las que las leen en su regla de
+# `aplicabilidad`. En las demas la regla con que se lee no cambia nada.
 .columnas_con_celdas_declaradas_deriva <- function(anterior, actual) {
-  unique(unlist(lapply(list(anterior, actual), function(perfil) {
-    sin <- perfil
-    sin$meta["cadenas_ausencia"] <- list(NULL)
-    sin$meta$sentinelas_numericos <- .normalizar_sentinelas_numericos(
-      .numeros_na_locales
-    )
-    sin$meta$ausencias_por_columna <- NULL
-    nombres <- .nombres_para_operar(as.character(perfil$columnas$columna))
-    sin_ninguno <- vapply(seq_along(nombres), function(i) {
-      isTRUE(.cifra_columna_deriva(perfil, i, "n_faltantes_disfrazados") == 0)
-    }, logical(1L))
-    setdiff(c(
-      .alcance_valores_deriva(perfil, sin, "cadenas"),
-      .alcance_valores_deriva(perfil, sin, "sentinelas")
-    ), nombres[sin_ninguno])
-  })))
+  perfiles <- list(anterior, actual)
+  .con_las_que_leen_deriva(unlist(lapply(perfiles, function(perfil) {
+    originales <- as.character(perfil$columnas$columna)
+    nombres <- .nombres_para_operar(originales)
+    nombres[vapply(seq_along(nombres), function(i) {
+      .guarda_declaradas_deriva(perfil, i, originales[[i]], nombres[[i]])
+    }, logical(1L))]
+  })), perfiles)
+}
+
+# Si una columna del perfil guarda alguna celda que el declaro ausencia. Lo
+# declarado se cuenta siempre como faltante disfrazado, y el perfil dice que
+# marcas y que centinelas conto (`.disfrazados_columna_deriva()`): si la lista
+# esta entera y no trae ninguno de los declarados, no hay. Lo que el perfil no
+# dice -la evidencia recortada o protegida, celdas fuera de la regla de la
+# columna, que no se cuentan- cuenta como que si.
+.guarda_declaradas_deriva <- function(perfil, indice, original, nombre) {
+  propias <- .ausencias_de_columna(perfil$meta, original)
+  cadenas <- .lista_valores_columna_deriva(perfil, original, "cadenas")
+  centinelas <- .sentinelas_numericos_declarados(propias$sentinelas)
+  declarada <- if ("tipo_declarado" %in% names(perfil$columnas)) {
+    .familia_tipo_deriva(perfil$columnas$tipo_declarado[[indice]])
+  } else NA_character_
+  con_cadenas <- (is.null(cadenas) || length(cadenas) > 0L) &&
+    (is.na(declarada) || identical(declarada, "texto"))
+  con_centinelas <- length(centinelas) > 0L && (
+    is.na(declarada) || declarada %in% c("texto", "numero")
+  )
+  if (!con_cadenas && !con_centinelas) return(FALSE)
+  fuera <- vapply(c("n_no_aplica", "n_aplicabilidad_indeterminada"),
+                  function(campo) .cifra_columna_deriva(perfil, indice, campo),
+                  numeric(1L))
+  if (any(fuera > 0, na.rm = TRUE)) return(TRUE)
+  disfrazados <- .disfrazados_columna_deriva(perfil, indice, nombre)
+  (con_cadenas && (is.null(cadenas) || !disfrazados$marcas_enteras ||
+                     any(cadenas %in% disfrazados$marcas))) ||
+    (con_centinelas && (!disfrazados$contados_conocidos ||
+                          any(centinelas %in% disfrazados$contados)))
+}
+
+# `alcanzadas` y las columnas cuya regla de `aplicabilidad`, en alguno de los
+# perfiles, lee una de ellas: la regla no se puede determinar en una celda
+# declarada ausencia, y con eso cambia el universo de la columna.
+.con_las_que_leen_deriva <- function(alcanzadas, perfiles) {
+  alcanzadas <- unique(as.character(alcanzadas))
+  if (!length(alcanzadas)) return(alcanzadas)
+  gobernadas <- unlist(lapply(perfiles, function(perfil) {
+    reglas <- perfil$meta[["reglas_aplicabilidad"]]
+    if (!is.list(reglas)) return(character())
+    .nombres_para_operar(names(reglas))[vapply(reglas, function(regla) {
+      is.language(regla) &&
+        any(.nombres_para_operar(all.vars(regla)) %in% alcanzadas)
+    }, logical(1L))]
+  }))
+  unique(c(alcanzadas, gobernadas))
 }
 
 # Dos perfiles que leyeron la ausencia declarada con reglas distintas cuentan
@@ -6576,7 +6611,8 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
       }
     }
   }
-  alcanzadas
+  if (identical(cuales, "fechas")) return(alcanzadas)
+  .con_las_que_leen_deriva(alcanzadas, perfiles)
 }
 
 # La lista de una politica de valores que rige en una columna, como la aplica
