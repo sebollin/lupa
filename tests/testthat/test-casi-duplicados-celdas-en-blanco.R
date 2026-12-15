@@ -17,7 +17,8 @@ testthat::skip_on_cran()
   tecla = intToUtf8(0x20E3L), unidor = intToUtf8(0x34FL), braille = intToUtf8(0x2800L),
   hangul = intToUtf8(0x115FL), hangul_medio = intToUtf8(0x1160L),
   hangul_relleno = intToUtf8(0x3164L), hangul_angosto = intToUtf8(0xFFA0L),
-  etiqueta = intToUtf8(0xE0041L),
+  etiqueta = intToUtf8(0xE0041L), anotacion = intToUtf8(0xFFF9L),
+  musical = intToUtf8(0x1D173L), jemer = intToUtf8(0x17B4L), mongol = intToUtf8(0x180BL),
   control = intToUtf8(0x01L), invisibles = intToUtf8(c(0x200BL, 0x20L, 0xFEFFL))
 )
 

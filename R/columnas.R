@@ -2519,7 +2519,9 @@
     texto, perl = TRUE
   )
 }
-.unidad_detras_numero <- "[[:space:]]*(?:%|[[:alpha:]]*[[:lower:]])"
+.unidad_detras_numero <- paste0(
+  .espacio_moneda_numero, "(?:%|[[:alpha:]]*[[:lower:]])"
+)
 .moneda_detras_numero <- paste0(
   .espacio_codigo_numero, "[[:upper:]]{3}|", .espacio_moneda_numero,
   .simbolo_moneda_numero
@@ -2544,7 +2546,9 @@
 # pero siguen escritos como numeros, y para decidir si la columna guarda numeros
 # como texto cuentan como tales. Se pregunta solo por los valores que la forma
 # de arriba no acepto: ver `.numeros_sin_conversion()`.
-.sufijo_sin_conversion_numero <- "[[:space:]]*[[:alpha:]]*[[:upper:]]"
+.sufijo_sin_conversion_numero <- paste0(
+  .espacio_moneda_numero, "[[:alpha:]]*[[:upper:]]"
+)
 .patron_coma_numero_sin_conversion <- .forma_numero_texto(
   .numero_coma_texto, .sufijo_sin_conversion_numero
 )
@@ -2611,7 +2615,7 @@
   patron_codigo_sufijo <- paste0(
     .espacio_codigo_numero, "([[:upper:]]{3})$"
   )
-  codigo_sufijo <- compatible & grepl(patron_codigo_sufijo, texto, perl = TRUE)
+  codigo_sufijo <- .grepl_entre(compatible, patron_codigo_sufijo, texto)
   codigo_detras <- rep("", length(texto))
   codigo_detras[codigo_sufijo] <- sub(
     paste0("(?s)^.*", patron_codigo_sufijo), "\\1", texto[codigo_sufijo],
@@ -2644,6 +2648,15 @@
   )
 }
 
+# `cuales & grepl()`, sin preguntar por los demas: un patron que busca al final del
+# texto prueba cada corrida de espacios desde todos sus caracteres, y solo los
+# textos con forma de numero la tienen corta.
+.grepl_entre <- function(cuales, patron, x) {
+  salida <- rep(FALSE, length(x))
+  salida[cuales] <- grepl(patron, x[cuales], perl = TRUE)
+  salida
+}
+
 .componentes_numero_texto <- function(x) {
   forma <- .compatibles_numero_texto(x)
   texto <- forma$texto
@@ -2670,8 +2683,8 @@
       texto[simbolo_prefijo], perl = TRUE
     )
   }
-  simbolo_sufijo <- compatible & grepl(
-    .patron_simbolo_sufijo_numero, texto, perl = TRUE
+  simbolo_sufijo <- .grepl_entre(
+    compatible, .patron_simbolo_sufijo_numero, texto
   )
   if (any(simbolo_sufijo)) {
     moneda[simbolo_sufijo] <- sub(
@@ -2698,10 +2711,17 @@
   tiene_unidad <- compatible & grepl("(?:%|[[:lower:]])$", cuerpo, perl = TRUE)
   unidad <- rep("", length(texto))
   unidad[tiene_unidad] <- sub(
-    "^.*?[[:space:]]*(%|[[:alpha:]]+)$", "\\1", cuerpo[tiene_unidad],
+    paste0("^.*?", .espacio_moneda_numero, "(%|[[:alpha:]]+)$"), "\\1",
+    cuerpo[tiene_unidad],
     perl = TRUE
   )
-  sin_unidad <- sub("[[:space:]]*(?:%|[[:alpha:]]+)$", "", cuerpo, perl = TRUE)
+  # Cada corrida se prueba una vez, desde su primer caracter. Probada desde todos,
+  # un texto de diez mil letras o espacios que no terminan el valor tardaba mas de
+  # medio segundo.
+  sin_unidad <- sub(
+    paste0("(?<!", .clase_espacio_numero, ")", .clase_espacio_numero, "*+",
+           "(?:%|(?<![[:alpha:]])[[:alpha:]]++)$"), "", cuerpo, perl = TRUE
+  )
   tiene_coma <- grepl(",", sin_unidad, fixed = TRUE, useBytes = TRUE)
   tiene_punto <- grepl(".", sin_unidad, fixed = TRUE, useBytes = TRUE)
   punto_tres <- grepl(
@@ -3470,7 +3490,8 @@
   32L, .codigos_salto_linea_set, .codigos_espacios_invisibles,
   .codigos_control_eliminable_set, .codigos_invisibles_significativos,
   .codigos_etiquetas_unicode,
-  0x034F, 0x20E3, 0x2800, 0xFE00:0xFE0F, 0xE0100:0xE01EF
+  0x034F, 0x17B4:0x17B5, 0x180B:0x180F, 0x20E3, 0x2800, 0xFE00:0xFE0F,
+  0xFFF9:0xFFFB, 0x1D173:0x1D17A, 0xE0100:0xE01EF
 )
 
 # Un caracter que no es de esos. `(*UTF)`: un vector todo ASCII no pone al motor

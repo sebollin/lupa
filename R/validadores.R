@@ -161,7 +161,11 @@
 # Unicode de este conjunto son exactamente los que esa accion convierte
 # (`.codigos_espacios_invisibles`); una prueba lo sostiene.
 .recortar_espacios_borde <- function(x) {
-  recortar <- function(v) gsub("^[\\s\\p{Z}]+|[\\s\\p{Z}]+$", "", v, perl = TRUE)
+  # El borde final, desde el primer espacio de la corrida: probado desde cada uno,
+  # diez mil espacios duros en el medio de un texto tardaban un segundo.
+  recortar <- function(v) gsub(
+    "^[\\s\\p{Z}]++|(?<![\\s\\p{Z}])[\\s\\p{Z}]++$", "", v, perl = TRUE
+  )
   if (!is.character(x)) return(recortar(x))
   tocar <- .tiene_borde_posible(x)
   if (all(tocar)) return(recortar(x))
