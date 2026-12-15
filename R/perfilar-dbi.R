@@ -14142,10 +14142,15 @@
 # esta comprobacion, `is.numeric()` decia que si, y la columna se media como
 # numero: `MIN` daba los dias desde 1970 y `AVG(f * 1.0)` daba YYYYMMDD en
 # MariaDB. Dos unidades distintas, las dos publicadas como `calculado`.
+#
+# RMariaDB no informa el tipo del motor sino la clase de R con que lo entrega:
+# `Date` coincide con el nombre del tipo, pero un `DATETIME` o un `TIMESTAMP` es
+# `POSIXct` y un `TIME` es `hms`, y sin ellos esas columnas seguian midiendose
+# como numeros.
 .PATRON_TIPO_TEMPORAL_DBI <- paste0(
   "^(date|datetime|datetime2|smalldatetime|timestamp|timestamptz|",
   "timestampwithtimezone|timestampwithouttimezone|time|timetz|year|",
-  "interval|datetimeoffset)$"
+  "interval|datetimeoffset|posixct|hms|difftime)$"
 )
 
 .tipo_declarado_temporal_dbi <- function(tipo) {
@@ -23225,6 +23230,32 @@
   )
 }
 
+# La lectura sin filas de RMariaDB pierde la clase de las columnas de tiempo: un
+# `DATETIME` llega como `numeric(0)`, aunque con filas es un `POSIXct`, y quien
+# mira el prototipo lo toma por un numero. `dbColumnInfo()` si dice la clase con
+# que el controlador entrega la columna (`Date`, `POSIXct`, `hms`), y el
+# prototipo la lleva. Un `BIGINT` tambien pierde la suya (`integer64`) y queda
+# asi a proposito: con un doble en el prototipo se lee como texto exacto
+# (`.campos_sql_muestra_dbi()`). Medido tipo por tipo contra la lectura con
+# filas: los controladores de los otros motores entregan la misma clase.
+.prototipo_temporal_dbi <- function(conexion, prototipo, tipos) {
+  if (!inherits(conexion, "MariaDBConnection") || !is.data.frame(prototipo) ||
+      length(tipos) != ncol(prototipo)) {
+    return(prototipo)
+  }
+  for (i in which(tipos %in% c("Date", "POSIXct", "hms"))) {
+    if (!identical(class(prototipo[[i]]), "numeric")) next
+    valores <- as.numeric(prototipo[[i]])
+    prototipo[[i]] <- switch(
+      tipos[[i]],
+      Date = as.Date(valores, origin = "1970-01-01"),
+      POSIXct = as.POSIXct(valores, origin = "1970-01-01", tz = "UTC"),
+      hms = structure(valores, units = "secs", class = c("hms", "difftime"))
+    )
+  }
+  prototipo
+}
+
 .leer_esquema_dbi <- function(conexion, sql, presupuesto, etapa = "esquema") {
   if (!.gastar_dbi(presupuesto, etapa = etapa)) {
     return(c(list(
@@ -23250,6 +23281,7 @@
     } else {
       NULL
     }
+    prototipo <- .prototipo_temporal_dbi(conexion, prototipo, tipos)
     # El nombre del tipo EN EL MOTOR, cuando el controlador lo da: RPostgres lo
     # publica en `.typname` (`money`, `float4`), y su `type` -la clase de R,
     # `double` para los dos- no los distingue. Decide como se lee la columna:
