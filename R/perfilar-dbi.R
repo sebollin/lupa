@@ -7178,6 +7178,21 @@
       }
     }
   }
+  # Las filas duplicadas de una tabla con ausencia declarada en un texto no se
+  # piden si la corrida no pudo leer enteros sus valores distintos
+  # (`.duplicados_con_lista_dbi()`): se anota donde se decide.
+  clase_duplicados <- .clase_consulta_por_etapa_dbi("duplicados_exactos", clases)
+  if (!is.null(presupuesto) && isTRUE(presupuesto$duplicados_sin_lista) &&
+      !is.na(clase_duplicados)) {
+    posicion_duplicados <- match(clase_duplicados, clases)
+    previstos <- ejecutado$n_consultas[[posicion_duplicados]]
+    if (isTRUE(previstos > 0) &&
+        isTRUE(bruto$n_consultas[[posicion_duplicados]] == 0)) {
+      ejecutado$n_consultas[[posicion_duplicados]] <- 0
+      ajustes_por_datos[[clase_duplicados]] <- -previstos
+      causas_de_menos[[clase_duplicados]] <- c(sin_lista = previstos)
+    }
+  }
   if (isTRUE(muestra_no_disponible)) {
     clases_muestra <- which(plan$alcance == "lee una muestra del motor")
     if (length(clases_muestra)) ejecutado$n_consultas[clases_muestra] <- 0
@@ -7512,6 +7527,12 @@
     )[[clase]]
     cuantas <- function(causa) {
       if (isTRUE(causa %in% names(causas))) causas[[causa]] else 0
+    }
+    if (cuantas("sin_lista") > 0) {
+      return(paste0(
+        "La clase `", clase, "` no corrio porque la corrida no leyo enteros los",
+        " valores distintos de una columna de texto con ausencia declarada."
+      ))
     }
     partes <- c(
       if (cuantas("sin_valores") > 0) {
@@ -22553,10 +22574,17 @@
     agregados, fuentes_cardinalidad_costo, n_total, universo,
     unicidad_estructural = unicidad_estructural
   )
+  con_lista <- is.list(plan_duplicados) &&
+    identical(plan_duplicados$modo, "lista")
+  plan_duplicados <- .duplicados_con_lista_dbi(
+    conexion, plan_duplicados, campos, presupuesto$escrituras_ausencia
+  )
+  if (con_lista && !is.null(presupuesto)) {
+    presupuesto$duplicados_sin_lista <-
+      !identical(plan_duplicados$modo, "consulta")
+  }
   duplicados_exactos <- .calcular_duplicados_exactos_dbi(
-    conexion, tabla_metricas_sql, .duplicados_con_lista_dbi(
-      conexion, plan_duplicados, campos, presupuesto$escrituras_ausencia
-    ), dialecto, universo,
+    conexion, tabla_metricas_sql, plan_duplicados, dialecto, universo,
     presupuesto = presupuesto
   )
   sql_conteo_registro <- if (is.null(conteo) || is.null(conteo$sql)) {
@@ -28351,12 +28379,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
           "Sin muestra no se pudo clasificar la columna como dato personal o",
           "no, y se protegi\u00f3 por omisi\u00f3n: el valor no se publica."
         )
-      } else {
-        paste(
-          "La columna se protegi\u00f3 como dato personal: el valor no se publica",
-          "(`detalle_proteccion_personal`)."
-        )
-      }
+      } else .MOTIVO_COLUMNA_PROTEGIDA_DBI
     }
   }
   # Y el piso sobre TODO el resumen, no solo sobre las columnas protegidas: un
@@ -31781,6 +31804,11 @@ print.plan_perfilado_dbi <- function(x, ...) {
   resultado$resumen_tabla <- resumen
   resultado
 }
+
+.MOTIVO_COLUMNA_PROTEGIDA_DBI <- paste(
+  "La columna se protegi\u00f3 como dato personal: el valor no se publica",
+  "(`detalle_proteccion_personal`)."
+)
 
 .CAMPOS_VALOR_MUESTRA_DBI <- c(
   "moda", "minimo", "maximo", "mediana", "minimo_exacto",

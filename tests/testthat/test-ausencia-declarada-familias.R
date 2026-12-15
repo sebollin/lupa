@@ -1691,7 +1691,8 @@ test_that("los duplicados del resumen no cuentan la celda declarada segun el tip
       expect_identical(x$plan$modo, if (is.infinite(muestra)) {
         "perfil_muestra"
       } else "lista", info = info)
-      expect_identical(as.numeric(x$plan$n_consultas), 0, info = info)
+      expect_identical(as.numeric(x$plan$n_consultas),
+                       if (is.infinite(muestra)) 0 else 1, info = info)
       expect_match(x$plan$motivo, "sale de `perfil_muestra`", fixed = TRUE)
     }
   }
@@ -2001,12 +2002,13 @@ test_that("los duplicados del motor reconocen toda escritura declarada que la co
       expect_equal(as.numeric(duplicados[[campo]]),
                    as.numeric(memoria[[campo]]), info = paste(info, campo))
     }
-    # El plan la anuncia como condicional.
+    # El plan la anuncia, y fuera del minimo: depende de lo que se lea.
     emitidas <- as.numeric(p$resumen_tabla$meta$consultas$emitidas)
     expect_identical(attr(plan, "duplicados_exactos")$modo, "lista", info = info)
     fila <- plan[grepl("duplicados exactos", plan$clase_consulta, fixed = TRUE), ]
-    expect_identical(c(fila$n_consultas, fila$n_consultas_max), c(0, 1),
-                     info = info)
+    expect_identical(fila$n_consultas, 1, info = info)
+    expect_lt(as.numeric(attr(plan, "total_minimo")), attr(plan, "total"))
+    expect_equal(emitidas, attr(plan, "total"), info = info)
     expect_gte(emitidas, as.numeric(attr(plan, "total_minimo")))
     expect_lte(emitidas, as.numeric(attr(plan, "total_maximo")))
     # Sin valores, las escrituras guardadas no salen en ningun SQL publicado.
@@ -2040,8 +2042,11 @@ test_that("con una lista de escrituras incompleta no hay cifra de duplicados", {
   on.exit(DBI::dbDisconnect(con), add = TRUE)
   DBI::dbWriteTable(con, "t", d)
   contar <- function(muestra = 2L) {
-    perfil_dbi_familias(con, "t", cadenas_ausencia = list(k = "na"),
-                        muestra = muestra)$resumen_tabla$meta$duplicados_exactos
+    meta <- perfil_dbi_familias(con, "t", cadenas_ausencia = list(k = "na"),
+                                muestra = muestra)$resumen_tabla$meta
+    # La consulta que no se manda queda explicada en la conciliacion.
+    expect_identical(meta$consultas$conciliacion$estado, "conciliado")
+    meta$duplicados_exactos
   }
   expect_identical(contar()$estado, "calculado")
   expect_equal(contar()$filas_duplicadas, 3)
@@ -2138,4 +2143,44 @@ test_that("una regla que lee un texto sin leer entero no publica sobre una parte
     expect_match(x$motivo, "no ley\u00f3 enteros sus valores", fixed = TRUE)
   }
   expect_identical(media()$estado, "calculado")
+})
+
+test_that("lo que sale de la muestra entera tiene el estado que le daria el resumen", {
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("RSQLite")
+  # La misma regla, sin declarar la ausencia de `g`, se aplica en el SQL: los
+  # estados de cada columna son los mismos por las dos vias. `i` no tiene moda,
+  # `v` no tiene filas donde aplicar y `cedula` es un dato personal.
+  d <- data.frame(
+    g = c("a", "b", NA, "c", "a"), i = 1:5, v = c(1, 2, 3, 4, 1),
+    cedula = c("12345672", "23456785", NA, "45678909", "12345672")
+  )
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "t", d)
+  estados <- function(...) {
+    p <- perfil_dbi_familias(
+      con, "t", aplicabilidad = list(
+        i = ~ !is.na(g), v = ~ g == "zz", cedula = ~ !is.na(g)
+      ), proteger_datos_personales = TRUE, columnas_personales = "cedula", ...
+    )
+    sql <- p$resumen_tabla$sql
+    sql <- sql[sql$columna %in% c("i", "v", "cedula"), ]
+    list(estado = stats::setNames(
+      as.character(sql$estado), paste(sql$columna, sql$metrica)
+    ), metodo = sql$metodo, columnas = p$resumen_tabla$columnas)
+  }
+  directo <- estados()
+  perfil <- estados(cadenas_ausencia = list(g = "no esta"))
+  expect_true("perfil_muestra" %in% perfil$metodo)
+  expect_false("perfil_muestra" %in% directo$metodo)
+  expect_identical(perfil$estado, directo$estado)
+  expect_identical(perfil$estado[["i moda"]], "no_aplica")
+  expect_identical(perfil$estado[["v moda"]], "sin_valores")
+  expect_identical(perfil$estado[["cedula moda"]], "omitido_por_privacidad")
+  for (campo in c("n_validos", "n_distintos", "moda", "frecuencia_moda",
+                  "minimo", "media", "n_aplicables")) {
+    expect_equal(perfil$columnas[[campo]][2:4], directo$columnas[[campo]][2:4],
+                 info = campo)
+  }
 })

@@ -3406,8 +3406,8 @@
 # Un texto con ausencia declarada solo se puede leer asi con sus escrituras
 # guardadas, que la corrida conoce si leyo enteros sus valores distintos
 # (`con_lista`: las columnas de las que los lee). Si son las unicas pendientes el
-# modo es `"lista"`: la consulta es condicional y la resuelve
-# `.duplicados_con_lista_dbi()`. Si alguna columna no se puede leer asi -una de
+# modo es `"lista"`: la consulta es condicional, queda fuera del minimo del plan
+# (`depende_lectura`) y la resuelve `.duplicados_con_lista_dbi()`. Si alguna columna no se puede leer asi -una de
 # SQLite sin afinidad, un texto sin lista-, el motor no las cuenta. Con
 # `con_muestra` el modo es `"perfil_muestra"`: la cifra sale de la muestra de la
 # misma corrida si lee la tabla entera, que es lo que pasa por omision
@@ -3464,8 +3464,7 @@
     plan$modo <- "lista"
     plan$por_lista <- por_lista
     plan$con_muestra <- isTRUE(con_muestra)
-    plan$n_consultas <- 0L
-    plan$n_consultas_max <- 1L
+    plan$depende_lectura <- union(por_lista, ausencia$por_medir)
     plan$motivo <- paste0(
       "La consulta se manda si la corrida lee enteros los valores distintos de ",
       paste0("`", por_lista, "`", collapse = ", "),
@@ -3577,8 +3576,8 @@
     conexion, columnas, campos, lectura, tipos_declarados, tipos_motor,
     sentinelas_numericos, cadenas_ausencia) {
   if (!inherits(lectura, "lupa_lectura_ausencia_dbi")) {
-    stop("La ausencia declarada se decide con `.lectura_ausencia_dbi()`.",
-         call. = FALSE)
+    .detener("La ausencia declarada se decide con `.lectura_ausencia_dbi()`.",
+             call. = FALSE)
   }
   vacio <- list(
     envolturas = list(), condiciones = list(), motivos = list(),
@@ -3891,6 +3890,9 @@
     if (length(x) == 1L && is.finite(x)) x else NA_real_
   }
   validos <- numero("n_aplicables") - numero("n_faltantes")
+  protegida <- .nombres_para_operar(campo) %in% .nombres_para_operar(
+    as.character(.columnas_personales_protegidas(perfil$datos_personales))
+  )
   poner <- function(nombre, valor) {
     if (!nombre %in% names(columnas)) return(invisible(NULL))
     columna <- columnas[[nombre]]
@@ -3914,19 +3916,28 @@
     valor <- if (identical(metrica, "n_validos")) {
       validos
     } else if (metrica %in% names(fila)) fila[[metrica]][[1L]] else NA
-    if (length(valor) == 1L && !is.na(valor)) {
+    con_valor <- length(valor) == 1L && !is.na(valor)
+    if (con_valor) {
       poner(metrica, if (is.numeric(valor)) as.numeric(valor) else
         as.character(valor))
-      sql$estado[[k]] <- "calculado"
-      sql$motivo[[k]] <- NA_character_
-    } else if (isTRUE(validos == 0)) {
-      sql$estado[[k]] <- "sin_valores"
-      sql$motivo[[k]] <- .MOTIVO_SIN_NO_NULOS_DBI
-    } else {
-      sql$motivo[[k]] <- paste0(
-        "`perfil_muestra`, que lee la tabla entera, no publica `", metrica,
-        "` para esta columna."
-      )
+    }
+    # Una cifra que la memoria no publica sigue como las demas sin valor: el
+    # estado lo deciden `.estado_magnitudes_dbi()` y `.declarar_sin_valor_dbi()`
+    # (no hay moda, no hay valores, menos de dos para el desvio).
+    sql$estado[[k]] <- "calculado"
+    sql$motivo[[k]] <- NA_character_
+    if (isTRUE(validos == 0)) {
+      if (metrica %in% c("moda", "frecuencia_moda")) {
+        sql$estado[[k]] <- "sin_valores"
+        sql$motivo[[k]] <- .MOTIVO_SIN_NO_NULOS_DBI
+      }
+    } else if (protegida && (
+      identical(as.character(valor), "[valor protegido]") ||
+        (!con_valor && metrica %in% c("minimo", "maximo", "media", "mediana",
+                                      "desvio"))
+    )) {
+      sql$estado[[k]] <- "omitido_por_privacidad"
+      sql$motivo[[k]] <- .MOTIVO_COLUMNA_PROTEGIDA_DBI
     }
     sql$metodo[[k]] <- "perfil_muestra"
   }
