@@ -159,3 +159,52 @@ test_that("una fecha que MariaDB puede entregar como texto no se decide en el SQ
     names(decidir("MariaDBConnection", list(k = "2024-05-00"))$motivos), "k"
   )
 })
+
+test_that("una regla que lee un texto con cadenas declaradas se comprueba al leerlo", {
+  # Con la muestra parcial la regla entra en el SQL por las escrituras corrientes
+  # de cada cadena, y los valores distintos dicen si alcanzaban.
+  set.seed(3)
+  n <- 60
+  motores <- c(sqlite = "RSQLite", duckdb = "duckdb")
+  for (motor in names(motores)) {
+    if (!requireNamespace(motores[[motor]], quietly = TRUE)) next
+    con <- if (identical(motor, "duckdb")) {
+      DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), ":memory:")
+    } else DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+    for (caso in list(
+      list(textos = c("S", "N"), publica = TRUE),
+      list(textos = c("S", "N", "N/A", "n/a", " Missing ", "missing", NA),
+           publica = TRUE),
+      # Ninguna escritura corriente es `mIsSinG`: no se publica nada.
+      list(textos = c("S", "N", "mIsSinG"), publica = FALSE)
+    )) {
+      datos <- data.frame(
+        s = rep(caso$textos, length.out = n), v = sample(1:50, n, TRUE) + 0.5
+      )
+      DBI::dbWriteTable(con, "t", datos, overwrite = TRUE)
+      for (regla in list(list(v = ~ s == "S"), list(v = ~ !is.na(s)))) {
+        argumentos <- list(
+          aplicabilidad = regla, cadenas_ausencia = c("N/A", "MISSING"),
+          fecha = "2026-01-15", analizar_dependencias = FALSE
+        )
+        memoria <- suppressWarnings(
+          do.call(perfilar, c(list(datos), argumentos))
+        )$columnas
+        p <- suppressWarnings(suppressMessages(
+          do.call(perfilar_dbi, c(list(con, "t", muestra = 10), argumentos))
+        ))
+        x <- p$resumen_tabla$columnas
+        campos <- c("n_aplicables", "n_no_aplica", "n_aplicabilidad_indeterminada",
+                    "media", "mediana", "maximo", "n_distintos")
+        esperado <- as.numeric(memoria[2, campos])
+        if (!caso$publica) esperado[] <- NA
+        expect_equal(as.numeric(x[2, campos]), esperado,
+                     info = paste(motor, length(caso$textos), deparse(regla$v)))
+        expect_identical(
+          p$resumen_tabla$meta$consultas$conciliacion$estado, "conciliado"
+        )
+      }
+    }
+    DBI::dbDisconnect(con)
+  }
+})

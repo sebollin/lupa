@@ -443,9 +443,25 @@
   unique(formas)
 }
 
+# Las escrituras corrientes de una cadena de ausencia: como se declaro, en
+# minusculas, en mayusculas y con la inicial en mayuscula, sin los blancos del
+# borde. `perfilar()` la reconoce escrita de cualquier otra forma, y eso lo
+# comprueba `.centinelas_canonicos_dbi()`.
+.formas_cadenas_texto <- function(cadenas) {
+  cadenas <- .texto_analizable(as.character(cadenas))$valores
+  cadenas <- trimws(cadenas[!is.na(cadenas)])
+  if (!length(cadenas)) return(character())
+  bajas <- .minusculas_para_comparar(cadenas)
+  altas <- function(x) chartr(
+    paste(letters, collapse = ""), paste(LETTERS, collapse = ""), x
+  )
+  inicial <- paste0(altas(substr(bajas, 1L, 1L)), substring(bajas, 2L))
+  unique(c(cadenas, bajas, altas(bajas), inicial))
+}
+
 # Si la forma canonica con que una regla de `aplicabilidad` reconocio los
-# centinelas de un texto era la de todas las celdas declaradas, y solo la de
-# ellas. La regla entra en el SQL antes de leer los valores; la lectura de los
+# centinelas y las cadenas de un texto era la de todas las celdas declaradas, y
+# solo la de ellas. La regla entra en el SQL antes de leer los valores; la lectura de los
 # valores distintos, que viene despues, la comprueba contra la mascara de
 # `perfilar()`. `NULL` si no se leyeron enteros. Una columna numerica que guarda
 # tambien texto tiene sus numeros guardados como numeros, y la regla los
@@ -456,10 +472,12 @@
   if (!is.list(crudos) || is.null(crudos$convencion)) return(NULL)
   raw <- crudos$valores[!is.na(crudos$valores)]
   declarados <- .sentinelas_numericos_declarados(policy$numericos)
-  if (!length(declarados)) return(TRUE)
+  if (!length(declarados) && !length(policy$cadenas)) return(TRUE)
   # Un texto con bytes invalidos no es ningun centinela, y `trimws()` aborta.
-  reconocidas <- trimws(.texto_analizable(raw)$valores) %in%
-    .formas_centinelas_texto(declarados)
+  reconocidas <- trimws(.texto_analizable(raw)$valores) %in% c(
+    if (length(declarados)) .formas_centinelas_texto(declarados),
+    .formas_cadenas_texto(policy$cadenas)
+  )
   if (isTRUE(policy$texto_guardado)) {
     numero <- grepl(
       "^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$", raw,
@@ -487,14 +505,14 @@
     if (!length(fallan)) next
     motivo <- if (isFALSE(canonicos[[fallan[[1L]]]])) {
       paste0(
-        "la regla lee `", fallan[[1L]], "`, que guarda un centinela declarado ",
-        "escrito de una forma que el SQL no reconoce"
+        "la regla lee `", fallan[[1L]], "`, que guarda una ausencia declarada ",
+        "escrita de una forma que el SQL no reconoce"
       )
     } else {
       paste0(
-        "la regla lee `", fallan[[1L]], "`, que tiene centinelas declarados en ",
-        "un texto, y la corrida no ley\u00f3 enteros sus valores para saber si ",
-        "est\u00e1n escritos de otra forma"
+        "la regla lee `", fallan[[1L]], "`, que tiene ausencia declarada en un ",
+        "texto, y la corrida no ley\u00f3 enteros sus valores para saber si ",
+        "est\u00e1 escrita de otra forma"
       )
     }
     ausencia$aplicadas <- setdiff(ausencia$aplicadas, campo)
@@ -3333,8 +3351,10 @@
 # * una de texto con centinelas numericos, por la escritura de cada uno (las
 #   cifras exactas de un `integer64`), recortada de los blancos que recorta R
 #   (espacio, tabulacion, salto de linea y retorno de carro);
-# * una de texto con cadenas declaradas no se puede: el pliegue de R no tiene
-#   equivalente exacto en el motor.
+# * una de texto con cadenas declaradas, por sus escrituras corrientes
+#   (`.formas_cadenas_texto()`): el pliegue de R no tiene equivalente exacto en
+#   el motor, y que alcancen se comprueba al leer los valores
+#   (`.centinelas_canonicos_dbi()`).
 # La envoltura recibe la columna como la lee la regla (`ref`) y la columna
 # guardada (`cruda`): lo declarado se reconoce sobre la guardada, como en las
 # magnitudes, y no sobre una conversion. En DuckDB un `BIGINT` se lee como
@@ -3372,26 +3392,39 @@
     .cadenas_de_columna(cadenas_ausencia, nombre), error = function(e) NULL
   )
   texto <- is.character(prototipo_campo) || is.factor(prototipo_campo)
-  if (texto && length(cadenas)) {
-    return(list(causa = "cadenas", motivo = paste0(
+  if (!length(declarados) && !(texto && length(cadenas))) return(list())
+  if (texto) {
+    motor <- .senas_conexion_dbi(conexion)
+    sin_recorte <- is.null(.recorte_blancos_r_dbi("x", motor))
+    motivo_cadenas <- paste0(
       "la regla lee `", nombre, "`, que tiene cadenas de ausencia ",
       "declaradas, y el resumen no las lee como NA dentro de la regla"
-    )))
-  }
-  if (!length(declarados)) return(list())
-  if (texto) {
-    formas <- paste(vapply(.formas_centinelas_texto(declarados), function(forma) {
-      as.character(DBI::dbQuoteString(conexion, forma))
-    }, character(1L)), collapse = ", ")
-    motor <- .senas_conexion_dbi(conexion)
-    if (is.null(.recorte_blancos_r_dbi("x", motor))) {
+    )
+    if (sin_recorte && length(cadenas)) {
+      return(list(causa = "cadenas", motivo = motivo_cadenas))
+    }
+    if (sin_recorte) {
       return(list(causa = "centinelas_texto", motivo = paste0(
         "la columna `", nombre, "` tiene centinelas declarados escritos como ",
         "texto, y este motor no recorta los blancos como R"
       )))
     }
+    formas <- c(
+      if (length(declarados)) .formas_centinelas_texto(declarados),
+      .formas_cadenas_texto(cadenas)
+    )
+    if (!length(formas)) {
+      return(list(causa = "cadenas", motivo = motivo_cadenas))
+    }
+    formas <- paste(vapply(formas, function(forma) {
+      as.character(DBI::dbQuoteString(conexion, forma))
+    }, character(1L)), collapse = ", ")
     condicion <- function(ref) {
-      escrita <- paste0(.recorte_blancos_r_dbi(ref, motor), " IN (", formas, ")")
+      # Byte a byte: una intercalacion que ignore los acentos igualaria un valor
+      # que nadie declaro, y la comprobacion no lo veria.
+      escrita <- paste0(.sql_texto_binario_faltantes_dbi(
+        .recorte_blancos_r_dbi(ref, motor), .motor_faltantes_dbi(motor)
+      ), " IN (", formas, ")")
       guardada <- .condicion_centinelas_declarados_dbi(
         conexion, politica_numeros, ref
       )
@@ -3403,6 +3436,8 @@
       }
     }
     return(list(
+      causa = if (length(cadenas)) "cadenas" else "centinelas_escritura",
+      motivo_canonica = if (length(cadenas)) motivo_cadenas,
       condicion = condicion,
       envoltura = function(ref, cruda = ref) {
         paste0("CASE WHEN ", condicion(cruda), " THEN NULL ELSE ", ref, " END")
@@ -3625,8 +3660,9 @@
 #   (`lectura$escrituras`): el SQL no sabe que `S/D` es ` s/d `, ni que `9.99e2`
 #   es 999;
 # * `texto`: las de texto que la declaracion alcanza;
-# * `canonicas`: por columna de texto sin escrituras leidas y solo con
-#   centinelas, la envoltura que reconoce la forma canonica de cada uno (`999`).
+# * `canonicas`: por columna de texto sin escrituras leidas, la envoltura que
+#   reconoce la forma canonica de cada centinela (`999`) y las corrientes de
+#   cada cadena (`.formas_cadenas_texto()`).
 #   No alcanza para afirmar una cifra: la usa la regla de `aplicabilidad`, que
 #   entra en el SQL antes de leer los valores;
 # * el motivo de la que el motor no puede leer asi (`motivos`), su causa sin el
@@ -3712,11 +3748,14 @@
       }
       if (is.function(resultado$envoltura)) {
         salida$canonicas[[nombre]] <- resultado$envoltura
-        resultado <- list(causa = "centinelas_escritura", motivo = paste0(
-          "la regla lee `", nombre, "`, que tiene centinelas declarados en un ",
-          "texto, y la corrida no ley\u00f3 enteros sus valores para saber si ",
-          "est\u00e1n escritos de otra forma"
-        ))
+        resultado <- list(
+          causa = resultado$causa,
+          motivo = resultado$motivo_canonica %||% paste0(
+            "la regla lee `", nombre, "`, que tiene centinelas declarados en ",
+            "un texto, y la corrida no ley\u00f3 enteros sus valores para ",
+            "saber si est\u00e1n escritos de otra forma"
+          )
+        )
       }
     }
     if (length(resultado$motivo)) {

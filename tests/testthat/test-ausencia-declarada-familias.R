@@ -522,10 +522,10 @@ test_that("el resumen SQL cuenta con el mismo predicado el universo y las cifras
     expect_equal(fila_sql[[campo]], fila_mem[[campo]], info = campo)
   }
   expect_equal(fila_mem$minimo, 70)
-  # Una regla que lee cadenas declaradas no se aplica en el SQL. Con una
-  # muestra que es una parte se declara, y la columna no publica cifras, que
-  # contarian todas las filas y no las de la regla sin la ausencia; con la tabla
-  # entera leida, son las de la memoria.
+  # Una regla que lee cadenas declaradas entra en el SQL por sus escrituras
+  # corrientes: con una muestra que es una parte sus cifras son las de la
+  # memoria. Si hay otra escritura se declara, y la columna no publica cifras,
+  # que contarian todas las filas y no las de la regla sin la ausencia.
   texto <- data.frame(
     g = c("a", "NS", "b", "a", NA, "NS", "a", "b", "a"),
     x = c(1, 2, NA, 4, 5, 6, NA, 8, 9)
@@ -537,7 +537,7 @@ test_that("el resumen SQL cuenta con el mismo predicado el universo y las cifras
   )
   memoria <- suppressWarnings(do.call(perfilar, c(list(texto), argumentos)))
   fila_mem <- memoria$columnas[memoria$columnas$columna == "x", ]
-  for (m in c(1e6, Inf)) {
+  for (m in c(4, 1e6, Inf)) {
     r <- suppressWarnings(do.call(
       perfilar_dbi, c(list(con, "u", muestra = m), argumentos)
     ))
@@ -548,6 +548,8 @@ test_that("el resumen SQL cuenta con el mismo predicado el universo y las cifras
     }
     expect_equal(nrow(r$resumen_tabla$meta$politica_ausencia$sin_aplicar), 0L)
   }
+  texto$g[2] <- "nS"
+  DBI::dbWriteTable(con, "u", texto, overwrite = TRUE)
   r <- suppressWarnings(do.call(
     perfilar_dbi, c(list(con, "u", muestra = 4L), argumentos)
   ))
@@ -1111,11 +1113,11 @@ test_that("el motivo de los duplicados del motor dice que se declaro", {
 test_that("el resumen SQL no publica sobre todas las filas una regla que no lee la ausencia declarada", {
   skip_if_not_installed("DBI")
   skip_if_not_installed("RSQLite")
-  # La regla lee `st`, con una cadena declarada que el motor no lee como NULL:
-  # el resumen no la aplica, y sus cifras contarian las 100 filas, de las que
-  # aplican 47.
+  # La regla lee `st`, con una cadena declarada escrita de una forma que el motor
+  # no lee como NULL: el resumen no la aplica, y sus cifras contarian las 100
+  # filas, de las que aplican 47.
   st <- rep(c("activo", "inactivo"), 50L)
-  st[c(7L, 23L, 41L)] <- "SIN_ESTADO"
+  st[c(7L, 23L, 41L)] <- "sIn_EsTaDo"
   d <- data.frame(st = st, val = seq_len(100L) * 3L)
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
   on.exit(DBI::dbDisconnect(con))
@@ -1705,8 +1707,10 @@ test_that("una regla lee la columna sin tipo o de numeros con su ausencia declar
   # esa media, la de `perfil_muestra` si el SQL no la puede dar y la muestra lee
   # la tabla entera, o no publica ninguna.
   valores <- list(cadena = c("'a'", "'b'", "'qq'", "'c'", "NULL"),
+                  rara = c("'a'", "'b'", "'qQ'", "'c'", "NULL"),
                   centinela = c("1", "'x'", "999", "4", "NULL"))
   declaracion <- list(cadena = list(cadenas_ausencia = "qq"),
+                      rara = list(cadenas_ausencia = "qq"),
                       centinela = list(sentinelas_numericos = list(k = 999)))
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
   on.exit(DBI::dbDisconnect(con))
@@ -1727,7 +1731,8 @@ test_that("una regla lee la columna sin tipo o de numeros con su ausencia declar
         resumen <- as.data.frame(p$resumen_tabla$columnas)
         media <- resumen$media[resumen$columna == "v"]
         politica <- p$resumen_tabla$meta$politica_ausencia
-        en_sql <- identical(nombre, "centinela") &&
+        # `qQ` no es una escritura corriente de `qq`.
+        en_sql <- !identical(nombre, "rara") &&
           tipo %in% c("INTEGER", "REAL", "TEXT")
         if (en_sql || is.infinite(muestra)) {
           expect_equal(media, 70 / 3, info = paste(info, muestra))
@@ -1863,6 +1868,7 @@ test_that("todo el que decide sobre la ausencia declarada en SQL usa la lectura 
   conocidas <- c(
     .envolturas_ausencia_declarada_columnas_dbi = "la puerta",
     .envoltura_ausencia_declarada_dbi = "una columna, para la puerta",
+    .fecha_que_puede_ser_texto_dbi = "una fecha de MariaDB, para la puerta",
     .preparar_dbi = "arma la lectura",
     .bloque_muestra_dbi = "arma la lectura: orden y huella de la muestra",
     .resumen_tabla_dbi = "recibe la lectura",

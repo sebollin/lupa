@@ -34035,13 +34035,15 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #' columna o si no vio ninguno.
 #' Las filas duplicadas exactas y las cifras de una columna cuya regla de
 #' `aplicabilidad` lee un texto con ausencia declarada dependen de cómo está
-#' escrita cada celda (`S/D` y ` s/d `, `999` y `999.0`). Con `muestra = Inf`, o
-#' una muestra que alcanza a toda la tabla, salen de `perfil_muestra`, con
-#' `metodo = "perfil_muestra"` en `resumen_tabla$sql` y sin otra consulta. Con
+#' escrita cada celda (`S/D` y ` s/d `, `999` y `999.0`). La regla entra en el
+#' SQL con las escrituras corrientes —la cadena como se declaró, en minúsculas,
+#' en mayúsculas y con la inicial en mayúscula; el número, sin ceros de más— y
+#' sus cifras se publican si los valores que la corrida leyó en la columna
+#' confirman que no hay otra. Si no, y para los duplicados, salen de
+#' `perfil_muestra` con `muestra = Inf` o una muestra que alcanza a toda la tabla
+#' (`metodo = "perfil_muestra"` en `resumen_tabla$sql`, sin otra consulta). Con
 #' una parte de la tabla, los duplicados se cuentan en el motor con las
-#' escrituras que la corrida leyó en la columna, y la regla se publica si esa
-#' lectura confirma la forma con que entró en el SQL; sin esa lectura entera
-#' quedan `no_disponible`.
+#' escrituras leídas y la regla sin confirmar queda `no_disponible`.
 #' `universo = "muestra_motor"` sondea las formas declaradas por el adaptador y
 #' usa `TABLESAMPLE` cuando el motor lo acepta, o una función pseudoaleatoria con
 #' el límite del dialecto. Si ninguna forma es compatible, las métricas SQL

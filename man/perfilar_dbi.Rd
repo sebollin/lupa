@@ -1045,13 +1045,15 @@ muestra, si son las primeras filas, si no se sabe en cuántas se aplica la
 columna o si no vio ninguno.
 Las filas duplicadas exactas y las cifras de una columna cuya regla de
 \code{aplicabilidad} lee un texto con ausencia declarada dependen de cómo está
-escrita cada celda (\code{S/D} y \code{s/d}, \code{999} y \code{999.0}). Con \code{muestra = Inf}, o
-una muestra que alcanza a toda la tabla, salen de \code{perfil_muestra}, con
-\code{metodo = "perfil_muestra"} en \code{resumen_tabla$sql} y sin otra consulta. Con
+escrita cada celda (\code{S/D} y \code{s/d}, \code{999} y \code{999.0}). La regla entra en el
+SQL con las escrituras corrientes —la cadena como se declaró, en minúsculas,
+en mayúsculas y con la inicial en mayúscula; el número, sin ceros de más— y
+sus cifras se publican si los valores que la corrida leyó en la columna
+confirman que no hay otra. Si no, y para los duplicados, salen de
+\code{perfil_muestra} con \code{muestra = Inf} o una muestra que alcanza a toda la tabla
+(\code{metodo = "perfil_muestra"} en \code{resumen_tabla$sql}, sin otra consulta). Con
 una parte de la tabla, los duplicados se cuentan en el motor con las
-escrituras que la corrida leyó en la columna, y la regla se publica si esa
-lectura confirma la forma con que entró en el SQL; sin esa lectura entera
-quedan \code{no_disponible}.
+escrituras leídas y la regla sin confirmar queda \code{no_disponible}.
 \code{universo = "muestra_motor"} sondea las formas declaradas por el adaptador y
 usa \code{TABLESAMPLE} cuando el motor lo acepta, o una función pseudoaleatoria con
 el límite del dialecto. Si ninguna forma es compatible, las métricas SQL
