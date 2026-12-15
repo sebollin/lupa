@@ -12730,12 +12730,14 @@
 # columna rala suele caer asi-, y no un camino que fallo. Se decide por las
 # cuentas de la propia muestra; un `NA` que esas cuentas no explican -la muestra
 # trajo con que calcularla- sigue siendo una divergencia. Tampoco lo explica una
-# muestra con mas faltantes que la tabla entera (`resumen`), que no es una
-# submuestra suya: es un controlador que perdio los valores. Los presentes que el
+# muestra que no puede ser de esa tabla (`resumen`), que es un controlador que
+# perdio los valores: con mas faltantes que la tabla entera, o con tan pocos
+# valores que el azar no los da (`.muestra_sin_azar_que_explique_dbi()`). Los
+# presentes que el
 # resumen deja fuera -un centinela declarado, un infinito, un texto que no se lee
 # como numero- no son valores con que calcular una magnitud.
 .na_explicado_por_muestra_dbi <- function(metrica, columnas, columna,
-                                          resumen = NULL) {
+                                          resumen = NULL, al_azar = FALSE) {
   leer <- function(campo, de = columnas) {
     .numero_corroboracion_dbi(.valor_corroboracion_dbi(de, columna, campo))
   }
@@ -12753,6 +12755,17 @@
     excluidos <- sum(infinitos[is.finite(infinitos)])
   }
   con_valor <- presentes - excluidos
+  if (isTRUE(al_azar) && !is.null(resumen)) {
+    validos <- leer("n_validos", resumen)
+    excluidos_tabla <- leer("n_valores_excluidos_resumen", resumen)
+    if (!is.finite(excluidos_tabla)) excluidos_tabla <- 0
+    # La moda cuenta los presentes; una magnitud, los valores que entran en ella.
+    de_moda <- identical(metrica, "moda")
+    if (.muestra_sin_azar_que_explique_dbi(
+      if (de_moda) presentes else con_valor, leer("n"),
+      if (de_moda) validos else validos - excluidos_tabla, leer("n", resumen)
+    )) return(FALSE)
+  }
   distintos <- leer("n_distintos")
   isTRUE(switch(
     metrica,
@@ -12762,6 +12775,33 @@
     moda = presentes == 0 || (is.finite(distintos) && distintos == presentes),
     FALSE
   ))
+}
+
+# Si una muestra de `n` filas elegidas al azar, de una tabla de `n_tabla` con
+# `en_tabla` valores, trajo tan pocos (`en_muestra`) que el azar no lo explica: la
+# probabilidad de traer esos o menos es hipergeometrica. Una columna con un 10 %
+# de faltantes no llega toda nula en cuarenta filas (1e-41); una con un 1 % de
+# valores, seguido.
+#
+# Vale si las filas se eligieron por la huella de su clave
+# (`meta$muestra_huella`), que no mira los valores. Las primeras filas de un orden
+# pueden ser todas nulas sin que se haya perdido nada.
+#
+# Que esa seleccion se porta como un sorteo se midio sobre las 116 columnas con
+# faltantes de 130 tablas publicas: en 24.000 muestras, un corte de 0,01 da una
+# falsa cada 750 y uno de 0,001, una cada 12.000. Con 1e-6 no sale ninguna, que es
+# lo que se espera: una falsa en un millon de columnas ralas. Una perdida total se
+# declara desde 6 filas si la tabla tiene el 90 % de los valores, desde 20 con la
+# mitad y desde 132 con el 10 %; con menos, no se puede distinguir.
+.CORTE_VALORES_PERDIDOS_DBI <- 1e-6
+
+.muestra_sin_azar_que_explique_dbi <- function(en_muestra, n, en_tabla, n_tabla) {
+  cuentas <- c(en_muestra, n, en_tabla, n_tabla)
+  if (length(cuentas) != 4L || any(!is.finite(cuentas)) || en_tabla <= 0 ||
+      n <= 0 || n > n_tabla || en_tabla > n_tabla) return(FALSE)
+  stats::phyper(
+    max(0, en_muestra), en_tabla, n_tabla - en_tabla, n
+  ) < .CORTE_VALORES_PERDIDOS_DBI
 }
 
 .cobertura_corroboracion_bloques_dbi <- function(
@@ -12986,7 +13026,8 @@
       } else if (identical(comparacion$motivo, "faltante_un_lado")) {
         explicado <- .es_na_corroboracion_dbi(b_crudo) &&
           .na_explicado_por_muestra_dbi(
-            metrica, perfil$columnas, columna, resumen$columnas
+            metrica, perfil$columnas, columna, resumen$columnas,
+            al_azar = !is.null(perfil$meta$muestra_huella)
           )
         if (explicado) sin_valores_muestra <- sin_valores_muestra + 1L
         !explicado

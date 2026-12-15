@@ -136,6 +136,65 @@ test_that("un NA que la muestra no explica sigue siendo una divergencia, y al re
   )))
 })
 
+test_that("una muestra al azar que llega sin los valores de la tabla diverge", {
+  skip_if_not_installed("DBI")
+  con <- .cmr_con("sqlite")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  # Cien faltantes en mil filas: la muestra perdida no tiene mas que la tabla.
+  DBI::dbWriteTable(con, "t", data.frame(
+    id = 1:1000, x = c(rep(NA, 100L), rep(c(5, 6, 6), 300L)),
+    rala = c(5, 5, rep(NA, 998L))
+  ))
+  original <- .traer_consulta_dbi
+  perder <- function(deja) function(...) {
+    z <- original(...)
+    if (is.data.frame(z) && nrow(z) > 1L && "x" %in% names(z)) {
+      con_valor <- which(!is.na(z$x))
+      z$x[con_valor[-seq_len(deja)]] <- NA
+      if (!deja) z$x <- NA_real_
+    }
+    z
+  }
+  correr <- function(deja, ...) {
+    if (!is.null(deja)) testthat::local_mocked_bindings(
+      .traer_consulta_dbi = perder(deja), .package = "lupa"
+    )
+    suppressWarnings(suppressMessages(
+      perfilar_dbi(con, "t", fecha = "2026-01-15", muestra = 40L, ...)
+    ))
+  }
+  magnitudes <- paste0("x::", c(
+    "media", "mediana", "minimo", "maximo", "desvio", "n_ceros", "n_negativos", "moda"
+  ))
+  sana <- correr(NULL, clave = "id")
+  expect_gt(sum(!is.na(sana$perfil_muestra$columnas$media)), 1L)
+  expect_identical(.cmr_divergen(sana), character())
+  # Las filas las elige la huella de la clave: que no llegue ningun valor es
+  # imposible por azar.
+  expect_setequal(.cmr_divergen(correr(0L, clave = "id")), magnitudes)
+  # Con uno solo, lo que falta es el desvio: la moda es ese valor.
+  expect_identical(.cmr_divergen(correr(1L, clave = "id")), "x::desvio")
+  # Las primeras cuarenta de un orden son todas nulas en la tabla misma.
+  expect_identical(.cmr_divergen(correr(NULL, orden_muestra = "id")), character())
+})
+
+test_that("el azar decide con cuantos valores tiene la tabla", {
+  perdida <- .muestra_sin_azar_que_explique_dbi
+  # Cuarenta filas de mil, sin ningun valor: segun cuantos tiene la tabla.
+  expect_true(perdida(0, 40, 900, 1000))
+  expect_true(perdida(0, 40, 300, 1000))
+  expect_false(perdida(0, 40, 100, 1000))
+  expect_false(perdida(0, 40, 10, 1000))
+  # Con cinco filas no alcanza, aunque la tabla tenga nueve de cada diez.
+  expect_false(perdida(0, 5, 900, 1000))
+  # La misma columna con la cantidad esperada de valores.
+  expect_false(perdida(35, 40, 900, 1000))
+  # Lo que no se sabe no acusa.
+  expect_false(perdida(0, 40, NA, 1000))
+  expect_false(perdida(0, 40, 0, 1000))
+  expect_false(perdida(0, 40, 1200, 1000))
+})
+
 test_that("un presente que el resumen excluye no es un valor con que calcular", {
   skip_if_not_installed("DBI")
   # 380 filas sin dato y 20 con valor: un centinela declarado, un infinito, un
