@@ -12240,6 +12240,48 @@
   }
 }
 
+# Las columnas de SQLite declaradas de fecha o de instante que guardan solo texto,
+# medido sobre la tabla. SQLite no tiene tipo fecha: una `DATETIME` es de afinidad
+# numerica, como `NUMERIC`, y solo el tipo declarado las distingue. `TIME` no es
+# una fecha.
+# Cuantas celdas de la muestra, en las columnas que guardan texto, son una cadena
+# declarada como ausencia. Una `DATETIME` con un `N/A` declarado es una columna de
+# fechas, y la regla de abajo las cuenta aparte de las que no se pudieron leer.
+# Viaja como atributo del perfil hasta la corroboracion, que lo usa y lo quita.
+.contar_ausentes_fecha_texto_dbi <- function(perfil, datos, columnas, argumentos) {
+  if (!is.list(perfil) || !is.data.frame(datos)) return(perfil)
+  comparar <- function(x) {
+    .minusculas_para_comparar(.recortar_borde_texto(.texto_analizable(x)$valores))
+  }
+  cuentas <- vapply(
+    stats::setNames(nm = intersect(columnas, names(datos))), function(columna) {
+      declaradas <- .cadenas_de_columna(argumentos[["cadenas_ausencia"]], columna)
+      x <- datos[[match(columna, names(datos))]]
+      if (!length(declaradas) || !is.character(x)) return(0)
+      as.numeric(sum(comparar(x[!is.na(x)]) %in% comparar(as.character(declaradas))))
+    }, numeric(1L)
+  )
+  cuentas <- cuentas[cuentas > 0]
+  if (length(cuentas)) attr(perfil, "lupa_ausentes_texto_dbi") <- cuentas
+  perfil
+}
+
+.columnas_fecha_como_texto_dbi <- function(preparacion) {
+  mixto <- preparacion$tipo_mixto
+  tipos <- preparacion$tipos_pragma
+  if (!NROW(mixto) || !length(tipos)) return(character())
+  columnas <- as.character(mixto$columna[mixto$solo_texto %in% TRUE])
+  columnas[vapply(columnas, function(columna) {
+    posicion <- .indice_nombre(columna, names(tipos))
+    if (is.na(posicion)) return(FALSE)
+    tipo <- as.character(tipos[[posicion]])
+    .tipo_declarado_temporal_dbi(tipo) && !grepl(
+      "^(time($|[^s])|year|interval|hms|difftime)", .minusculas_ascii(trimws(tipo)),
+      perl = TRUE
+    )
+  }, logical(1L), USE.NAMES = FALSE)]
+}
+
 # Que metricas de cada columna calcularon `resumen_tabla` y `perfil_muestra` con
 # la MISMA semantica. Solo esas se corroboran: una diferencia entre dos cifras
 # que miden cosas distintas a proposito no es una divergencia del motor, del
@@ -12282,26 +12324,6 @@
 #
 # Devuelve una fila por par columna-metrica con la causa, que se publica en
 # `meta$corroboracion_bloques$no_comparadas`.
-# Las columnas de SQLite declaradas de fecha o de instante que guardan solo texto,
-# medido sobre la tabla. SQLite no tiene tipo fecha: una `DATETIME` es de afinidad
-# numerica, como `NUMERIC`, y solo el tipo declarado las distingue. `TIME` no es
-# una fecha.
-.columnas_fecha_como_texto_dbi <- function(preparacion) {
-  mixto <- preparacion$tipo_mixto
-  tipos <- preparacion$tipos_pragma
-  if (!NROW(mixto) || !length(tipos)) return(character())
-  columnas <- as.character(mixto$columna[mixto$solo_texto %in% TRUE])
-  columnas[vapply(columnas, function(columna) {
-    posicion <- .indice_nombre(columna, names(tipos))
-    if (is.na(posicion)) return(FALSE)
-    tipo <- as.character(tipos[[posicion]])
-    .tipo_declarado_temporal_dbi(tipo) && !grepl(
-      "^(time($|[^s])|year|interval|hms|difftime)", .minusculas_ascii(trimws(tipo)),
-      perl = TRUE
-    )
-  }, logical(1L), USE.NAMES = FALSE)]
-}
-
 .no_comparables_corroboracion_dbi <- function(
     resumen, perfil, columnas_codigo = character(),
     columnas_opcionales = character(), aplicabilidad = NULL,
@@ -12315,6 +12337,11 @@
     return(vacia)
   }
   operar <- .nombres_para_operar
+  ausentes_texto <- attr(perfil, "lupa_ausentes_texto_dbi", exact = TRUE)
+  ausentes <- function(columna) {
+    k <- .indice_nombre(columna, names(ausentes_texto) %||% character())
+    if (is.na(k)) 0 else ausentes_texto[[k]]
+  }
   codigos <- operar(as.character(columnas_codigo))
   opcionales <- operar(as.character(columnas_opcionales))
   con_aplicabilidad <- if (is.list(aplicabilidad) && length(aplicabilidad) &&
@@ -12420,7 +12447,7 @@
         any(as.character(.valor_corroboracion_dbi(
           perfil$columnas, columna, "tipo_inferido"
         )) %in% c("fecha", "fecha-hora")) &&
-        isTRUE(campo(columna, "n_valores_excluidos_resumen") == 0)
+        isTRUE(campo(columna, "n_valores_excluidos_resumen") == ausentes(columna))
       sin_valor <- vapply(.METRICAS_CORROBORACION_DBI, function(metrica) {
         indice <- .estado_corroborable_dbi(sql, columna, metrica)
         !is.null(indice) &&
@@ -13296,7 +13323,10 @@
     return(resultado)
   }
   resumen <- resultado$resumen_tabla
+  # `perfil` conserva para la comparacion la cuenta de
+  # `.contar_ausentes_fecha_texto_dbi()`; el perfil que se devuelve, no.
   perfil <- resultado$perfil_muestra
+  attr(resultado$perfil_muestra, "lupa_ausentes_texto_dbi") <- NULL
   parcial <- .cobertura_clasificacion_personal_parcial_dbi(resumen, perfil)
   proteccion <- resumen$meta$proteccion_personal
   desactivada <- is.list(proteccion) && identical(
@@ -30219,6 +30249,9 @@ print.plan_perfilado_dbi <- function(x, ...) {
   perfil <- .ajustar_longitudes_binarias_dbi(
     perfil, datos_muestra, proyeccion_muestra$columnas_binarias,
     proyeccion_muestra$columnas_binarias_prefijo
+  )
+  perfil <- .contar_ausentes_fecha_texto_dbi(
+    perfil, datos_muestra, .columnas_texto_guardado_dbi(tipo_mixto), argumentos
   )
   perfil <- .moda_numeros_como_texto_dbi(
     perfil, datos_muestra, c(

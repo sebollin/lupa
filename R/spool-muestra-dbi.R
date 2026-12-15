@@ -1846,6 +1846,10 @@
           perfil, datos, proyeccion_muestra$columnas_binarias,
           proyeccion_muestra$columnas_binarias_prefijo
         )
+        perfil <- .contar_ausentes_fecha_texto_dbi(
+          perfil, datos,
+          .columnas_texto_guardado_dbi(preparacion$tipo_mixto), args
+        )
         perfil <- .moda_numeros_como_texto_dbi(
           perfil, datos, c(
             columnas_castadas,
@@ -2907,10 +2911,6 @@
   list(moda = .infinito_como_r(gana), frecuencia = maximo)
 }
 
-# En la muestra, la moda de una columna de numeros que quedo como texto: un entero
-# desde 2^63 no entra en `integer64`, y `perfilar()` desempata un texto letra por
-# letra. De 9223372036854775808 y 18446744073709551615, con la misma frecuencia,
-# tomaba el segundo, y el resumen el primero. Solo cambia cual de las empatadas
 # Un numero escrito sin ceros a la derecha de la fraccion, como lo escribe la via
 # SQL (`9.0` es `9`), y con todas sus cifras si trae exponente; `NA` si el texto no
 # es un numero.
@@ -2929,6 +2929,10 @@
   salida
 }
 
+# En la muestra, la moda de una columna de numeros que quedo como texto: un entero
+# desde 2^63 no entra en `integer64`, y `perfilar()` desempata un texto letra por
+# letra. De 9223372036854775808 y 18446744073709551615, con la misma frecuencia,
+# tomaba el segundo, y el resumen el primero. Solo cambia cual de las empatadas
 # se publica.
 .moda_numeros_como_texto_dbi <- function(perfil, datos, columnas,
                                          politica = NULL) {

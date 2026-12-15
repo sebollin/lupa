@@ -95,3 +95,46 @@ test_that("un numero guardado como texto en una columna numerica si diverge", {
   expect_identical(r$muestra$tipo_inferido[r$muestra$columna == "x"], "doble")
   expect_true("x::maximo" %in% r$divergen)
 })
+
+test_that("una cadena declarada ausente no saca a la columna de las fechas", {
+  magnitudes <- paste0("x::", c("desvio", "n_ceros", "n_negativos"))
+  muchas <- paste0("'2024-01-", sprintf("%02d", 1:18), "'")
+  for (tipo in c("DATETIME", "DATE")) {
+    # Declarada, para toda la tabla o para la columna, y con otra caja o espacios.
+    for (cadenas in list("N/A", list(x = "N/A"))) {
+      r <- .cft_corrida(tipo, c(muchas, "'N/A'", "' n/a '"), cadenas_ausencia = cadenas)
+      expect_identical(r$divergen, character(), info = tipo)
+    }
+    # Sin declararla, declarada para otra columna, o con otra celda rara al lado,
+    # no se sabe que es: diverge.
+    for (caso in list(
+      list(c(muchas, "'N/A'", "'N/A'"), NULL),
+      list(c(muchas, "'N/A'", "'N/A'"), list(id = "N/A")),
+      list(c(muchas, "'N/A'", "'sin dato'"), "N/A"),
+      list(c(muchas, "'N/A'", "5"), "N/A")
+    )) {
+      r <- .cft_corrida(tipo, caso[[1L]], cadenas_ausencia = caso[[2L]])
+      expect_setequal(r$divergen, magnitudes)
+    }
+  }
+})
+
+test_that("la cuenta de celdas declaradas no queda en el perfil", {
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbExecute(con, "CREATE TABLE t (id INTEGER PRIMARY KEY, x DATETIME)")
+  DBI::dbExecute(con, "INSERT INTO t VALUES (1, '2024-01-01'), (2, '2024-01-02'), (3, 'N/A')")
+  for (via in list(list(), list(bloque_filas = 2L),
+                   list(universo = "muestra_motor", muestra_motor = 100))) {
+    r <- suppressWarnings(suppressMessages(do.call(perfilar_dbi, c(
+      list(con, "t", fecha = "2026-01-15", cadenas_ausencia = "N/A"), via
+    ))))
+    expect_null(attr(r$perfil_muestra, "lupa_ausentes_texto_dbi"))
+    expect_true("perfil_muestra" %in% names(r))
+  }
+  # Sin muestra, el resultado sigue teniendo su lugar.
+  r <- suppressWarnings(suppressMessages(perfilar_dbi(
+    con, "t", fecha = "2026-01-15", bloque_muestra = "solo_agregados"
+  )))
+  expect_true("perfil_muestra" %in% names(r))
+})
