@@ -35520,6 +35520,11 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #'   (`n_faltantes = 0`) y publica `n_aplicables`, `n_no_aplica` y
 #'   `n_aplicabilidad_indeterminada`: ver «Política de ausencia declarada».
 #'   Un nombre que la tabla no tiene se rechaza, como en [perfilar()].
+#'   La corrida no lee los valores distintos de una columna opcional. Si es de
+#'   texto y tiene `cadenas_ausencia`, con una `muestra` que es una parte de la
+#'   tabla los lee para contar las filas duplicadas: una consulta más por
+#'   columna, que el plan anuncia y `max_consultas` cuenta. Si el tope no alcanza,
+#'   `duplicados_exactos` queda `no_disponible` con el motivo.
 #' @param aplicabilidad Lista nombrada de fórmulas de un solo lado, con una
 #'   regla por columna. Se aplica al `perfil_muestra` y al resumen de tabla
 #'   completa: todas las cifras de la columna son de las filas donde la regla

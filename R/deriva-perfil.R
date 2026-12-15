@@ -3716,7 +3716,17 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' columna tenga uno: un perfil sin `meta$dominios` es de una versión anterior.
 #' Lo que se encendió o se declaró sigue saliendo `aparecido` como se dice
 #' arriba, y lo que se apagó, `no_evaluado`.
-#' La comparación no sabe de versiones: un perfil guardado por una versión que
+#' La ausencia declarada (`cadenas_ausencia`, `sentinelas_numericos`) se lee
+#' hoy como `NA` en toda la tabla, y cada perfil lo registra en
+#' `meta$lectura_ausencia`. Un perfil que no lo registra es de una versión que
+#' la leía de otro modo, y sobre los mismos datos cuenta distinto. Si alguna
+#' columna con una declaración guarda celdas declaradas
+#' —`n_faltantes_disfrazados`— en alguno de los dos perfiles, la fila
+#' `configuracion_lectura_ausencia` lo dice y lo que esas celdas deciden sale
+#' `no_comparable`, una fila por columna y aspecto; las demás columnas se comparan
+#' como siempre. Volver a perfilar los datos anteriores lo resuelve.
+#' En lo demás, la comparación no sabe de versiones: un perfil guardado por una
+#' versión que
 #' todavía no emitía un tipo de hallazgo no lo trae, y comparado con uno nuevo
 #' de los mismos datos ese hallazgo sale `aparecido`. Pasa con
 #' `relacion_funcional_columnas` frente a un perfil anterior a ese hallazgo: una
@@ -4021,8 +4031,9 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     agregar
   )
   sin_deriva_global <- distribucion$sin_deriva_global
-  politicas <- .politicas_que_condicionan_deriva(
-    acumulador$obtener(), anterior, actual
+  politicas <- c(
+    .politicas_que_condicionan_deriva(acumulador$obtener(), anterior, actual),
+    .frenos_lectura_ausencia_deriva(anterior, actual, agregar)
   )
   columnas_tocadas <- distribucion$columnas_tocadas
   columnas_resolucion_distinta <- distribucion$columnas_resolucion_distinta
@@ -5782,8 +5793,10 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
 # cambio. Una politica que no alcanza ninguna columna no frena nada. Devuelve
 # una lista con una entrada por fila publicada: los argumentos, la fila, los
 # tipos (`"todos"` o los tipos) y las columnas que alcanza, como nombres para
-# operar (`NULL`: todas).
-.politicas_que_condicionan_deriva <- function(cambios, anterior, actual) {
+# operar (`NULL`: todas). `alcance_sabido`: las columnas, para quien ya las sabe
+# (`.frenos_lectura_ausencia_deriva()`).
+.politicas_que_condicionan_deriva <- function(cambios, anterior, actual,
+                                              alcance_sabido = NULL) {
   if (!length(cambios)) return(list())
   registro <- Filter(
     function(x) "politica" %in% x$clase && !is.null(x$condiciona),
@@ -5816,7 +5829,9 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     if ("todos" %in% tipos) tipos <- "todos"
     columna <- as.character(x$columna[[1L]])
     alcances <- unique(unlist(lapply(registro[argumentos], function(r) r$alcance)))
-    alcanzadas <- if (length(alcances)) {
+    alcanzadas <- if (!is.null(alcance_sabido)) {
+      alcance_sabido
+    } else if (length(alcances)) {
       todas <- lapply(alcances, .alcance_politica_deriva, anterior = anterior,
                       actual = actual)
       if (any(vapply(todas, is.null, logical(1L)))) NULL else {
@@ -5908,6 +5923,125 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     }
   }
   salida
+}
+
+# Con que regla leyo un perfil la ausencia declarada (`meta$lectura_ausencia`).
+# Uno que no la registra es de una version en que cada familia la aplicaba por
+# su cuenta.
+.regla_lectura_ausencia <- function(perfil) {
+  regla <- perfil$meta[["lectura_ausencia"]]
+  if (is.character(regla) && length(regla) == 1L && !is.na(regla)) {
+    regla
+  } else "no_registrada"
+}
+
+# Las columnas que guardan alguna celda declarada ausencia en alguno de los dos
+# perfiles. Hacen falta las dos cosas: que cuente faltantes disfrazados -lo
+# declarado se cuenta siempre, asi que con cero no hay ninguna- y que la
+# declaracion de ese perfil alcance la columna, comparado con el mismo sin ella
+# (`.valores_alcanzan_columna_deriva()`): la cuenta lleva tambien los de la lista
+# por omision. En las demas la regla con que se lee no cambia nada; si el perfil
+# no dice cuantos conto, la columna entra.
+.columnas_con_celdas_declaradas_deriva <- function(anterior, actual) {
+  unique(unlist(lapply(list(anterior, actual), function(perfil) {
+    sin <- perfil
+    sin$meta["cadenas_ausencia"] <- list(NULL)
+    sin$meta$sentinelas_numericos <- .normalizar_sentinelas_numericos(
+      .numeros_na_locales
+    )
+    sin$meta$ausencias_por_columna <- NULL
+    nombres <- .nombres_para_operar(as.character(perfil$columnas$columna))
+    sin_ninguno <- vapply(seq_along(nombres), function(i) {
+      isTRUE(.cifra_columna_deriva(perfil, i, "n_faltantes_disfrazados") == 0)
+    }, logical(1L))
+    setdiff(c(
+      .alcance_valores_deriva(perfil, sin, "cadenas"),
+      .alcance_valores_deriva(perfil, sin, "sentinelas")
+    ), nombres[sin_ninguno])
+  })))
+}
+
+# Dos perfiles que leyeron la ausencia declarada con reglas distintas cuentan
+# distinto sobre los mismos datos, como dos que la declararon distinta: una fila
+# lo dice, y el mismo freno calla lo que esas celdas deciden.
+.frenos_lectura_ausencia_deriva <- function(anterior, actual, agregar) {
+  reglas <- c(.regla_lectura_ausencia(anterior), .regla_lectura_ausencia(actual))
+  if (identical(reglas[[1L]], reglas[[2L]])) return(list())
+  columnas <- .columnas_con_celdas_declaradas_deriva(anterior, actual)
+  if (!length(columnas)) return(list())
+  fila <- "configuracion_lectura_ausencia"
+  agregar(
+    NA_character_, fila, "no_comparable", "sospechoso", reglas[[1L]],
+    reglas[[2L]],
+    descripcion = paste(
+      "Los dos perfiles leyeron la ausencia declarada con reglas distintas: lo",
+      "que deciden las celdas declaradas no se compara."
+    ),
+    evidencia = paste(
+      "Uno es de una versi\u00f3n del paquete que no le\u00eda esas celdas como",
+      "ausentes en toda la tabla. Volver a perfilar los datos anteriores con la",
+      "versi\u00f3n actual lo resuelve."
+    )
+  )
+  lapply(.politicas_que_condicionan_deriva(
+    list(list(aspecto = "configuracion_cadenas_ausencia",
+              columna = NA_character_)),
+    anterior, actual, alcance_sabido = columnas
+  ), function(freno) {
+    freno$fila <- fila
+    freno$argumentos <- "lectura_ausencia"
+    freno
+  })
+}
+
+# Lo que frena la otra lectura de la ausencia, una fila por columna y aspecto (y
+# una por aspecto de la tabla): nada de eso se sabe si cambio, y una fila por
+# patron o por hallazgo lo contaba como muchas alarmas. La fila junta los valores
+# de las demas y no pasa de `sospechoso`.
+.juntar_frenos_lectura_ausencia_deriva <- function(cambios) {
+  if (!length(cambios)) return(cambios)
+  texto <- function(x, campo) as.character(x[[campo]][[1L]])
+  frenadas <- vapply(cambios, function(x) {
+    identical(texto(x, "cambio"), "no_comparable") && grepl(
+      "`configuracion_lectura_ausencia`", texto(x, "descripcion"), fixed = TRUE,
+      useBytes = TRUE
+    )
+  }, logical(1L))
+  if (!any(frenadas)) return(cambios)
+  grupos <- vapply(cambios, function(x) {
+    paste(.clave_bytes(texto(x, "columna")), texto(x, "aspecto"))
+  }, character(1L))
+  quitar <- integer()
+  for (grupo in unique(grupos[frenadas])) {
+    filas <- which(frenadas & grupos == grupo)
+    juntar <- function(campo) {
+      valores <- unique(vapply(cambios[filas], texto, character(1L), campo = campo))
+      valores <- valores[!is.na(valores)]
+      if (length(valores)) paste(valores, collapse = ", ") else NA_character_
+    }
+    x <- cambios[[filas[[1L]]]]
+    if (length(filas) > 1L) {
+      x$valor_anterior <- juntar("valor_anterior")
+      x$valor_actual <- juntar("valor_actual")
+      x$delta <- NA_real_
+      x$cambio_relativo <- NA_real_
+    }
+    if (!identical(texto(x, "severidad"), "ok")) x$severidad <- "sospechoso"
+    de_tabla <- is.na(texto(x, "columna"))
+    x$descripcion <- paste0(
+      "No se sabe si cambi\u00f3 (`", texto(x, "aspecto"), "`): ",
+      if (de_tabla) "la tabla" else "la columna",
+      " guarda celdas declaradas ausentes y los dos perfiles las leyeron con",
+      " reglas distintas (la fila `configuracion_lectura_ausencia`)."
+    )
+    x$evidencia <- paste0(
+      length(filas), if (length(filas) == 1L) " diferencia" else " diferencias",
+      " entre los dos perfiles que no se afirman."
+    )
+    cambios[[filas[[1L]]]] <- x
+    quitar <- c(quitar, filas[-1L])
+  }
+  if (length(quitar)) cambios[-quitar] else cambios
 }
 
 # Los hallazgos de la tabla que la ausencia declarada puede haber cambiado,
@@ -7303,7 +7437,9 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   # aspectos de las columnas alcanzadas que leen sus valores no se afirman. La
   # fila queda con sus dos valores y su severidad, como las demas que no se
   # afirman.
-  cambios <- .frenar_aspectos_por_politica_deriva(cambios, politicas)
+  cambios <- .juntar_frenos_lectura_ausencia_deriva(
+    .frenar_aspectos_por_politica_deriva(cambios, politicas)
+  )
   # Un hallazgo sobre una marca del plan no describe los datos: el `NA` de
   # `.grupo_duplicado` es "la fila no esta en ningun grupo", y despues de
   # `aplicar()` la deriva publicaba sus "faltantes" como hallazgo aparecido con

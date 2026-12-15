@@ -111,10 +111,17 @@
 
 - Dos filas que sólo se distinguen porque una tiene una ausencia declarada
   (`"N/A"` en `cadenas_ausencia`) donde la otra tiene `NA` son filas duplicadas
-  exactas. `perfilar()` y `perfilar_dbi()` las contaban como distintas. En
-  `perfilar_dbi()` con una muestra que es una parte de la tabla y ese texto en
-  `columnas_opcionales`, la corrida lee sus valores con una consulta más por
-  columna, que el plan anuncia y `max_consultas` cuenta.
+  exactas. `perfilar()` y `perfilar_dbi()` las contaban como distintas:
+  `filas_duplicadas` puede subir respecto de la 0.1.2 sobre los mismos datos, y
+  también el hallazgo de `perfilar_por()` y la cifra de `perfilar_coleccion()`.
+
+- `comparar_perfiles()` no toma por un cambio de los datos que los dos perfiles
+  hayan leído la ausencia declarada con reglas distintas, como uno guardado con
+  la 0.1.2 y uno de esta versión. Cada perfil registra la suya en
+  `meta$lectura_ausencia`; si no es la misma, lo que deciden las columnas que
+  guardan celdas declaradas sale `no_comparable`, con una fila
+  `configuracion_lectura_ausencia` que dice cómo resolverlo, y las demás se
+  comparan como siempre. Sin ausencia declarada no cambia nada.
 
 - Una celda declarada ausencia (`cadenas_ausencia`, global o por columna, y
   `sentinelas_numericos`) no es un valor en ninguna familia de `perfilar()`: el

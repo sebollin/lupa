@@ -420,7 +420,12 @@ parte de las filas. La política se aplica al \code{perfil_muestra} y al
 resumen de tabla completa, que no cuenta sus \code{NULL} como faltantes
 (\code{n_faltantes = 0}) y publica \code{n_aplicables}, \code{n_no_aplica} y
 \code{n_aplicabilidad_indeterminada}: ver «Política de ausencia declarada».
-Un nombre que la tabla no tiene se rechaza, como en \code{\link[=perfilar]{perfilar()}}.}
+Un nombre que la tabla no tiene se rechaza, como en \code{\link[=perfilar]{perfilar()}}.
+La corrida no lee los valores distintos de una columna opcional. Si es de
+texto y tiene \code{cadenas_ausencia}, con una \code{muestra} que es una parte de la
+tabla los lee para contar las filas duplicadas: una consulta más por
+columna, que el plan anuncia y \code{max_consultas} cuenta. Si el tope no alcanza,
+\code{duplicados_exactos} queda \code{no_disponible} con el motivo.}
 
 \item{aplicabilidad}{Lista nombrada de fórmulas de un solo lado, con una
 regla por columna. Se aplica al \code{perfil_muestra} y al resumen de tabla

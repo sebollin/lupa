@@ -569,7 +569,17 @@ campo de \code{meta}— no se sabe si cambió: su fila sale \code{no_comparable}
 columna tenga uno: un perfil sin \code{meta$dominios} es de una versión anterior.
 Lo que se encendió o se declaró sigue saliendo \code{aparecido} como se dice
 arriba, y lo que se apagó, \code{no_evaluado}.
-La comparación no sabe de versiones: un perfil guardado por una versión que
+La ausencia declarada (\code{cadenas_ausencia}, \code{sentinelas_numericos}) se lee
+hoy como \code{NA} en toda la tabla, y cada perfil lo registra en
+\code{meta$lectura_ausencia}. Un perfil que no lo registra es de una versión que
+la leía de otro modo, y sobre los mismos datos cuenta distinto. Si alguna
+columna con una declaración guarda celdas declaradas
+—\code{n_faltantes_disfrazados}— en alguno de los dos perfiles, la fila
+\code{configuracion_lectura_ausencia} lo dice y lo que esas celdas deciden sale
+\code{no_comparable}, una fila por columna y aspecto; las demás columnas se comparan
+como siempre. Volver a perfilar los datos anteriores lo resuelve.
+En lo demás, la comparación no sabe de versiones: un perfil guardado por una
+versión que
 todavía no emitía un tipo de hallazgo no lo trae, y comparado con uno nuevo
 de los mismos datos ese hallazgo sale \code{aparecido}. Pasa con
 \code{relacion_funcional_columnas} frente a un perfil anterior a ese hallazgo: una

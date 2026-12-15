@@ -426,6 +426,12 @@
   mascara
 }
 
+# Como leyo un perfil la ausencia declarada, en `meta$lectura_ausencia`: la
+# tabla entera con esas celdas en `NA`. Un perfil que no lo registra es de una
+# version en que cada familia la aplicaba por su cuenta, y sobre los mismos datos
+# cuenta otra cosa (`.comparar_ausencias_deriva()`).
+.LECTURA_AUSENCIA_PERFIL <- "tabla_con_na"
+
 # Una mascara guardada por las posiciones de sus celdas marcadas, que nunca
 # ocupan mas que el vector entero, y su largo en el atributo `n`
 # (`.ausencia_declarada_de()` la vuelve a armar).
