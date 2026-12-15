@@ -30293,14 +30293,24 @@ print.plan_perfilado_dbi <- function(x, ...) {
 
 # El orden de unos numeros escritos segun el motor, como lo da `order()`, con lo
 # que respondio `.sonda_orden_numeros_dbi()`. Solo se imita un orden verificado
-# contra un motor: el de los bytes (7) y el que mira primero las cifras (1, las
-# intercalaciones de glibc). Con otra respuesta, o sin ninguna, la clave es fija
-# -los bytes-, y la ayuda de `perfilar_dbi()` lo dice: suponer un orden publicaria
-# otra de las modas empatadas como si fuera la de la via SQL.
+# contra un motor: los bytes (7); las intercalaciones de glibc, que miran primero
+# las cifras y despues los bytes (1) o, antes de la 2.28, donde estan el guion y
+# el punto (0); y las de Windows, donde el guion solo desempata (2). Con otra
+# respuesta, o sin ninguna, la clave es fija -los bytes-, y la ayuda de
+# `perfilar_dbi()` lo dice: suponer un orden publicaria otra de las modas
+# empatadas como si fuera la de la via SQL.
 .orden_numeros_escritos <- function(textos, sonda = NULL) {
   sonda <- suppressWarnings(as.integer(as.character(sonda)[1L]))
-  principal <- if (sonda %in% 1L) gsub("[-.]", "", textos) else textos
-  .orden_por_bytes(principal, textos)
+  guion <- startsWith(textos, "-")
+  if (sonda %in% 2L) return(.orden_por_bytes(sub("^-", "", textos), guion))
+  if (!sonda %in% c(0L, 1L)) return(.orden_por_bytes(textos))
+  if (sonda == 0L) {
+    punto <- regexpr(".", textos, fixed = TRUE, useBytes = TRUE)
+    donde <- paste0(ifelse(guion, "-", ""),
+                    ifelse(punto > 0L, sprintf("%02d", punto), ""))
+    return(.orden_por_bytes(gsub("[-.]", "", textos), donde))
+  }
+  .orden_por_bytes(gsub("[-.]", "", textos), textos)
 }
 
 # El texto de un instante como la celda del motor: el segundo en UTC y la

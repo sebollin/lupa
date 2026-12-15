@@ -269,7 +269,7 @@ test_that("el desempate por texto sigue la intercalacion del motor", {
     "45.1", "-5", "5"
   ))
   # Una respuesta que no es la de un orden verificado: la clave fija.
-  for (sonda in c(0, 2, 3, 4, 5, 6)) {
+  for (sonda in c(3, 4, 5, 6)) {
     expect_identical(ordenar(sonda), por_bytes, info = sonda)
   }
   # La moda empatada, con cada una.
@@ -300,6 +300,17 @@ test_that("la moda de la muestra cuenta las filas a las que la columna aplica", 
       d = c(rep("1234567890123456.78", 3L), rep("2234567890123456.11", 2L), "3"),
       f = c(rep("'9999-12-31 23:59:59'", 3L),
             rep("'2500-01-01 00:00:00.000001'", 2L), "'2000-01-01'"),
+  # El de SQL Server con `Modern_Spanish_CI_AS` y las demas de Windows: el punto
+  # pesa y el guion solo desempata.
+  expect_identical(ordenar(2), c(
+    "1.25", "1.5", "12.5", "125", "15", "4", "-4", "4.5", "-4.5", "45", "-45",
+    "45.1", "5", "-5"
+  ))
+  # El de PostgreSQL sobre una glibc anterior a la 2.28.
+  expect_identical(ordenar(0), c(
+    "125", "1.25", "12.5", "15", "1.5", "4", "-4", "45", "-45", "-4.5", "4.5",
+    "45.1", "5", "-5"
+  ))
       vale = c("false", "false", "false", "true", "true", "true")
     )
   )
