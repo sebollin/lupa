@@ -750,10 +750,12 @@
 
 # Las formas que mira la inferencia -el texto analizable recortado, sin
 # ausentes ni blancos- con las filas de cada una en la columna entera, y la
-# forma de cada par (`NA` para el `NULL` y los blancos).
+# forma de cada par (`NA` para el `NULL` y los blancos). El blanco es el de la
+# inferencia (`.presentes_para_convertir()`): con el de ASCII, una celda de solo
+# un espacio duro bajaba aca la proporcion de numeros y en la memoria no.
 .formas_pares_texto_dbi <- function(analizables, cuentas) {
   texto <- trimws(analizables)
-  presentes <- !is.na(texto) & nzchar(texto)
+  presentes <- .presentes_para_convertir(analizables)
   indice <- rep(NA_integer_, length(texto))
   if (!any(presentes)) {
     return(list(formas = character(), pesos = numeric(), indice = indice))
@@ -1406,7 +1408,7 @@
   disfrazados <- presentes & (
     mascara %in% TRUE |
       (!is.na(normalizados) & normalizados %in% declaradas) |
-      !nzchar(trimws(x))
+      (!is.na(x) & !.presentes_para_convertir(x))
   )
   desbordados <- cuantitativos$desbordados %in% TRUE
   no_finitos <- presentes & !disfrazados & !desbordados &
