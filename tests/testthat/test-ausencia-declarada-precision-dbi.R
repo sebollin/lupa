@@ -35,8 +35,8 @@ test_that("R representa una celda segun su valor y el tipo del motor", {
     c(TRUE, FALSE, TRUE)
   )
   # Sin la escala, o sin el tipo, el doble no dice de que valor viene.
-  expect_false(exactas(1.5, "NUMERIC"))
-  expect_false(exactas(1.5, NA_character_))
+  expect_identical(exactas(c(1.5, 2^53, NA), "NUMERIC"), c(NA, FALSE, TRUE))
+  expect_identical(exactas(1.5, NA_character_), NA)
   expect_identical(exactas(c(2^53 - 1, 2^53), "BIGINT"), c(TRUE, FALSE))
   expect_true(all(exactas(c(0.1, 1e300, Inf), "DOUBLE")))
   expect_identical(exactas(c(9e10, 1e11), "MONEY"), c(TRUE, FALSE))
@@ -212,6 +212,15 @@ test_that("el desvio de valores que el doble junta no es cero", {
   p <- perfil_precision(con, "t")
   expect_equal(p$resumen_tabla$columnas$desvio[2], 0.02)
   expect_true(is.na(p$perfil_muestra$columnas$desvio[2]))
+  # Con valores iguales es cero, y sin la escala no hay de que dudar.
+  tapadas <- function(x, tipo) {
+    .columnas_desvio_decimal_doble_dbi(
+      data.frame(x = x), "x", tipo, data.frame(columna = "x", desvio = 0), con
+    )
+  }
+  expect_identical(tapadas(c(7, 7, 7), "NUMERIC"), character())
+  expect_identical(tapadas(c(7, 7, 7), "DECIMAL(38,2)"), character())
+  expect_identical(tapadas(rep(500000000000000.6, 3), "DECIMAL(38,2)"), "x")
 })
 
 test_that("un entero ancho de una columna mezclada de SQLite tapa solo lo que entra", {

@@ -31997,13 +31997,14 @@ print.plan_perfilado_dbi <- function(x, ...) {
     filas <- .nombres_presentes(columnas$columna, campo)
     if (!any(filas)) next
     desvio <- columnas$desvio[filas][[1L]]
-    # Un desvio cero de valores que el doble junta no dice que sean iguales.
+    # Un desvio cero de valores que el doble junta no dice que sean iguales. Sin
+    # la escala del tipo no se sabe si los junta, y el cero queda.
     mal_condicionado <- function(x) {
       finitos <- x[is.finite(x)]
       length(finitos) > 0L && (
         .desvio_mal_condicionado_dbi(desvio, range(finitos), tipo = tipo) ||
           isTRUE(desvio == 0) && length(finitos) > 1L &&
-          !all(.celdas_exactas_dbi(finitos, tipo, conexion))
+          any(.celdas_exactas_dbi(finitos, tipo, conexion) %in% FALSE)
       )
     }
     if (mal_condicionado(x) && mal_condicionado(

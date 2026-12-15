@@ -4154,17 +4154,20 @@
 # Una cifra de `perfil_muestra` puede ir en el resumen, en lugar de la del motor,
 # solo si R representa cada celda que cuenta: si junta dos, los distintos, la
 # moda, su frecuencia, el desvio y los duplicados son de otra columna. Esta es la
-# unica regla que lo decide, por celda (`x`) y con el tipo que guarda el motor:
+# unica regla que lo decide, por celda (`x`) y con el tipo que guarda el motor.
+# `TRUE` si la representa, `FALSE` si puede juntarla con otra, `NA` si no se sabe.
+# Para reemplazar al motor hace falta un `TRUE`:
 #
 #   - un texto, un entero de R, un `integer64` o una fecha llegan exactos;
 #   - un instante, con `.doble_distingue_instante_dbi()` y la rejilla de su tipo;
 #     con mas precision que el microsegundo, solo el infinito;
 #   - un decimal, si sus cifras no pasan de quince: hasta ahi cada uno tiene su
-#     doble, y ese doble se escribe como el. Sin escala declarada no se sabe;
+#     doble, y ese doble se escribe como el. Sin escala declarada no se sabe por
+#     debajo de 2^53;
 #   - un entero que llego como doble, por debajo de 2^53;
 #   - un numero de coma flotante del motor es ese doble.
 #
-# De un tipo que no se conoce, un doble no dice de que valor viene. SQLite guarda
+# De un tipo que no se conoce, un doble tampoco dice de que valor viene. SQLite guarda
 # los decimales como el doble que se lee, salvo los enteros, que pueden ser mas
 # anchos. `margen` estrecha la rejilla de los instantes.
 .celdas_exactas_dbi <- function(x, tipo, conexion, margen = 1) {
@@ -4197,9 +4200,12 @@
   } else if (.tipo_decimal_o_moneda_dbi(tipo)) {
     escala <- if (limpio %in% c("money", "smallmoney")) 4L else
       .escala_declarada_dbi(tipo)
-    if (is.na(escala)) !todas else abs(valor) * 10^escala < 1e15
-  } else !todas
-  is.na(valor) | exactas %in% TRUE
+    if (is.na(escala)) {
+      ifelse(abs(valor) < .MAX_ENTERO_EXACTO_DBI, NA, FALSE)
+    } else abs(valor) * 10^escala < 1e15
+  } else NA & todas
+  exactas[is.na(valor)] <- TRUE
+  exactas
 }
 
 .MOTIVO_CELDAS_SIN_DISTINGUIR_DBI <- paste(
@@ -4219,7 +4225,7 @@
       datos[[campo]], .tipo_instante_columna_dbi(
         tipos_motor, tipos_declarados, campo, NA_integer_
       ), conexion, margen = 2
-    ))
+    ) %in% TRUE)
   }, logical(1L)))
 }
 
@@ -4239,7 +4245,7 @@
       x[!no_aplica(campo, x)], .tipo_instante_columna_dbi(
         tipos_motor, tipos_declarados, campo, NA_integer_
       ), conexion
-    ))
+    ) %in% TRUE)
   }, logical(1L))]
 }
 
@@ -4393,7 +4399,8 @@
                       frecuencia_moda = .MOTIVO_INSTANTES_SIN_DISTINGUIR_DBI)
     }
     if (inherits(x, "POSIXt")) {
-      separadas <- !is.na(escrito) | .celdas_exactas_dbi(x, tipo, conexion)
+      separadas <- !is.na(escrito) |
+        .celdas_exactas_dbi(x, tipo, conexion) %in% TRUE
       n <- if (all(separadas)) {
         as.numeric(length(unique(escrito[!is.na(escrito)])) +
                      length(unique(as.numeric(x)[is.na(escrito)])))
