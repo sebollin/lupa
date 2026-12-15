@@ -13,6 +13,11 @@ testthat::skip_on_cran()
   no_unir = intToUtf8(0x200CL), unir = intToUtf8(0x200DL),
   une_palabras = intToUtf8(0x2060L), guion_optativo = intToUtf8(0xADL),
   linea_siguiente = intToUtf8(0x85L), vocal_mongola = intToUtf8(0x180EL),
+  variacion = intToUtf8(0xFE0EL), variacion_emoji = intToUtf8(0xFE0FL),
+  tecla = intToUtf8(0x20E3L), unidor = intToUtf8(0x34FL), braille = intToUtf8(0x2800L),
+  hangul = intToUtf8(0x115FL), hangul_medio = intToUtf8(0x1160L),
+  hangul_relleno = intToUtf8(0x3164L), hangul_angosto = intToUtf8(0xFFA0L),
+  etiqueta = intToUtf8(0xE0041L),
   control = intToUtf8(0x01L), invisibles = intToUtf8(c(0x200BL, 0x20L, 0xFEFFL))
 )
 
@@ -79,4 +84,20 @@ test_that("un caracter que no se ve no saca del cotejo a una celda con texto", {
                stringsAsFactors = FALSE), columnas = c("a", "b")
   )
   expect_identical(nrow(r$pares), 1L)
+})
+
+test_that("los caracteres sin texto salen de las listas del paquete", {
+  for (lista in list(.codigos_espacios_invisibles, .codigos_invisibles_eliminables,
+                     .codigos_invisibles_significativos, .codigos_etiquetas_unicode)) {
+    expect_false(any(.con_texto_visible(intToUtf8(lista, multiple = TRUE))))
+  }
+  # Un vector todo ASCII no rompe el patron, ni bajo otro orden de argumentos.
+  expect_identical(.con_texto_visible(c("\001", "", NA, "a")), c(FALSE, FALSE, FALSE, TRUE))
+  # Con algo que dibuja, hay texto: un emoji con su selector, braille, arabe,
+  # una letra sola, la marca arabe de numero, que es de formato y se ve.
+  con_texto <- list(c(0x2764L, 0xFE0FL), c(0x2800L, 0x2801L), 0x627L, 0x6F22L, 0x600L,
+                    c(0x31L, 0xFE0FL, 0x20E3L), c(0x1F3F4L, 0xE0067L))
+  for (codigos in con_texto) {
+    expect_true(.con_texto_visible(intToUtf8(codigos)), info = codigos[[1L]])
+  }
 })

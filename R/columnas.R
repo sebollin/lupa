@@ -3459,6 +3459,29 @@
   .codigos_c0_no_separadores, .codigos_c1,
   .codigos_invisibles_eliminables
 )
+
+# Los que, sin otro caracter al lado, no dibujan nada: una celda hecha solo de
+# ellos no tiene texto. Son los de todas las listas de arriba y los que solo
+# modifican al vecino -los selectores de variacion, la tecla envolvente U+20E3 y el
+# unidor de grafemas U+034F- o dibujan un blanco, el braille U+2800. Estos no van
+# en las otras listas: en un emoji o en un texto braille aportan, y ninguna accion
+# los quita.
+.codigos_sin_texto <- c(
+  32L, .codigos_salto_linea_set, .codigos_espacios_invisibles,
+  .codigos_control_eliminable_set, .codigos_invisibles_significativos,
+  .codigos_etiquetas_unicode,
+  0x034F, 0x20E3, 0x2800, 0xFE00:0xFE0F, 0xE0100:0xE01EF
+)
+
+# Un caracter que no es de esos. `(*UTF)`: un vector todo ASCII no pone al motor
+# de expresiones en UTF-8, y los codigos de arriba no entran en un byte.
+.patron_con_texto <- local({
+  codigos <- sort(unique(as.integer(.codigos_sin_texto)), method = "radix")
+  tramo <- cumsum(c(TRUE, diff(codigos) != 1L))
+  desde <- tapply(codigos, tramo, min)
+  hasta <- tapply(codigos, tramo, max)
+  paste0("(*UTF)[^", paste(sprintf("\\x{%X}-\\x{%X}", desde, hasta), collapse = ""), "]")
+})
 .codigos_control_invisible_set <- c(
   .codigos_c0_no_separadores, .codigos_c1,
   .codigos_espacios_invisibles, .codigos_invisibles_eliminables,

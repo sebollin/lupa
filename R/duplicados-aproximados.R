@@ -1728,15 +1728,15 @@
   columnas
 }
 
-# Si un texto tiene algo mas que espacios, controles y caracteres de formato -las
-# categorias Z, Cc y Cf de Unicode-. `normalizar = FALSE` no quita ninguno, y la
-# normalizacion por omision conserva U+200C y U+200D, que adentro de una palabra
-# significan algo: una celda hecha solo de ellos no tiene texto que comparar.
+# Si un texto tiene algun caracter que dibuje algo (`.codigos_sin_texto`, la unica
+# lista). `normalizar = FALSE` no quita ninguno de los otros, y la normalizacion
+# por omision conserva U+200C y U+200D, que adentro de una palabra significan algo:
+# una celda hecha solo de ellos no tiene texto que comparar.
 .con_texto_visible <- function(x) {
   visible <- grepl("[!-~]", x, perl = TRUE, useBytes = TRUE)
   dudosos <- !visible & !is.na(x) & nzchar(x)
   if (any(dudosos)) {
-    visible[dudosos] <- grepl("[^\\s\\p{Z}\\p{Cc}\\p{Cf}]", x[dudosos], perl = TRUE)
+    visible[dudosos] <- grepl(.patron_con_texto, x[dudosos], perl = TRUE)
   }
   visible
 }
