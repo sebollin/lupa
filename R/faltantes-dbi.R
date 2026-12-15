@@ -3266,16 +3266,26 @@
 # `NULL`, como las cuenta `perfilar()`: la expresion de cada columna con celdas
 # declaradas pasa a `CASE WHEN <es declarada> THEN NULL ELSE <expresion> END`,
 # con la condicion de `.envolturas_ausencia_declarada_columnas_dbi()` sobre la
-# columna guardada. Una columna que no se puede leer asi (cadenas en un texto,
-# una columna de SQLite sin afinidad) deja el agrupamiento sin calcular, con el
-# motivo.
-# El plan no lee la tabla (`lectura$medida = FALSE`): si lo que decide es lo que
-# guarda la columna, deja la consulta anunciada y lo dice (`depende_lectura`),
-# porque la corrida puede no emitirla; `.cotas_datos_plan_dbi()` la saca del
-# minimo.
+# columna guardada.
+#
+# Si alguna columna no se puede leer asi -cadenas en un texto, una columna de
+# SQLite sin afinidad, un centinela en un texto, que puede estar escrito de otra
+# forma-, el motor no las cuenta. Con `con_muestra` el modo es
+# `"perfil_muestra"`: la cifra sale de la muestra de la misma corrida si lee la
+# tabla entera, que es lo que pasa por omision
+# (`.completar_desde_perfil_dbi()`). Sin muestra queda `"no_disponible"`.
+# `lista_posible`: la corrida lee los valores distintos de cada texto, y un
+# centinela en un texto sigue contandose en el motor.
+#
+# El plan no lee la tabla (`lectura$medida = FALSE`). Si lo que decide es lo que
+# guarda una columna sin tipo, la consulta queda en el techo
+# (`n_consultas_max`); si es una columna de otro tipo, que casi nunca guarda
+# texto, queda anunciada y `.cotas_datos_plan_dbi()` la saca del minimo
+# (`depende_lectura`).
 .duplicados_sin_ausencia_declarada_dbi <- function(
     conexion, plan, campos, columna_sql, lectura, tipos_declarados,
-    tipos_motor, sentinelas_numericos, cadenas_ausencia) {
+    tipos_motor, sentinelas_numericos, cadenas_ausencia, con_muestra,
+    lista_posible) {
   if (!is.list(plan) || !identical(plan$modo, "consulta") ||
       length(plan$expresiones) != length(campos)) {
     return(plan)
@@ -3284,17 +3294,30 @@
     conexion, campos, campos, lectura, tipos_declarados, tipos_motor,
     sentinelas_numericos, cadenas_ausencia
   )
-  sin_leer <- setdiff(names(ausencia$motivos), ausencia$por_medir)
+  sin_leer <- c(
+    names(ausencia$motivos),
+    if (!isTRUE(lista_posible)) ausencia$por_escritura
+  )
   if (length(sin_leer)) {
-    campo <- sin_leer[[1L]]
-    plan$modo <- "no_disponible"
+    campo <- campos[campos %in% sin_leer][[1L]]
+    plan$modo <- if (isTRUE(con_muestra)) "perfil_muestra" else "no_disponible"
+    # Lo que no se midio puede resultar legible: la corrida la manda.
+    plan$n_consultas_max <- if (all(sin_leer %in% ausencia$por_medir)) {
+      plan$n_consultas
+    } else 0L
     plan$n_consultas <- 0L
     plan$expresiones <- character()
-    plan$motivo <- paste0(
+    plan$motivo_motor <- paste0(
       "No se cuentan filas duplicadas exactas en el motor porque la columna `",
-      campo, "` ", ausencia$causas[[campo]],
+      campo, "` ", ausencia$causas[[campo]] %||% paste(
+        "es de texto y tiene centinelas num\u00e9ricos declarados, que pueden",
+        "estar escritos de m\u00e1s de una forma"
+      ),
       ": el agrupamiento no lee esas celdas como NULL como `perfilar()`."
     )
+    plan$motivo <- paste(plan$motivo_motor, if (isTRUE(con_muestra)) {
+      "La cifra sale de `perfil_muestra` si la muestra lee la tabla entera."
+    })
     return(plan)
   }
   envueltas <- FALSE
@@ -3344,6 +3367,9 @@
 # controlador. Por columna:
 # * `envolturas`, `function(ref, cruda)`, y `condiciones`, `function(ref)`, de
 #   `.envoltura_ausencia_declarada_dbi()`;
+# * `por_escritura`: las envueltas de texto. El SQL reconoce la forma canonica de
+#   cada centinela (`999`); la memoria, tambien las otras que se leen igual
+#   (`999.0`, `9.99e2`);
 # * el motivo de la que el motor no puede leer asi (`motivos`), su causa sin el
 #   nombre de la columna (`causas`) y el de una regla que la lee
 #   (`motivos_regla`). Entran las de la lista cerrada de
@@ -3359,7 +3385,8 @@
   }
   vacio <- list(
     envolturas = list(), condiciones = list(), motivos = list(),
-    causas = list(), motivos_regla = list(), por_medir = character()
+    causas = list(), motivos_regla = list(), por_medir = character(),
+    por_escritura = character()
   )
   if (!length(columnas) ||
       (!.hay_sentinelas_declarados(sentinelas_numericos) &&
@@ -3420,6 +3447,10 @@
     } else if (is.function(resultado$envoltura)) {
       salida$envolturas[[nombre]] <- resultado$envoltura
       salida$condiciones[[nombre]] <- resultado$condicion
+      leida <- .atributo_columna_dbi(prototipo, campos[[indice]], indice)
+      if (is.character(leida) || is.factor(leida)) {
+        salida$por_escritura <- c(salida$por_escritura, nombre)
+      }
     }
   }
   if (!isTRUE(lectura$medida) && is.data.frame(lectura$almacenamiento)) {
@@ -3511,6 +3542,195 @@
   }
   attr(salida, "retraducir") <- NULL
   salida
+}
+
+# Si `perfil_muestra` lee la tabla entera -la lectura por omision,
+# `muestra = Inf`, o una muestra que no la recorta-: entonces sus cifras, con la
+# regla de `perfilar()`, son las de la tabla. Con una fila de menos no lo son.
+.perfil_cubre_tabla_dbi <- function(perfil, preparacion) {
+  if (!is.list(perfil) ||
+      !identical(as.character(preparacion$universo), "tabla_completa")) {
+    return(FALSE)
+  }
+  total <- suppressWarnings(as.numeric(.numero_dbi(preparacion$n_total)))
+  leidas <- suppressWarnings(as.numeric(perfil$meta$filas_analizadas))
+  length(total) == 1L && length(leidas) == 1L && is.finite(total) &&
+    isTRUE(leidas == total) && !isTRUE(perfil$meta$muestreo)
+}
+
+# De donde sale una cifra que el SQL no puede decidir solo por la ausencia
+# declarada de un texto, o de una columna de SQLite sin afinidad:
+# * `"perfil_muestra"`: la muestra de la corrida lee la tabla entera;
+# * `"lista"`: la muestra es una parte, pero la corrida leyo enteros los valores
+#   distintos de la columna y sabe cuales son ausencia declarada;
+# * `"ninguna"`: no se publica, y el motivo dice por que.
+.fuente_ausencia_declarada_dbi <- function(cubre_tabla, lista_entera = FALSE) {
+  if (isTRUE(cubre_tabla)) {
+    "perfil_muestra"
+  } else if (isTRUE(lista_entera)) "lista" else "ninguna"
+}
+
+# Las cifras que el resumen dejo pendientes por la ausencia declarada, tomadas
+# de `perfil_muestra` cuando lee la tabla entera: las filas duplicadas
+# (`meta$duplicados_exactos$pendiente`) y las de cada columna cuya regla de
+# `aplicabilidad` no se aplico en el SQL (`meta$politica_ausencia$sin_universo`).
+# Es el recurso de `.texto_numerico_desde_perfil_dbi()`: `calculado`, con
+# `metodo = "perfil_muestra"` y sin otra consulta. Si la muestra es una parte,
+# quedan `no_disponible`.
+.completar_desde_perfil_dbi <- function(resumen, bloque, preparacion, tabla) {
+  if (!is.list(resumen)) return(resumen)
+  perfil <- if (is.list(bloque)) bloque$perfil else NULL
+  cubre <- identical(
+    .fuente_ausencia_declarada_dbi(.perfil_cubre_tabla_dbi(perfil, preparacion)),
+    "perfil_muestra"
+  )
+  duplicados <- resumen$meta$duplicados_exactos
+  if (is.list(duplicados) && isTRUE(duplicados$pendiente)) {
+    duplicados <- .duplicados_desde_perfil_dbi(duplicados, perfil, cubre)
+    resumen$meta$duplicados_exactos <- duplicados
+    if (identical(duplicados$estado, "no_disponible")) {
+      resumen$cobertura <- rbind(
+        resumen$cobertura, .cobertura_duplicados_sin_medir_dbi(duplicados, tabla)
+      )
+    }
+  }
+  if (!cubre || !is.data.frame(perfil$columnas) ||
+      !is.data.frame(resumen$columnas) || !is.data.frame(resumen$sql)) {
+    return(resumen)
+  }
+  for (campo in as.character(resumen$meta$politica_ausencia$sin_universo)) {
+    resumen <- .columna_desde_perfil_dbi(resumen, perfil, campo)
+  }
+  resumen
+}
+
+.duplicados_desde_perfil_dbi <- function(duplicados, perfil, cubre) {
+  duplicados$pendiente <- NULL
+  motor <- duplicados$motivo_motor
+  duplicados$motivo_motor <- NULL
+  numero <- function(campo) {
+    x <- suppressWarnings(as.numeric(perfil$general[[campo]]))
+    if (length(x) == 1L && is.finite(x)) x else NA_real_
+  }
+  if (!cubre) {
+    duplicados$motivo <- paste(
+      motor, "`perfil_muestra` no lee la tabla entera."
+    )
+    return(duplicados)
+  }
+  filas <- numero("filas_duplicadas")
+  en_grupos <- numero("filas_en_grupos_duplicados")
+  if (is.na(filas) || is.na(en_grupos)) {
+    duplicados$motivo <- paste(
+      motor, "`perfil_muestra`, que lee la tabla entera, tampoco las cuenta."
+    )
+    return(duplicados)
+  }
+  duplicados$filas_duplicadas <- filas
+  duplicados$filas_en_grupos_duplicados <- en_grupos
+  duplicados$estado <- "calculado"
+  duplicados$fuente <- "perfil_muestra"
+  duplicados$criterio <- paste(
+    duplicados$criterio,
+    "Contadas en `perfil_muestra`, que lee la tabla entera, con la ausencia",
+    "declarada como faltante."
+  )
+  duplicados$motivo <- NA_character_
+  duplicados
+}
+
+.cobertura_duplicados_sin_medir_dbi <- function(duplicados, tabla) {
+  .registro_cobertura_dbi(
+    "resumen_tabla", .texto_tabla_dbi(tabla), "no_disponible",
+    paste0("Duplicados exactos no medidos: ", duplicados$motivo),
+    "Revisar el motivo en `resumen_tabla$meta$duplicados_exactos`."
+  )
+}
+
+# Las cifras de `campo` que `.resultados_sin_universo_dbi()` retiro, con las de
+# su fila en `perfil$columnas`, que aplica la regla. Lo que el resumen no midio
+# por otra causa conserva su estado.
+.columna_desde_perfil_dbi <- function(resumen, perfil, campo) {
+  columnas <- resumen$columnas
+  sql <- resumen$sql
+  j <- .indice_nombre(campo, as.character(columnas$columna))
+  i <- .indice_nombre(campo, as.character(perfil$columnas$columna))
+  if (is.na(j) || is.na(i)) return(resumen)
+  fila <- perfil$columnas[i, , drop = FALSE]
+  numero <- function(nombre) {
+    x <- if (nombre %in% names(fila)) {
+      suppressWarnings(as.numeric(fila[[nombre]][[1L]]))
+    } else NA_real_
+    if (length(x) == 1L && is.finite(x)) x else NA_real_
+  }
+  validos <- numero("n_aplicables") - numero("n_faltantes")
+  poner <- function(nombre, valor) {
+    if (!nombre %in% names(columnas)) return(invisible(NULL))
+    columna <- columnas[[nombre]]
+    columna[[j]] <- if (is.integer(columna) && is.numeric(valor) &&
+                        isTRUE(valor == trunc(valor)) &&
+                        isTRUE(abs(valor) <= .Machine$integer.max)) {
+      as.integer(valor)
+    } else if (is.character(columna)) as.character(valor) else valor
+    columnas[[nombre]] <<- columna
+    invisible(NULL)
+  }
+  retiradas <- which(
+    as.character(sql$columna) %in% campo &
+      as.character(sql$metrica) %in% .CAMPOS_UNIVERSO_RESUMEN_DBI &
+      as.character(sql$estado) %in% "no_disponible" &
+      startsWith(ifelse(is.na(sql$motivo), "", as.character(sql$motivo)),
+                 .PREFIJO_SIN_UNIVERSO_DBI)
+  )
+  for (k in retiradas) {
+    metrica <- as.character(sql$metrica[[k]])
+    valor <- if (identical(metrica, "n_validos")) {
+      validos
+    } else if (metrica %in% names(fila)) fila[[metrica]][[1L]] else NA
+    if (length(valor) == 1L && !is.na(valor)) {
+      poner(metrica, if (is.numeric(valor)) as.numeric(valor) else
+        as.character(valor))
+      sql$estado[[k]] <- "calculado"
+      sql$motivo[[k]] <- NA_character_
+    } else if (isTRUE(validos == 0)) {
+      sql$estado[[k]] <- "sin_valores"
+      sql$motivo[[k]] <- .MOTIVO_SIN_NO_NULOS_DBI
+    } else {
+      sql$motivo[[k]] <- paste0(
+        "`perfil_muestra`, que lee la tabla entera, no publica `", metrica,
+        "` para esta columna."
+      )
+    }
+    sql$metodo[[k]] <- "perfil_muestra"
+  }
+  for (nombre in c("n_aplicables", "n_no_aplica",
+                   "n_aplicabilidad_indeterminada",
+                   "n_valores_excluidos_resumen")) {
+    poner(nombre, numero(nombre))
+  }
+  resumen$columnas <- columnas
+  resumen$sql <- sql
+  # La clase de la columna la dice el esquema, como siempre.
+  hechos <- .hechos_perfil_muestra_dbi(
+    columnas[j, , drop = FALSE], perfil$columnas
+  )[[campo]]
+  if (is.list(hechos)) {
+    hechos$clase <- NULL
+    resumen$hechos_columnas[[campo]] <- hechos
+  }
+  politica <- resumen$meta$politica_ausencia
+  politica$sin_universo <- setdiff(as.character(politica$sin_universo), campo)
+  if (!length(politica$sin_universo)) politica$sin_universo <- NULL
+  if (is.data.frame(politica$sin_aplicar)) {
+    politica$sin_aplicar <- politica$sin_aplicar[!(
+      as.character(politica$sin_aplicar$politica) %in% "aplicabilidad" &
+        as.character(politica$sin_aplicar$columna) %in% campo
+    ), , drop = FALSE]
+    rownames(politica$sin_aplicar) <- NULL
+  }
+  politica$aplicabilidad <- union(as.character(politica$aplicabilidad), campo)
+  resumen$meta$politica_ausencia <- politica
+  resumen
 }
 
 # La columna como entra a las magnitudes: lo declarado ausente se vuelve `NULL`,
@@ -3995,6 +4215,10 @@
   resultados
 }
 
+.PREFIJO_SIN_UNIVERSO_DBI <- paste(
+  "El resumen SQL no aplic\u00f3 la regla de `aplicabilidad` de la columna"
+)
+
 .resultados_sin_universo_dbi <- function(resultados, campos, ausencia) {
   sin_universo <- as.character(ausencia$sin_universo)
   if (!length(sin_universo) || !length(resultados)) return(resultados)
@@ -4013,11 +4237,14 @@
         as.character(motivos$politica) == "aplicabilidad" &
           as.character(motivos$columna) == campo
       ]
-      filas <- as.character(sql$metrica) %in% .CAMPOS_UNIVERSO_RESUMEN_DBI
+      # Lo que el resumen no midio (`no_aplica`, `no_solicitado`, un costo
+      # omitido) sigue con su estado: no tenia cifra que retirar.
+      filas <- as.character(sql$metrica) %in% .CAMPOS_UNIVERSO_RESUMEN_DBI &
+        as.character(sql$estado) %in% .ESTADOS_MEDIDOS_DBI
       sql$estado[filas] <- "no_disponible"
       sql$motivo[filas] <- paste0(
-        "El resumen SQL no aplic\u00f3 la regla de `aplicabilidad` de la ",
-        "columna (", motivo[1L], ") y no publica cifras sobre todas las filas."
+        .PREFIJO_SIN_UNIVERSO_DBI, " (", motivo[1L],
+        ") y no publica cifras sobre todas las filas."
       )
       resultados[[i]]$sql <- sql
     }

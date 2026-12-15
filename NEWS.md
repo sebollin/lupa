@@ -128,9 +128,10 @@
   donde la celda está guardada: su celda declarada es un faltante disfrazado.
   `perfilar_dbi()` traduce ese predicado leyendo el centinela declarado como
   `NULL` (o lo declara sin aplicar cuando no puede: con una cadena declarada
-  en la columna que lee, las cifras de la columna de la regla en el resumen
-  quedan `no_disponible`, con el motivo, en vez de contar todas las filas
-  mientras `perfil_muestra` cuenta las de la regla), y sus lecturas por
+  en la columna que lee y una muestra que es una parte de la tabla, las cifras
+  de la columna de la regla en el resumen quedan `no_disponible`, con el motivo,
+  en vez de contar todas las filas mientras `perfil_muestra` cuenta las de la
+  regla), y sus lecturas por
   bloques de fechas y períodos llevan la declaración, como `perfil_muestra`. `perfilar_por()` pone en el grupo `"(ausente)"` las celdas
   declaradas de `por`; `analizar()` calcula distribuciones, asociaciones y el
   análisis temporal sin ellas; `comparar_perfiles()` no afirma un cambio de
@@ -160,8 +161,7 @@
   columna o un grupo de columnas iguales que no tocan siguen afirmándose. En
   `perfilar_dbi()`,
   las longitudes por bloques no cuentan la ausencia declarada; el agrupamiento
-  de filas duplicadas del motor la agrupa como `NULL` (con cadenas declaradas
-  en una columna que se lee como texto no se calcula y lo dice) y la recuenta
+  de filas duplicadas del motor la agrupa como `NULL` y la recuenta
   de la muestra la lee como `NA`; la regla de `aplicabilidad` se traduce con la columna envuelta, sin
   tocar los literales de la regla, reconoce el centinela sobre la columna
   guardada (en DuckDB un `BIGINT` exacto ya no se compara después de pasarlo a
@@ -179,10 +179,15 @@
   columna sin afinidad (sin tipo declarado, `BLOB` o `ANY`), que se lee por lo
   que guarda cada fila, o una que mezcla un BLOB, con ausencia declarada que la
   alcanza, no se envuelve ni se afirma reproducible. Los duplicados, la regla
-  de `aplicabilidad`, el orden y la huella lo deciden en un solo lugar: con una
-  de esas columnas, los duplicados del resumen quedan `no_disponible` y la
-  columna cuya regla la lee no publica sus cifras, con el motivo. El plan, que
-  no lee la tabla, deja esa consulta de duplicados fuera de `total_minimo`. En
+  de `aplicabilidad`, el orden y la huella lo deciden en un solo lugar. Lo que
+  el SQL no puede decidir así (las filas duplicadas, y las cifras de una columna
+  cuya regla lee una de esas columnas) sale de `perfil_muestra` cuando la
+  muestra lee la tabla entera, como pasa por omisión: `calculado`, con las
+  cifras de `perfilar()` y sin otra consulta. Si la muestra es una parte, queda
+  `no_disponible` con el motivo. El plan no promete la consulta de duplicados
+  que no se va a mandar, y `attr(plan, "duplicados_exactos")` dice de dónde sale
+  la cifra; la que depende de lo que guarde una columna queda fuera de
+  `total_minimo` o sólo en `total_maximo`. En
   el resumen, las cuentas de presencia y ausencia son las de lo guardado, como
   en `perfilar()` (lo declarado es disfrazado, no faltante). Los faltantes
   disfrazados que el resumen no puede contar (una columna así, una con

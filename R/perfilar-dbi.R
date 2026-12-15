@@ -24812,6 +24812,8 @@
                                   consultas_guardas_faltantes_max = 0L,
                                   n_columnas_planas = NULL,
                                   consultas_duplicados = 0L,
+                                  consultas_duplicados_max =
+                                    consultas_duplicados,
                                   verificar_clave_muestra = FALSE,
                                   alcance_estabilidad = "escanea la tabla completa",
                                   tabla_vacia = FALSE) {
@@ -24964,10 +24966,11 @@
       n_metricas(n_lotes(n_distintos, tamano_lote_distintos)), alcance_agregado
     )
   }
-  if (as.numeric(consultas_duplicados) > 0) {
+  if (as.numeric(consultas_duplicados_max) > 0) {
     clases[[length(clases) + 1L]] <- c(
       "duplicados exactos (GROUP BY)",
-      n_metricas(as.numeric(consultas_duplicados)), alcance_agregado
+      n_metricas(as.numeric(consultas_duplicados)), alcance_agregado,
+      n_metricas(as.numeric(consultas_duplicados_max))
     )
   }
   clases <- c(
@@ -25083,7 +25086,7 @@
       (if ("distintos" %in% metricas && n_distintos > 0) {
         n_lotes(n_distintos, tamano_lote_distintos)
       } else 0) +
-      as.numeric(consultas_duplicados) +
+      as.numeric(consultas_duplicados_max) +
       (if ("moda" %in% metricas && con_valores) n_moda_max else 0) +
       n_mediana_plan_max +
       as.numeric(consultas_decimales_max) +
@@ -25397,6 +25400,10 @@
     n_columnas_planas = length(cols_planas_plan),
     consultas_duplicados = if (is.list(preparacion$plan_duplicados)) {
       preparacion$plan_duplicados$n_consultas
+    } else 0L,
+    consultas_duplicados_max = if (is.list(preparacion$plan_duplicados)) {
+      preparacion$plan_duplicados$n_consultas_max %||%
+        preparacion$plan_duplicados$n_consultas
     } else 0L,
     consultas_decimales_max = .consultas_maximas_lotes_decimales_dbi(
       lotes_decimales
@@ -25801,7 +25808,8 @@
 # Devuelve `n`, `estado` y `motivo`.
 .disfrazados_segun_muestra_dbi <- function(en_muestra, filas_muestra,
                                            aplicables_muestra, filas_tabla,
-                                           aplicables_tabla, validos, metodo) {
+                                           aplicables_tabla, validos, metodo,
+                                           cubre_tabla) {
   numero <- function(x) format(x, big.mark = "", scientific = FALSE)
   con_universo <- !identical(aplicables_muestra, filas_muestra) ||
     (!is.na(aplicables_tabla) && !identical(aplicables_tabla, filas_tabla))
@@ -25809,7 +25817,7 @@
     numero(en_muestra), " en ", numero(aplicables_muestra), " filas",
     if (con_universo) " donde la columna se aplica" else ""
   )
-  if (isTRUE(filas_muestra >= filas_tabla)) {
+  if (isTRUE(cubre_tabla)) {
     return(list(n = en_muestra, estado = "calculado", motivo = paste0(
       "Contada en `perfil_muestra`, que lee la tabla entera."
     )))
@@ -25855,7 +25863,8 @@
 # que este paso consume y saca), con lo que conto `perfil_muestra`, que si
 # aplica la declaracion: ver `.disfrazados_segun_muestra_dbi()`. Sin muestra
 # quedan como los dejo el resumen.
-.disfrazados_desde_muestra_dbi <- function(estructura, sentinelas_numericos,
+.disfrazados_desde_muestra_dbi <- function(estructura, preparacion,
+                                           sentinelas_numericos,
                                            cadenas_ausencia) {
   resumen <- estructura$resumen_tabla
   sin_leer <- resumen$ausencia_sin_leer
@@ -25896,7 +25905,8 @@
     cuenta <- .disfrazados_segun_muestra_dbi(
       en_muestra, filas_muestra, aplicables_muestra, filas_tabla,
       .aplicables_tabla_dbi(resumen, columna, i),
-      uno(columnas$n_validos[[i]]), metodo
+      uno(columnas$n_validos[[i]]), metodo,
+      cubre_tabla = .perfil_cubre_tabla_dbi(muestra, preparacion)
     )
     columnas$n_faltantes_disfrazados[i] <- cuenta$n
     if (is.data.frame(sql)) {
@@ -33309,7 +33319,10 @@ print.plan_perfilado_dbi <- function(x, ...) {
       },
       lectura_ausencia, tipos_declarados, esquema$tipos_motor,
       ausencia_declarada$sentinelas_numericos,
-      ausencia_declarada$cadenas_ausencia
+      ausencia_declarada$cadenas_ausencia,
+      con_muestra = .solicita_muestra_dbi(bloque_muestra),
+      lista_posible = identical(universo, "muestra_motor") ||
+        is.finite(muestra)
     )
   }
   # Sin nombres leidos no hay columnas que comparar, pero no porque la tabla no
@@ -38083,12 +38096,11 @@ perfilar_dbi <- function(conexion, tabla,
   }
   dup_res <- resumen$meta$duplicados_exactos
   if (is.list(dup_res) && identical(dup_res$estado, "no_disponible") &&
+      !isTRUE(dup_res$pendiente) &&
       length(dup_res$motivo) == 1L && !is.na(dup_res$motivo)) {
-    cobertura <- rbind(cobertura, .registro_cobertura_dbi(
-      "resumen_tabla", .texto_tabla_dbi(tabla), "no_disponible",
-      paste0("Duplicados exactos no medidos: ", dup_res$motivo),
-      "Revisar el motivo en `resumen_tabla$meta$duplicados_exactos`."
-    ))
+    cobertura <- rbind(
+      cobertura, .cobertura_duplicados_sin_medir_dbi(dup_res, tabla)
+    )
   }
   if (nrow(cobertura_aislamiento_muestra)) {
     cobertura <- rbind(cobertura, cobertura_aislamiento_muestra)
@@ -38633,8 +38645,7 @@ perfilar_dbi <- function(conexion, tabla,
 .texto_numerico_desde_perfil_dbi <- function(resumen, bloque, preparacion,
                                              cadenas_ausencia = NULL) {
   if (!is.list(resumen) || !is.data.frame(resumen$sql) ||
-      !is.data.frame(resumen$columnas) || !is.list(bloque) ||
-      !identical(as.character(preparacion$universo), "tabla_completa")) {
+      !is.data.frame(resumen$columnas) || !is.list(bloque)) {
     return(resumen)
   }
   perfil <- bloque$perfil
@@ -38642,12 +38653,7 @@ perfilar_dbi <- function(conexion, tabla,
       !"tipo_inferido" %in% names(perfil$columnas)) {
     return(resumen)
   }
-  total <- suppressWarnings(as.numeric(.numero_dbi(preparacion$n_total)))
-  leidas <- suppressWarnings(as.numeric(perfil$meta$filas_analizadas))
-  if (length(total) != 1L || length(leidas) != 1L || !is.finite(total) ||
-      !isTRUE(leidas == total) || isTRUE(perfil$meta$muestreo)) {
-    return(resumen)
-  }
+  if (!.perfil_cubre_tabla_dbi(perfil, preparacion)) return(resumen)
   sql <- resumen$sql
   columnas <- resumen$columnas
   hechos <- resumen$hechos_columnas
@@ -38754,12 +38760,13 @@ perfilar_dbi <- function(conexion, tabla,
   resumen <- .politica_sin_reglas_no_logicas_dbi(
     resumen, bloque$aplicabilidad_no_logica
   )
+  resumen <- .completar_desde_perfil_dbi(resumen, bloque, preparacion, tabla)
   resumen <- .texto_numerico_desde_perfil_dbi(
     resumen, bloque, preparacion, cadenas_ausencia
   )
   estructura <- list(resumen_tabla = resumen, perfil_muestra = bloque$perfil)
   estructura <- .disfrazados_desde_muestra_dbi(
-    estructura, sentinelas_numericos, cadenas_ausencia
+    estructura, preparacion, sentinelas_numericos, cadenas_ausencia
   )
   estructura <- .declarar_nombres_sin_leer_dbi(estructura, preparacion)
   estructura <- .declarar_afirmados_sin_valor_dbi(

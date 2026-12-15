@@ -475,7 +475,7 @@
     ))
   }
   if (!identical(plan_dup$modo, "consulta")) {
-    return(list(
+    salida <- list(
       filas_duplicadas = NA_integer_,
       filas_en_grupos_duplicados = NA_integer_,
       estado = "no_disponible",
@@ -485,7 +485,14 @@
       regla_columnas = plan_dup$regla_columnas,
       motivo = plan_dup$motivo,
       sql = NA_character_
-    ))
+    )
+    # La cifra la puede dar la muestra de la misma corrida, que se lee despues:
+    # la completa, o dice por que no, `.completar_desde_perfil_dbi()`.
+    if (identical(plan_dup$modo, "perfil_muestra")) {
+      salida$pendiente <- TRUE
+      salida$motivo_motor <- plan_dup$motivo_motor
+    }
+    return(salida)
   }
 
   senas <- .senas_conexion_dbi(conexion)

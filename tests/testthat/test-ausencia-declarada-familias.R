@@ -522,18 +522,34 @@ test_that("el resumen SQL cuenta con el mismo predicado el universo y las cifras
     expect_equal(fila_sql[[campo]], fila_mem[[campo]], info = campo)
   }
   expect_equal(fila_mem$minimo, 70)
-  # Una regla que lee cadenas declaradas no se aplica en el resumen: se declara,
-  # y la columna no publica cifras, que contarian todas las filas y no las de
-  # la regla sin la ausencia.
+  # Una regla que lee cadenas declaradas no se aplica en el SQL. Con una
+  # muestra que es una parte se declara, y la columna no publica cifras, que
+  # contarian todas las filas y no las de la regla sin la ausencia; con la tabla
+  # entera leida, son las de la memoria.
   texto <- data.frame(
     g = c("a", "NS", "b", "a", NA, "NS", "a", "b", "a"),
     x = c(1, 2, NA, 4, 5, 6, NA, 8, 9)
   )
   DBI::dbWriteTable(con, "u", texto)
-  r <- suppressWarnings(perfilar_dbi(
-    con, "u", muestra = 1e6, aplicabilidad = list(x = ~ g == "a"),
-    cadenas_ausencia = "NS", analizar_dependencias = FALSE,
-    fecha = fecha_fija_familias
+  argumentos <- list(
+    aplicabilidad = list(x = ~ g == "a"), cadenas_ausencia = "NS",
+    analizar_dependencias = FALSE, fecha = fecha_fija_familias
+  )
+  memoria <- suppressWarnings(do.call(perfilar, c(list(texto), argumentos)))
+  fila_mem <- memoria$columnas[memoria$columnas$columna == "x", ]
+  for (m in c(1e6, Inf)) {
+    r <- suppressWarnings(do.call(
+      perfilar_dbi, c(list(con, "u", muestra = m), argumentos)
+    ))
+    fila_sql <- r$resumen_tabla$columnas
+    fila_sql <- fila_sql[fila_sql$columna == "x", ]
+    for (campo in c("n_aplicables", "n_faltantes", "minimo", "n_distintos")) {
+      expect_equal(fila_sql[[campo]], fila_mem[[campo]], info = paste(m, campo))
+    }
+    expect_equal(nrow(r$resumen_tabla$meta$politica_ausencia$sin_aplicar), 0L)
+  }
+  r <- suppressWarnings(do.call(
+    perfilar_dbi, c(list(con, "u", muestra = 4L), argumentos)
   ))
   sin_aplicar <- r$resumen_tabla$meta$politica_ausencia$sin_aplicar
   expect_true("x" %in% sin_aplicar$columna[sin_aplicar$politica == "aplicabilidad"])
@@ -1079,7 +1095,7 @@ test_that("el motivo de los duplicados del motor dice que se declaro", {
   on.exit(DBI::dbDisconnect(con), add = TRUE)
   DBI::dbWriteTable(con, "t", d)
   p <- suppressMessages(suppressWarnings(perfilar_dbi(
-    con, "t", fecha = fecha_fija_familias,
+    con, "t", fecha = fecha_fija_familias, muestra = 2L,
     sentinelas_numericos = list(x = -707)
   )))
   cobertura <- as.data.frame(p$resumen_tabla$cobertura)
@@ -1096,8 +1112,8 @@ test_that("el resumen SQL no publica sobre todas las filas una regla que no lee 
   skip_if_not_installed("DBI")
   skip_if_not_installed("RSQLite")
   # La regla lee `st`, con una cadena declarada que el motor no lee como NULL:
-  # el resumen no la aplica, y sus cifras contarian las 100 filas mientras la
-  # muestra de la misma corrida cuenta 47 aplicables.
+  # el resumen no la aplica, y sus cifras contarian las 100 filas, de las que
+  # aplican 47.
   st <- rep(c("activo", "inactivo"), 50L)
   st[c(7L, 23L, 41L)] <- "SIN_ESTADO"
   d <- data.frame(st = st, val = seq_len(100L) * 3L)
@@ -1109,7 +1125,7 @@ test_that("el resumen SQL no publica sobre todas las filas una regla que no lee 
     aplicabilidad = list(val = ~ st == "activo")
   )
   p <- suppressMessages(suppressWarnings(do.call(
-    perfilar_dbi, c(list(con, "u", muestra = 100L), argumentos)
+    perfilar_dbi, c(list(con, "u", muestra = 60L), argumentos)
   )))
   fila <- as.data.frame(p$resumen_tabla$columnas)
   fila <- fila[fila$columna == "val", , drop = FALSE]
@@ -1121,14 +1137,24 @@ test_that("el resumen SQL no publica sobre todas las filas una regla que no lee 
   estados <- sql$estado[sql$columna == "val" &
                           sql$metrica %in% c("n_validos", "minimo", "media")]
   expect_true(length(estados) > 0L && all(estados == "no_disponible"))
-  muestra <- as.data.frame(p$perfil_muestra$columnas)
-  muestra <- muestra[muestra$columna == "val", , drop = FALSE]
   memoria <- as.data.frame(suppressWarnings(do.call(
     perfilar, c(list(d), argumentos)
   ))$columnas)
   memoria <- memoria[memoria$columna == "val", , drop = FALSE]
   universo <- c("n_aplicables", "n_no_aplica", "n_aplicabilidad_indeterminada")
-  expect_equal(unlist(muestra[universo]), c(47, 50, 3), ignore_attr = TRUE)
+  # Con la tabla entera leida, las cifras son las de `perfil_muestra`.
+  p <- suppressMessages(suppressWarnings(do.call(
+    perfilar_dbi, c(list(con, "u"), argumentos)
+  )))
+  fila <- as.data.frame(p$resumen_tabla$columnas)
+  fila <- fila[fila$columna == "val", , drop = FALSE]
+  expect_equal(unlist(fila[universo]), c(47, 50, 3), ignore_attr = TRUE)
+  for (campo in c("minimo", "maximo", "media", "mediana", "n_distintos")) {
+    expect_equal(fila[[campo]], memoria[[campo]], info = campo)
+  }
+  sql <- p$resumen_tabla$sql
+  sql <- sql[sql$columna == "val" & sql$metrica %in% c("n_validos", "minimo", "media"), ]
+  expect_true(all(sql$estado == "calculado" & sql$metodo == "perfil_muestra"))
   expect_equal(unlist(memoria[universo]), c(47, 50, 3), ignore_attr = TRUE)
 })
 
@@ -1570,8 +1596,10 @@ test_that("los duplicados del resumen no cuentan la celda declarada segun el tip
   skip_if_not_installed("DBI")
   skip_if_not_installed("RSQLite")
   # Las celdas declaradas se igualan a los `NULL` de la tabla. Con una cadena, o
-  # en una columna sin afinidad, el motor no las lee como `NULL` y el resumen no
-  # da la cuenta; con un centinela guardado como numero junto a un texto, si.
+  # en una columna sin afinidad, el motor no las lee como `NULL`: por omision la
+  # cuenta es la de `perfil_muestra`, que lee la tabla entera; con una parte, no
+  # la hay. Con un centinela guardado como numero junto a un texto, la da el
+  # motor.
   contar <- function(tipo, marca, ...) {
     con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
     on.exit(DBI::dbDisconnect(con))
@@ -1584,7 +1612,8 @@ test_that("los duplicados del resumen no cuentan la celda declarada segun el tip
     plan <- suppressMessages(suppressWarnings(plan_perfilado_dbi(con, "t", ...)))
     list(
       resumen = p$resumen_tabla$meta$duplicados_exactos,
-      muestra = p$perfil_muestra$general,
+      muestra = p$perfil_muestra$general, cobertura = p$resumen_tabla$cobertura,
+      plan = attr(plan, "duplicados_exactos"),
       emitidas = as.numeric(p$resumen_tabla$meta$consultas$emitidas),
       minimo = as.numeric(attr(plan, "total_minimo")),
       maximo = as.numeric(attr(plan, "total_maximo"))
@@ -1604,25 +1633,41 @@ test_that("los duplicados del resumen no cuentan la celda declarada segun el tip
            args = list(sentinelas_numericos = list(k = 999)))
     })
   )
-  for (caso in casos) {
-    info <- paste0("[", caso$tipo, "] ", caso$marca)
-    x <- do.call(contar, c(list(caso$tipo, caso$marca), caso$args))
-    expect_identical(as.numeric(x$muestra$filas_duplicadas), 4, info = info)
-    expect_identical(as.numeric(x$muestra$filas_en_grupos_duplicados), 6,
-                     info = info)
-    if (caso$da) {
+  for (caso in casos) for (muestra in c(Inf, 8, 3)) {
+    info <- paste0("[", caso$tipo, "] ", caso$marca, " muestra ", muestra)
+    x <- do.call(contar, c(
+      list(caso$tipo, caso$marca, muestra = muestra), caso$args
+    ))
+    sin_medir <- grepl("Duplicados exactos no medidos", x$cobertura$motivo,
+                       fixed = TRUE)
+    if (muestra >= 8) {
+      expect_identical(as.numeric(x$muestra$filas_duplicadas), 4, info = info)
+    }
+    if (muestra >= 8 || caso$da) {
       expect_identical(x$resumen$estado, "calculado", info = info)
       expect_identical(as.numeric(x$resumen$filas_duplicadas), 4, info = info)
       expect_identical(as.numeric(x$resumen$filas_en_grupos_duplicados), 6,
                        info = info)
+      expect_false(any(sin_medir), info = info)
+      if (!caso$da) {
+        expect_identical(x$resumen$fuente, "perfil_muestra", info = info)
+      }
     } else {
       expect_identical(x$resumen$estado, "no_disponible", info = info)
       expect_true(is.na(x$resumen$filas_duplicadas), info = info)
       expect_match(x$resumen$motivo, "la columna `k`", fixed = TRUE, info = info)
+      expect_identical(sum(sin_medir), 1L, info = info)
     }
+    expect_false("pendiente" %in% names(x$resumen), info = info)
     # El plan no sabe que guarda la columna: su rango cubre las dos salidas.
+    # La consulta que seguro no se manda no se promete.
     expect_gte(x$emitidas, x$minimo, label = paste(info, "emitidas"))
     expect_lte(x$emitidas, x$maximo, label = paste(info, "emitidas"))
+    if (identical(caso$tipo, "TEXT") && !caso$da) {
+      expect_identical(x$plan$modo, "perfil_muestra", info = info)
+      expect_identical(as.numeric(x$plan$n_consultas), 0, info = info)
+      expect_match(x$plan$motivo, "sale de `perfil_muestra`", fixed = TRUE)
+    }
   }
 })
 
@@ -1630,7 +1675,8 @@ test_that("una regla lee la columna sin tipo o de numeros con su ausencia declar
   skip_if_not_installed("DBI")
   skip_if_not_installed("RSQLite")
   # La regla deja a `v` sin la fila de la celda declarada: el resumen publica
-  # esa media o no publica ninguna.
+  # esa media, la de `perfil_muestra` si el SQL no la puede dar y la muestra lee
+  # la tabla entera, o no publica ninguna.
   valores <- list(cadena = c("'a'", "'b'", "'qq'", "'c'", "NULL"),
                   centinela = c("1", "'x'", "999", "4", "NULL"))
   declaracion <- list(cadena = list(cadenas_ausencia = "qq"),
@@ -1645,20 +1691,24 @@ test_that("una regla lee la columna sin tipo o de numeros con su ausencia declar
       DBI::dbExecute(con, paste0("INSERT INTO t VALUES ", paste0(
         "(", valores[[nombre]], ", ", 1:5 * 10, ")", collapse = ", "
       )))
-      p <- do.call(perfil_dbi_familias, c(
-        list(con, "t", aplicabilidad = list(v = ~ !is.na(k))),
-        declaracion[[nombre]]
-      ))
-      resumen <- as.data.frame(p$resumen_tabla$columnas)
-      muestra <- as.data.frame(p$perfil_muestra$columnas)
-      expect_equal(muestra$media[muestra$columna == "v"], 70 / 3, info = info)
-      media <- resumen$media[resumen$columna == "v"]
-      if (identical(nombre, "centinela") && tipo %in% c("INTEGER", "REAL", "TEXT")) {
-        expect_equal(media, 70 / 3, info = info)
-      } else {
-        expect_true(is.na(media), info = info)
-        expect_true("v" %in% p$resumen_tabla$meta$politica_ausencia$sin_universo,
-                    info = info)
+      for (muestra in c(Inf, 2)) {
+        p <- do.call(perfil_dbi_familias, c(
+          list(con, "t", aplicabilidad = list(v = ~ !is.na(k)),
+               muestra = muestra),
+          declaracion[[nombre]]
+        ))
+        resumen <- as.data.frame(p$resumen_tabla$columnas)
+        media <- resumen$media[resumen$columna == "v"]
+        politica <- p$resumen_tabla$meta$politica_ausencia
+        en_sql <- identical(nombre, "centinela") &&
+          tipo %in% c("INTEGER", "REAL", "TEXT")
+        if (en_sql || is.infinite(muestra)) {
+          expect_equal(media, 70 / 3, info = paste(info, muestra))
+          expect_false("v" %in% politica$sin_universo, info = info)
+        } else {
+          expect_true(is.na(media), info = paste(info, muestra))
+          expect_true("v" %in% politica$sin_universo, info = info)
+        }
       }
     }
   }
@@ -1729,7 +1779,8 @@ test_that("la cuenta llevada de la muestra a la tabla sigue una sola regla", {
   cuenta <- function(en_muestra, filas, aplicables, tabla, universo, validos = NA,
                      metodo = lupa:::.METODO_MUESTRA_HUELLA_MOTOR) {
     lupa:::.disfrazados_segun_muestra_dbi(
-      en_muestra, filas, aplicables, tabla, universo, validos, metodo
+      en_muestra, filas, aplicables, tabla, universo, validos, metodo,
+      cubre_tabla = filas >= tabla
     )
   }
   orden <- "primeras_filas_segun_orden"
