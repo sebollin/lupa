@@ -299,7 +299,7 @@ test_that("La lectura por bloques conserva la identidad contra PostgreSQL real",
   tabla <- paste0("lupa_i1_pg_", Sys.getpid())
   on.exit(try(DBI::dbExecute(
     conexion, paste0("DROP TABLE IF EXISTS ", tabla)
-  ), silent = TRUE), add = TRUE)
+  ), silent = TRUE), add = TRUE, after = FALSE)
   datos <- data.frame(
     id = 1:8,
     numero = c(NA, NaN, -Inf, Inf, 2, 2, -1, 0),
@@ -335,10 +335,10 @@ test_that("La lectura por bloques no publica estable una PK textual con collatio
   colacion <- paste0("lupa_i1_nondet_", Sys.getpid())
   on.exit(try(DBI::dbExecute(
     conexion, paste0("DROP TABLE IF EXISTS ", tabla, " CASCADE")
-  ), silent = TRUE), add = TRUE)
+  ), silent = TRUE), add = TRUE, after = FALSE)
   on.exit(try(DBI::dbExecute(
     conexion, paste0("DROP COLLATION IF EXISTS ", colacion, " CASCADE")
-  ), silent = TRUE), add = TRUE)
+  ), silent = TRUE), add = TRUE, after = FALSE)
   creada <- tryCatch({
     DBI::dbExecute(conexion, paste0(
       "CREATE COLLATION ", colacion,

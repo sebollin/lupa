@@ -63,7 +63,7 @@ test_that("float8 exacto en PostgreSQL 9.3 y 16", {
     }
     on.exit(lapply(c(referencia, tabla, extremos), function(objeto) {
       try(DBI::dbExecute(conexion, paste0("DROP TABLE IF EXISTS ", objeto)), silent = TRUE)
-    }), add = TRUE)
+    }), add = TRUE, after = FALSE)
     DBI::dbExecute(conexion, paste0(
       "CREATE TABLE ", tabla,
       " (id integer PRIMARY KEY, f8 double precision, rv real, estado text)",

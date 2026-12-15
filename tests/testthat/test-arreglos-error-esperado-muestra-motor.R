@@ -16,8 +16,7 @@ test_that("error_esperado y estado se clasifican por metrica en las dos vias", {
   )
   on.exit(
     try(DBI::dbRemoveTable(conexion, "a2520_error_esperado"), silent = TRUE),
-    add = TRUE
-  )
+    add = TRUE, after = FALSE)
 
   esperado <- data.frame(
     metrica = c(

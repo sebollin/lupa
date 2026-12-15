@@ -83,7 +83,7 @@ test_that("SQL Server: el plan cuenta las consultas de fechas que la corrida emi
 .fpm_texto <- function(con, motor) {
   tabla <- paste0("lupa_fpm_", motor, "_texto")
   .fpc_borrar_tabla(con, tabla)
-  on.exit(.fpc_borrar_tabla(con, tabla), add = TRUE)
+  on.exit(.fpc_borrar_tabla(con, tabla), add = TRUE, after = FALSE)
   DBI::dbExecute(con, paste0(
     "CREATE TABLE ", tabla,
     " (lupa_id INTEGER, lupa_desde VARCHAR(30), lupa_hasta VARCHAR(30), lupa_nota VARCHAR(30))"
@@ -134,7 +134,7 @@ test_that("SQL Server: las lecturas de texto por bloques son condicionales y con
 .fpm_reintento <- function(con, motor) {
   tabla <- paste0("lupa_fpm_", motor, "_muestra")
   .fpc_borrar_tabla(con, tabla)
-  on.exit(.fpc_borrar_tabla(con, tabla), add = TRUE)
+  on.exit(.fpc_borrar_tabla(con, tabla), add = TRUE, after = FALSE)
   DBI::dbExecute(con, paste0(
     "CREATE TABLE ", tabla, " (lupa_id INTEGER, lupa_valor INTEGER, lupa_nota VARCHAR(30))"
   ))
@@ -197,7 +197,7 @@ test_that("SQL Server: la seleccion de la muestra que se reintenta es condiciona
   )
   periodo <- c(inicio = "lupa_ts", fin = "lupa_tz")
   .fpc_borrar_tabla(con, tabla)
-  on.exit(.fpc_borrar_tabla(con, tabla), add = TRUE)
+  on.exit(.fpc_borrar_tabla(con, tabla), add = TRUE, after = FALSE)
   DBI::dbExecute(con, paste0(
     "CREATE TABLE ", tabla, " (lupa_id INTEGER, lupa_ts TIMESTAMP, lupa_tz TIMESTAMPTZ)"
   ))

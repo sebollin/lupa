@@ -165,9 +165,7 @@ test_that("SQL Server real materializa image grande con HASHBYTES seguro", {
   DBI::dbExecute(con, "DROP TABLE IF EXISTS arrm_binaria_sqlserver")
   on.exit(
     try(DBI::dbExecute(con, "DROP TABLE IF EXISTS arrm_binaria_sqlserver"),
-        silent = TRUE),
-    add = TRUE
-  )
+        silent = TRUE), add = TRUE, after = FALSE)
   DBI::dbExecute(
     con,
     "CREATE TABLE arrm_binaria_sqlserver (id int, dato image)"

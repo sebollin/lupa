@@ -126,7 +126,7 @@ test_that("[banco I2] 4,5 M x 9 conserva filas, RSS y spool de muestra_motor", {
   on.exit(try(DBI::dbExecute(
     conexion, paste0("DROP TABLE IF EXISTS ",
                      as.character(DBI::dbQuoteIdentifier(conexion, tabla)))
-  ), silent = TRUE), add = TRUE)
+  ), silent = TRUE), add = TRUE, after = FALSE)
 
   ddl <- .ddl_banco_muestra_motor(conexion, tabla, motor)
   .cargar_banco_muestra_motor(conexion, tabla)

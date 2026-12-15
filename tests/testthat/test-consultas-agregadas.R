@@ -22,7 +22,7 @@ test_that("SQL Server calcula el desvio centrado por lotes", {
   tabla <- "arrc_sqlserver"
   try(DBI::dbExecute(conexion, paste0("DROP TABLE ", tabla)), silent = TRUE)
   on.exit(try(DBI::dbExecute(conexion, paste0("DROP TABLE ", tabla)),
-             silent = TRUE), add = TRUE)
+             silent = TRUE), add = TRUE, after = FALSE)
   DBI::dbWriteTable(conexion, tabla, .arrc_datos())
 
   resultado <- suppressMessages(perfilar_dbi(
@@ -60,7 +60,7 @@ test_that("PostgreSQL calcula el desvio exacto por lotes", {
   tabla <- "arrc_postgres"
   try(DBI::dbExecute(conexion, paste0("DROP TABLE ", tabla)), silent = TRUE)
   on.exit(try(DBI::dbExecute(conexion, paste0("DROP TABLE ", tabla)),
-             silent = TRUE), add = TRUE)
+             silent = TRUE), add = TRUE, after = FALSE)
   DBI::dbWriteTable(conexion, tabla, .arrc_datos())
 
   resultado <- suppressMessages(perfilar_dbi(

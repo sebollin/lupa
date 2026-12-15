@@ -87,7 +87,7 @@ testthat::test_that("la lectura exacta de un double vuelve exacta en SQL", {
   try(DBI::dbExecute(con, paste0("DROP TABLE IF EXISTS ", tabla)), silent = TRUE)
   DBI::dbWriteTable(con, tabla, data.frame(id = seq_along(valores), v = valores))
   on.exit(try(DBI::dbExecute(con, paste0("DROP TABLE IF EXISTS ", tabla)),
-              silent = TRUE), add = TRUE)
+              silent = TRUE), add = TRUE, after = FALSE)
   expresion <- lupa:::.lectura_double_postgresql_dbi('"v"')
   r <- DBI::dbGetQuery(con, paste0(
     "SELECT id, (", expresion, ") AS exacta, ((", expresion,

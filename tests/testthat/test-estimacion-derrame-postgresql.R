@@ -37,7 +37,7 @@ test_that("una columna sin privilegio no produce un no-derrame", {
   nombre <- sub("^public\\.", "", tabla)
   DBI::dbExecute(admin, paste0("DROP TABLE IF EXISTS ", tabla))
   on.exit(try(DBI::dbExecute(admin, paste0("DROP TABLE IF EXISTS ", tabla)),
-             silent = TRUE), add = TRUE)
+             silent = TRUE), add = TRUE, after = FALSE)
   DBI::dbExecute(admin, paste0(
     "CREATE TABLE ", tabla, " (visible integer, oculto text)"
   ))
@@ -82,7 +82,7 @@ test_that("una tabla sin ANALYZE queda sin estimacion", {
   tabla <- .nombre_tabla_estimacion("lupa_sin_analyze_derrame")
   DBI::dbExecute(admin, paste0("DROP TABLE IF EXISTS ", tabla))
   on.exit(try(DBI::dbExecute(admin, paste0("DROP TABLE IF EXISTS ", tabla)),
-             silent = TRUE), add = TRUE)
+             silent = TRUE), add = TRUE, after = FALSE)
   DBI::dbExecute(admin, paste0("CREATE TABLE ", tabla, " (x text)"))
   DBI::dbExecute(admin, paste0(
     "INSERT INTO ", tabla, " SELECT g::text FROM generate_series(1, 20) g"
@@ -105,7 +105,7 @@ test_that("PostgreSQL 16 recoge estadisticas de las particiones hijas", {
   DBI::dbExecute(admin, paste0("DROP TABLE IF EXISTS ", tabla, " CASCADE"))
   on.exit(try(DBI::dbExecute(admin, paste0(
     "DROP TABLE IF EXISTS ", tabla, " CASCADE"
-  )), silent = TRUE), add = TRUE)
+  )), silent = TRUE), add = TRUE, after = FALSE)
   DBI::dbExecute(admin, paste0(
     "CREATE TABLE ", tabla,
     " (x integer, etiqueta text) PARTITION BY RANGE (x)"
@@ -140,7 +140,7 @@ test_that("PostgreSQL 9.3 no necesita hash_mem_multiplier", {
   tabla <- .nombre_tabla_estimacion("lupa_pg93_derrame")
   DBI::dbExecute(admin, paste0("DROP TABLE IF EXISTS ", tabla))
   on.exit(try(DBI::dbExecute(admin, paste0("DROP TABLE IF EXISTS ", tabla)),
-             silent = TRUE), add = TRUE)
+             silent = TRUE), add = TRUE, after = FALSE)
   DBI::dbExecute(admin, paste0("CREATE TABLE ", tabla, " (x integer)"))
   DBI::dbExecute(admin, paste0(
     "INSERT INTO ", tabla, " SELECT g FROM generate_series(1, 1000) g"

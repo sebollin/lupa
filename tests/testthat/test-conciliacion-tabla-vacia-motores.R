@@ -155,7 +155,7 @@ test_that("SQL Server: una tabla vacia o toda nula concilia con el plan de la co
       DBI::dbExecute(con, paste("DROP TABLE", tabla)), silent = TRUE
     ))
   }
-  on.exit(quitar(), add = TRUE)
+  on.exit(quitar(), add = TRUE, after = FALSE)
   formas <- .ctv_formas(doble)
   for (nombre in names(formas)) {
     quitar()
@@ -238,7 +238,7 @@ test_that("SQL Server: la cuenta concilia sea cual sea la forma de las columnas"
       DBI::dbExecute(con, paste("DROP TABLE", tabla)), silent = TRUE
     ))
   }
-  on.exit(quitar(), add = TRUE)
+  on.exit(quitar(), add = TRUE, after = FALSE)
   formas <- c(
     list(vacia = list(
       columnas = paste0("id INTEGER, x ", doble, ", d DATE, s VARCHAR(20)"),

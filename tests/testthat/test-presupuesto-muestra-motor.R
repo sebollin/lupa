@@ -202,9 +202,7 @@ test_that("muestra_motor mide el tope de bytes en PostgreSQL y SQL Server", {
     tabla <- paste0("apr_bytes_", motor)
     on.exit(
       try(DBI::dbExecute(conexion, paste0("DROP TABLE IF EXISTS ", tabla)),
-          silent = TRUE),
-      add = TRUE
-    )
+          silent = TRUE), add = TRUE, after = FALSE)
     .apr_crear_tabla_bytes(conexion, motor, tabla)
     for (tope in c(100000L, 20000L)) {
       avisos <- list()

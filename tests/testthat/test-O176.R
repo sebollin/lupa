@@ -70,7 +70,7 @@ test_that("PostgreSQL declara la columna ilegible y compara char con varchar", {
           "DROP TABLE IF EXISTS ", DBI::dbQuoteIdentifier(con, objeto)
       )), silent = TRUE)
     }
-  }, add = TRUE)
+  }, add = TRUE, after = FALSE)
   try(.o176_exec(con, paste0("DROP VIEW IF EXISTS ",
     DBI::dbQuoteIdentifier(con, vista))), silent = TRUE)
   for (tabla_vieja in tablas) {
@@ -136,7 +136,7 @@ test_that("SQL Server ordena una vista por la columna cruda y conserva el par", 
   on.exit({
     try(.o176_exec(con, paste0("DROP VIEW IF EXISTS ", vista)), silent = TRUE)
     try(.o176_exec(con, paste0("DROP TABLE IF EXISTS ", tabla)), silent = TRUE)
-  }, add = TRUE)
+  }, add = TRUE, after = FALSE)
   try(.o176_exec(con, paste0("DROP VIEW IF EXISTS ", vista)), silent = TRUE)
   try(.o176_exec(con, paste0("DROP TABLE IF EXISTS ", tabla)), silent = TRUE)
   .o176_exec(con, paste0(
@@ -168,7 +168,7 @@ test_that("muestra_motor no publica el perfil aislado como resumen", {
   on.exit({
     try(.o176_exec(con, paste0("DROP VIEW IF EXISTS ", vista)), silent = TRUE)
     try(.o176_exec(con, paste0("DROP TABLE IF EXISTS ", tabla)), silent = TRUE)
-  }, add = TRUE)
+  }, add = TRUE, after = FALSE)
   try(.o176_exec(con, paste0("DROP VIEW IF EXISTS ", vista)), silent = TRUE)
   try(.o176_exec(con, paste0("DROP TABLE IF EXISTS ", tabla)), silent = TRUE)
   .o176_exec(con, paste0(
@@ -220,7 +220,7 @@ test_that("la etapa publicada distingue dbSendQuery y transaccion implicita", {
     try(.o176_exec(con, "IF @@TRANCOUNT > 0 ROLLBACK"), silent = TRUE)
     try(.o176_exec(con, paste0("DROP VIEW IF EXISTS ", vista)), silent = TRUE)
     try(.o176_exec(con, paste0("DROP TABLE IF EXISTS ", tabla)), silent = TRUE)
-  }, add = TRUE)
+  }, add = TRUE, after = FALSE)
   try(.o176_exec(con, paste0("DROP VIEW IF EXISTS ", vista)), silent = TRUE)
   try(.o176_exec(con, paste0("DROP TABLE IF EXISTS ", tabla)), silent = TRUE)
   .o176_exec(con, paste0("CREATE TABLE ", tabla, " (id int, codigo varchar(10))"))
