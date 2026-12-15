@@ -84,3 +84,48 @@ test_that("un texto de una columna numerica de SQLite no es un centinela por su 
     }
   }
 })
+
+test_that("lo que el motor no midio por filas que no aplican sale de la muestra", {
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbExecute(con, "CREATE TABLE t (k VARCHAR, n BIGINT, dni VARCHAR)")
+  DBI::dbExecute(con, paste(
+    "INSERT INTO t VALUES ('ok', 100, '45678901'), ('ok', 150, '45678902'),",
+    "('ok', 200, '45678903'), ('s/d', 9007199254740993, '45678904'),",
+    "('no', 9007199254740995, '45678905')"
+  ))
+  perfil <- function(...) perfil_bordes(
+    con, "t", cadenas_ausencia = "s/d",
+    aplicabilidad = list(n = ~ k == "ok", dni = ~ k == "ok"), ...
+  )
+  estado <- function(p, columna, metrica) {
+    s <- p$resumen_tabla$sql
+    unique(s$estado[s$columna == columna & s$metrica == metrica])
+  }
+  p <- perfil()
+  x <- p$resumen_tabla$columnas[2, ]
+  expect_equal(as.numeric(x[c("minimo", "maximo", "media", "mediana", "desvio")]),
+               c(100, 200, 150, 150, 50))
+  expect_identical(estado(p, "n", "media"), "calculado")
+  # Sin valores pedidos, los extremos siguen omitidos.
+  p <- perfil(incluir_valores = FALSE)
+  expect_true(is.na(p$resumen_tabla$columnas$minimo[2]))
+  expect_identical(estado(p, "n", "minimo"), "omitido_por_privacidad")
+  # El resumen no publica el desvio de una fecha, aunque la muestra lo tenga.
+  fechas <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(fechas), add = TRUE)
+  DBI::dbExecute(fechas, "CREATE TABLE t (k TEXT, d DATE)")
+  DBI::dbExecute(fechas, paste(
+    "INSERT INTO t VALUES ('s/d', '2020-01-01'), ('a', '2024-01-01'),",
+    "('a', '2024-02-01'), ('b', '2024-03-01')"
+  ))
+  x <- perfil_bordes(fechas, "t", cadenas_ausencia = list(k = "s/d"),
+                     aplicabilidad = list(d = ~ !is.na(k)))
+  expect_equal(as.numeric(x$resumen_tabla$columnas$n_aplicables[2]), 3)
+  expect_true(is.na(x$resumen_tabla$columnas$desvio[2]))
+  # Una columna protegida no dice que ningun valor se repite; sin proteccion, si.
+  expect_identical(estado(perfil(proteger_datos_personales = TRUE), "dni", "moda"),
+                   "omitido_por_privacidad")
+  expect_identical(estado(perfil(), "dni", "moda"), "no_aplica")
+})

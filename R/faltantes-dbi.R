@@ -3921,6 +3921,9 @@
   )
 }
 
+# Los `tipo_declarado` de `perfilar()` de una columna numerica.
+.TIPOS_NUMERICOS_PERFIL_DBI <- c("entero", "doble", "integer64")
+
 # Las cifras de `campo` que `.resultados_sin_universo_dbi()` retiro, con las de
 # su fila en `perfil$columnas`, que aplica la regla. Lo que el resumen no midio
 # por otra causa conserva su estado. `instante` trae lo que cuenta celdas en una
@@ -3939,9 +3942,8 @@
     if (length(x) == 1L && is.finite(x)) x else NA_real_
   }
   validos <- numero("n_aplicables") - numero("n_faltantes")
-  protegida <- .nombres_para_operar(campo) %in% .nombres_para_operar(
-    as.character(.columnas_personales_protegidas(perfil$datos_personales))
-  )
+  protegida <- "dato_personal_protegido" %in% names(fila) &&
+    isTRUE(fila$dato_personal_protegido[[1L]])
   if (is.list(instante) && !protegida) {
     for (nombre in intersect(names(instante$valores), names(fila))) {
       fila[[nombre]] <- instante$valores[[nombre]]
@@ -3965,7 +3967,24 @@
       startsWith(ifelse(is.na(sql$motivo), "", as.character(sql$motivo)),
                  .PREFIJO_SIN_UNIVERSO_DBI)
   )
-  for (k in retiradas) {
+  # Lo que el motor no pudo medir por valores de filas donde la regla no se
+  # cumple -un entero que no entra en un doble- si lo mide `perfilar()`: se toma
+  # de ahi cuando hay cifra, y si no, conserva su motivo. Solo en una columna
+  # numerica: el resumen no publica el desvio de una fecha, y `perfilar()` si.
+  numerica <- "tipo_declarado" %in% names(fila) &&
+    as.character(fila$tipo_declarado[[1L]]) %in% .TIPOS_NUMERICOS_PERFIL_DBI
+  no_medidas <- if (numerica) setdiff(which(
+    as.character(sql$columna) %in% campo &
+      as.character(sql$metrica) %in% intersect(
+        .CAMPOS_UNIVERSO_RESUMEN_DBI, names(fila)
+      ) &
+      as.character(sql$estado) %in% "no_disponible"
+  ), retiradas) else integer()
+  no_medidas <- no_medidas[vapply(no_medidas, function(k) {
+    valor <- fila[[as.character(sql$metrica[[k]])]][[1L]]
+    length(valor) == 1L && !is.na(valor)
+  }, logical(1L))]
+  for (k in c(retiradas, no_medidas)) {
     metrica <- as.character(sql$metrica[[k]])
     valor <- if (identical(metrica, "n_validos")) {
       validos
@@ -3987,8 +4006,8 @@
       }
     } else if (protegida && (
       identical(as.character(valor), "[valor protegido]") ||
-        (!con_valor && metrica %in% c("minimo", "maximo", "media", "mediana",
-                                      "desvio"))
+        (!con_valor && metrica %in% c("moda", "minimo", "maximo", "media",
+                                      "mediana", "desvio"))
     )) {
       sql$estado[[k]] <- "omitido_por_privacidad"
       sql$motivo[[k]] <- .MOTIVO_COLUMNA_PROTEGIDA_DBI
@@ -4099,13 +4118,19 @@
   tipo_de <- function(campo) .tipo_instante_columna_dbi(
     tipos_motor, tipos_declarados, campo, NA_integer_
   )
-  distingue <- function(x, tipo) {
+  distingue <- function(x, tipo, margen = 1) {
     if (.es_tipo_submicro_dbi(tipo)) return(is.infinite(as.numeric(x)))
-    .doble_distingue_instante_dbi(x, .rejilla_instante_dbi(tipo, conexion))
+    .doble_distingue_instante_dbi(
+      x, .rejilla_instante_dbi(tipo, conexion) / margen
+    )
   }
+  # Para dejar de preguntarle al motor, con el doble de margen: vale aunque el
+  # controlador redondee la fraccion aparte de los segundos.
   exactos <- all(vapply(finos, function(campo) {
     x <- datos[[campo]]
-    !inherits(x, "POSIXt") || all(distingue(x[!is.na(x)], tipo_de(campo)))
+    !inherits(x, "POSIXt") || all(distingue(
+      x[!is.na(x)], tipo_de(campo), margen = 2
+    ))
   }, logical(1L)))
   salida <- list()
   columnas <- columnas[vapply(columnas, function(campo) {
