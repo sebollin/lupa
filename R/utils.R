@@ -2450,6 +2450,11 @@ match <- function(x, table, nomatch = NA_integer_, incomparables = NULL) {
 # `digits` de `format.POSIXlt()` no existe en R 4.1 -va a `...` y se ignora-,
 # y alli `format()` seguia a `digits.secs` (medido en 4.1.3: `00:00:00.5`, y la
 # fraccion exacta se agregaba dos veces).
+#
+# El rotulo es de lo que tiene una hora: un infinito no la tiene y se escribe
+# `Inf` o `-Inf`, como el de una fecha, y un instante que `format()` no sabe
+# escribir -9223372036854775807 segundos, con que un controlador entrega un
+# infinito- no tiene texto: es `NA` y no el texto `NA UTC`.
 .texto_instante_utc <- function(x, compacta = FALSE) {
   x <- as.POSIXct(x)
   formato <- "%Y-%m-%d %H:%M:%S"
@@ -2458,9 +2463,13 @@ match <- function(x, table, nomatch = NA_integer_, incomparables = NULL) {
     reloj <- c(partes$sec, partes$min, partes$hour)
     if (all(reloj[is.finite(reloj)] == 0)) formato <- "%Y-%m-%d"
   }
-  texto <- format(x, formato, tz = "UTC")
-  salida <- paste(.escritura_exacta_temporal(texto, as.numeric(x)), "UTC")
-  salida[is.na(x)] <- NA_character_
+  numero <- as.numeric(x)
+  salida <- .escritura_exacta_temporal(format(x, formato, tz = "UTC"), numero)
+  escritos <- is.finite(numero) & !is.na(salida)
+  salida[escritos] <- paste(salida[escritos], "UTC")
+  infinitos <- is.infinite(numero)
+  salida[infinitos] <- ifelse(numero[infinitos] > 0, "Inf", "-Inf")
+  salida[is.na(numero)] <- NA_character_
   salida
 }
 
@@ -2468,10 +2477,23 @@ match <- function(x, table, nomatch = NA_integer_, incomparables = NULL) {
   # Tres clases que `is.double()` da por dobles y no lo son para esto: un
   # `integer64` guarda sus bits en un doble -`sprintf()` los leia crudos y la
   # etiqueta salia `4.45e-308`-, y una fecha o fecha-hora salia como su numero de
-  # dias o de segundos. Cada una tiene su escritura reversible.
+  # dias o de segundos. Cada una tiene su escritura reversible. La que esta tan
+  # lejos que `format()` no la escribe se identifica por su numero: sin texto,
+  # `perfilar_por()` la sumaba al grupo de las ausentes.
   if (inherits(x, "integer64")) return(as.character(x))
-  if (inherits(x, "Date")) return(as.character(x))
-  if (inherits(x, "POSIXt")) return(.texto_instante_utc(x))
+  if (inherits(x, c("Date", "POSIXt"))) {
+    es_fecha <- inherits(x, "Date")
+    salida <- if (es_fecha) as.character(x) else .texto_instante_utc(x)
+    numero <- as.numeric(if (es_fecha) x else as.POSIXct(x))
+    sin_texto <- is.na(salida) & !is.na(numero)
+    if (any(sin_texto)) {
+      salida[sin_texto] <- paste(
+        .etiqueta_numero_reversible(numero[sin_texto]),
+        if (es_fecha) "d\u00edas desde 1970" else "segundos desde 1970"
+      )
+    }
+    return(salida)
+  }
   # Y el complejo no entraba: `as.character()` le da 15 cifras a cada parte y
   # `1e17` y `1e17 + 32` caian en un solo grupo, el defecto que esta funcion
   # cerro para los dobles.

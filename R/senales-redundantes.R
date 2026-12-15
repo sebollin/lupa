@@ -217,7 +217,7 @@ print.senal_redundante <- function(x, ...) {
   # Un BLOB se cita por sus bytes en hexadecimal, que un texto puede escribir
   # igual: se dice que es un BLOB.
   if (.es_columna_blob(x)) return(paste(.texto_valor(x), "(BLOB)"))
-  if (inherits(x, "POSIXt")) return(paste(.valores_relacion(x), "UTC"))
+  if (inherits(x, "POSIXt")) return(.texto_instante_utc(x))
   if (inherits(x, "difftime")) {
     return(paste(.etiqueta_numero_reversible(as.numeric(x)), units(x)))
   }
