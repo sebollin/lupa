@@ -1327,10 +1327,13 @@ centinela en \code{perfil_muestra} —igual que sobre texto en \code{perfilar()}
 publica como moda tal como está guardada; \code{resumen_tabla$cobertura} dice
 qué columnas llegaron como texto por eso (\code{degradado}). Con \code{bloque_filas} y con
 \code{medir_dbi(estrategia_no_sql = "bloques")} la fuente por bloques queda
-\code{no_disponible} (la regla, no medible) con ese motivo. \strong{Limitación
-conocida:} una fecha con el mes o el día en cero (\code{2024-00-15}) llega como
-otra fecha real y no se distingue; para verla, leer la columna como texto
-(\verb{CAST(columna AS CHAR)} en una vista).
+\code{no_disponible} (la regla, no medible) con ese motivo. Una fecha con el mes
+o el día en cero (\code{2024-05-00}) sigue la misma regla: RMariaDB la lee como
+el último día del mes anterior, y acá llega como texto, \code{2024-05-00}. No se
+cuenta como fecha, y el resto de la columna se perfila como fechas mientras
+esas celdas sean pocas, como cualquier texto con fechas. Un periodo contado
+en el motor sobre una columna con fechas cero o incompletas queda
+\code{no_disponible}, con cuántas filas las tienen.
 \item \strong{Fechas infinitas en PostgreSQL y DuckDB.} \code{infinity} y \code{-infinity} —el
 «sin fecha de fin» de muchas tablas— se leen como \code{Inf} y \code{-Inf}, y se
 cuentan como en \code{perfilar()}: en \code{n_infinito_positivo} y

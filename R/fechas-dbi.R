@@ -28,6 +28,8 @@
 # - Un periodo con una columna que no corresponde a todas las filas
 #   (`aplicabilidad`, `columnas_opcionales`): la consulta cuenta la tabla
 #   entera y la memoria, las filas donde corresponden las dos.
+# - En MariaDB, un periodo con una fecha cero o sin mes o sin dia: no es una
+#   fecha ni un fin abierto, y el controlador la lee como otra fecha.
 # Un `infinity` de DuckDB no es una de esas excepciones: el motor lo reconoce, y
 # se cuenta como `perfilar()` sobre un `Inf` (`.fecha_legible_sql_dbi()`): no es
 # una fecha ni una futura, y en el fin de un periodo es un fin abierto.
@@ -316,7 +318,8 @@
 # pasa cada bloque (un frame) a `absorber()`. Si `absorber()` devuelve `FALSE`
 # -ya paso su tope- deja de pedir bloques: lo que falta de la tabla no se trae.
 # Gasta una consulta del presupuesto. Una fecha que el controlador no sabe leer
-# llega con lo que guarda el motor (`.columna_leida_con_marca_dbi()`).
+# llega con lo que guarda el motor (`.columna_leida_con_marca_dbi()`), y una
+# cero o incompleta de MariaDB, que no es una fecha, corta la lectura.
 .leer_columnas_por_bloques_dbi <- function(conexion, tabla_sql, columnas_sql,
                                            presupuesto, absorber, alias = "") {
   if (!.gastar_dbi(presupuesto)) {
@@ -327,6 +330,7 @@
     columnas_sql, .columna_leida_con_marca_dbi, character(1L),
     conexion = conexion, alias = alias, USE.NAMES = FALSE
   ), collapse = ", "), " FROM ", tabla_sql)
+  fecha_cero <- NULL
   salida <- tryCatch({
     res <- .enviar_consulta_dbi(conexion, sql)
     on.exit(.limpiar_consulta_dbi(res, conexion), add = TRUE)
@@ -338,10 +342,17 @@
           invokeRestart("muffleWarning")
         }
       )
+      mirado <- .vigilar_fecha_cero_dbi(bloque, conexion)
+      if (length(mirado$fecha_cero)) {
+        fecha_cero <- .motivo_lectura_dbi(mirado, "bloque")
+        break
+      }
       seguir <- absorber(bloque)
       if (identical(seguir, FALSE)) break
     }
-    list(ok = TRUE, avisos = avisos, sql = sql)
+    if (is.null(fecha_cero)) list(ok = TRUE, avisos = avisos, sql = sql) else {
+      list(ok = FALSE, motivo = fecha_cero)
+    }
   }, error = function(e) list(ok = FALSE, motivo = .mensaje_motor(e)))
   salida
 }
@@ -699,7 +710,8 @@
       referencia = referencia, fecha_es_date = fecha_es_date, serie = serie
     )
     fila <- .completar_fila_fechas_dbi(
-      fila, "calculado", .motivo_fechas_ilegibles_dbi(ci$ilegibles), sql_pasada
+      fila, "calculado", .motivo_fechas_ilegibles_dbi(ci$ilegibles, motor),
+      sql_pasada
     )
     if (!is.null(estado_lectura)) {
       fila$lectura_fechas_futuras <- NA_character_
@@ -887,12 +899,18 @@
 # Las celdas que no son una fecha del calendario (ver
 # `.condicion_fecha_ilegible_dbi()`) no entran en ninguna cifra del resumen de
 # fechas: la fila lo dice, con cuantas son.
-.motivo_fechas_ilegibles_dbi <- function(n) {
+.motivo_fechas_ilegibles_dbi <- function(n, motor) {
   if (!isTRUE(n > 0)) return(NA_character_)
+  infinitas <- identical(motor, "duckdb")
   paste0(
     "La columna tiene ", format(n, scientific = FALSE, trim = TRUE),
-    if (n == 1) " fecha infinita (`infinity`), que no se cuenta" else
-      " fechas infinitas (`infinity`), que no se cuentan",
+    if (infinitas) {
+      if (n == 1) " fecha infinita (`infinity`), que no se cuenta" else
+        " fechas infinitas (`infinity`), que no se cuentan"
+    } else {
+      if (n == 1) " celda con una fecha cero, o sin mes o sin d\u00eda, que no se cuenta" else
+        " celdas con una fecha cero, o sin mes o sin d\u00eda, que no se cuentan"
+    },
     " como fecha ni como futura."
   )
 }
@@ -974,6 +992,20 @@
   salida <- rawToChar(crudo)
   Encoding(salida) <- Encoding(texto)
   salida
+}
+
+# Una fecha cero o sin mes o sin dia de MariaDB no es una fecha que se compare con
+# otra, ni dice que el periodo siga abierto.
+.motivo_periodo_incompleto_dbi <- function(n) {
+  paste0(
+    "Las columnas del periodo tienen ",
+    format(n, scientific = FALSE, trim = TRUE),
+    if (n == 1) " fila con una fecha" else " filas con una fecha",
+    " cero (`0000-00-00`), o sin mes o sin d\u00eda (`2024-05-00`): no es una ",
+    "fecha que se pueda comparar, y contar el periodo sin esas filas ",
+    "describir\u00eda otra tabla. Reemplazarla por `NULL` en el origen o en una ",
+    "vista."
+  )
 }
 
 # Lo que se sabe de un periodo antes de consultar: si no se cuenta
@@ -1082,10 +1114,20 @@
     i <- destino$i; j <- destino$j
     xi <- as.character(DBI::dbQuoteIdentifier(conexion, campos[[i]]))
     xf <- as.character(DBI::dbQuoteIdentifier(conexion, campos[[j]]))
-    # Un `infinity` de DuckDB queda como nulo, que es como lo cuenta
-    # `perfilar()`: un fin infinito es un fin abierto.
-    xi <- .fecha_legible_sql_dbi(xi, motor)
-    xf <- .fecha_legible_sql_dbi(xf, motor)
+    # Con una fecha cero o incompleta de MariaDB el periodo no se cuenta: se
+    # cuentan las filas que la tienen.
+    if (identical(motor, "mariadb")) {
+      partes <- c(partes, paste0(
+        "SUM(CASE WHEN ", .condicion_fecha_incompleta_dbi(xi), " OR ",
+        .condicion_fecha_incompleta_dbi(xf), " THEN 1 ELSE 0 END) AS p", k,
+        "_incompleta"
+      ))
+    } else {
+      # Un `infinity` de DuckDB queda como nulo, que es como lo cuenta
+      # `perfilar()`: un fin infinito es un fin abierto.
+      xi <- .fecha_legible_sql_dbi(xi, motor)
+      xf <- .fecha_legible_sql_dbi(xf, motor)
+    }
     lit <- function(segundos, clase) {
       l <- vapply(segundos, .literal_fecha_dbi, character(1L), conexion = conexion,
                   clase = clase, motor = motor)
@@ -1148,6 +1190,13 @@
           if (texto == 1) " fila con una fecha " else " filas con fechas ",
           .FRAGMENTO_TEXTO_MEDIDO_DBI, ": SQLite no las compara como R las lee."
         ))
+        next
+      }
+      incompleta <- .numero_dbi(r$datos[[paste0("p", k, "_incompleta")]])
+      if (isTRUE(incompleta > 0)) {
+        filas[[k]] <- .fila_periodo_sin_cifras(
+          pe$p, .motivo_periodo_incompleto_dbi(incompleta)
+        )
         next
       }
       valor <- function(alias) {

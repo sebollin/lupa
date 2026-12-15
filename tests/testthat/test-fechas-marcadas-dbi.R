@@ -1,6 +1,6 @@
 # La columna auxiliar con que el motor dice que guarda una celda de fecha que su
 # controlador no sabe leer. Sin servidor: la expresion, y lo que se hace con lo
-# que entrega RPostgres (medido sobre los servidores).
+# que entregan RPostgres y RMariaDB (medido sobre los servidores).
 testthat::skip_on_cran()
 
 .fma_conexion <- function(motor) {
@@ -30,7 +30,7 @@ test_that("solo llevan auxiliar las columnas de fecha de los motores que hacen f
   marcadas <- function(motor, ...) .fechas_marcadas_dbi(
     .fma_conexion(motor), names(prototipo), prototipo, ...
   )
-  for (motor in c("postgresql", "duckdb")) {
+  for (motor in c("postgresql", "duckdb", "mariadb")) {
     m <- marcadas(motor)
     expect_identical(m$columna, c("f", "t"), info = motor)
     expect_identical(m$motor, rep(motor, 2L), info = motor)
@@ -59,6 +59,7 @@ test_that("cada motor dice lo que su controlador no lee", {
   expect_false(grepl("EPOCH", dia, fixed = TRUE))
   expect_match(dia, "x - CAST('1970-01-01' AS DATE)", fixed = TRUE)
   expect_false(grepl("EPOCH", .expresion_fecha_marcada_dbi("duckdb", "x"), fixed = TRUE))
+  expect_match(.expresion_fecha_marcada_dbi("mariadb", "x"), "MONTH(x) = 0", fixed = TRUE)
 })
 
 test_that("la celda marcada toma lo que guarda el motor, y la auxiliar no sale", {
@@ -106,6 +107,26 @@ test_that("un instante sin zona queda en el huso con que lo lee el controlador",
   expect_equal(as.numeric(leer(segundos, FALSE, huso)), segundos)
   expect_equal(as.numeric(leer(segundos, TRUE, "UTC")), segundos)
   expect_identical(as.numeric(leer(-Inf, TRUE, huso)), -Inf)
+})
+
+test_that("una fecha incompleta de MariaDB llega con el texto que guarda", {
+  con <- .fma_conexion("mariadb")
+  datos <- data.frame(id = 1:4)
+  # Lo que RMariaDB entrega para `2024-05-00`, `0000-00-00` y dos fechas.
+  datos$f <- as.Date(c("2024-04-30", NA, "2024-01-01", "2024-04-30"))
+  datos$f[[2L]] <- structure(-719530, class = "Date")
+  datos$`__lupa_fecha_marcada_1` <- c("2024-05-00", "0000-00-00", NA, NA)
+  marcadas <- .fma_marcadas("mariadb", "f")
+  armados <- .fma_armar(datos, marcadas)
+  # La lectura por tandas la reconoce como la fecha cero, y la declara.
+  expect_identical(.columnas_fecha_cero_dbi(con, armados), "f")
+  salida <- .fecha_cero_del_controlador_dbi(con, armados)
+  expect_identical(salida$f, c("2024-05-00", "0000-00-00", "2024-01-01", "2024-04-30"))
+  expect_null(attr(salida, "lupa_fechas_escritas"))
+  previas <- .fijar_fechas_marcadas_dbi(marcadas)
+  on.exit(.restaurar_fechas_marcadas_dbi(previas))
+  expect_identical(.columnas_fecha_incompleta_texto_dbi(salida), "f")
+  expect_identical(.columnas_fecha_incompleta_texto_dbi(salida[2:4, ]), character())
 })
 
 test_that("la epoca de un infinito tiene su signo donde el motor no se lo da", {

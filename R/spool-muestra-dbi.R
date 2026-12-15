@@ -697,6 +697,7 @@
   n_filas <- 0
   fecha_cero_spool <- character()
   fecha_cero_texto <- character()
+  fecha_incompleta_texto <- character()
   repeat {
     if (is.null(resultado)) break
     restantes <- if (is.finite(max_filas)) max_filas - n_filas else Inf
@@ -806,6 +807,9 @@
         )
       )
     ))
+    fecha_incompleta_texto <- unique(c(
+      fecha_incompleta_texto, .columnas_fecha_incompleta_texto_dbi(datos)
+    ))
     bytes_bloque_r <- as.numeric(utils::object.size(datos))
     bytes_traidos_r <- bytes_traidos_r + bytes_bloque_r
     escritor <- .escribir_chunk_spool_muestra_dbi(escritor, datos)
@@ -876,6 +880,7 @@
     eventos = cerrado$eventos, header = verificada$header,
     trailer = verificada$trailer, max_filas = max_filas,
     truncada = isTRUE(cerrado$truncada), fecha_cero_texto = fecha_cero_texto,
+    fecha_incompleta_texto = fecha_incompleta_texto,
     bytes_por_fila_max = bytes_por_fila_max,
     bytes_por_fila_medido = bytes_por_fila_medido
   )
@@ -1206,7 +1211,8 @@
     if (!isTRUE(spool$ok) && length(spool$fecha_cero) && !is.null(fuente)) {
       texto_spool <- .releer_fecha_cero_dbi(
         conexion, campos, preparacion$campos_sql_proyeccion,
-        proyeccion_muestra$campos_sql, spool$fecha_cero
+        proyeccion_muestra$campos_sql, spool$fecha_cero,
+        marcadas = preparacion$fechas_marcadas
       )
       captura_texto <- if (length(texto_spool$leidas)) {
         .capturar_fuente_muestreada_dbi(
@@ -1709,6 +1715,11 @@
   if (isTRUE(spool$ok) && length(spool$fecha_cero_texto)) {
     cobertura <- rbind(cobertura, .cobertura_fecha_cero_dbi(
       tabla, spool$fecha_cero_texto, sql_muestra
+    ))
+  }
+  if (isTRUE(spool$ok) && length(spool$fecha_incompleta_texto)) {
+    cobertura <- rbind(cobertura, .cobertura_fecha_incompleta_dbi(
+      tabla, spool$fecha_incompleta_texto, sql_muestra
     ))
   }
   if (reintentos_muestreo > 0L || muestreo_corto) {

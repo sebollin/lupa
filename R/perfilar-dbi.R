@@ -1867,9 +1867,16 @@
 # Las columnas con fecha cero, como texto: `0000-00-00` donde estaba la fecha
 # cero y la forma ISO en el resto, que es lo que lee `perfilar()` de una columna
 # de fechas escritas.
+#
+# Una fecha incompleta (`2024-05-00`) lleva el texto que escribio el motor, que
+# viaja en el atributo de `.armar_fechas_marcadas_dbi()`.
 .fecha_cero_a_texto_dbi <- function(datos, columnas) {
+  escritas <- attr(datos, "lupa_fechas_escritas", exact = TRUE)
   for (columna in columnas) {
     x <- datos[[columna]]
+    escrita <- escritas[[columna]] %||% rep(NA_character_, length(x))
+    escrita[grepl("^0000-00-00( 00:00:00([.]0+)?)?$", escrita,
+                  perl = TRUE)] <- NA_character_
     if (inherits(x, "Date")) {
       cero <- !is.na(x) & unclass(x) < .DIA_ANO_UNO_DBI
       texto <- format(x, "%Y-%m-%d")
@@ -1884,8 +1891,10 @@
       texto[cero] <- "0000-00-00 00:00:00"
     }
     texto[is.na(x)] <- NA_character_
+    texto[!is.na(escrita)] <- escrita[!is.na(escrita)]
     datos[[columna]] <- texto
   }
+  attr(datos, "lupa_fechas_escritas") <- NULL
   datos
 }
 
@@ -1903,6 +1912,46 @@
     )
   }, logical(1L))
   names(datos)[hay]
+}
+
+# Las columnas de fecha de MariaDB que llegaron como texto por una fecha sin mes
+# o sin dia (`2024-05-00`): las que se leen con auxiliar
+# (`.fechas_marcadas_dbi()`) solo son texto si guardan una de esas o la cero.
+.columnas_fecha_incompleta_texto_dbi <- function(datos) {
+  marcadas <- .CONTEXTO_MOTOR$fechas_marcadas
+  if (is.null(marcadas) || !is.data.frame(datos) || !nrow(datos)) {
+    return(character())
+  }
+  columnas <- intersect(
+    names(datos), marcadas$columna[marcadas$motor == "mariadb"]
+  )
+  hay <- vapply(columnas, function(columna) {
+    x <- datos[[columna]]
+    is.character(x) && any(
+      grepl("^[0-9]{4}-(00-[0-9]{2}|[0-9]{2}-00)", x, perl = TRUE) &
+        !startsWith(x, "0000-00-00"), na.rm = TRUE
+    )
+  }, logical(1L))
+  columnas[hay]
+}
+
+.cobertura_fecha_incompleta_dbi <- function(tabla, columnas, sql) {
+  .registro_cobertura_dbi(
+    "perfil_muestra", .texto_tabla_dbi(tabla), "degradado",
+    paste0(
+      "Las fechas sin mes o sin d\u00eda (`2024-00-00`, `2024-05-00`) de ",
+      paste0("`", columnas, "`", collapse = ", "),
+      " llegan como texto, porque RMariaDB las lee como el \u00faltimo d\u00eda del ",
+      "mes anterior, una fecha que la tabla no guarda: la columna se perfila ",
+      "como fechas escritas, no como `Date`, y esas celdas no se leen como ",
+      "fecha."
+    ),
+    paste(
+      "Para perfilarla con su tipo, completar esas fechas o reemplazarlas por",
+      "`NULL` en el origen o en una vista."
+    ),
+    sql
+  )
 }
 
 .cobertura_fecha_cero_dbi <- function(tabla, columnas, sql) {
@@ -1935,15 +1984,19 @@
 # el nombre de la columna. Una columna cuya lectura no es el identificador
 # pelado -una conversion previa, un alias- no se recompone.
 .releer_fecha_cero_dbi <- function(conexion, campos, campos_sql,
-                                   campos_sql_muestra, columnas) {
+                                   campos_sql_muestra, columnas,
+                                   marcadas = NULL) {
+  con_marca <- .proyeccion_fechas_marcadas_dbi(
+    conexion, campos, campos_sql, marcadas
+  )
   indices <- which(.nombres_para_operar(as.character(campos)) %in%
                      .nombres_para_operar(as.character(columnas)))
   sencillas <- vapply(indices, function(i) {
-    identical(as.character(campos_sql_muestra[[i]]), as.character(campos_sql[[i]]))
+    identical(as.character(campos_sql_muestra[[i]]), as.character(con_marca[[i]]))
   }, logical(1L))
   for (i in indices[sencillas]) {
     campos_sql_muestra[[i]] <- paste0(
-      "CAST(", campos_sql_muestra[[i]], " AS CHAR) AS ",
+      "CAST(", campos_sql[[i]], " AS CHAR) AS ",
       .citar_identificador_dbi(conexion, campos[[i]])
     )
   }
@@ -1955,12 +2008,13 @@
 
 # El motivo con que una lectura por tandas declara que no puede describir lo
 # guardado: la fecha cero de MariaDB, que el controlador lee como una fecha del
-# ano -1 (ver `.columnas_fecha_cero_dbi()`).
+# ano -1 (ver `.columnas_fecha_cero_dbi()`), y la que no tiene mes o dia.
 .motivo_lectura_dbi <- function(lectura, unidad) {
   paste0(
-    "MariaDB guarda fechas cero (`0000-00-00`) en ",
+    "MariaDB guarda fechas cero (`0000-00-00`), o sin mes o sin d\u00eda ",
+    "(`2024-05-00`), en ",
     paste0("`", lectura$fecha_cero, "`", collapse = ", "),
-    " y su controlador las lee como una fecha del a\u00f1o -1, que cada ", unidad,
+    " y su controlador las lee como otra fecha, que cada ", unidad,
     " contar\u00eda como v\u00e1lida: la lectura no describir\u00eda lo guardado"
   )
 }
@@ -12817,11 +12871,14 @@
     # Si la columna se leyo como instante. Un texto con forma de fecha se
     # infiere `fecha-hora`, pero su moda es el texto: `...T00:00:00` y
     # `... 00:00:00` son dos celdas distintas aunque digan el mismo instante.
-    leida_instante <- length(indices_tipo) > 0L &&
-      "tipo_declarado" %in% names(perfil$columnas) &&
-      .minusculas_ascii(as.character(
-        perfil$columnas$tipo_declarado[[indices_tipo[[1L]]]]
-      )) %in% c("fecha", "fecha-hora")
+    # Una columna de fecha del motor que se leyo como texto por una fecha cero o
+    # incompleta (`.fechas_marcadas_dbi()`) si guarda instantes.
+    leida_instante <- columna %in% .CONTEXTO_MOTOR$fechas_marcadas$columna ||
+      (length(indices_tipo) > 0L &&
+         "tipo_declarado" %in% names(perfil$columnas) &&
+         .minusculas_ascii(as.character(
+           perfil$columnas$tipo_declarado[[indices_tipo[[1L]]]]
+         )) %in% c("fecha", "fecha-hora"))
     causa_medida <- .causa_divergencia_no_numero_dbi(
       resumen$sql, perfil$columnas, columna
     )
@@ -29700,6 +29757,12 @@ print.plan_perfilado_dbi <- function(x, ...) {
       tabla, fecha_cero_muestra, sql_muestra
     ))
   }
+  fecha_incompleta <- .columnas_fecha_incompleta_texto_dbi(consulta$datos)
+  if (length(fecha_incompleta)) {
+    cobertura <- rbind(cobertura, .cobertura_fecha_incompleta_dbi(
+      tabla, fecha_incompleta, sql_muestra
+    ))
+  }
   datos_crudos_muestra <- consulta$datos
   datos_muestra <- .ajustar_sentinelas_real_dbi(
     consulta$datos, campos, tipos_declarados,
@@ -30211,9 +30274,13 @@ print.plan_perfilado_dbi <- function(x, ...) {
           perl = TRUE)
 }
 
+# Tampoco entrega RMariaDB una `DATE` sin mes o sin dia (`2024-05-00`): la lee
+# como el ultimo dia del mes anterior.
 .moda_que_escribe_el_motor_dbi <- function(prototipo, tipo, conexion) {
   .es_instante_dbi(prototipo, tipo, conexion) ||
-    .es_fecha_con_infinito_dbi(tipo, conexion)
+    .es_fecha_con_infinito_dbi(tipo, conexion) ||
+    (inherits(conexion, "MariaDBConnection") && length(tipo) == 1L &&
+       .minusculas_ascii(trimws(as.character(tipo))) %in% "date")
 }
 
 # Las fechas y los instantes escritos por el motor, leidos: los segundos desde
@@ -33154,10 +33221,13 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #'   publica como moda tal como está guardada; `resumen_tabla$cobertura` dice
 #'   qué columnas llegaron como texto por eso (`degradado`). Con `bloque_filas` y con
 #'   `medir_dbi(estrategia_no_sql = "bloques")` la fuente por bloques queda
-#'   `no_disponible` (la regla, no medible) con ese motivo. **Limitación
-#'   conocida:** una fecha con el mes o el día en cero (`2024-00-15`) llega como
-#'   otra fecha real y no se distingue; para verla, leer la columna como texto
-#'   (`CAST(columna AS CHAR)` en una vista).
+#'   `no_disponible` (la regla, no medible) con ese motivo. Una fecha con el mes
+#'   o el día en cero (`2024-05-00`) sigue la misma regla: RMariaDB la lee como
+#'   el último día del mes anterior, y acá llega como texto, `2024-05-00`. No se
+#'   cuenta como fecha, y el resto de la columna se perfila como fechas mientras
+#'   esas celdas sean pocas, como cualquier texto con fechas. Un periodo contado
+#'   en el motor sobre una columna con fechas cero o incompletas queda
+#'   `no_disponible`, con cuántas filas las tienen.
 #' * **Fechas infinitas en PostgreSQL y DuckDB.** `infinity` y `-infinity` —el
 #'   «sin fecha de fin» de muchas tablas— se leen como `Inf` y `-Inf`, y se
 #'   cuentan como en `perfilar()`: en `n_infinito_positivo` y

@@ -13,6 +13,9 @@
 #   corridas iguales).
 # * RPostgres tampoco lee los anos de mas de cuatro cifras (`12000-05-06` llega
 #   `1197-04-27`) ni los de antes de Cristo (`0045-03-15 BC` llega `0045-03-15`).
+# * RMariaDB lee una fecha sin mes o sin dia -`2024-00-00`, `2024-05-00`, que el
+#   `sql_mode` por omision de MariaDB admite- como el ultimo dia del mes
+#   anterior, y la fecha cero como una del ano -1.
 #
 # Con esas fechas el maximo, la media, la mediana, el desvio, las fechas
 # futuras, los periodos y las relaciones salian falsos, y como calculados.
@@ -20,17 +23,20 @@
 # Lo leido no alcanza para reconocerlas: `3432-06-30` es una fecha posible. Lo
 # dice el motor. Detras de cada columna de fecha viaja una columna auxiliar, nula
 # en las celdas que el controlador lee bien, con lo que la celda guarda: los
-# segundos desde 1970, infinitos para un infinito. La auxiliar se consume donde
-# entra todo valor del motor (`.traer_consulta_dbi()` y `.traer_filas_dbi()`),
-# como las de las columnas mezcladas de SQLite: nadie la ve despues, ni el
-# perfil, ni los topes de celdas y bytes, ni el archivo de la muestra. Con un
-# infinito leido como `Inf`, las cuentas son las de `perfilar()` en memoria.
+# segundos desde 1970 -infinitos para un infinito- o, en MariaDB, su texto. La
+# auxiliar se consume donde entra todo valor del motor (`.traer_consulta_dbi()`
+# y `.traer_filas_dbi()`), como las de las columnas mezcladas de SQLite: nadie
+# la ve despues, ni el perfil, ni los topes de celdas y bytes, ni el archivo de
+# la muestra. Con un infinito leido como `Inf`, las cuentas son las de
+# `perfilar()` en memoria.
 
 .PREFIJO_FECHA_MARCADA_DBI <- "__lupa_fecha_marcada_"
 
 # El motor que guarda valores de fecha que su controlador lee mal: `NA` en los
-# demas, que no llevan auxiliar.
+# demas, que no llevan auxiliar. En MariaDB depende del controlador: RMySQL
+# entrega las fechas como texto y no inventa ninguna.
 .motor_fecha_marcada_dbi <- function(conexion) {
+  if (inherits(conexion, "MariaDBConnection")) return("mariadb")
   senas <- .senas_conexion_dbi(conexion)
   if (grepl("redshift", senas, fixed = TRUE, useBytes = TRUE)) {
     return(NA_character_)
@@ -61,8 +67,17 @@
                " - CAST('1970-01-01' AS DATE) AS DOUBLE PRECISION)")
       } else paste0("CAST(EXTRACT(EPOCH FROM ", x, ") AS DOUBLE PRECISION)"),
       " END"
+    ),
+    mariadb = paste0(
+      "CASE WHEN ", .condicion_fecha_incompleta_dbi(x), " THEN CAST(", x,
+      " AS CHAR) END"
     )
   )
+}
+
+# La fecha cero y las que no tienen ano, mes o dia, que MySQL y MariaDB guardan.
+.condicion_fecha_incompleta_dbi <- function(x) {
+  paste0("(YEAR(", x, ") = 0 OR MONTH(", x, ") = 0 OR DAY(", x, ") = 0)")
 }
 
 # Las columnas de fecha de una tabla que se leen con auxiliar: una fila por
@@ -184,7 +199,10 @@
 }
 
 # Consume las auxiliares: pone en cada celda marcada lo que el motor guarda y
-# saca la columna.
+# saca la columna. En MariaDB, donde una fecha incompleta no tiene un valor de R,
+# deja la celda en el ano -1 -la fecha cero que ya reconoce cada lectura
+# (`.columnas_fecha_cero_dbi()`)- y el texto del motor en un atributo, para quien
+# puede escribir la columna (`.fecha_cero_a_texto_dbi()`).
 .armar_fechas_marcadas_dbi <- function(datos) {
   marcadas <- .CONTEXTO_MOTOR$fechas_marcadas
   if (is.null(marcadas) || !is.data.frame(datos) || ncol(datos) < 2L) {
@@ -193,6 +211,7 @@
   nombres <- as.character(names(datos))
   posiciones <- match(marcadas$auxiliar, nombres)
   quitar <- integer()
+  escritas <- list()
   for (k in which(!is.na(posiciones) & posiciones > 1L)) {
     p <- posiciones[[k]]
     quitar <- c(quitar, p)
@@ -201,9 +220,16 @@
     if (!any(con_marca)) next
     x <- datos[[p - 1L]]
     if (!inherits(x, c("Date", "POSIXct"))) next
-    segundos <- as.numeric(marca[con_marca])
-    if (isTRUE(marcadas$sin_zona[[k]])) {
-      segundos <- .segundos_en_huso_dbi(segundos, x)
+    if (identical(marcadas$motor[[k]], "mariadb")) {
+      texto <- rep(NA_character_, length(x))
+      texto[con_marca] <- as.character(marca[con_marca])
+      escritas[[nombres[[p - 1L]]]] <- texto
+      segundos <- rep(.SEGUNDO_ANO_UNO_DBI - 86400, sum(con_marca))
+    } else {
+      segundos <- as.numeric(marca[con_marca])
+      if (isTRUE(marcadas$sin_zona[[k]])) {
+        segundos <- .segundos_en_huso_dbi(segundos, x)
+      }
     }
     valores <- as.numeric(unclass(x))
     valores[con_marca] <- if (inherits(x, "Date")) {
@@ -217,6 +243,7 @@
   if (length(tipos) == length(nombres)) tipos <- tipos[-quitar]
   datos <- datos[-quitar]
   if (!is.null(tipos)) attr(datos, "lupa_tipos_odbc") <- tipos
+  if (length(escritas)) attr(datos, "lupa_fechas_escritas") <- escritas
   datos
 }
 
@@ -255,19 +282,20 @@
 }
 
 # Si la celda `x` no es una fecha del calendario, para el motor: un infinito de
-# DuckDB. `NULL` en los demas motores.
+# DuckDB, una fecha cero o incompleta de MariaDB. `NULL` en los demas motores.
 .condicion_fecha_ilegible_dbi <- function(x, motor) {
   switch(
     motor %||% "",
     duckdb = paste0("NOT isfinite(", x, ")"),
+    mariadb = .condicion_fecha_incompleta_dbi(x),
     NULL
   )
 }
 
 # Una columna de fecha sin esas celdas, para contar en el motor lo que
 # `perfilar()` cuenta en memoria: alli un infinito no es una fecha -no entra en
-# el minimo ni en el maximo, no es futura- y el fin infinito de un periodo es un
-# fin abierto.
+# el minimo ni en el maximo, no es futura-, una fecha incompleta tampoco, y el
+# fin infinito de un periodo es un fin abierto.
 .fecha_legible_sql_dbi <- function(x, motor) {
   ilegible <- .condicion_fecha_ilegible_dbi(x, motor)
   if (is.null(ilegible)) return(x)
