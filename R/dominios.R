@@ -430,8 +430,12 @@
   sin_calificar <- function(base) {
     !length(setdiff(tokens, c(base, .PALABRAS_COORDENADA)))
   }
+  # Lo que hace falta de las otras columnas se calcula recien si alguna condicion
+  # lo pregunta, y solo lo pregunta una columna que puede ser una coordenada.
+  # Calculado siempre, cada columna partia los nombres de todas las demas: con 400
+  # columnas era casi la mitad del tiempo de `perfilar_dbi()`.
   otras <- setdiff(seq_along(nombres), indice)
-  tokens_otras <- lapply(nombres[otras], .dominio_tokens)
+  delayedAssign("tokens_otras", lapply(nombres[otras], .dominio_tokens))
   # La columna pareja tiene que ser una coordenada sin calificativo de otra cosa
   # (`longitud_cable`, `longitud_texto` y `latitud_rel` no habilitan nada): se usa
   # la misma lista de palabras que ya excluye a la propia columna.
@@ -440,22 +444,23 @@
   }
   # `long` es tambien el largo de algo: como pareja exige que su contenido sea
   # el de una coordenada (`contenido()` mira la columna `j` de la tabla).
-  pareja_lon <- any(vapply(seq_along(tokens_otras), function(k) {
+  delayedAssign("pareja_lon", any(vapply(seq_along(tokens_otras), function(k) {
     t <- tokens_otras[[k]]
     es_coordenada(t, c(.TOKENS_LONGITUD_COMPLETA, .TOKENS_LONGITUD_ABREVIADA)) &&
       (!("long" %in% t) || isTRUE(contenido(otras[[k]])))
-  }, logical(1L)))
-  pareja_lat <- any(vapply(tokens_otras, es_coordenada, logical(1L),
-                           base = c(.TOKENS_LATITUD_COMPLETA, "lat")))
-  hay_latitud_en_tabla <- pareja_lat
+  }, logical(1L))))
+  delayedAssign("pareja_lat", any(vapply(
+    tokens_otras, es_coordenada, logical(1L),
+    base = c(.TOKENS_LATITUD_COMPLETA, "lat")
+  )))
   # Si la tabla ya tiene su latitud (o longitud) con nombre completo, una
   # abreviatura sobrante no es de ese par: no se infiere.
-  latitud_completa_aparte <- any(vapply(tokens_otras, function(t) {
+  delayedAssign("latitud_completa_aparte", any(vapply(tokens_otras, function(t) {
     any(t %in% .TOKENS_LATITUD_COMPLETA)
-  }, logical(1L)))
-  longitud_completa_aparte <- any(vapply(tokens_otras, function(t) {
+  }, logical(1L))))
+  delayedAssign("longitud_completa_aparte", any(vapply(tokens_otras, function(t) {
     any(t %in% .TOKENS_LONGITUD_COMPLETA)
-  }, logical(1L)))
+  }, logical(1L))))
   if (!relativa && (tiene_latitud ||
       ("lat" %in% tokens && sin_calificar("lat") && pareja_lon &&
        !latitud_completa_aparte))) {
@@ -499,7 +504,7 @@
     ))) > 0L
     # `longitud` es tambien el largo de algo: sin una latitud en la tabla, o con
     # palabras que no son de coordenada, el nombre no basta para inferir.
-    if (tiene_longitud && !ingles && (calificada || !hay_latitud_en_tabla)) {
+    if (tiene_longitud && !ingles && (calificada || !pareja_lat)) {
       return(NULL)
     }
     regla <- list(

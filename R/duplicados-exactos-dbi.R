@@ -21,13 +21,21 @@
   "la precisi\u00f3n del motor (con zona horaria por instante UTC); NULL igual a NULL."
 )
 
-.tipo_declarado_sql_columna_dbi <- function(sql_tabla, campo) {
-  if (length(sql_tabla) != 1L || is.na(sql_tabla) || !nzchar(sql_tabla) ||
-      length(campo) != 1L || is.na(campo) || !nzchar(campo)) {
-    return(NA_character_)
+# Las columnas que declara un `CREATE TABLE`, en su orden: el nombre, en la forma
+# en que se compara, y su definicion. El texto se recorre letra por letra, y quien
+# pregunta por todas las columnas de una tabla lo recorre una vez y pasa esto en
+# su lugar: una vez por columna, con 400 era la quinta parte de `perfilar_dbi()`.
+.definiciones_sql_tabla_dbi <- function(sql_tabla) {
+  if (inherits(sql_tabla, "lupa_definiciones_sql")) return(sql_tabla)
+  vacias <- structure(
+    list(nombres = list(), definiciones = character()),
+    class = "lupa_definiciones_sql"
+  )
+  if (length(sql_tabla) != 1L || is.na(sql_tabla) || !nzchar(sql_tabla)) {
+    return(vacias)
   }
   inicio <- regexpr("(", sql_tabla, fixed = TRUE, useBytes = TRUE)
-  if (inicio < 1L) return(NA_character_)
+  if (inicio < 1L) return(vacias)
   resto <- substring(sql_tabla, inicio + 1L)
   chars <- strsplit(resto, "", fixed = TRUE)[[1L]]
   partes <- character()
@@ -64,7 +72,8 @@
     actual <- c(actual, ch)
   }
   if (length(actual)) partes <- c(partes, paste(actual, collapse = ""))
-  objetivo <- .normalizacion_minusculas_vector(.nombres_para_operar(campo))
+  nombres <- list()
+  definiciones <- character()
   for (parte in partes) {
     limpio <- trimws(parte)
     if (!nzchar(limpio)) next
@@ -75,11 +84,24 @@
     if (m < 1L) next
     nombre_raw <- sub("\\s+.*$", "", limpio, perl = TRUE)
     nombre_limpio <- .quitar_comillas_identificador(nombre_raw)
-    if (identical(.normalizacion_minusculas_vector(.nombres_para_operar(nombre_limpio)),
-                  objetivo)) {
-      definicion <- trimws(sub("^(\"[^\"]+\"|`[^`]+`|\\[[^\\]]+\\]|[^[:space:]]+)\\s+",
-                               "", limpio, perl = TRUE))
-      return(definicion)
+    nombres[[length(nombres) + 1L]] <- .normalizacion_minusculas_vector(
+      .nombres_para_operar(nombre_limpio)
+    )
+    definiciones <- c(definiciones, trimws(sub(
+      "^(\"[^\"]+\"|`[^`]+`|\\[[^\\]]+\\]|[^[:space:]]+)\\s+", "", limpio, perl = TRUE
+    )))
+  }
+  structure(list(nombres = nombres, definiciones = definiciones),
+            class = "lupa_definiciones_sql")
+}
+
+.tipo_declarado_sql_columna_dbi <- function(sql_tabla, campo) {
+  if (length(campo) != 1L || is.na(campo) || !nzchar(campo)) return(NA_character_)
+  declaradas <- .definiciones_sql_tabla_dbi(sql_tabla)
+  objetivo <- .normalizacion_minusculas_vector(.nombres_para_operar(campo))
+  for (k in seq_along(declaradas$nombres)) {
+    if (identical(declaradas$nombres[[k]], objetivo)) {
+      return(declaradas$definiciones[[k]])
     }
   }
   NA_character_
@@ -368,6 +390,9 @@
 
   exprs <- character(length(campos))
   reglas <- character(length(campos))
+  delayedAssign("declaradas", if (!is.null(sql_tabla)) {
+    .definiciones_sql_tabla_dbi(sql_tabla)
+  })
   for (i in seq_along(campos)) {
     campo <- campos[[i]]
     tm <- .atributo_columna_dbi(tipos_motor, campo, i) %||% NA_character_
@@ -382,7 +407,7 @@
     res <- .expresion_duplicados_columna_dbi(
       motor = motor, campo = campo, campo_sql = col_sql,
       tipo_motor = tm, tipo_declarado = td, prototipo = proto,
-      sql_tabla = sql_tabla, tipos_pragma = tipos_pragma
+      sql_tabla = declaradas, tipos_pragma = tipos_pragma
     )
     if (!isTRUE(res$ok)) {
       return(list(
@@ -563,6 +588,9 @@
   necesita <- FALSE
   trabajo <- datos_muestra
   cols_submicro <- character()
+  delayedAssign("declaradas", if (!is.null(sql_tabla)) {
+    .definiciones_sql_tabla_dbi(sql_tabla)
+  })
 
   for (i in seq_along(campos)) {
     campo <- campos[[i]]
@@ -574,7 +602,7 @@
 
     # 1) CHAR fijo: quitar espacios finales de relleno para igualar la regla SQL
     if (.es_tipo_char_fijo_dbi(tipo_motor = tm, tipo_declarado = td,
-                               sql_tabla = sql_tabla, campo = campo,
+                               sql_tabla = declaradas, campo = campo,
                                tipos_pragma = tipos_pragma) &&
         is.character(trabajo[[pos]])) {
       recortado <- sub(" +$", "", trabajo[[pos]], perl = TRUE)

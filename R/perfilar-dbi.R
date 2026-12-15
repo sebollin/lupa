@@ -12552,9 +12552,13 @@
       !all(c("columna", "metrica", "estado") %in% names(sql))) {
     return(NULL)
   }
-  indices <- which(.nombres_para_operar(as.character(sql$columna)) %in%
-    .nombres_para_operar(columna) &
-    as.character(sql$metrica) == metrica)
+  # Primero la metrica: el registro trae una fila por columna y metrica, y los
+  # nombres se preparaban todos en cada pregunta.
+  indices <- which(as.character(sql$metrica) == metrica)
+  indices <- indices[
+    .nombres_para_operar(as.character(sql$columna)[indices]) %in%
+      .nombres_para_operar(columna)
+  ]
   if (!length(indices)) return(NULL)
   no_medido <- c(
     "no_solicitado", "no_aplica", "omitida",
