@@ -2,6 +2,28 @@
 
 ## Perfilado
 
+- **Qué cifras pueden ser distintas de las de la 0.1.2 con los mismos datos**, si
+  se declara ausencia (`cadenas_ausencia`, `sentinelas_numericos`):
+  - en `perfilar()`, una celda declarada ausente ya no entra en la secuencia
+    entera, los largos, los patrones, los formatos ni los hallazgos que salen de
+    ellos;
+  - `filas_duplicadas` y `filas_vacias` pueden subir: una celda declarada ausente
+    es igual a un `NA`. En `perfilar_dbi()`, también las del resumen;
+  - una regla de `aplicabilidad` que lee una celda declarada ausente no se puede
+    determinar en esa fila, y cambian las cifras de la columna que gobierna;
+  - en `perfilar_dbi()`, las cifras de esa columna son las de `perfilar()`, o
+    quedan `no_disponible` si la corrida no puede confirmar cómo está escrita la
+    ausencia;
+  - en `perfilar_por()`, esas celdas van al grupo `"(ausente)"`;
+  - `comparar_perfiles()` contra un perfil de la 0.1.2 da `no_comparable` lo que
+    depende de ellas.
+
+  Sin declarar nada, en `perfilar_dbi()`, aparecen magnitudes que antes se
+  callaban por un valor de una fila donde la regla de la columna no se cumple, y
+  los distintos de un decimal de más de quince cifras pueden subir
+  (`universo = "muestra_motor"`) o quedar `no_disponible` (`bloque_filas`). Los
+  detalles, más abajo.
+
 - `perfilar_dbi()` publica las magnitudes de una columna de texto con números
   y `cadenas_ausencia` declaradas (mínimo, máximo, media, mediana, desvío,
   ceros, negativos y excluidos) con los valores crudos que ya leyó la regla de
@@ -225,7 +247,10 @@
   un decimal de más de quince cifras) quedan
   `no_disponible` con el motivo. Las filas duplicadas las cuenta siempre el
   motor, después de la muestra y con las escrituras que leyó, sin consultas de
-  más: contadas en R, un `TIME(3)` de SQL Server, que `odbc` entrega cortado al
+  más. Con `bloque_muestra = "solo_agregados"` no se lee ninguna celda: el motor
+  cuenta, en un agregado que ya se manda, las que podrían ser la ausencia
+  declarada escrita de una forma que el SQL no reconoce, y si no hay ninguna se
+  publican los duplicados y las cifras de la regla. Contadas en R, un `TIME(3)` de SQL Server, que `odbc` entrega cortado al
   segundo, o un `FLOAT` de MySQL daban por iguales dos filas distintas. Tampoco completa nada una muestra leída después
   de un cambio de la tabla (`meta$estabilidad`), aunque tenga la misma cantidad
   de filas. Los topes de precisión (el desvío de un decimal,

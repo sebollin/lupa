@@ -7182,7 +7182,7 @@
   # piden si la corrida no pudo leer enteros sus valores distintos
   # (`.duplicados_con_lista_dbi()`): se anota donde se decide.
   clase_duplicados <- .clase_consulta_por_etapa_dbi("duplicados_exactos", clases)
-  if (!is.null(presupuesto) && isTRUE(presupuesto$duplicados_sin_lista) &&
+  if (!is.null(presupuesto) && length(presupuesto$duplicados_sin_lista) &&
       !is.na(clase_duplicados)) {
     posicion_duplicados <- match(clase_duplicados, clases)
     previstos <- ejecutado$n_consultas[[posicion_duplicados]]
@@ -7190,7 +7190,9 @@
         isTRUE(bruto$n_consultas[[posicion_duplicados]] == 0)) {
       ejecutado$n_consultas[[posicion_duplicados]] <- 0
       ajustes_por_datos[[clase_duplicados]] <- -previstos
-      causas_de_menos[[clase_duplicados]] <- c(sin_lista = previstos)
+      causas_de_menos[[clase_duplicados]] <- stats::setNames(
+        previstos, presupuesto$duplicados_sin_lista
+      )
     }
   }
   if (isTRUE(muestra_no_disponible)) {
@@ -7551,6 +7553,12 @@
       return(paste0(
         "La clase `", clase, "` no corrio porque `max_consultas` no alcanzaba",
         " para leer los textos opcionales y cerrar la corrida."
+      ))
+    }
+    if (cuantas("sin_confirmar") > 0) {
+      return(paste0(
+        "La clase `", clase, "` no corrio porque una columna de texto guarda",
+        " celdas que podrian ser su ausencia declarada escrita de otra forma."
       ))
     }
     if (cuantas("sin_lista") > 0) {
@@ -22543,6 +22551,25 @@
     columna_operacion_de = columna_operacion_de,
     aplicabilidad_sql = aplicabilidad_sql
   )
+  # Sin celdas que leer, los textos cuya ausencia declarada hay que confirmar:
+  # van en el mismo lote.
+  dudosas <- if (identical(bloque_muestra, "solo_agregados") &&
+                 identical(universo, "tabla_completa")) {
+    .dudosas_ausencia_dbi(
+      conexion, campos, list(
+        ausencia$por_comprobar,
+        if (identical(plan_duplicados$modo, "confirmada")) {
+          plan_duplicados$por_lista
+        }
+      ), lectura_ausencia, tipos_declarados, tipos_motor,
+      sentinelas_numericos, cadenas_ausencia
+    )
+  } else list()
+  for (campo in names(dudosas)) {
+    ausencia$agregados_extra[[campo]] <- c(
+      ausencia$agregados_extra[[campo]], n_dudosas = dudosas[[campo]]
+    )
+  }
   agregados <- .agregados_consolidados_dbi(
     conexion, tabla_metricas_sql, campos_consolidados,
     campos_sql_consolidados, es_numerico_consolidados, metricas_ejecucion,
@@ -22597,22 +22624,27 @@
   # Con las reglas que entraron en el SQL dadas por buenas: lo que el resumen
   # publica de una columna si la muestra confirma despues la suya.
   ausencia_supuesta <- ausencia
-  ausencia <- .reglas_comprobadas_dbi(
-    ausencia, presupuesto$centinelas_canonicos
+  canonicos <- .canonicos_contados_dbi(
+    presupuesto$centinelas_canonicos, agregados, names(dudosas)
   )
+  ausencia <- .reglas_comprobadas_dbi(ausencia, canonicos)
   agregados <- .validos_con_regla_dbi(agregados, ausencia_supuesta)
   agregados <- .incorporar_distintos_estructurales_dbi(
     agregados, fuentes_cardinalidad_costo, n_total, universo,
     unicidad_estructural = unicidad_estructural
   )
-  con_lista <- is.list(plan_duplicados) &&
-    identical(plan_duplicados$modo, "lista")
-  plan_duplicados <- .duplicados_con_lista_dbi(
-    conexion, plan_duplicados, campos, presupuesto$escrituras_ausencia
+  causa_sin_duplicados <- if (is.list(plan_duplicados)) switch(
+    plan_duplicados$modo, lista = "sin_lista", confirmada = "sin_confirmar"
   )
-  if (con_lista && !is.null(presupuesto)) {
-    presupuesto$duplicados_sin_lista <-
+  plan_duplicados <- .duplicados_confirmados_dbi(
+    .duplicados_con_lista_dbi(
+      conexion, plan_duplicados, campos, presupuesto$escrituras_ausencia
+    ), canonicos
+  )
+  if (length(causa_sin_duplicados) && !is.null(presupuesto)) {
+    presupuesto$duplicados_sin_lista <- if (
       !identical(plan_duplicados$modo, "consulta")
+    ) causa_sin_duplicados
   }
   duplicados_exactos <- .calcular_duplicados_exactos_dbi(
     conexion, tabla_metricas_sql, plan_duplicados, dialecto, universo,
@@ -26951,7 +26983,10 @@
 #'   `total_minimo`. Con cadenas declaradas en un texto de `columnas_opcionales` y
 #'   una muestra acotada, `modo = "lista_opcional"`: si la muestra es una parte de
 #'   la tabla, una consulta por cada uno de esos textos (`por_leer`) y la de los
-#'   duplicados. Sólo en `modo = "perfil_muestra"`, cuando el motor no puede leer
+#'   duplicados. Con `bloque_muestra = "solo_agregados"`, que no lee celdas,
+#'   `modo = "confirmada"`: la consulta va si los agregados dicen que ninguna
+#'   celda puede ser esa ausencia escrita de una forma que el SQL no reconoce.
+#'   Sólo en `modo = "perfil_muestra"`, cuando el motor no puede leer
 #'   la columna como `perfilar()`, la cifra sale de la muestra, sin consulta.
 #'
 #'   Contar sólo el motor daría juicios falsos con números ciertos: una tabla
@@ -33605,7 +33640,10 @@ print.plan_perfilado_dbi <- function(x, ...) {
       con_lista = con_lista, con_opcionales = con_opcionales,
       tras_muestra = identical(universo, "tabla_completa") &&
         !isTRUE(ausencia_declarada$en_bloques),
-      muestra_entera = !is.finite(muestra)
+      muestra_entera = !is.finite(muestra),
+      sin_celdas = identical(universo, "tabla_completa") &&
+        identical(bloque_muestra, "solo_agregados") &&
+        !isTRUE(ausencia_declarada$en_bloques)
     )
   }
   # Sin nombres leidos no hay columnas que comparar, pero no porque la tabla no

@@ -525,7 +525,10 @@ leer enteros los valores distintos del texto; ninguna de las dos entra en
 \code{total_minimo}. Con cadenas declaradas en un texto de \code{columnas_opcionales} y
 una muestra acotada, \code{modo = "lista_opcional"}: si la muestra es una parte de
 la tabla, una consulta por cada uno de esos textos (\code{por_leer}) y la de los
-duplicados. Sólo en \code{modo = "perfil_muestra"}, cuando el motor no puede leer
+duplicados. Con \code{bloque_muestra = "solo_agregados"}, que no lee celdas,
+\code{modo = "confirmada"}: la consulta va si los agregados dicen que ninguna
+celda puede ser esa ausencia escrita de una forma que el SQL no reconoce.
+Sólo en \code{modo = "perfil_muestra"}, cuando el motor no puede leer
 la columna como \code{perfilar()}, la cifra sale de la muestra, sin consulta.
 
 Contar sólo el motor daría juicios falsos con números ciertos: una tabla

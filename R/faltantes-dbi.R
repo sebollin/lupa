@@ -491,6 +491,124 @@
   ))
 }
 
+# ---- Confirmar las escrituras sin leer celdas -----------------------------
+#
+# Con `bloque_muestra = "solo_agregados"` la corrida no saca celdas de la base:
+# no hay muestra ni valores distintos que digan si un texto escribe su ausencia
+# declarada de una forma que el SQL no reconoce. No hace falta saber cual: el
+# motor cuenta, en el lote de agregados que ya se manda, las celdas que PODRIAN
+# serlo y no reconocio. Si son cero, las formas corrientes son todas.
+#
+# El predicado es ancho a proposito y tiene que contener todo lo que pliega R
+# (`.minusculas_para_comparar()`: recorta los bordes y pasa a minusculas): que
+# sobre una celda deja la cifra sin publicar, que falte una publica una falsa.
+# Una cadena declarada se busca con sus caracteres ASCII en orden, sin distinguir
+# mayusculas, con cualquier cosa delante, detras y en lugar de cada caracter que
+# no es ASCII visible. Tambien en lugar de `i` y `k`: hay caracteres que no son
+# ASCII cuya minuscula si lo es (U+0130, el signo Kelvin), y una celda escrita
+# con ellos no tiene la letra. `!` escapa a `%`, `_` y a si mismo.
+.patron_ancho_cadena_dbi <- function(cadena) {
+  plegada <- .minusculas_para_comparar(
+    .texto_analizable(as.character(cadena))$valores
+  )
+  if (length(plegada) != 1L || is.na(plegada)) return("%")
+  letras <- strsplit(plegada, "", fixed = TRUE)[[1L]]
+  fijas <- grepl("^[ -~]$", letras, perl = TRUE) & !letras %in% c("i", "k")
+  letras <- ifelse(letras %in% c("%", "_", "!"), paste0("!", letras), letras)
+  letras[!fijas] <- "%"
+  # Los comodines seguidos son uno; los escapados no son comodines.
+  comodin <- !fijas
+  letras <- letras[!(comodin & c(FALSE, comodin[-length(comodin)]))]
+  if (!length(letras)) return("%")
+  paste0(
+    if (!identical(letras[[1L]], "%")) "%", paste(letras, collapse = ""),
+    if (!identical(letras[[length(letras)]], "%")) "%"
+  )
+}
+
+# La condicion "puede ser una de estas declaradas" sobre la columna guardada
+# `ref`, o `NULL` en un motor donde no se escribe. Un centinela numerico escrito
+# como texto tiene alguna cifra y ninguna letra fuera de las de un exponente, un
+# hexadecimal o un `inf`: las unicas formas que leen `as.numeric()` y
+# `.formas_numero_texto()`.
+.candidata_ausencia_dbi <- function(conexion, ref, cadenas, declarados) {
+  motor <- .motor_faltantes_dbi(.senas_conexion_dbi(conexion))
+  texto <- switch(
+    motor,
+    duckdb = paste0("lower(CAST(", ref, " AS VARCHAR))"),
+    sqlite = paste0("lower(CAST(", ref, " AS TEXT))"),
+    postgresql = paste0("lower(CAST(", ref, " AS TEXT) COLLATE \"C\")")
+  )
+  if (is.null(texto)) return(NULL)
+  patrones <- unique(vapply(
+    as.character(cadenas), .patron_ancho_cadena_dbi, character(1L),
+    USE.NAMES = FALSE
+  ))
+  partes <- paste0(texto, " LIKE ", vapply(patrones, function(patron) {
+    as.character(DBI::dbQuoteString(conexion, patron))
+  }, character(1L)), " ESCAPE '!'")[seq_along(patrones)]
+  if (length(declarados)) {
+    tiene <- function(clase) switch(
+      motor,
+      duckdb = paste0("regexp_matches(", texto, ", '[", clase, "]')"),
+      sqlite = paste0(texto, " GLOB '*[", clase, "]*'"),
+      postgresql = paste0(texto, " ~ '[", clase, "]'")
+    )
+    partes <- c(partes, if (!all(is.finite(as.numeric(declarados)))) "1 = 1" else
+      paste0("(", tiene("0123456789"), " AND NOT ",
+             tiene("ghjlmoqrsuvwz"), ")"))
+  }
+  if (length(partes)) paste(partes, collapse = " OR ")
+}
+
+# Las cuentas de celdas dudosas (`n_dudosas`) de los textos `columnas`: lo que
+# puede ser su ausencia declarada y las formas corrientes no reconocen. Una que
+# no se puede escribir no esta, y queda sin confirmar.
+.dudosas_ausencia_dbi <- function(conexion, campos, columnas, lectura,
+                                  tipos_declarados, tipos_motor,
+                                  sentinelas_numericos, cadenas_ausencia) {
+  columnas <- intersect(campos, unlist(columnas, use.names = FALSE))
+  if (!length(columnas)) return(list())
+  reconocidas <- .envolturas_ausencia_declarada_columnas_dbi(
+    conexion, columnas, campos, lectura, tipos_declarados, tipos_motor,
+    sentinelas_numericos, cadenas_ausencia
+  )$condiciones_canonicas
+  salida <- list()
+  for (campo in intersect(columnas, names(reconocidas))) {
+    ref <- .citar_identificador_dbi(conexion, campo)
+    candidata <- .candidata_ausencia_dbi(
+      conexion, ref, .cadenas_de_columna(cadenas_ausencia, campo),
+      .sentinelas_numericos_declarados(
+        .sentinelas_de_columna(sentinelas_numericos, campo)
+      )
+    )
+    if (is.null(candidata)) next
+    salida[[campo]] <- .suma_condicion_faltantes_dbi(paste0(
+      "(", candidata, ") AND NOT (", reconocidas[[campo]](ref), ")"
+    ), .senas_conexion_dbi(conexion))
+  }
+  salida
+}
+
+# `canonicos` con los textos que confirmo esa cuenta: `TRUE` si es cero,
+# `"dudosas"` si no.
+.canonicos_contados_dbi <- function(canonicos, agregados, columnas) {
+  for (campo in columnas) {
+    cuenta <- agregados$extras[[campo]][["n_dudosas"]]
+    if (!is.list(cuenta) || !isTRUE(cuenta$ok)) next
+    n <- suppressWarnings(as.numeric(.numero_dbi(cuenta$valor)))
+    # `SUM()` sobre cero filas es `NULL`.
+    canonicos[[campo]] <- if (length(n) != 1L || is.na(n) || n == 0) TRUE else
+      "dudosas"
+  }
+  canonicos
+}
+
+.CAUSA_ESCRITURAS_DUDOSAS_DBI <- paste(
+  "tiene ausencia declarada en un texto y guarda celdas que podr\u00edan ser esa",
+  "ausencia escrita de otra forma, y sin leer celdas no se sabe"
+)
+
 # Las reglas que leyeron un texto con la forma canonica de sus centinelas,
 # comprobadas con `canonicos` (`.centinelas_canonicos_dbi()`, por columna
 # leida). La que no se confirma deja a su columna sin universo: sus cifras
@@ -508,6 +626,9 @@
         "la regla lee `", fallan[[1L]], "`, que guarda una ausencia declarada ",
         "escrita de una forma que el SQL no reconoce"
       )
+    } else if (identical(canonicos[[fallan[[1L]]]], "dudosas")) {
+      paste0("la regla lee `", fallan[[1L]], "`, que ",
+             .CAUSA_ESCRITURAS_DUDOSAS_DBI)
     } else {
       paste0(
         "la regla lee `", fallan[[1L]], "`, que tiene ausencia declarada en un ",
@@ -3498,6 +3619,7 @@
     conexion, plan, campos, columna_sql, lectura, tipos_declarados,
     tipos_motor, sentinelas_numericos, cadenas_ausencia, con_muestra,
     con_lista = character(), tras_muestra = FALSE, muestra_entera = FALSE,
+    sin_celdas = FALSE,
     con_opcionales = character()) {
   if (!is.list(plan) || !identical(plan$modo, "consulta") ||
       length(plan$expresiones) != length(campos)) {
@@ -3547,6 +3669,31 @@
       plan$motivo <- paste(
         plan$motivo_motor, "La consulta se manda despu\u00e9s de leer la muestra,",
         "si lee la tabla entera, con las escrituras que guarda cada texto."
+      )
+    }
+    # Sin muestra, las formas corrientes de cada texto, si el motor no cuenta
+    # ninguna celda dudosa (`.dudosas_ausencia_dbi()`).
+    if (!isTRUE(con_muestra) && isTRUE(sin_celdas) &&
+        all(sin_leer %in% names(ausencia$condiciones_canonicas))) {
+      for (texto in sin_leer) {
+        i <- match(texto, campos)
+        envuelto$expresiones[[i]] <- paste0(
+          "CASE WHEN ", ausencia$condiciones_canonicas[[texto]](
+            .citar_identificador_dbi(conexion, texto)
+          ), " THEN NULL ELSE ", envuelto$expresiones[[i]], " END"
+        )
+      }
+      plan$modo <- "confirmada"
+      plan$expresiones <- envuelto$expresiones
+      plan$criterio <- paste(
+        envuelto$criterio, "Una celda de texto declarada ausente se agrupa como",
+        "`NULL`, como en `perfilar()`."
+      )
+      plan$por_lista <- plan$depende_lectura <- sin_leer
+      plan$n_consultas <- plan$n_consultas_max <- 1L
+      plan$motivo <- paste(
+        plan$motivo_motor, "Se cuentan si los agregados dicen que ninguna celda",
+        "escribe esa ausencia de otra forma."
       )
     }
     # Solo faltan textos de `columnas_opcionales`, que la corrida no lee: sus
@@ -3622,6 +3769,20 @@
   .duplicados_con_escrituras_dbi(conexion, plan, campos, escrituras)
 }
 
+# El plan en modo `"confirmada"`, resuelto con la cuenta de celdas dudosas de cada
+# texto (`.canonicos_contados_dbi()`).
+.duplicados_confirmados_dbi <- function(plan, canonicos) {
+  if (!is.list(plan) || !identical(plan$modo, "confirmada")) return(plan)
+  for (campo in plan$por_lista) if (!isTRUE(canonicos[[campo]])) {
+    return(.duplicados_sin_motor_dbi(
+      plan, campo, .CAUSA_ESCRITURAS_DUDOSAS_DBI, con_muestra = FALSE
+    ))
+  }
+  plan$modo <- "consulta"
+  plan$motivo <- NA_character_
+  plan
+}
+
 .duplicados_con_escrituras_dbi <- function(conexion, plan, campos, escrituras) {
   for (campo in plan$por_lista) {
     condicion <- escrituras[[campo]]$condicion(
@@ -3684,7 +3845,8 @@
 #   reconoce la forma canonica de cada centinela (`999`) y las corrientes de
 #   cada cadena (`.formas_cadenas_texto()`).
 #   No alcanza para afirmar una cifra: la usa la regla de `aplicabilidad`, que
-#   entra en el SQL antes de leer los valores;
+#   entra en el SQL antes de leer los valores, y los duplicados cuando no hay
+#   muestra; `condiciones_canonicas`, la condicion de cada una;
 # * el motivo de la que el motor no puede leer asi (`motivos`), su causa sin el
 #   nombre de la columna (`causas`) y el de una regla que la lee
 #   (`motivos_regla`). Entran las de la lista cerrada de
@@ -3701,7 +3863,7 @@
   vacio <- list(
     envolturas = list(), condiciones = list(), motivos = list(),
     causas = list(), motivos_regla = list(), por_medir = character(),
-    texto = character(), canonicas = list()
+    texto = character(), canonicas = list(), condiciones_canonicas = list()
   )
   if (!length(columnas) ||
       (!.hay_sentinelas_declarados(sentinelas_numericos) &&
@@ -3768,6 +3930,7 @@
       }
       if (is.function(resultado$envoltura)) {
         salida$canonicas[[nombre]] <- resultado$envoltura
+        salida$condiciones_canonicas[[nombre]] <- resultado$condicion
         resultado <- list(
           causa = resultado$causa,
           motivo = resultado$motivo_canonica %||% paste0(

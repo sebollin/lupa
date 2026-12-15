@@ -2151,11 +2151,11 @@ test_that("una regla que lee un texto sin leer entero no publica sobre una parte
     sql[sql$columna == "v" & sql$metrica == "media", ]
   }
   # `muestra = Inf` no lee los distintos, y los topes cortan la muestra.
-  for (x in list(media(max_celdas_muestra = 4),
-                 media(bloque_muestra = "solo_agregados"))) {
-    expect_identical(x$estado, "no_disponible")
-    expect_match(x$motivo, "no ley\u00f3 enteros sus valores", fixed = TRUE)
-  }
+  x <- media(max_celdas_muestra = 4)
+  expect_identical(x$estado, "no_disponible")
+  expect_match(x$motivo, "no ley\u00f3 enteros sus valores", fixed = TRUE)
+  # Sin muestra lo confirma el motor: ninguna otra celda puede ser un 999.
+  expect_identical(media(bloque_muestra = "solo_agregados")$estado, "calculado")
   expect_identical(media()$estado, "calculado")
 })
 
