@@ -1340,6 +1340,12 @@ se leen con \verb{CAST(columna AS UNSIGNED)} (\code{resumen_tabla$meta$lectura_c
 nombra las columnas). Sin eso RMySQL entrega \code{0} en todo \code{BIT(1)} y los bytes
 como texto en los demás, y RMariaDB un BLOB. Más de 53 bits siguen las reglas
 de un \verb{BIGINT UNSIGNED}.
+\item \strong{\verb{BIGINT UNSIGNED} desde 2^63 con RMariaDB.} El controlador lo entrega en un
+entero con signo, que da la vuelta: \code{18446744073709551615} llega \code{-1}, y 2^63
+justo, ausente. La moda es la celda que guarda el motor; las magnitudes, que
+un doble no representa, quedan \code{no_disponible}; y donde las filas se leen en
+R esos valores no se cuentan como negativos ni como faltantes.
+\code{\link[=relaciones_coleccion]{relaciones_coleccion()}} los compara por sus cifras.
 \item \strong{Fechas infinitas en PostgreSQL y DuckDB.} \code{infinity} y \code{-infinity} —el
 «sin fecha de fin» de muchas tablas— se leen como \code{Inf} y \code{-Inf}, y se
 cuentan como en \code{perfilar()}: en \code{n_infinito_positivo} y

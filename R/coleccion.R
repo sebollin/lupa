@@ -3547,9 +3547,20 @@ estimar_costo_coleccion <- function(coleccion, pares = NULL,
     cambia <- convertida$campos_sql != campos_sql
     # Las fechas que el controlador no sabe leer (`infinity`) se leen con lo que
     # guarda el motor: ver `.fechas_marcadas_dbi()`.
+    tipos_marca <- tipos_para_conversion
+    if (identical(.motor_fecha_marcada_dbi(conexion), "mariadb")) {
+      # RMariaDB informa la clase de R; que un entero no tiene signo lo dice el
+      # catalogo.
+      tipos_marca <- vapply(seq_along(campos), function(i) {
+        if (bits[[i]] %in% "varios") return("bigint unsigned")
+        as.character(.atributo_columna_dbi(
+          info_de(identificador)$tipos_motor, campos[[i]]
+        ) %||% NA_character_)
+      }, character(1L))
+    }
     marcadas <- .fechas_marcadas_dbi(
-      conexion, campos, esquema$datos, tipos_para_conversion,
-      nombres_tabla = c(campos, campos_de(identificador))
+      conexion, campos, esquema$datos, tipos_marca,
+      nombres_tabla = c(campos, campos_de(identificador)), comparar = TRUE
     )
     if (!any(cambia) && is.null(marcadas)) {
       return(guardar(sin_conversion, tipos_lectura))

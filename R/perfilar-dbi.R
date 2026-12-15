@@ -1923,7 +1923,8 @@
     return(character())
   }
   columnas <- intersect(
-    names(datos), marcadas$columna[marcadas$motor == "mariadb"]
+    names(datos),
+    marcadas$columna[marcadas$motor == "mariadb" & marcadas$clase == "fecha"]
   )
   hay <- vapply(columnas, function(columna) {
     x <- datos[[columna]]
@@ -12911,7 +12912,9 @@
     # `... 00:00:00` son dos celdas distintas aunque digan el mismo instante.
     # Una columna de fecha del motor que se leyo como texto por una fecha cero o
     # incompleta (`.fechas_marcadas_dbi()`) si guarda instantes.
-    leida_instante <- columna %in% .CONTEXTO_MOTOR$fechas_marcadas$columna ||
+    leida_instante <- columna %in% .solo_fechas_marcadas_dbi(
+      .CONTEXTO_MOTOR$fechas_marcadas
+    )$columna ||
       (length(indices_tipo) > 0L &&
          "tipo_declarado" %in% names(perfil$columnas) &&
          .minusculas_ascii(as.character(
@@ -14194,6 +14197,12 @@
   extremos <- suppressWarnings(as.numeric(extremos))
   extremos <- extremos[is.finite(extremos)]
   if (!length(extremos)) return(TRUE)
+  # Un entero sin signo no tiene extremos negativos: RMariaDB da vuelta los de
+  # 2^63 en adelante, y la moda salia `-1`.
+  if (grepl("unsigned", .minusculas_ascii(as.character(tipo)[1L]),
+            fixed = TRUE, useBytes = TRUE) && any(extremos < 0)) {
+    return(TRUE)
+  }
   any(abs(extremos) >= .MAX_ENTERO_EXACTO_DBI)
 }
 
@@ -28311,7 +28320,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
   campos_sql <- .proyeccion_fechas_marcadas_dbi(
     conexion, campos, .proyeccion_tipo_mixto_dbi(
       conexion, campos, campos_sql, tipo_mixto
-    ), fechas_marcadas
+    ), .solo_fechas_marcadas_dbi(fechas_marcadas)
   )
   vacia <- list(
     campos_sql = campos_sql, columnas_castadas = character(),
@@ -33412,6 +33421,12 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #'   nombra las columnas). Sin eso RMySQL entrega `0` en todo `BIT(1)` y los bytes
 #'   como texto en los demás, y RMariaDB un BLOB. Más de 53 bits siguen las reglas
 #'   de un `BIGINT UNSIGNED`.
+#' * **`BIGINT UNSIGNED` desde 2^63 con RMariaDB.** El controlador lo entrega en un
+#'   entero con signo, que da la vuelta: `18446744073709551615` llega `-1`, y 2^63
+#'   justo, ausente. La moda es la celda que guarda el motor; las magnitudes, que
+#'   un doble no representa, quedan `no_disponible`; y donde las filas se leen en
+#'   R esos valores no se cuentan como negativos ni como faltantes.
+#'   [relaciones_coleccion()] los compara por sus cifras.
 #' * **Fechas infinitas en PostgreSQL y DuckDB.** `infinity` y `-infinity` —el
 #'   «sin fecha de fin» de muchas tablas— se leen como `Inf` y `-Inf`, y se
 #'   cuentan como en `perfilar()`: en `n_infinito_positivo` y

@@ -12,7 +12,8 @@ testthat::skip_on_cran()
 
 .fma_marcadas <- function(motor, columnas, sin_zona = TRUE) {
   data.frame(
-    columna = columnas, motor = motor, solo_dia = FALSE, sin_zona = sin_zona,
+    columna = columnas, motor = motor, clase = "fecha", solo_dia = FALSE,
+    sin_zona = sin_zona, comparar = FALSE,
     auxiliar = paste0("__lupa_fecha_marcada_", seq_along(columnas)),
     stringsAsFactors = FALSE
   )
@@ -136,4 +137,47 @@ test_that("la epoca de un infinito tiene su signo donde el motor no se lo da", {
   expect_match(vieja, "CAST('-Infinity' AS DOUBLE PRECISION)", fixed = TRUE)
   expect_identical(.epoca_con_infinitos_dbi("E", "x", "postgresql", version = 160004), "E")
   expect_identical(.epoca_con_infinitos_dbi("E", "x", "mysql"), "E")
+})
+
+test_that("un entero sin signo de MariaDB que da la vuelta llega con su valor", {
+  con <- .fma_conexion("mariadb")
+  prototipo <- data.frame(id = integer(), u = numeric(), s = numeric(),
+                          f = as.Date(character()))
+  tipos <- c("int", "bigint unsigned", "bigint", "date")
+  marcadas <- function(...) .fechas_marcadas_dbi(con, names(prototipo), prototipo, tipos, ...)
+  m <- marcadas()
+  expect_identical(m$columna, c("u", "f"))
+  expect_identical(m$clase, c("sin_signo", "fecha"))
+  expect_identical(.solo_fechas_marcadas_dbi(m)$columna, "f")
+  expect_null(.fechas_marcadas_dbi(.fma_conexion("postgresql"), "u", prototipo["u"],
+                                   "bigint unsigned"))
+  for (tipo in c("BIGINT(20) UNSIGNED", "bigint unsigned")) {
+    expect_identical(.fechas_marcadas_dbi(con, "u", prototipo["u"], tipo)$clase, "sin_signo")
+  }
+  testthat::local_mocked_bindings(
+    .citar_identificador_dbi = function(conexion, nombre, ...) paste0("`", nombre, "`"),
+    .package = "lupa"
+  )
+  # Un `BIT` ya viene con su expresion y su alias.
+  expresion <- "CAST(`u` AS UNSIGNED) AS `u`"
+  leida <- .proyeccion_fechas_marcadas_dbi(con, "u", expresion, m[1L, ])
+  expect_match(leida, paste0(expresion, ", CASE WHEN CAST(`u` AS UNSIGNED) >= 9223372036854775808"),
+               fixed = TRUE)
+  # Lo que RMariaDB entrega para 2^64 - 1, 2^63, 5 y un nulo.
+  datos <- data.frame(id = 1:4)
+  datos$u <- bit64::as.integer64(c("-1", NA, "5", NA))
+  datos[[m$auxiliar[[1L]]]] <- c("18446744073709551615", "9223372036854775808", NA, NA)
+  expect_identical(.fma_armar(datos, m)$u, c(2^64, 2^63, 5, NA))
+  expect_identical(.fma_armar(datos, marcadas(comparar = TRUE))$u,
+                   c("18446744073709551615", "9223372036854775808", "5", NA))
+  # Sin ninguno, la columna es la que llego.
+  normal <- datos[3:4, ]
+  expect_identical(.fma_armar(normal, m)$u, normal$u)
+})
+
+test_that("un extremo negativo de un entero sin signo obliga a pedir la moda exacta", {
+  expect_true(.entero_doble_ancho_moda_dbi(numeric(), "bigint unsigned", c(5, -1)))
+  expect_true(.entero_doble_ancho_moda_dbi(numeric(), "BIGINT UNSIGNED", c(-3, -1)))
+  expect_false(.entero_doble_ancho_moda_dbi(numeric(), "bigint unsigned", c(5, 8)))
+  expect_false(.entero_doble_ancho_moda_dbi(numeric(), "bigint", c(-3, -1)))
 })

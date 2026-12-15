@@ -16,6 +16,9 @@
 # * RMariaDB lee una fecha sin mes o sin dia -`2024-00-00`, `2024-05-00`, que el
 #   `sql_mode` por omision de MariaDB admite- como el ultimo dia del mes
 #   anterior, y la fecha cero como una del ano -1.
+# * RMariaDB lee un `BIGINT UNSIGNED` en un entero de 64 bits con signo: desde
+#   2^63 da la vuelta -`18446744073709551615` llega `-1`- y 2^63 justo llega
+#   ausente. No es una fecha, pero es el mismo caso y lleva la misma auxiliar.
 #
 # Con esas fechas el maximo, la media, la mediana, el desvio, las fechas
 # futuras, los periodos y las relaciones salian falsos, y como calculados.
@@ -31,6 +34,7 @@
 # `perfilar()` en memoria.
 
 .PREFIJO_FECHA_MARCADA_DBI <- "__lupa_fecha_marcada_"
+.PREFIJO_SIN_SIGNO_DBI <- "__lupa_sin_signo_"
 
 # El motor que guarda valores de fecha que su controlador lee mal: `NA` en los
 # demas, que no llevan auxiliar. En MariaDB depende del controlador: RMySQL
@@ -52,7 +56,15 @@
 # `EXTRACT(EPOCH)` no se usa con los infinitos: antes de PostgreSQL 9.6 daba 0.
 # Tampoco con una `DATE` (`solo_dia`): en esas versiones la convierte a un
 # instante, que no llega tan lejos, y la sentencia entera fallaba.
-.expresion_fecha_marcada_dbi <- function(motor, x, solo_dia = FALSE) {
+# La de un entero sin signo es el texto de los valores que el controlador da
+# vuelta.
+.expresion_fecha_marcada_dbi <- function(motor, x, solo_dia = FALSE,
+                                         clase = "fecha") {
+  if (identical(clase, "sin_signo")) {
+    return(paste0(
+      "CASE WHEN ", x, " >= 9223372036854775808 THEN CAST(", x, " AS CHAR) END"
+    ))
+  }
   infinitos <- function(tipo) paste0(
     "CASE WHEN ", x, " = 'infinity' THEN CAST('Infinity' AS ", tipo, ") WHEN ",
     x, " = '-infinity' THEN CAST('-Infinity' AS ", tipo, ")"
@@ -86,9 +98,13 @@
 # instante sin zona (`sin_zona`). `NULL` si no hay ninguna. Que una columna es de
 # fecha lo dice la clase con que la entrega el controlador en la lectura sin
 # filas (`prototipo`, ver `.prototipo_temporal_dbi()`): asi entran los dominios
-# sobre un tipo de fecha, que PostgreSQL describe con su tipo base.
+# sobre un tipo de fecha, que PostgreSQL describe con su tipo base. Que es un
+# entero sin signo, en cambio, solo lo dice el tipo del motor (`clase`). Para
+# comparar valores entre tablas (`comparar`), la columna que guarda alguno que el
+# controlador da vuelta se lee con sus cifras, como texto, y no como un doble.
 .fechas_marcadas_dbi <- function(conexion, campos, prototipo,
-                                 tipos_motor = NULL, nombres_tabla = campos) {
+                                 tipos_motor = NULL, nombres_tabla = campos,
+                                 comparar = FALSE) {
   if (is.null(prototipo) || !length(campos)) return(NULL)
   motor <- .motor_fecha_marcada_dbi(conexion)
   if (is.na(motor)) return(NULL)
@@ -104,21 +120,35 @@
     !is.na(posicion[[i]]) &&
       inherits(prototipo[[posicion[[i]]]], c("Date", "POSIXct"))
   }, logical(1L))
-  if (!any(es_fecha)) return(NULL)
-  indices <- which(es_fecha)
+  sin_signo <- identical(motor, "mariadb") & !is.na(posicion) &
+    grepl("^bigint\\b.*\\bunsigned\\b", tipos, perl = TRUE)
+  indices <- which(es_fecha | sin_signo)
+  if (!length(indices)) return(NULL)
+  ocupados <- c(as.character(nombres_tabla), campos)
+  auxiliar <- character(length(indices))
+  for (clase in c(TRUE, FALSE)) {
+    k <- which(es_fecha[indices] == clase)
+    auxiliar[k] <- .nombres_auxiliares_tipo_mixto_dbi(
+      if (clase) .PREFIJO_FECHA_MARCADA_DBI else .PREFIJO_SIN_SIGNO_DBI,
+      length(k), ocupados
+    )
+  }
   data.frame(
     columna = campos[indices], motor = motor,
+    clase = ifelse(es_fecha[indices], "fecha", "sin_signo"),
     solo_dia = vapply(
       posicion[indices], function(p) inherits(prototipo[[p]], "Date"), logical(1L)
     ),
     sin_zona = !grepl("^timestamptz|with time zone", tipos[indices],
                       perl = TRUE),
-    auxiliar = .nombres_auxiliares_tipo_mixto_dbi(
-      .PREFIJO_FECHA_MARCADA_DBI, length(indices),
-      c(as.character(nombres_tabla), campos)
-    ),
-    stringsAsFactors = FALSE
+    comparar = comparar, auxiliar = auxiliar, stringsAsFactors = FALSE
   )
+}
+
+# Las de una lista de auxiliares que son de fechas, sin las de enteros.
+.solo_fechas_marcadas_dbi <- function(marcadas) {
+  if (!NROW(marcadas)) return(NULL)
+  marcadas[marcadas$clase == "fecha", , drop = FALSE]
 }
 
 # La proyeccion de lectura con las auxiliares: cada una va pegada detras de su
@@ -137,9 +167,19 @@
   )
   for (k in which(!is.na(posiciones))) {
     i <- posiciones[[k]]
-    x <- .citar_identificador_dbi(conexion, marcadas$columna[[k]])
-    if (!identical(as.character(expresiones[[i]]), as.character(x))) next
-    expresiones[[i]] <- .con_fecha_marcada_dbi(conexion, x, x, marcadas, k)
+    citada <- as.character(
+      .citar_identificador_dbi(conexion, marcadas$columna[[k]])
+    )
+    expresion <- as.character(expresiones[[i]])
+    x <- citada
+    if (!identical(expresion, citada)) {
+      # Un `BIT` se lee como un entero sin signo (`.columnas_bit_dbi()`), con su
+      # expresion y su alias.
+      alias <- paste0(" AS ", citada)
+      if (marcadas$clase[[k]] != "sin_signo" || !endsWith(expresion, alias)) next
+      x <- substr(expresion, 1L, nchar(expresion) - nchar(alias))
+    }
+    expresiones[[i]] <- .con_fecha_marcada_dbi(conexion, expresion, x, marcadas, k)
   }
   expresiones
 }
@@ -157,6 +197,7 @@
   if (all(is.na(filas))) return(NULL)
   salida <- marcadas[filas[!is.na(filas)], , drop = FALSE]
   salida$columna <- alias[!is.na(filas)]
+  salida$comparar <- FALSE
   salida$auxiliar <- paste0(.PREFIJO_FECHA_MARCADA_DBI, seq_len(nrow(salida)))
   rownames(salida) <- NULL
   salida
@@ -166,7 +207,7 @@
 .con_fecha_marcada_dbi <- function(conexion, expresion, x, marcadas, k) {
   paste0(
     expresion, ", ", .expresion_fecha_marcada_dbi(
-      marcadas$motor[[k]], x, marcadas$solo_dia[[k]]
+      marcadas$motor[[k]], x, marcadas$solo_dia[[k]], marcadas$clase[[k]]
     ),
     " AS ", .citar_identificador_dbi(conexion, marcadas$auxiliar[[k]])
   )
@@ -219,6 +260,15 @@
     con_marca <- !is.na(marca)
     if (!any(con_marca)) next
     x <- datos[[p - 1L]]
+    if (identical(marcadas$clase[[k]], "sin_signo")) {
+      # Un doble, que no da la vuelta: desde 2^53 no distingue dos enteros
+      # vecinos, y cada cifra tiene su regla para eso, como con RMySQL.
+      escribir <- if (isTRUE(marcadas$comparar[[k]])) as.character else as.numeric
+      valores <- escribir(x)
+      valores[con_marca] <- escribir(marca[con_marca])
+      datos[[p - 1L]] <- valores
+      next
+    }
     if (!inherits(x, c("Date", "POSIXct"))) next
     if (identical(marcadas$motor[[k]], "mariadb")) {
       texto <- rep(NA_character_, length(x))

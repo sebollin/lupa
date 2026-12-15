@@ -6,6 +6,10 @@ test_that("un BIT se publica por lo que guarda, con RMariaDB sobre MySQL", {
   .bit_probar("mysql_rmariadb")
 })
 
+test_that("un entero sin signo desde 2^63 no da la vuelta, con RMariaDB sobre MySQL", {
+  .bss_probar("mysql_rmariadb")
+})
+
 test_that("una fecha de MySQL leida con RMariaDB no se resume como un numero", {
   .mlo_con_tablas("mysql_rmariadb", "lupa_bit", function(con) {
     DBI::dbExecute(con, "SET SESSION sql_mode = ''")

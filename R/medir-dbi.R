@@ -4845,7 +4845,9 @@
   # Las fechas que el controlador no sabe leer (`infinity`) llegan con lo que
   # guarda el motor: ver `.fechas_marcadas_dbi()`.
   fechas_marcadas <- .fechas_marcadas_dbi(
-    conexion, cols, esq$prototipo, esq$tipos_base %||% esq$tipos,
+    conexion, cols, esq$prototipo,
+    if (motor %in% c("mysql", "mariadb")) esq$tipos else
+      esq$tipos_base %||% esq$tipos,
     nombres_tabla = esq$campos
   )
   cols_sql <- .proyeccion_fechas_marcadas_dbi(
