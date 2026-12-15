@@ -34435,8 +34435,11 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #'   prometer la misma selección en otros motores).
 #'   `perfil_muestra$meta$muestra_huella$regla` nombra la regla que eligió las
 #'   filas (`"sqlite_v2"` en SQLite): dos muestras con la misma regla y la misma
-#'   clave traen las mismas filas de la misma tabla. Si no hay clave disponible
-#'   ni `clave =`, DBI no garantiza el orden ni la pertenencia de la muestra
+#'   clave traen las mismas filas de la misma tabla. Las versiones de desarrollo
+#'   anteriores a ese campo elegían en SQLite otras filas. Y una base SQLite creada
+#'   en UTF-16 elige otras que la misma tabla en UTF-8 si la clave es de texto. Si
+#'   no hay clave disponible ni `clave =`, DBI no garantiza el orden ni la
+#'   pertenencia de la muestra
 #'   limitada y `meta` lo declara expresamente. No se usa cuando
 #'   `bloque_muestra = "solo_agregados"`. Con la lectura por bloques, la
 #'   identidad de la fuente por bloques gobierna el recorrido y este pedido

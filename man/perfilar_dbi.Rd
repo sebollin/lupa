@@ -98,8 +98,11 @@ anterior a 2019 o con otros tipos dependientes del motor se publica
 prometer la misma selección en otros motores).
 \code{perfil_muestra$meta$muestra_huella$regla} nombra la regla que eligió las
 filas (\code{"sqlite_v2"} en SQLite): dos muestras con la misma regla y la misma
-clave traen las mismas filas de la misma tabla. Si no hay clave disponible
-ni \verb{clave =}, DBI no garantiza el orden ni la pertenencia de la muestra
+clave traen las mismas filas de la misma tabla. Las versiones de desarrollo
+anteriores a ese campo elegían en SQLite otras filas. Y una base SQLite creada
+en UTF-16 elige otras que la misma tabla en UTF-8 si la clave es de texto. Si
+no hay clave disponible ni \verb{clave =}, DBI no garantiza el orden ni la
+pertenencia de la muestra
 limitada y \code{meta} lo declara expresamente. No se usa cuando
 \code{bloque_muestra = "solo_agregados"}. Con la lectura por bloques, la
 identidad de la fuente por bloques gobierna el recorrido y este pedido
