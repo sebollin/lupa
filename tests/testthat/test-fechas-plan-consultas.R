@@ -204,31 +204,40 @@ test_that("DuckDB: con el huso forzado y bloques las lecturas son seguras, y el 
   expect_identical(.fpc_clase(sin_bloques, "periodos")$maximas, 0)
 })
 
-test_that("DuckDB: un infinito entre tipos distintos manda a leer el periodo, dentro del maximo", {
+test_that("DuckDB: un periodo entre tipos distintos es una consulta, con infinitos y sin ellos", {
   .fpc_saltar("duckdb")
   con <- .fpc_conectar("duckdb")
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
-  DBI::dbExecute(con, paste(
-    "CREATE TABLE lupa_plan_infinito",
-    "(lupa_id INTEGER, lupa_desde DATE, lupa_hasta TIMESTAMP)"
-  ))
-  DBI::dbExecute(con, paste(
-    "INSERT INTO lupa_plan_infinito VALUES (1, '2020-01-01', '2020-06-01'),",
-    "(2, 'infinity', 'infinity'), (3, '2020-03-01', '2020-02-01')"
-  ))
-  argumentos <- list(
-    metricas = "basicos", periodos = c(inicio = "lupa_desde", fin = "lupa_hasta"),
-    estrategia_no_sql = "bloques"
-  )
-  con_infinito <- .fpc_par(con, "lupa_plan_infinito", argumentos)
-  expect_identical(.fpc_desacuerdos(con_infinito, exacto = FALSE), NULL)
-  periodos <- .fpc_clase(con_infinito, "periodos")
-  expect_identical(c(periodos$seguras, periodos$maximas, periodos$emitidas), c(1, 2, 2))
-  DBI::dbExecute(con, "DELETE FROM lupa_plan_infinito WHERE lupa_id = 2")
-  sin_infinito <- .fpc_par(con, "lupa_plan_infinito", argumentos)
-  expect_identical(.fpc_desacuerdos(sin_infinito, exacto = TRUE), NULL)
-  periodos <- .fpc_clase(sin_infinito, "periodos")
-  expect_identical(c(periodos$seguras, periodos$maximas, periodos$emitidas), c(1, 2, 1))
+  for (tipos in list(c("DATE", "TIMESTAMP"), c("TIMESTAMP", "DATE"))) {
+    DBI::dbExecute(con, paste0(
+      "CREATE OR REPLACE TABLE lupa_plan_infinito (lupa_id INTEGER, lupa_desde ",
+      tipos[[1L]], ", lupa_hasta ", tipos[[2L]], ")"
+    ))
+    DBI::dbExecute(con, paste(
+      "INSERT INTO lupa_plan_infinito VALUES (1, '2020-01-01', '2020-06-01'),",
+      "(2, 'infinity', 'infinity'), (3, '2020-03-01', '2020-02-01')"
+    ))
+    for (estrategia in c("bloques", "no_medible")) {
+      argumentos <- list(
+        metricas = "basicos", periodos = c(inicio = "lupa_desde", fin = "lupa_hasta"),
+        estrategia_no_sql = estrategia
+      )
+      for (infinitos in c(TRUE, FALSE)) {
+        caso <- paste(tipos[[1L]], estrategia, infinitos)
+        DBI::dbExecute(con, "DELETE FROM lupa_plan_infinito WHERE lupa_id = 2")
+        if (infinitos) DBI::dbExecute(
+          con, "INSERT INTO lupa_plan_infinito VALUES (2, 'infinity', 'infinity')"
+        )
+        par <- .fpc_par(con, "lupa_plan_infinito", argumentos)
+        expect_identical(.fpc_desacuerdos(par, exacto = TRUE), NULL, label = caso)
+        periodos <- .fpc_clase(par, "periodos")
+        expect_identical(
+          c(periodos$seguras, periodos$maximas, periodos$emitidas), c(1, 1, 1),
+          label = caso
+        )
+      }
+    }
+  }
 })
 
 test_that("con muestra_motor las fechas no consultan y el plan no las anuncia", {

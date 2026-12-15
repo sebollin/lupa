@@ -28,10 +28,9 @@
 # - Un periodo con una columna que no corresponde a todas las filas
 #   (`aplicabilidad`, `columnas_opcionales`): la consulta cuenta la tabla
 #   entera y la memoria, las filas donde corresponden las dos.
-# - En DuckDB, un `infinity` en un periodo con las dos columnas de tipos
-#   distintos: R lee el infinito de cada tipo como la fecha mas lejana que cabe
-#   en ese tipo, y el motor da por iguales los dos. Con las dos columnas del
-#   mismo tipo el motor lo cuenta como R lo lee, y no se lo aparta.
+# Un `infinity` de DuckDB no es una de esas excepciones: el motor lo reconoce, y
+# se cuenta como `perfilar()` sobre un `Inf` (`.fecha_legible_sql_dbi()`): no es
+# una fecha ni una futura, y en el fin de un periodo es un fin abierto.
 # Lo que se cuenta en R lo cuenta la misma funcion que en memoria, sobre la
 # columna entera -el resumen de un texto, sobre su vocabulario; un periodo,
 # sobre sus columnas-, hasta un tope de filas; pasado el tope se declara y se
@@ -316,14 +315,18 @@
 # Lee columnas por bloques con el controlador -lo que R lee, con sus avisos- y le
 # pasa cada bloque (un frame) a `absorber()`. Si `absorber()` devuelve `FALSE`
 # -ya paso su tope- deja de pedir bloques: lo que falta de la tabla no se trae.
-# Gasta una consulta del presupuesto.
+# Gasta una consulta del presupuesto. Una fecha que el controlador no sabe leer
+# llega con lo que guarda el motor (`.columna_leida_con_marca_dbi()`).
 .leer_columnas_por_bloques_dbi <- function(conexion, tabla_sql, columnas_sql,
-                                           presupuesto, absorber) {
+                                           presupuesto, absorber, alias = "") {
   if (!.gastar_dbi(presupuesto)) {
     return(list(ok = FALSE, motivo = .motivo_presupuesto_dbi(presupuesto)))
   }
   avisos <- 0L
-  sql <- paste0("SELECT ", paste(columnas_sql, collapse = ", "), " FROM ", tabla_sql)
+  sql <- paste0("SELECT ", paste(vapply(
+    columnas_sql, .columna_leida_con_marca_dbi, character(1L),
+    conexion = conexion, alias = alias, USE.NAMES = FALSE
+  ), collapse = ", "), " FROM ", tabla_sql)
   salida <- tryCatch({
     res <- .enviar_consulta_dbi(conexion, sql)
     on.exit(.limpiar_consulta_dbi(res, conexion), add = TRUE)
@@ -347,8 +350,8 @@
 .leer_columna_por_bloques_dbi <- function(conexion, tabla_sql, columna_sql,
                                           presupuesto, absorber) {
   .leer_columnas_por_bloques_dbi(
-    conexion, tabla_sql, paste0(columna_sql, " AS v"), presupuesto,
-    function(bloque) absorber(bloque[[1L]])
+    conexion, tabla_sql, columna_sql, presupuesto,
+    function(bloque) absorber(bloque[[1L]]), alias = " AS v"
   )
 }
 
@@ -495,7 +498,8 @@
   if (length(nativas)) {
     partes <- character()
     for (i in nativas) {
-      x <- as.character(DBI::dbQuoteIdentifier(conexion, campos[[i]]))
+      columna_sql <- as.character(DBI::dbQuoteIdentifier(conexion, campos[[i]]))
+      x <- .fecha_legible_sql_dbi(columna_sql, motor)
       a <- paste0("f", i, "_")
       cand <- .candidatas_regla_dbi(reglas[[i]]$regla, campos[[i]])
       literales <- vapply(cand$segundos, .literal_fecha_dbi, character(1L),
@@ -521,6 +525,11 @@
         partes <- c(partes, paste0("SUM(CASE WHEN ", .sql_guardado_texto_sqlite_dbi(x),
                                    " THEN 1 ELSE 0 END) AS ", a, "tx"))
       }
+      ilegible <- .condicion_fecha_ilegible_dbi(columna_sql, motor)
+      if (!is.null(ilegible)) {
+        partes <- c(partes, paste0("SUM(CASE WHEN ", ilegible,
+                                   " THEN 1 ELSE 0 END) AS ", a, "ile"))
+      }
       # Con microsegundos, R lee como la candidata un instante a menos de un ULP
       # de ella; el ULP pasa del microsegundo desde |c| >= 2^33 s.
       lejanas <- which(!identical(clases[[i]], "fecha") & !is.na(literales) &
@@ -535,7 +544,8 @@
           if (!is.na(alto)) paste0(" AND ", x, " < ", alto) else "",
           " THEN 1 ELSE 0 END) AS ", a, "cerca", j))
       }
-      info[[as.character(i)]] <- list(x = x, cand = cand, literales = literales,
+      info[[as.character(i)]] <- list(x = x, columna_sql = columna_sql,
+                                      cand = cand, literales = literales,
                                       umbral = umbral, lejanas = lejanas)
     }
     sql_pasada <- paste0("SELECT ", paste(partes, collapse = ", "), " FROM ", tabla_sql)
@@ -563,6 +573,7 @@
           cuenta = cuenta
         )
         ci$texto <- if (identical(motor, "sqlite")) .numero_dbi(lee(paste0(a, "tx"))) else 0
+        ci$ilegibles <- .numero_dbi(lee(paste0(a, "ile")))
         ci$cerca <- sum(vapply(ci$lejanas, function(j) {
           v <- .numero_dbi(lee(paste0(a, "cerca", j))); if (is.na(v)) 0 else v
         }, numeric(1L)))
@@ -595,7 +606,7 @@
   }
   for (i in forzadas) {
     info[[as.character(i)]] <- list(
-      x = as.character(DBI::dbQuoteIdentifier(conexion, campos[[i]])),
+      columna_sql = as.character(DBI::dbQuoteIdentifier(conexion, campos[[i]])),
       cand = .candidatas_regla_dbi(reglas[[i]]$regla, campos[[i]]),
       motivo_bloques = forzado[[i]]
     )
@@ -687,7 +698,9 @@
       extremo = function(j) extremos_sql[[paste(i, j)]],
       referencia = referencia, fecha_es_date = fecha_es_date, serie = serie
     )
-    fila <- .completar_fila_fechas_dbi(fila, "calculado", NA_character_, sql_pasada)
+    fila <- .completar_fila_fechas_dbi(
+      fila, "calculado", .motivo_fechas_ilegibles_dbi(ci$ilegibles), sql_pasada
+    )
     if (!is.null(estado_lectura)) {
       fila$lectura_fechas_futuras <- NA_character_
       fila$motivo <- estado_lectura
@@ -700,7 +713,7 @@
     ci <- info[[as.character(i)]]
     agregados <- NULL
     distintos <- numeric(); demasiados <- FALSE
-    lectura <- .leer_columna_por_bloques_dbi(conexion, tabla_sql, ci$x, presupuesto, function(b) {
+    lectura <- .leer_columna_por_bloques_dbi(conexion, tabla_sql, ci$columna_sql, presupuesto, function(b) {
       v <- if (inherits(b, "Date")) as.numeric(b) * 86400 else as.numeric(b)
       v <- v[!is.na(v) & is.finite(v)]
       agregados <<- .sumar_agregados_fecha(agregados, .agregados_fecha_r(
@@ -871,6 +884,19 @@
   ), lectura$sql)
 }
 
+# Las celdas que no son una fecha del calendario (ver
+# `.condicion_fecha_ilegible_dbi()`) no entran en ninguna cifra del resumen de
+# fechas: la fila lo dice, con cuantas son.
+.motivo_fechas_ilegibles_dbi <- function(n) {
+  if (!isTRUE(n > 0)) return(NA_character_)
+  paste0(
+    "La columna tiene ", format(n, scientific = FALSE, trim = TRUE),
+    if (n == 1) " fecha infinita (`infinity`), que no se cuenta" else
+      " fechas infinitas (`infinity`), que no se cuentan",
+    " como fecha ni como futura."
+  )
+}
+
 # Los campos del motor que acompanan a cada fila del resumen de fechas: su
 # estado, su motivo, la consulta y el estado propio de la lectura de futuras.
 .completar_fila_fechas_dbi <- function(fila, estado, motivo, sql = NA_character_) {
@@ -950,50 +976,14 @@
   salida
 }
 
-# El tipo que declara el motor para dos columnas, y si es el mismo. Sin el tipo
-# de alguna no se puede afirmar que lo sea.
-.tipos_motor_periodo_dbi <- function(preparacion, campo_inicio, campo_fin) {
-  tipo <- function(campo) {
-    valor <- .atributo_columna_dbi(preparacion$tipos, campo)
-    if (is.null(valor) || !length(valor) || is.na(valor[[1L]])) return(NA_character_)
-    trimws(as.character(valor[[1L]]))
-  }
-  # `TIMESTAMP WITH TIME ZONE` guarda lo mismo que `TIMESTAMP`, microsegundos,
-  # y R lee el mismo numero para el infinito de los dos.
-  guardado <- function(tipo) {
-    tipo <- .minusculas_ascii(tipo)
-    if (tipo %in% c("timestamp with time zone", "timestamptz")) "timestamp" else tipo
-  }
-  tipos <- c(tipo(campo_inicio), tipo(campo_fin))
-  list(tipos = tipos, iguales = !anyNA(tipos) && identical(
-    guardado(tipos[[1L]]), guardado(tipos[[2L]])
-  ))
-}
-
-# R lee un `infinity` de DuckDB como la fecha mas lejana que cabe en el tipo de
-# la columna: un numero finito, distinto en cada tipo. Con las dos columnas del
-# mismo tipo el motor y R ordenan igual; entre tipos distintos el motor da por
-# iguales dos infinitos que en R son dos fechas distintas.
-.motivo_periodo_infinito_dbi <- function(n, tipos) {
-  paste0(
-    "Las columnas del periodo son de tipos distintos",
-    if (!anyNA(tipos)) paste0(" (`", tipos[[1L]], "` y `", tipos[[2L]], "`)") else "",
-    " y ", format(n, scientific = FALSE, trim = TRUE),
-    if (n == 1) " fila tiene" else " filas tienen",
-    " una fecha infinita: R lee el infinito de cada tipo como una fecha lejana ",
-    "distinta y el motor los compara como iguales."
-  )
-}
-
 # Lo que se sabe de un periodo antes de consultar: si no se cuenta
 # ("declarado": con `universo = "muestra_motor"`, o con una regla de
 # `aplicabilidad` que por el tipo de las columnas no da un valor logico), si el
 # motor no lo cuenta como R ("sin_sql": con `"bloques"` se lee, si no se
 # declara) o si va a la consulta del motor ("sql"). En ese caso `condicional`
 # dice si lo que la consulta encuentre puede mandarlo a leerse igual: en
-# SQLite, una fecha guardada como texto; en DuckDB, un infinito entre columnas
-# de tipos distintos. La corrida y el plan preguntan aca, y asi cuentan las
-# mismas consultas.
+# SQLite, una fecha guardada como texto. La corrida y el plan preguntan aca, y
+# asi cuentan las mismas consultas.
 .destino_periodo_dbi <- function(p, conexion, preparacion, motor, clases,
                                  argumentos = list(),
                                  aplicabilidad_no_logica = NULL) {
@@ -1042,11 +1032,8 @@
   if (.huso_forzado_dbi(conexion, motor)) {
     return(sin_sql(.MOTIVO_DUCKDB_HUSO_FORZADO_FECHAS_DBI))
   }
-  tipos <- .tipos_motor_periodo_dbi(preparacion, campos[[i]], campos[[j]])
-  infinitos <- identical(motor, "duckdb") && !tipos$iguales
   list(
-    destino = "sql", i = i, j = j, tipos = tipos$tipos, infinitos = infinitos,
-    condicional = identical(motor, "sqlite") || infinitos
+    destino = "sql", i = i, j = j, condicional = identical(motor, "sqlite")
   )
 }
 
@@ -1095,6 +1082,10 @@
     i <- destino$i; j <- destino$j
     xi <- as.character(DBI::dbQuoteIdentifier(conexion, campos[[i]]))
     xf <- as.character(DBI::dbQuoteIdentifier(conexion, campos[[j]]))
+    # Un `infinity` de DuckDB queda como nulo, que es como lo cuenta
+    # `perfilar()`: un fin infinito es un fin abierto.
+    xi <- .fecha_legible_sql_dbi(xi, motor)
+    xf <- .fecha_legible_sql_dbi(xf, motor)
     lit <- function(segundos, clase) {
       l <- vapply(segundos, .literal_fecha_dbi, character(1L), conexion = conexion,
                   clase = clase, motor = motor)
@@ -1105,9 +1096,6 @@
     decl_f_seg <- .centinelas_declaradas_regla(reglas[[j]]$regla, p$fin)
     marcas_seg <- if (length(p$fin_abierto)) .dominio_fecha_numero(p$fin_abierto, p$fin) else numeric()
     conocidas_seg <- setdiff(conocidas_base, c(decl_f_seg, marcas_seg))
-    # Un `infinity` de DuckDB es para el motor una fecha mas, la mayor de
-    # todas, y asi lo lee R: como la fecha mas lejana que cabe en el tipo. No
-    # se lo aparta, como no lo aparta `perfilar()` sobre lo que R lee.
     iv <- paste0("(", xi, " IS NOT NULL",
                  if (length(decl_i)) paste0(" AND NOT ", en(xi, decl_i)) else "", ")")
     fn <- paste0("(", xf, " IS NULL)")
@@ -1137,15 +1125,8 @@
       partes <- c(partes, suma(paste(.sql_guardado_texto_sqlite_dbi(xi), "OR",
                                      .sql_guardado_texto_sqlite_dbi(xf)), "texto"))
     }
-    # Entre dos tipos distintos un infinito no se compara como R lo lee: se
-    # cuentan las filas que lo tienen, en la misma pasada.
-    if (isTRUE(destino$infinitos)) {
-      partes <- c(partes, suma(paste0(
-        "NOT isfinite(", xi, ") OR NOT isfinite(", xf, ")"
-      ), "infinito"))
-    }
     pendientes[[length(pendientes) + 1L]] <- list(
-      k = k, p = p, conocidas = conocidas_seg, tipos = destino$tipos
+      k = k, p = p, conocidas = conocidas_seg
     )
   }
   if (length(pendientes)) {
@@ -1167,11 +1148,6 @@
           if (texto == 1) " fila con una fecha " else " filas con fechas ",
           .FRAGMENTO_TEXTO_MEDIDO_DBI, ": SQLite no las compara como R las lee."
         ))
-        next
-      }
-      infinito <- .numero_dbi(r$datos[[paste0("p", k, "_infinito")]])
-      if (isTRUE(infinito > 0)) {
-        filas[[k]] <- sin_sql(pe$p, .motivo_periodo_infinito_dbi(infinito, pe$tipos))
         next
       }
       valor <- function(alias) {

@@ -457,7 +457,7 @@ test_that("los microsegundos junto a una centinela lejana se declaran en DuckDB"
   expect_identical(.fm_campo(bloques$motor, "ts_dato", "n_fechas_centinela"), 3)
 })
 
-test_that("DATE 'infinity' de DuckDB se cuenta como R lo lee", {
+test_that("DATE 'infinity' de DuckDB se cuenta como `perfilar()` cuenta un `Inf`", {
   .fm_saltar("duckdb")
   con <- .fm_conectar("duckdb")
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
@@ -467,7 +467,17 @@ test_that("DATE 'infinity' de DuckDB se cuenta como R lo lee", {
     "(DATE '1900-01-01'), (DATE '1900-01-01'), (DATE '2021-01-01'), (DATE '2022-01-01')"
   ))
   vias <- .fm_dos_vias(con)
-  expect_identical(.fm_campo(vias$motor, "fecha_dato", "n_fechas_futuras"), 1)
+  # La memoria es lo que guarda la tabla, con sus infinitos, y no lo que el
+  # controlador da en su lugar (la ultima fecha que cabe en una `DATE`).
+  datos <- data.frame(fecha_dato = as.Date(c(Inf, -Inf, as.numeric(as.Date(c(
+    "2020-01-01", "1900-01-01", "1900-01-01", "2021-01-01", "2022-01-01"
+  )))), origin = "1970-01-01"))
+  vias$memoria <- suppressWarnings(perfilar(
+    datos, nombre = "t", fecha = .fm_fecha, resumen_fechas = TRUE,
+    analizar_dependencias = FALSE
+  ))
+  expect_identical(.fm_campo(vias$motor, "fecha_dato", "n_fechas_futuras"),
+                   .fm_campo(vias$memoria, "fecha_dato", "n_fechas_futuras"))
   expect_equal(nrow(.fm_diferencias(vias)), 0L)
 })
 

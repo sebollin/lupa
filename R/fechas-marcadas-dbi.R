@@ -139,6 +139,18 @@
   )
 }
 
+# Una columna de la lista SELECT de una lectura que arma su propia consulta, por
+# su identificador citado: con la auxiliar de la lectura en curso si la lleva.
+.columna_leida_con_marca_dbi <- function(x, conexion, alias = "") {
+  marcadas <- .CONTEXTO_MOTOR$fechas_marcadas
+  k <- if (NROW(marcadas)) which(vapply(marcadas$columna, function(columna) {
+    identical(as.character(.citar_identificador_dbi(conexion, columna)),
+              as.character(x))
+  }, logical(1L)))
+  if (length(k) != 1L) return(paste0(x, alias))
+  .con_fecha_marcada_dbi(conexion, paste0(x, alias), x, marcadas, k)
+}
+
 # Las auxiliares de la lectura en curso. Las fija quien arma la proyeccion,
 # mientras lee esa tabla, y devuelve las anteriores: solo se consume una columna
 # que este aca, y una del usuario que se llame parecido se lee como cualquiera.
@@ -222,4 +234,24 @@
   desfase[is.na(desfase)] <- 0
   segundos[finitos] <- s + desfase
   segundos
+}
+
+# Si la celda `x` no es una fecha del calendario, para el motor: un infinito de
+# DuckDB. `NULL` en los demas motores.
+.condicion_fecha_ilegible_dbi <- function(x, motor) {
+  switch(
+    motor %||% "",
+    duckdb = paste0("NOT isfinite(", x, ")"),
+    NULL
+  )
+}
+
+# Una columna de fecha sin esas celdas, para contar en el motor lo que
+# `perfilar()` cuenta en memoria: alli un infinito no es una fecha -no entra en
+# el minimo ni en el maximo, no es futura- y el fin infinito de un periodo es un
+# fin abierto.
+.fecha_legible_sql_dbi <- function(x, motor) {
+  ilegible <- .condicion_fecha_ilegible_dbi(x, motor)
+  if (is.null(ilegible)) return(x)
+  paste0("(CASE WHEN ", ilegible, " THEN NULL ELSE ", x, " END)")
 }

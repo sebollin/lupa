@@ -480,10 +480,7 @@ distinto de UTC (R recibe instantes que no son los que guarda el motor) y
 para \code{periodos}: columnas que el motor guarda como texto, fechas guardadas
 como texto en SQLite, una columna que no corresponde a todas las filas
 (\code{aplicabilidad} o \code{columnas_opcionales}), que la consulta del motor no
-traduce, o, en DuckDB, un \code{infinity} en un periodo cuyas dos columnas son de
-tipos distintos (R lee el infinito de cada tipo como una fecha lejana
-distinta; con las dos del mismo tipo el motor lo cuenta como R lo lee). Un
-periodo contado en R lo cuenta \code{\link[=perfilar]{perfilar()}} sobre las columnas
+traduce. Un periodo contado en R lo cuenta \code{\link[=perfilar]{perfilar()}} sobre las columnas
 leídas enteras, con las mismas declaraciones: da lo que da la memoria o no
 se publica. Si \code{\link[=perfilar]{perfilar()}} no lee las dos columnas como fechas, o la tabla
 pasa de cinco millones de filas —ahí se deja de leer—, el periodo queda

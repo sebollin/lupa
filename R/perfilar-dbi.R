@@ -34361,10 +34361,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #'   para `periodos`: columnas que el motor guarda como texto, fechas guardadas
 #'   como texto en SQLite, una columna que no corresponde a todas las filas
 #'   (`aplicabilidad` o `columnas_opcionales`), que la consulta del motor no
-#'   traduce, o, en DuckDB, un `infinity` en un periodo cuyas dos columnas son de
-#'   tipos distintos (R lee el infinito de cada tipo como una fecha lejana
-#'   distinta; con las dos del mismo tipo el motor lo cuenta como R lo lee). Un
-#'   periodo contado en R lo cuenta [perfilar()] sobre las columnas
+#'   traduce. Un periodo contado en R lo cuenta [perfilar()] sobre las columnas
 #'   leídas enteras, con las mismas declaraciones: da lo que da la memoria o no
 #'   se publica. Si [perfilar()] no lee las dos columnas como fechas, o la tabla
 #'   pasa de cinco millones de filas —ahí se deja de leer—, el periodo queda

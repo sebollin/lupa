@@ -856,84 +856,70 @@ test_that("con periodos y sin resumen_fechas no se consulta ni se lee el resumen
 
 # ---- DuckDB -------------------------------------------------------------------
 
-# DuckDB entrega `infinity` como la fecha mas lejana que cabe en el tipo de la
-# columna, un numero finito, y asi lo cuenta `perfilar()` sobre lo que R lee de
-# la tabla. La memoria de estas pruebas es esa lectura, no una tabla armada en
-# R: armarla con `as.Date(Inf)` es probar contra algo que el controlador no
-# entrega.
+# El controlador de DuckDB entrega `infinity` como la fecha mas lejana que cabe
+# en el tipo de la columna, un numero finito y distinto en cada tipo. La verdad
+# es lo que guarda la tabla: la memoria de estas pruebas tiene los infinitos, y
+# en ella un fin infinito es un fin abierto y un inicio infinito, uno ausente.
 .precision_infinitos <- function(con, tabla, tipo_desde, tipo_hasta) {
+  desde <- c("2020-01-01", "infinity", "2020-03-01", NA, "2020-04-01",
+             "infinity", "-infinity", "2020-09-01", "-infinity", "-infinity",
+             "infinity", NA)
+  hasta <- c("2020-06-01", "infinity", "2020-02-01", "2020-05-01", "infinity",
+             "2020-07-01", "2020-08-01", "-infinity", "infinity", "-infinity",
+             NA, "infinity")
+  celda <- function(x) ifelse(is.na(x), "NULL", paste0("'", x, "'"))
   DBI::dbExecute(con, paste0(
     "CREATE TABLE ", tabla, " (lupa_id INTEGER, lupa_desde ", tipo_desde,
     ", lupa_hasta ", tipo_hasta, ")"
   ))
   DBI::dbExecute(con, paste0(
     "INSERT INTO ", tabla, " VALUES ",
-    "(1, '2020-01-01', '2020-06-01'), (2, 'infinity', 'infinity'), ",
-    "(3, '2020-03-01', '2020-02-01'), (4, NULL, '2020-05-01'), ",
-    "(5, '2020-04-01', 'infinity'), (6, 'infinity', '2020-07-01'), ",
-    "(7, '-infinity', '2020-08-01'), (8, '2020-09-01', '-infinity'), ",
-    "(9, '-infinity', 'infinity'), (10, '-infinity', '-infinity'), ",
-    "(11, 'infinity', NULL), (12, NULL, 'infinity')"
+    paste0("(", seq_along(desde), ", ", celda(desde), ", ", celda(hasta), ")",
+           collapse = ", ")
   ))
-  DBI::dbReadTable(con, tabla)
+  columna <- function(x, tipo) {
+    dias <- unname(c(infinity = Inf, `-infinity` = -Inf)[x])
+    con_fecha <- !is.na(x) & is.na(dias)
+    dias[con_fecha] <- as.numeric(as.Date(x[con_fecha]))
+    if (identical(tipo, "DATE")) {
+      as.Date(dias, origin = "1970-01-01")
+    } else as.POSIXct(dias * 86400, origin = "1970-01-01", tz = "UTC")
+  }
+  data.frame(lupa_id = seq_along(desde),
+             lupa_desde = columna(desde, tipo_desde),
+             lupa_hasta = columna(hasta, tipo_hasta))
 }
 
-test_that("DuckDB: un infinity se cuenta como R lo lee si las dos columnas guardan lo mismo", {
+test_that("DuckDB: un periodo con infinity se cuenta como la memoria, en todos los tipos", {
   .precision_saltar("duckdb")
   con <- .precision_conectar("duckdb")
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
   pares <- list(
     fecha = c("DATE", "DATE"), instante = c("TIMESTAMP", "TIMESTAMP"),
-    con_huso = c("TIMESTAMP", "TIMESTAMPTZ")
+    con_huso = c("TIMESTAMP", "TIMESTAMPTZ"),
+    fecha_instante = c("DATE", "TIMESTAMP"),
+    instante_fecha = c("TIMESTAMP", "DATE")
   )
   for (par in names(pares)) {
     tabla <- paste0("lupa_precision_infinito_", par)
-    leido <- .precision_infinitos(con, tabla, pares[[par]][[1L]], pares[[par]][[2L]])
-    # R no lee un infinito: lee una fecha, y la cuenta como tal.
-    presentes <- unclass(leido$lupa_hasta)[!is.na(leido$lupa_hasta)]
-    expect_identical(length(presentes), 11L, label = par)
-    expect_true(all(is.finite(presentes)), label = par)
-    memoria <- .precision_memoria(leido)
-    expect_identical(memoria$n_cerrados_validos, 6, label = par)
-    expect_identical(memoria$n_fin_antes_inicio, 3, label = par)
+    datos <- .precision_infinitos(con, tabla, pares[[par]][[1L]], pares[[par]][[2L]])
+    memoria <- .precision_memoria(datos)
+    expect_identical(memoria$estado, "calculado", label = par)
     for (estrategia in c("no_medible", "bloques")) {
       fila <- .precision_motor(con, tabla, estrategia_no_sql = estrategia)
       expect_identical(fila$estado, "calculado", label = paste(par, estrategia))
       expect_identical(fila[.precision_cifras], memoria[.precision_cifras],
                        label = paste(par, estrategia))
     }
+    # El control: sin infinitos, lo mismo.
+    sin <- paste0(tabla, "_sin")
+    DBI::dbExecute(con, paste0("CREATE TABLE ", sin, " AS SELECT * FROM ", tabla,
+                               " WHERE lupa_id IN (1, 3, 4)"))
+    expect_identical(
+      .precision_motor(con, sin)[.precision_cifras],
+      .precision_memoria(datos[c(1L, 3L, 4L), ])[.precision_cifras], label = par
+    )
   }
-})
-
-test_that("DuckDB: un infinity entre columnas de tipos distintos no lo cuenta el motor", {
-  .precision_saltar("duckdb")
-  con <- .precision_conectar("duckdb")
-  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
-  leido <- .precision_infinitos(con, "lupa_precision_infinito_mixto", "DATE", "TIMESTAMP")
-  # En R el infinito de una fecha y el de un instante son dos fechas distintas;
-  # para el motor son iguales. La fila con los dos infinitos se cuenta distinto.
-  memoria <- .precision_memoria(leido)
-  expect_identical(memoria$n_cerrados_validos, 5)
-  expect_identical(memoria$n_fin_antes_inicio, 4)
-  declarado <- .precision_motor(con, "lupa_precision_infinito_mixto")
-  expect_identical(declarado$estado, "no_disponible")
-  expect_true(all(is.na(unlist(declarado[.precision_cifras]))))
-  expect_match(declarado$motivo, "infinita", fixed = TRUE)
-  contado <- .precision_motor(con, "lupa_precision_infinito_mixto",
-                              estrategia_no_sql = "bloques")
-  expect_identical(contado$estado, "calculado")
-  expect_identical(contado[.precision_cifras], memoria[.precision_cifras])
-  # El control: sin infinitos, los mismos dos tipos los cuenta el motor.
-  DBI::dbExecute(con, paste(
-    "CREATE TABLE lupa_precision_infinito_control AS SELECT * FROM",
-    "lupa_precision_infinito_mixto WHERE lupa_id IN (1, 3, 4)"
-  ))
-  control <- .precision_motor(con, "lupa_precision_infinito_control")
-  expect_identical(control$estado, "calculado")
-  expect_identical(
-    control[.precision_cifras],
-    .precision_memoria(DBI::dbReadTable(con, "lupa_precision_infinito_control"))[.precision_cifras]
-  )
 })
 
 test_that("DuckDB: con el huso forzado no se cuenta por literales, y por bloques se cuenta lo que lee R", {
