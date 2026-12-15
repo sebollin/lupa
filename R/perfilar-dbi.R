@@ -12252,10 +12252,30 @@
 #
 # Devuelve una fila por par columna-metrica con la causa, que se publica en
 # `meta$corroboracion_bloques$no_comparadas`.
+# Las columnas de SQLite declaradas de fecha o de instante que guardan solo texto,
+# medido sobre la tabla. SQLite no tiene tipo fecha: una `DATETIME` es de afinidad
+# numerica, como `NUMERIC`, y solo el tipo declarado las distingue. `TIME` no es
+# una fecha.
+.columnas_fecha_como_texto_dbi <- function(preparacion) {
+  mixto <- preparacion$tipo_mixto
+  tipos <- preparacion$tipos_pragma
+  if (!NROW(mixto) || !length(tipos)) return(character())
+  columnas <- as.character(mixto$columna[mixto$solo_texto %in% TRUE])
+  columnas[vapply(columnas, function(columna) {
+    posicion <- .indice_nombre(columna, names(tipos))
+    if (is.na(posicion)) return(FALSE)
+    tipo <- as.character(tipos[[posicion]])
+    .tipo_declarado_temporal_dbi(tipo) && !grepl(
+      "^(time($|[^s])|year|interval|hms|difftime)", .minusculas_ascii(trimws(tipo)),
+      perl = TRUE
+    )
+  }, logical(1L), USE.NAMES = FALSE)]
+}
+
 .no_comparables_corroboracion_dbi <- function(
     resumen, perfil, columnas_codigo = character(),
     columnas_opcionales = character(), aplicabilidad = NULL,
-    sentinelas_numericos = NULL) {
+    sentinelas_numericos = NULL, fechas_como_texto = character()) {
   vacia <- data.frame(
     columna = character(), metrica = character(), causa = character(),
     stringsAsFactors = FALSE
@@ -12361,13 +12381,16 @@
       # La fila que la corroboracion leeria -la ultima comparable, como en
       # `.estado_corroborable_dbi()`-: si dice `no_disponible`, el resumen no
       # dio un valor para comparar. El texto en una columna numerica si se
-      # compara, salvo que la muestra lo haya leido como fecha: el `desvio` y los
-      # ceros que trae son los de esas fechas, y en una columna declarada `TEXT`
-      # con lo mismo tampoco hay con que compararlos. Una `DATETIME` de SQLite,
-      # que tiene afinidad numerica y guarda texto, daba tres divergencias.
-      fecha_de_texto <- any(as.character(.valor_corroboracion_dbi(
-        perfil$columnas, columna, "tipo_inferido"
-      )) %in% c("fecha", "fecha-hora"))
+      # compara, salvo en una columna de fecha de SQLite que guarda sus fechas
+      # como texto (`.columnas_fecha_como_texto_dbi()`) y que la muestra leyo
+      # entera como fechas: el `desvio` y los ceros que trae son los de esas
+      # fechas. Una `DATETIME` comun daba tres divergencias. Con un numero, o un
+      # texto que no es una fecha, entre medio, la diferencia se declara.
+      fecha_de_texto <- .nombres_presentes(columna, fechas_como_texto) &&
+        any(as.character(.valor_corroboracion_dbi(
+          perfil$columnas, columna, "tipo_inferido"
+        )) %in% c("fecha", "fecha-hora")) &&
+        isTRUE(campo(columna, "n_valores_excluidos_resumen") == 0)
       sin_valor <- vapply(.METRICAS_CORROBORACION_DBI, function(metrica) {
         indice <- .estado_corroborable_dbi(sql, columna, metrica)
         !is.null(indice) &&
@@ -12807,7 +12830,7 @@
 .cobertura_corroboracion_bloques_dbi <- function(
     resumen, perfil, protegidas = character(), columnas_codigo = character(),
     columnas_opcionales = character(), aplicabilidad = NULL,
-    sentinelas_numericos = NULL) {
+    sentinelas_numericos = NULL, fechas_como_texto = character()) {
   vacia <- .cobertura_dbi_vacia()
   meta_vacia <- list(
     disponible = FALSE, estado = "no_disponible", filas_resumen = NA_real_,
@@ -12940,7 +12963,8 @@
   no_comparadas <- .no_comparables_corroboracion_dbi(
     resumen, perfil, columnas_codigo = columnas_codigo,
     columnas_opcionales = columnas_opcionales, aplicabilidad = aplicabilidad,
-    sentinelas_numericos = sentinelas_numericos
+    sentinelas_numericos = sentinelas_numericos,
+    fechas_como_texto = fechas_como_texto
   )
   no_comparadas <- no_comparadas[
     !.nombres_para_operar(no_comparadas$columna) %in%
@@ -13180,7 +13204,8 @@
                                                  columnas_codigo = character(),
                                                  columnas_opcionales = character(),
                                                  aplicabilidad = NULL,
-                                                 sentinelas_numericos = NULL) {
+                                                 sentinelas_numericos = NULL,
+                                                 fechas_como_texto = character()) {
   if (!is.list(resultado) || !is.list(resultado$resumen_tabla)) {
     return(resultado)
   }
@@ -13267,7 +13292,8 @@
     resumen, perfil, protegidas = protegidas,
     columnas_codigo = columnas_codigo,
     columnas_opcionales = columnas_opcionales, aplicabilidad = aplicabilidad,
-    sentinelas_numericos = sentinelas_numericos
+    sentinelas_numericos = sentinelas_numericos,
+    fechas_como_texto = fechas_como_texto
   )
   cobertura <- resumen$cobertura
   resumen$cobertura <- if (is.null(cobertura) || !nrow(cobertura)) {
@@ -33764,9 +33790,10 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #'   de una columna compuesta, que la muestra no analiza: su motivo ya está
 #'   publicado, y una relectura daría lo mismo. Un `NaN` o un infinito sí se
 #'   compara, y un valor guardado como texto en una columna numérica también:
-#'   es la diferencia del motor que la corroboración existe para declarar. Si la
-#'   muestra leyó ese texto como fechas —una `DATETIME` de SQLite escrita como
-#'   texto—, no: su `desvio` y sus ceros son los de las fechas. Lo que
+#'   es la diferencia del motor que la corroboración existe para declarar. La
+#'   excepción es una columna de SQLite declarada de fecha (`DATE`, `DATETIME`,
+#'   `TIMESTAMP`) que guarda sólo texto y que la muestra leyó entera como
+#'   fechas: su `desvio` y sus ceros son los de las fechas. Lo que
 #'   no se comparó queda en `resumen_tabla$meta$corroboracion_bloques$no_comparadas`,
 #'   una fila por columna y métrica con su causa. Con una muestra que no cubre
 #'   la tabla, una métrica que la muestra no tiene porque no trajo con qué
@@ -36028,7 +36055,8 @@ perfilar_dbi <- function(conexion, tabla,
   resultado <- .agregar_cobertura_corroboracion_dbi(
     resultado, columnas_codigo = columnas_codigo,
     columnas_opcionales = columnas_opcionales, aplicabilidad = aplicabilidad,
-    sentinelas_numericos = sentinelas_numericos
+    sentinelas_numericos = sentinelas_numericos,
+    fechas_como_texto = .columnas_fecha_como_texto_dbi(preparacion)
   )
   resultado <- .agregar_cobertura_politicas_muestra_dbi(
     resultado, aplicabilidad = aplicabilidad,
@@ -36169,7 +36197,8 @@ perfilar_dbi <- function(conexion, tabla,
   resultado <- .agregar_cobertura_corroboracion_dbi(
     resultado, columnas_codigo = columnas_codigo,
     columnas_opcionales = columnas_opcionales, aplicabilidad = aplicabilidad,
-    sentinelas_numericos = sentinelas_numericos
+    sentinelas_numericos = sentinelas_numericos,
+    fechas_como_texto = .columnas_fecha_como_texto_dbi(preparacion)
   )
   .agregar_cobertura_politicas_muestra_dbi(
     resultado, aplicabilidad = aplicabilidad,
@@ -38008,7 +38037,8 @@ perfilar_dbi <- function(conexion, tabla,
   estructura <- .agregar_cobertura_corroboracion_dbi(
     estructura, columnas_codigo = columnas_codigo,
     columnas_opcionales = columnas_opcionales, aplicabilidad = aplicabilidad,
-    sentinelas_numericos = sentinelas_numericos
+    sentinelas_numericos = sentinelas_numericos,
+    fechas_como_texto = .columnas_fecha_como_texto_dbi(preparacion)
   )
   estructura <- .agregar_cobertura_politicas_muestra_dbi(
     estructura, aplicabilidad = aplicabilidad,

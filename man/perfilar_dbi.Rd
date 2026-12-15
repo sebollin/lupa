@@ -1677,9 +1677,10 @@ moda que la muestra no pudo contar —una columna de blobs— y las métricas
 de una columna compuesta, que la muestra no analiza: su motivo ya está
 publicado, y una relectura daría lo mismo. Un \code{NaN} o un infinito sí se
 compara, y un valor guardado como texto en una columna numérica también:
-es la diferencia del motor que la corroboración existe para declarar. Si la
-muestra leyó ese texto como fechas —una \code{DATETIME} de SQLite escrita como
-texto—, no: su \code{desvio} y sus ceros son los de las fechas. Lo que
+es la diferencia del motor que la corroboración existe para declarar. La
+excepción es una columna de SQLite declarada de fecha (\code{DATE}, \code{DATETIME},
+\code{TIMESTAMP}) que guarda sólo texto y que la muestra leyó entera como
+fechas: su \code{desvio} y sus ceros son los de las fechas. Lo que
 no se comparó queda en \code{resumen_tabla$meta$corroboracion_bloques$no_comparadas},
 una fila por columna y métrica con su causa. Con una muestra que no cubre
 la tabla, una métrica que la muestra no tiene porque no trajo con qué

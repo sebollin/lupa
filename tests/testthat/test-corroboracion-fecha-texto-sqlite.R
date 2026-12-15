@@ -36,7 +36,7 @@ testthat::skip_on_cran()
 )
 
 test_that("una DATETIME de SQLite guardada como texto no diverge", {
-  for (tipo in c("DATETIME", "DATE", "TIMESTAMP", "NUMERIC", "INTEGER")) {
+  for (tipo in c("DATETIME", "DATE", "TIMESTAMP", "datetime(6)", "TIMESTAMP WITH TIME ZONE")) {
     for (forma in names(.cft_escritas)) {
       info <- paste(tipo, forma)
       r <- .cft_corrida(tipo, .cft_escritas[[forma]])
@@ -53,6 +53,34 @@ test_that("una DATETIME de SQLite guardada como texto no diverge", {
       expect_match(motivo, "no se pudo leer como n\u00famero", info = info)
     }
   }
+})
+
+test_that("fuera de una columna de fecha que guarda solo fechas, si diverge", {
+  magnitudes <- paste0("x::", c("desvio", "n_ceros", "n_negativos"))
+  fechas <- .cft_escritas$fecha
+  # Declarada de numero, el texto es la diferencia que hay que declarar.
+  for (tipo in c("INTEGER", "REAL", "NUMERIC", "TIME")) {
+    expect_setequal(.cft_corrida(tipo, fechas)$divergen, magnitudes)
+  }
+  # Declarada de fecha, con numeros o con un texto que no es una fecha.
+  muchas <- paste0("'2024-01-", sprintf("%02d", 1:18), "'")
+  con_numeros <- .cft_corrida("DATETIME", c(muchas, "5", "6"))
+  expect_identical(con_numeros$muestra$tipo_inferido[2L], "fecha")
+  expect_setequal(con_numeros$divergen, magnitudes)
+  con_texto <- .cft_corrida("DATETIME", c(muchas, "'sin dato'"))
+  expect_identical(con_texto$muestra$tipo_inferido[2L], "fecha")
+  expect_setequal(con_texto$divergen, magnitudes)
+})
+
+test_that("con `TIME` en el nombre, solo un instante es de fecha", {
+  columnas <- c("a", "b", "c", "d", "e", "f")
+  preparacion <- list(
+    tipo_mixto = data.frame(columna = columnas, solo_texto = c(TRUE, TRUE, TRUE, TRUE, TRUE, FALSE)),
+    tipos_pragma = c(a = "TIMESTAMP", b = "time", c = "TIME(3)", d = "DATETIME",
+                     e = "NUMERIC", f = "DATE")
+  )
+  expect_identical(.columnas_fecha_como_texto_dbi(preparacion), c("a", "d"))
+  expect_identical(.columnas_fecha_como_texto_dbi(list()), character())
 })
 
 test_that("declarada TEXT, la misma columna tampoco diverge", {
