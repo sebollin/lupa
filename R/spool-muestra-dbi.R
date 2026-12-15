@@ -2861,9 +2861,12 @@
 # cada celda: `DECIMAL(38,4)` con 700000000000000000000000000 tiene una sola
 # cifra significativa y el doble guarda 699999999999999981813497856.
 # `moda = NA` si ninguna celda se repite. `NULL` si la columna no trae numeros
-# escritos, o uno escrito de otra forma no se puede ordenar.
+# escritos -tampoco si un texto tiene bytes invalidos, que una columna de SQLite
+# puede mezclar-, o uno escrito de otra forma no se puede ordenar.
 .moda_numero_escrito_dbi <- function(texto) {
-  texto <- trimws(as.character(texto))
+  texto <- as.character(texto)
+  if (any(.texto_analizable(texto)$invalidos)) return(NULL)
+  texto <- .recortar_borde_texto(texto)
   texto <- texto[!is.na(texto) & nzchar(texto)]
   if (!length(texto)) return(NULL)
   distintos <- unique(texto)

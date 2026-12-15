@@ -10803,7 +10803,15 @@
   if (inherits(valor, "integer64")) {
     return(suppressWarnings(as.numeric(valor[[1L]])))
   }
-  suppressWarnings(as.numeric(valor[[1L]]))
+  suppressWarnings(as.numeric(.texto_legible_dbi(valor[[1L]])))
+}
+
+# Un texto con bytes invalidos, como `NA`: `as.numeric()` no da `NA` con el,
+# aborta ("invalid multibyte string"), y `MAX()` de una columna de SQLite que
+# mezcla numeros y texto puede devolver uno.
+.texto_legible_dbi <- function(valor) {
+  if (is.character(valor)) valor <- .texto_analizable(valor)$valores
+  valor
 }
 
 # El limite donde un `double` deja de representar enteros exactamente. Debajo de
@@ -12500,6 +12508,13 @@
 .FRAGMENTO_NO_NUMERO_DBI <- "que no se pudo leer como n\u00famero"
 
 .motivo_no_numero_dbi <- function(que, valor = "") {
+  # Un texto con bytes invalidos se cita por sus bytes: crudo, el motivo no se
+  # puede imprimir.
+  invalido <- !validUTF8(valor)
+  if (any(invalido)) {
+    Encoding(valor) <- "unknown"
+    valor <- .publicar_sin_marca_ilegible(valor)
+  }
   paste0(
     "El motor devolvi\u00f3 un valor para ", que, " ", .FRAGMENTO_NO_NUMERO_DBI,
     valor, ": probablemente la columna no es de la magnitud que estas ",
@@ -14586,7 +14601,7 @@
 # aca.
 .escalar_finito_dbi <- function(valor) {
   if (is.null(valor) || !length(valor)) return(NA_real_)
-  numero <- suppressWarnings(as.numeric(valor[[1L]]))
+  numero <- suppressWarnings(as.numeric(.texto_legible_dbi(valor[[1L]])))
   if (!length(numero) || is.na(numero)) return(NA_real_)
   numero
 }
