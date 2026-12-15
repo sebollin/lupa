@@ -247,13 +247,17 @@
   un decimal de más de quince cifras) quedan
   `no_disponible` con el motivo. Las filas duplicadas las cuenta siempre el
   motor, después de la muestra y con las escrituras que leyó, sin consultas de
-  más. Con `bloque_muestra = "solo_agregados"` no se lee ninguna celda: el motor
+  más: contadas en R, un `TIME(3)` de SQL Server, que `odbc` entrega cortado al
+  segundo, o un `FLOAT` de MySQL daban por iguales dos filas distintas. Si la
+  muestra quedó en una parte de la tabla, por `muestra` o por un tope
+  (`max_celdas_muestra`, `max_bytes_muestra`), se leen aparte los valores
+  distintos de esos textos, una consulta por cada uno, que también confirman la
+  regla. Con `bloque_muestra = "solo_agregados"` no se lee ninguna celda: el motor
   cuenta, en un agregado que ya se manda, las que podrían ser la ausencia
   declarada escrita de una forma que el SQL no reconoce, y si no hay ninguna se
-  publican los duplicados y las cifras de la regla. Contadas en R, un `TIME(3)` de SQL Server, que `odbc` entrega cortado al
-  segundo, o un `FLOAT` de MySQL daban por iguales dos filas distintas. Tampoco completa nada una muestra leída después
-  de un cambio de la tabla (`meta$estabilidad`), aunque tenga la misma cantidad
-  de filas. Los topes de precisión (el desvío de un decimal,
+  publican los duplicados y las cifras de la regla. Tampoco completa nada una
+  muestra leída después de un cambio de la tabla (`meta$estabilidad`), aunque
+  tenga la misma cantidad de filas. Los topes de precisión (el desvío de un decimal,
   los enteros de 2^53 en adelante) se deciden sobre los valores que la columna
   mide: uno en una fila donde la regla no se cumple, o declarado ausente, ya no
   retiene las cifras de los demás. Si la muestra es una

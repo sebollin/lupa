@@ -338,10 +338,14 @@ test_that("SQL Server vence _CI_ y PAD SPACE, reconcilia DATETIME2(7) y declara 
   testthat::expect_gte(emitidas, as.numeric(attr(plan, "total_minimo")))
   testthat::expect_lte(emitidas, as.numeric(attr(plan, "total_maximo")))
   testthat::expect_identical(attr(plan, "duplicados_exactos")$modo, "lista_muestra")
-  # Si los topes cortan la muestra, la lista seria de una parte: no hay cifra.
+  # Si un tope corta la muestra, los valores del texto se leen aparte.
   p <- perfil(max_celdas_muestra = 6)
   x <- p$resumen_tabla$meta$duplicados_exactos
-  testthat::expect_identical(x$estado, "no_disponible")
+  testthat::expect_identical(x$estado, "calculado")
+  testthat::expect_identical(x$fuente, "sql_groupby_canonico")
+  testthat::expect_equal(
+    as.numeric(c(x$filas_duplicadas, x$filas_en_grupos_duplicados)), c(4, 6)
+  )
   testthat::expect_false("pendiente" %in% names(x))
   testthat::expect_identical(
     p$resumen_tabla$meta$consultas$conciliacion$estado, "conciliado"

@@ -520,9 +520,10 @@ exactos en tabla completa) y quedan reflejadas en el conteo de consultas.
 \code{attr(plan, "duplicados_exactos")} dice cómo se van a contar las filas
 duplicadas. Con ausencia declarada en un texto, la consulta necesita saber
 cómo está escrita en la columna: en \code{modo = "lista_muestra"} va después de la
-muestra, que lo dice si lee la tabla entera, y en \code{modo = "lista"} depende de
-leer enteros los valores distintos del texto; ninguna de las dos entra en
-\code{total_minimo}. Con cadenas declaradas en un texto de \code{columnas_opcionales} y
+muestra, que lo dice si lee la tabla entera —si un tope la deja en una parte,
+va antes una consulta por cada uno de esos textos—, y en \code{modo = "lista"}
+depende de leer enteros los valores distintos del texto; ninguna de las dos
+entra en \code{total_minimo}. Con cadenas declaradas en un texto de \code{columnas_opcionales} y
 una muestra acotada, \code{modo = "lista_opcional"}: si la muestra es una parte de
 la tabla, una consulta por cada uno de esos textos (\code{por_leer}) y la de los
 duplicados. Con \code{bloque_muestra = "solo_agregados"}, que no lee celdas,

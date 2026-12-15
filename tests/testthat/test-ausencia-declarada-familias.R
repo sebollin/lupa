@@ -1876,7 +1876,7 @@ test_that("todo el que decide sobre la ausencia declarada en SQL usa la lectura 
     .fecha_que_puede_ser_texto_dbi = "una fecha de MariaDB, para la puerta",
     .preparar_dbi = "arma la lectura",
     .bloque_muestra_dbi = "arma la lectura: orden y huella de la muestra",
-    .duplicados_con_opcionales_dbi = "lo declarado se decide en R sobre lo leido",
+    .duplicados_con_textos_tarde_dbi = "lo declarado se decide en R sobre lo leido",
     .resumen_tabla_dbi = "recibe la lectura",
     .disfrazados_sin_contar_resumen_dbi = "recibe la lectura",
     .politicas_faltantes_dbi = "la cuenta: el texto guardado llega aparte",
@@ -2150,8 +2150,10 @@ test_that("una regla que lee un texto sin leer entero no publica sobre una parte
     sql <- p$resumen_tabla$sql
     sql[sql$columna == "v" & sql$metrica == "media", ]
   }
-  # `muestra = Inf` no lee los distintos, y los topes cortan la muestra.
-  x <- media(max_celdas_muestra = 4)
+  # Si un tope corta la muestra, los valores del texto se leen aparte.
+  expect_identical(media(max_celdas_muestra = 4)$estado, "calculado")
+  # Si las consultas no alcanzan para leerlos, no se publica.
+  x <- media(max_celdas_muestra = 4, max_consultas = 16)
   expect_identical(x$estado, "no_disponible")
   expect_match(x$motivo, "no ley\u00f3 enteros sus valores", fixed = TRUE)
   # Sin muestra lo confirma el motor: ninguna otra celda puede ser un 999.

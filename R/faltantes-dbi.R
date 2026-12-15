@@ -609,6 +609,19 @@
   "ausencia escrita de otra forma, y sin leer celdas no se sabe"
 )
 
+# Lo que se dice de una regla que lee un texto cuyos valores la corrida no leyo
+# enteros, y de una que si: en ese texto la ausencia esta escrita de otra forma.
+.CAUSA_ESCRITURAS_SIN_LEER_DBI <- paste(
+  "tiene ausencia declarada en un texto, y la corrida no ley\u00f3 enteros sus",
+  "valores para saber si est\u00e1 escrita de otra forma"
+)
+.CAUSA_ESCRITURA_AJENA_DBI <- paste(
+  "guarda una ausencia declarada escrita de una forma que el SQL no reconoce"
+)
+.motivo_regla_lee_dbi <- function(leida, causa) {
+  paste0("la regla lee `", leida, "`, que ", causa)
+}
+
 # Las reglas que leyeron un texto con la forma canonica de sus centinelas,
 # comprobadas con `canonicos` (`.centinelas_canonicos_dbi()`, por columna
 # leida). La que no se confirma deja a su columna sin universo: sus cifras
@@ -621,21 +634,13 @@
       isTRUE(canonicos[[nombre]])
     }, logical(1L))]
     if (!length(fallan)) next
-    motivo <- if (isFALSE(canonicos[[fallan[[1L]]]])) {
-      paste0(
-        "la regla lee `", fallan[[1L]], "`, que guarda una ausencia declarada ",
-        "escrita de una forma que el SQL no reconoce"
-      )
-    } else if (identical(canonicos[[fallan[[1L]]]], "dudosas")) {
-      paste0("la regla lee `", fallan[[1L]], "`, que ",
-             .CAUSA_ESCRITURAS_DUDOSAS_DBI)
-    } else {
-      paste0(
-        "la regla lee `", fallan[[1L]], "`, que tiene ausencia declarada en un ",
-        "texto, y la corrida no ley\u00f3 enteros sus valores para saber si ",
-        "est\u00e1 escrita de otra forma"
-      )
-    }
+    motivo <- .motivo_regla_lee_dbi(
+      fallan[[1L]], if (isFALSE(canonicos[[fallan[[1L]]]])) {
+        .CAUSA_ESCRITURA_AJENA_DBI
+      } else if (identical(canonicos[[fallan[[1L]]]], "dudosas")) {
+        .CAUSA_ESCRITURAS_DUDOSAS_DBI
+      } else .CAUSA_ESCRITURAS_SIN_LEER_DBI
+    )
     ausencia$aplicadas <- setdiff(ausencia$aplicadas, campo)
     ausencia$sin_universo <- union(ausencia$sin_universo, campo)
     ausencia$sin_aplicar[nrow(ausencia$sin_aplicar) + 1L, ] <- list(
@@ -3608,7 +3613,10 @@
 # entera (`.duplicados_con_lista_de_muestra_dbi()`). La muestra dice que celdas
 # son ausencia y no cuenta las filas: el controlador puede entregar un valor
 # recortado -`TIME(3)` al segundo, un `FLOAT` con seis cifras- y dos filas
-# distintas se leen iguales. `muestra_entera`: se pidio sin cota.
+# distintas se leen iguales. Si la muestra queda en una parte, por el argumento
+# que sea -`muestra`, `max_celdas_muestra`, `max_bytes_muestra`-, los valores
+# distintos de esos textos se leen aparte (`.duplicados_con_textos_tarde_dbi()`).
+# `muestra_entera`: se pidio sin cota, y el plan espera que los traiga ella.
 #
 # El plan no lee la tabla (`lectura$medida = FALSE`). Si lo que decide es lo que
 # guarda una columna sin tipo, la consulta queda en el techo
@@ -3664,11 +3672,14 @@
       plan$expresiones <- envuelto$expresiones
       plan$criterio <- envuelto$criterio
       plan$por_lista <- plan$depende_lectura <- ausencia$texto
-      plan$n_consultas <- as.integer(isTRUE(muestra_entera))
-      plan$n_consultas_max <- 1L
-      plan$motivo <- paste(
-        plan$motivo_motor, "La consulta se manda despu\u00e9s de leer la muestra,",
-        "si lee la tabla entera, con las escrituras que guarda cada texto."
+      plan$n_consultas_max <- 1L + length(ausencia$texto)
+      plan$n_consultas <- if (isTRUE(muestra_entera)) 1L else
+        plan$n_consultas_max
+      plan$motivo <- paste0(
+        plan$motivo_motor, " La consulta se manda despu\u00e9s de leer la muestra, ",
+        "con las escrituras que guarda cada texto: las trae ella si lee la tabla ",
+        "entera; si es una parte, se leen los valores distintos de ",
+        paste0("`", ausencia$texto, "`", collapse = ", "), "."
       )
     }
     # Sin muestra, las formas corrientes de cada texto, si el motor no cuenta
@@ -3697,7 +3708,7 @@
       )
     }
     # Solo faltan textos de `columnas_opcionales`, que la corrida no lee: sus
-    # valores se piden aparte (`.duplicados_con_opcionales_dbi()`).
+    # valores se piden aparte (`.duplicados_con_textos_tarde_dbi()`).
     por_leer <- intersect(ausencia$texto, con_opcionales)
     if (isTRUE(con_muestra) && length(por_leer) &&
         all(sin_leer %in% por_leer)) {
@@ -4635,17 +4646,45 @@
 # El resumen con lo que el motor midio de las columnas cuya regla confirmo la
 # muestra, si lee la tabla entera: la misma fila, los mismos estados y los mismos
 # hechos que si la corrida hubiera comprobado la regla antes. La muestra confirma
-# y no reemplaza ninguna cifra.
+# y no reemplaza ninguna cifra. Si es una parte, confirman los textos leidos
+# aparte (`canonicos`, de `.duplicados_con_textos_tarde_dbi()`).
 .resumen_con_reglas_confirmadas_dbi <- function(resumen, bloque, preparacion,
-                                                presupuesto) {
+                                                presupuesto,
+                                                canonicos = list()) {
   cifras <- presupuesto$cifras_por_confirmar
   presupuesto$cifras_por_confirmar <- NULL
   if (!length(cifras) || !is.data.frame(resumen$columnas) ||
-      !is.data.frame(resumen$sql) ||
-      !.perfil_cubre_tabla_dbi(bloque$perfil, preparacion)) {
+      !is.data.frame(resumen$sql) || isTRUE(preparacion$tabla_cambio)) {
     return(resumen)
   }
-  for (campo in intersect(names(cifras), bloque$reglas_confirmadas)) {
+  confirmadas <- if (.perfil_cubre_tabla_dbi(bloque$perfil, preparacion)) {
+    bloque$reglas_confirmadas
+  } else {
+    corrientes <- names(Filter(isTRUE, canonicos))
+    names(Filter(function(x) {
+      length(x$leidas) > 0L && all(x$leidas %in% corrientes)
+    }, cifras))
+  }
+  # La que se leyo y no se confirma deja de decir que no se leyo.
+  for (leida in names(Filter(isFALSE, canonicos))) {
+    corregir <- function(x) {
+      if (is.data.frame(x) && is.character(x$motivo)) {
+        x$motivo <- gsub(
+          .motivo_regla_lee_dbi(leida, .CAUSA_ESCRITURAS_SIN_LEER_DBI),
+          .motivo_regla_lee_dbi(leida, .CAUSA_ESCRITURA_AJENA_DBI),
+          x$motivo, fixed = TRUE
+        )
+      }
+      x
+    }
+    resumen$sql <- corregir(resumen$sql)
+    resumen$cobertura <- corregir(resumen$cobertura)
+    sin_aplicar <- resumen$meta$politica_ausencia$sin_aplicar
+    if (is.data.frame(sin_aplicar)) {
+      resumen$meta$politica_ausencia$sin_aplicar <- corregir(sin_aplicar)
+    }
+  }
+  for (campo in intersect(names(cifras), confirmadas)) {
     motor <- cifras[[campo]]
     j <- .indice_nombre(campo, as.character(resumen$columnas$columna))
     if (is.na(j)) next
@@ -4701,8 +4740,9 @@
 # misma cifra, como cuando el motor la dio antes
 # (`.reconciliar_duplicados_muestra_dbi()`). Si la muestra es una parte, si las
 # escrituras son demasiadas para mandarlas o si el tope no alcanza para ella y
-# para el cierre de estabilidad, no se manda, y la cifra queda pendiente para
-# `.completar_desde_perfil_dbi()`.
+# para el cierre de estabilidad, no se manda: la primera la resuelve
+# `.duplicados_con_textos_tarde_dbi()`, y en las otras la cifra queda pendiente
+# para `.completar_desde_perfil_dbi()`.
 .duplicados_con_lista_de_muestra_dbi <- function(conexion, preparacion,
                                                  presupuesto, resumen, bloque,
                                                  tabla_sql) {
@@ -4749,25 +4789,39 @@
   salida
 }
 
-# Las filas duplicadas en modo `"lista_opcional"`: la corrida no lee los valores
-# distintos de un texto de `columnas_opcionales` -sus faltantes disfrazados los
-# cuenta la muestra-, y con una muestra que es una parte no hay de donde saber
-# cuales son ausencia declarada. Se leen aca, una consulta por columna con la
-# cota de los demas textos, y despues se cuentan los duplicados. Van despues de
-# la muestra y solo si el tope alcanza para todas y para el cierre de
-# estabilidad: no desplazan ninguna. Si la muestra lee la tabla entera ya trae
-# las escrituras (`.duplicados_con_lista_de_muestra_dbi()`); si una
-# lectura falla o no entra en la cota, no se publica una cuenta parcial.
-.duplicados_con_opcionales_dbi <- function(conexion, preparacion, presupuesto,
-                                           resumen, bloque, tabla_sql,
-                                           declaracion) {
-  salida <- list(resumen = resumen, emitidas = 0, causa = NULL)
+# Las filas duplicadas cuando la muestra quedo en una parte de la tabla y hay
+# textos cuyos valores distintos la corrida no leyo: los de
+# `columnas_opcionales` (`"lista_opcional"`), cuyos faltantes disfrazados cuenta
+# la muestra, o todos, si se esperaba que los trajera ella (`"lista_muestra"`) y
+# la recorto un tope. No hay de donde saber cuales son ausencia declarada: se
+# leen aca, una consulta por columna con la cota de los demas textos, y despues
+# se cuentan los duplicados. Se decide por lo que la muestra leyo y no por el
+# argumento que la acoto. Van despues de la muestra y solo si el tope alcanza
+# para todas y para el cierre de estabilidad: no desplazan ninguna. Si la
+# muestra lee la tabla entera ya trae las escrituras
+# (`.duplicados_con_lista_de_muestra_dbi()`); si una lectura falla o no entra en
+# la cota, no se publica una cuenta parcial. `canonicos` dice de cada texto leido
+# si su ausencia esta escrita solo de las formas corrientes: si todos los que lee
+# una regla lo estan, sus cifras se confirman
+# (`.resumen_con_reglas_confirmadas_dbi()`).
+.duplicados_con_textos_tarde_dbi <- function(conexion, preparacion, presupuesto,
+                                             resumen, bloque, tabla_sql,
+                                             declaracion) {
+  salida <- list(
+    resumen = resumen, emitidas = 0, causa = NULL, canonicos = list()
+  )
   plan <- preparacion$plan_duplicados
-  if (!is.list(plan) || !identical(plan$modo, "lista_opcional")) return(salida)
-  if (.perfil_cubre_tabla_dbi(bloque$perfil, preparacion)) {
-    salida$causa <- "muestra_entera"
+  if (!is.list(plan) ||
+      !isTRUE(plan$modo %in% c("lista_opcional", "lista_muestra"))) {
     return(salida)
   }
+  opcional <- identical(plan$modo, "lista_opcional")
+  if (.perfil_cubre_tabla_dbi(bloque$perfil, preparacion)) {
+    # En `"lista_muestra"` ya se contaron, o la causa la dijo quien lo intento.
+    if (opcional) salida$causa <- "muestra_entera"
+    return(salida)
+  }
+  if (!opcional) plan$por_leer <- plan$por_lista
   salida$causa <- "sin_lista"
   sin_cuenta <- function(motivo) {
     salida$resumen$meta$duplicados_exactos$motivo_motor <- paste(
@@ -4779,7 +4833,7 @@
   leidas <- setdiff(plan$por_lista, plan$por_leer)
   if (!all(vapply(leidas, function(campo) is.list(escrituras[[campo]]),
                   logical(1L)))) return(salida)
-  if (.saldo_dbi(presupuesto) < plan$n_consultas + 1) {
+  if (.saldo_dbi(presupuesto) < length(plan$por_leer) + 2) {
     salida$causa <- "sin_tope"
     return(sin_cuenta(paste0(
       "`max_consultas` no alcanza para leer los valores de ",
@@ -4811,6 +4865,9 @@
         alias = alias
       )
     }
+    if (is.list(crudos)) {
+      salida$canonicos[[campo]] <- .centinelas_canonicos_dbi(crudos, policy)
+    }
     escritas <- if (is.list(crudos)) .escrituras_ausencia_dbi(
       conexion, .escrituras_de_crudos_dbi(crudos, policy),
       .expresion_crudos_dbi(conexion, campo, leida, policy)
@@ -4838,21 +4895,24 @@
 }
 
 # El plan de la corrida cuando las consultas de duplicados que van despues de la
-# muestra fueron menos que las anunciadas, con su causa para la conciliacion.
+# muestra no fueron las anunciadas, con su causa para la conciliacion: menos, o
+# mas si un tope recorto la muestra y hubo que leer los textos aparte.
 .plan_sin_tardias_dbi <- function(plan, preparacion, opcionales) {
   salida <- list(plan = plan, preparacion = preparacion)
   previstas <- preparacion$plan_duplicados$n_consultas
   clases <- as.character(plan$clase_consulta)
   clase <- .clase_consulta_por_etapa_dbi("duplicados_exactos", clases)
   if (is.null(opcionales$causa) || !is.data.frame(plan) || is.na(clase) ||
-      !isTRUE(opcionales$emitidas < previstas)) return(salida)
+      !isTRUE(opcionales$emitidas != previstas)) return(salida)
   ajustes <- preparacion$ajustes_por_datos %||% numeric()
-  causas <- attr(ajustes, "causas_de_menos", exact = TRUE) %||% list()
-  causas[[clase]] <- stats::setNames(
+  de_mas <- opcionales$emitidas > previstas
+  atributo <- if (de_mas) "causas" else "causas_de_menos"
+  causas <- attr(ajustes, atributo, exact = TRUE) %||% list()
+  causas[[clase]] <- if (de_mas) "muestra_recortada" else stats::setNames(
     previstas - opcionales$emitidas, opcionales$causa
   )
   ajustes[[clase]] <- opcionales$emitidas - previstas
-  attr(ajustes, "causas_de_menos") <- causas
+  attr(ajustes, atributo) <- causas
   salida$preparacion$ajustes_por_datos <- ajustes
   salida$preparacion$plan_rehecho <- TRUE
   salida$plan$n_consultas[clases %in% clase] <- opcionales$emitidas

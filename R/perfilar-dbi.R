@@ -7546,13 +7546,13 @@
       return(paste0(
         "La clase `", clase, "` emitio menos consultas que las anunciadas",
         " porque la muestra leyo la tabla entera y trajo las escrituras de los",
-        " textos opcionales."
+        " textos."
       ))
     }
     if (cuantas("sin_tope") > 0) {
       return(paste0(
         "La clase `", clase, "` no corrio porque `max_consultas` no alcanzaba",
-        " para leer los textos opcionales y cerrar la corrida."
+        " para leer los textos con ausencia declarada y cerrar la corrida."
       ))
     }
     if (cuantas("sin_confirmar") > 0) {
@@ -7601,6 +7601,12 @@
         paste0(
           "una columna num\u00e9rica guarda valores de texto y la corrida lo",
           " midio con `typeof()`"
+        )
+      },
+      if ("muestra_recortada" %in% causas) {
+        paste0(
+          "la muestra quedo en una parte de la tabla y los valores distintos de",
+          " los textos con ausencia declarada se leyeron aparte"
         )
       },
       if ("no_finitos" %in% causas) {
@@ -26978,9 +26984,10 @@
 #'   `attr(plan, "duplicados_exactos")` dice cómo se van a contar las filas
 #'   duplicadas. Con ausencia declarada en un texto, la consulta necesita saber
 #'   cómo está escrita en la columna: en `modo = "lista_muestra"` va después de la
-#'   muestra, que lo dice si lee la tabla entera, y en `modo = "lista"` depende de
-#'   leer enteros los valores distintos del texto; ninguna de las dos entra en
-#'   `total_minimo`. Con cadenas declaradas en un texto de `columnas_opcionales` y
+#'   muestra, que lo dice si lee la tabla entera —si un tope la deja en una parte,
+#'   va antes una consulta por cada uno de esos textos—, y en `modo = "lista"`
+#'   depende de leer enteros los valores distintos del texto; ninguna de las dos
+#'   entra en `total_minimo`. Con cadenas declaradas en un texto de `columnas_opcionales` y
 #'   una muestra acotada, `modo = "lista_opcional"`: si la muestra es una parte de
 #'   la tabla, una consulta por cada uno de esos textos (`por_leer`) y la de los
 #'   duplicados. Con `bloque_muestra = "solo_agregados"`, que no lee celdas,
@@ -36466,7 +36473,7 @@ perfilar_dbi <- function(conexion, tabla,
   resumen <- tardios$resumen
   bloque <- tardios$bloque
   bloque$escrituras <- NULL
-  opcionales <- .duplicados_con_opcionales_dbi(
+  opcionales <- .duplicados_con_textos_tarde_dbi(
     conexion, preparacion, presupuesto, resumen, bloque, tabla_metricas_sql,
     declaracion = list(
       sentinelas_numericos = argumentos_muestra[["sentinelas_numericos"]],
@@ -36475,6 +36482,7 @@ perfilar_dbi <- function(conexion, tabla,
   )
   resumen <- opcionales$resumen
   emitidas_tarde <- opcionales$emitidas + isTRUE(tardios$emitida)
+  canonicos_tarde <- opcionales$canonicos
   if (isTRUE(preparacion$plan_duplicados$modo %in% c(
     "lista_muestra", "lista_opcional"
   )) && is.data.frame(plan_ejecutado)) {
@@ -36518,7 +36526,7 @@ perfilar_dbi <- function(conexion, tabla,
   }
   # Antes de proteger los datos personales, que tapa las cifras del resumen.
   resumen <- .resumen_con_reglas_confirmadas_dbi(
-    resumen, bloque, preparacion, presupuesto
+    resumen, bloque, preparacion, presupuesto, canonicos_tarde
   )
   conciliacion_perfil <- .conciliacion_perfilar_dbi(
     resumen = resumen, tabla = tabla, preparacion = preparacion,
