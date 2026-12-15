@@ -26893,9 +26893,10 @@
 #'   duplicadas: en `modo = "perfil_muestra"` la cifra sale de la muestra si lee
 #'   la tabla entera, sin consulta, y en `modo = "lista"` la consulta depende de
 #'   leer enteros los valores distintos de un texto con ausencia declarada y no
-#'   entra en `total_minimo`. Con instantes de más precisión que el microsegundo,
-#'   que R no distingue, `modo = "lista_muestra"`: la consulta va después de la
-#'   muestra si ésta lee la tabla entera, y sólo entra en `total_maximo`.
+#'   entra en `total_minimo`. Si la tabla tiene instantes que R puede no
+#'   distinguir —con más precisión que el microsegundo, o con microsegundos lejos
+#'   de 1970—, `modo = "lista_muestra"`: la consulta va después de la muestra, si
+#'   ésta lee la tabla entera y trae alguno, y sólo entra en `total_maximo`.
 #'
 #'   Contar sólo el motor daría juicios falsos con números ciertos: una tabla
 #'   chica con una columna de geometría en texto pide pocas lecturas —magnitud
@@ -29747,7 +29748,8 @@ print.plan_perfilado_dbi <- function(x, ...) {
                                 bits = NULL,
                                 columnas_orden = NULL,
                                 almacenamiento_sqlite,
-                                columnas_escrituras = character()) {
+                                columnas_escrituras = character(),
+                                columnas_instantes = character()) {
   cobertura <- .cobertura_dbi_vacia()
   # Una columna enmascarada (DDM de SQL Server) no entra en la muestra: sus
   # valores son la mascara -`xxxx`, `1900-01-01`, `0`- y la muestra publicaba
@@ -29949,7 +29951,11 @@ print.plan_perfilado_dbi <- function(x, ...) {
     version_sqlserver = .version_servidor_sqlserver_dbi(conexion),
     tipo_mixto = tipo_mixto, fechas_marcadas = fechas_marcadas, bits = bits
   )
-  campos_sql_muestra <- proyeccion_muestra$campos_sql
+  con_instantes <- .con_instantes_escritos_dbi(
+    conexion, campos, proyeccion_muestra$campos_sql, prototipo, tipos_motor,
+    tipos_declarados, columnas_instantes
+  )
+  campos_sql_muestra <- con_instantes$expresiones
   columnas_castadas <- proyeccion_muestra$columnas_castadas
   tabla_es_derivada <- grepl("^\\s*\\(", tabla_sql, perl = TRUE)
   necesita_alias_orden <- length(orden_sql) > 0L || isTRUE(usa_huella_motor)
@@ -30739,6 +30745,18 @@ print.plan_perfilado_dbi <- function(x, ...) {
     ))
     return(list(perfil = NULL, cobertura = cobertura, muestreo = muestreo_meta))
   }
+  # Lo que escribio el motor no es una columna de la tabla.
+  instantes_escritos <- list()
+  aparte <- match(con_instantes$alias, names(consulta$datos))
+  if (any(!is.na(aparte))) {
+    instantes_escritos <- stats::setNames(
+      as.list(.seleccionar_columnas(consulta$datos, aparte[!is.na(aparte)])),
+      names(con_instantes$alias)[!is.na(aparte)]
+    )
+    consulta$datos <- .seleccionar_columnas(
+      consulta$datos, -aparte[!is.na(aparte)]
+    )
+  }
   fecha_cero_muestra <- .columnas_fecha_cero_texto_dbi(conexion, consulta$datos)
   if (length(fecha_cero_muestra)) {
     cobertura <- rbind(cobertura, .cobertura_fecha_cero_dbi(
@@ -31035,6 +31053,15 @@ print.plan_perfilado_dbi <- function(x, ...) {
        escrituras = if (length(columnas_escrituras)) .escrituras_de_muestra_dbi(
          conexion, columnas_escrituras, datos_crudos_muestra, datos_muestra,
          tipos_motor, argumentos
+       ),
+       instantes = if (length(columnas_escrituras) ||
+                       length(columnas_instantes)) .instantes_de_muestra_dbi(
+         conexion, datos_muestra,
+         if (length(columnas_escrituras)) .instantes_finos_dbi(
+           conexion, campos, prototipo, tipos_motor, tipos_declarados
+         ) else character(),
+         intersect(columnas_instantes, names(datos_muestra)), instantes_escritos,
+         tipos_motor, tipos_declarados, argumentos
        ),
        aplicabilidad_no_logica = resuelto$reglas,
        desglose_sin_utilizables = tryCatch(
@@ -33451,15 +33478,9 @@ print.plan_perfilado_dbi <- function(x, ...) {
       con_lista = con_lista,
       con_submicro = identical(universo, "tabla_completa") &&
         !isTRUE(ausencia_declarada$en_bloques) &&
-        any(vapply(seq_along(campos), function(i) {
-          tipo <- .atributo_columna_dbi(esquema$tipos_motor, campos[[i]], i) %||%
-            NA_character_
-          if (is.na(tipo) || !nzchar(tipo)) {
-            tipo <- .atributo_columna_dbi(tipos_declarados, campos[[i]], i) %||%
-              NA_character_
-          }
-          .es_tipo_submicro_dbi(tipo)
-        }, logical(1L)))
+        length(.instantes_finos_dbi(
+          conexion, campos, prototipo, esquema$tipos_motor, tipos_declarados
+        )) > 0L
     )
   }
   # Sin nombres leidos no hay columnas que comparar, pero no porque la tabla no
@@ -35638,8 +35659,8 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #'   distinciones, la cifra queda `NA` con su `motivo`. `fuente` dice de dónde
 #'   sale: la consulta al motor o `perfil_muestra`, cuando una columna de texto
 #'   con ausencia declarada no deja contarlas en el motor y la muestra lee la
-#'   tabla entera (con instantes de más precisión que el microsegundo las cuenta
-#'   igual el motor, con lo que leyó la muestra).
+#'   tabla entera (si trae instantes que R no distingue las cuenta igual el
+#'   motor, con lo que leyó la muestra).
 #'   Una `fecha` declarada queda también en `resumen_tabla$meta$fecha_hora`, con
 #'   `resumen_tabla$meta$fecha_declarada = TRUE`, aunque no haya muestra
 #'   (`bloque_muestra = "solo_agregados"`); sin `fecha`, esos campos no están.
@@ -38412,7 +38433,10 @@ perfilar_dbi <- function(conexion, tabla,
       almacenamiento_sqlite = preparacion$almacenamiento_sqlite,
       columnas_escrituras = if (identical(
         preparacion$plan_duplicados$modo, "lista_muestra"
-      )) preparacion$plan_duplicados$por_lista else character()
+      )) preparacion$plan_duplicados$por_lista else character(),
+      columnas_instantes = as.character(
+        resumen$meta$politica_ausencia$sin_universo
+      )
     )
   } else {
     .registrar_etapa_dbi(

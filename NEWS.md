@@ -189,10 +189,10 @@
   el SQL no puede decidir así (las filas duplicadas, y las cifras de una columna
   cuya regla lee una de esas columnas) sale de `perfil_muestra` cuando la
   muestra lee la tabla entera, como pasa por omisión: `calculado`, con las
-  cifras de `perfilar()` y sin otra consulta. Con un instante de más precisión
-  que el microsegundo (`DATETIME2` de SQL Server, `TIMESTAMP_NS` de DuckDB), que
-  un doble de R no distingue de su vecino, los duplicados los cuenta el motor
-  después de leer la muestra, con las escrituras que leyó. Si la muestra es una
+  cifras de `perfilar()` y sin otra consulta. Con un instante que un doble de R
+  no distingue de su vecino (`DATETIME2` de SQL Server, `TIMESTAMP_NS` de DuckDB,
+  un microsegundo del año 9999), los duplicados los cuenta el motor después de
+  leer la muestra, con las escrituras que leyó. Si la muestra es una
   parte, los
   duplicados del motor, el orden y la huella reconocen las celdas declaradas de
   un texto por las escrituras que la corrida leyó en la columna y que

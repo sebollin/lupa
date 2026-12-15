@@ -521,9 +521,10 @@ exactos en tabla completa) y quedan reflejadas en el conteo de consultas.
 duplicadas: en \code{modo = "perfil_muestra"} la cifra sale de la muestra si lee
 la tabla entera, sin consulta, y en \code{modo = "lista"} la consulta depende de
 leer enteros los valores distintos de un texto con ausencia declarada y no
-entra en \code{total_minimo}. Con instantes de más precisión que el microsegundo,
-que R no distingue, \code{modo = "lista_muestra"}: la consulta va después de la
-muestra si ésta lee la tabla entera, y sólo entra en \code{total_maximo}.
+entra en \code{total_minimo}. Si la tabla tiene instantes que R puede no
+distinguir —con más precisión que el microsegundo, o con microsegundos lejos
+de 1970—, \code{modo = "lista_muestra"}: la consulta va después de la muestra, si
+ésta lee la tabla entera y trae alguno, y sólo entra en \code{total_maximo}.
 
 Contar sólo el motor daría juicios falsos con números ciertos: una tabla
 chica con una columna de geometría en texto pide pocas lecturas —magnitud

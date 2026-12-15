@@ -352,7 +352,7 @@ test_that("el criterio nombra los centinelas numericos solo si el motor agrupa",
   skip_if_not_installed("duckdb")
   con <- DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), ":memory:")
   on.exit(DBI::dbDisconnect(con), add = TRUE)
-  DBI::dbExecute(con, "CREATE TABLE micro (k VARCHAR, n DOUBLE, f TIMESTAMP)")
+  DBI::dbExecute(con, "CREATE TABLE micro (k VARCHAR, n DOUBLE, f TIMESTAMP_MS)")
   DBI::dbExecute(con, "CREATE TABLE nano (k VARCHAR, n DOUBLE, f TIMESTAMP_NS)")
   criterio <- function(tabla, ...) {
     plan <- attr(suppressWarnings(suppressMessages(plan_perfilado_dbi(
