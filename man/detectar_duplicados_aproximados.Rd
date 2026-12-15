@@ -265,7 +265,9 @@ de la coincidencia bajo \code{duplicados_aproximados}.
 Una fila cuyos valores en las columnas comparadas son \strong{todos} ausentes,
 cadena vacía o solo blancos —espacios, también los de Unicode como el espacio
 duro, tabulaciones, saltos de línea— no entra en la comparación, con o sin
-normalización: no hay texto que medir, y dos filas
+normalización; tampoco la que sólo tiene caracteres que no se ven —un espacio
+de ancho cero, una marca de orden de bytes, un guion optativo— o la que la
+normalización deja vacía: no hay texto que medir, y dos filas
 vacías no son un duplicado sino dos ausencias. \code{alcance$n_filas_validas}
 cuenta las que sí entraron —contra \code{n_filas_total}— y, si no quedan dos,
 \code{razon} lo dice. Una cadena vacía \strong{sí} es una clave válida en

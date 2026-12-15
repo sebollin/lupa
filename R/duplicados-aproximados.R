@@ -1728,6 +1728,19 @@
   columnas
 }
 
+# Si un texto tiene algo mas que espacios, controles y caracteres de formato -las
+# categorias Z, Cc y Cf de Unicode-. `normalizar = FALSE` no quita ninguno, y la
+# normalizacion por omision conserva U+200C y U+200D, que adentro de una palabra
+# significan algo: una celda hecha solo de ellos no tiene texto que comparar.
+.con_texto_visible <- function(x) {
+  visible <- grepl("[!-~]", x, perl = TRUE, useBytes = TRUE)
+  dudosos <- !visible & !is.na(x) & nzchar(x)
+  if (any(dudosos)) {
+    visible[dudosos] <- grepl("[^\\s\\p{Z}\\p{Cc}\\p{Cf}]", x[dudosos], perl = TRUE)
+  }
+  visible
+}
+
 .texto_fila_aproximada <- function(
     datos, columnas, normalizar = TRUE, fusiones_precomputadas = NULL) {
   normalizacion_resuelta <- .resolver_normalizacion(normalizar)
@@ -1785,17 +1798,15 @@
     # Un valor hecho solo de blancos no tiene texto que medir, igual que la cadena
     # vacia: la normalizacion por omision lo recorta despues y `"   "`, `" "` y
     # `"\t"` se comparaban como `""` a distancia 0 -tres pares
-    # `exacto_normalizado` entre filas sin texto, medido-. El borde es el que
-    # recorta la normalizacion: con el de `trimws()`, dos celdas de solo un
-    # espacio duro -las que deja una planilla- seguian siendo un par.
-    presentes <- .presentes_para_convertir(legible)
+    # `exacto_normalizado` entre filas sin texto, medido-. Se decide sobre el
+    # texto que se compara, el ya normalizado, y no con una lista propia de lo que
+    # la normalizacion quita: dos celdas de solo un espacio de ancho cero, o una
+    # con ese y otra con la marca de orden de bytes, seguian siendo un par.
     salida[is.na(legible) | is.na(salida)] <- ""
-    list(
-      valores = .normalizacion_aplicar(
-        salida, .normalizacion_para_columna(normalizacion_resuelta, columna)
-      ),
-      presentes = presentes
+    comparado <- .normalizacion_aplicar(
+      salida, .normalizacion_para_columna(normalizacion_resuelta, columna)
     )
+    list(valores = comparado, presentes = .con_texto_visible(comparado))
   }, datos_columnas, columnas)
   # `unname()`: `lapply` conserva los nombres de columna, que son datos del
   # usuario. Una columna llamada `sep` chocaba con el formal de `paste`.
@@ -2613,7 +2624,9 @@
 #' Una fila cuyos valores en las columnas comparadas son **todos** ausentes,
 #' cadena vacía o solo blancos —espacios, también los de Unicode como el espacio
 #' duro, tabulaciones, saltos de línea— no entra en la comparación, con o sin
-#' normalización: no hay texto que medir, y dos filas
+#' normalización; tampoco la que sólo tiene caracteres que no se ven —un espacio
+#' de ancho cero, una marca de orden de bytes, un guion optativo— o la que la
+#' normalización deja vacía: no hay texto que medir, y dos filas
 #' vacías no son un duplicado sino dos ausencias. `alcance$n_filas_validas`
 #' cuenta las que sí entraron —contra `n_filas_total`— y, si no quedan dos,
 #' `razon` lo dice. Una cadena vacía **sí** es una clave válida en
