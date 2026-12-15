@@ -1687,6 +1687,7 @@
     modas_posibles <- 0
     if ("moda" %in% metricas && isTRUE(incluir_valores)) {
       for (i in seq_along(campos)) {
+        if (!is.null(ausencia) && ausencia$con_regla(campos[[i]])) next
         tipo <- tipo_de(i)
         exacta <- .es_tipo_binario_muestra_dbi(tipo, senas) || (
           .tipo_declarado_decimal_dbi(tipo) &&
@@ -2524,6 +2525,18 @@
       # que usa la via SQL. Los decimales comunes siguen resolviendose con el
       # mapa de la lectura, sin una consulta adicional.
       if (!binaria && !decimal_ancho && !entero_doble) next
+      # El motor contaria toda la columna, tambien las filas que la regla de
+      # `aplicabilidad` deja afuera: de 9, 9, 9, 60 y 60 con `~ u > 50` publicaba
+      # 9. La moda sale de lo leido, si lo leido la sostiene.
+      if (!is.null(ausencia) && ausencia$con_regla(campo)) {
+        if (binaria) modas_bloques[[campo]] <- list(
+          ok = FALSE, datos = NULL, sql = NA_character_, motivo = paste(
+            "La columna tiene una regla de `aplicabilidad` y la moda que cuenta",
+            "el motor incluir\u00eda las filas que la regla deja afuera."
+          )
+        )
+        next
+      }
       # La moda de un binario o de un decimal ancho esta en el total: usa su
       # lugar reservado.
       if ((binaria || decimal_ancho) && reserva_modas > 0) {
@@ -2576,7 +2589,9 @@
   fetches_segunda <- as.integer(segunda_pasada$fetches %||% 0L)
   recorrido$bloques$consultas_sql <- as.integer(
     recorrido$bloques$consultas_sql %||% 0L
-  ) + consultas_segunda + length(modas_bloques) +
+  ) + consultas_segunda + sum(!vapply(modas_bloques, function(moda) {
+    identical(moda$sql, NA_character_)
+  }, logical(1L))) +
     as.integer(decimales_bloques$consultas)
   recorrido$bloques$fetches <- as.integer(recorrido$bloques$fetches) + fetches_segunda
   # Las filas del plan quedan como las anuncio `plan_perfilado_dbi()`; lo que

@@ -6297,6 +6297,11 @@
       }
       .mascara_centinelas_magnitud_dbi(alineados, propios)
     },
+    # Si la columna tiene una regla declarada, se aplique o no sobre estas filas:
+    # lo que el plan cuenta antes de leer no puede depender de lo leido.
+    con_regla = function(campo) {
+      .nombres_presentes(campo, as.character(names(aplicabilidad)))
+    },
     con_universo = function(campo) {
       campo %in% con_universo && is.null(estado$error) &&
         is.na(.indice_nombre(campo, estado$no_logicas$columna))
