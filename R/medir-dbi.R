@@ -754,6 +754,38 @@
   .huella_conformidad_dbi(c(class(conexion)[[1L]], .sort_por_bytes(partes)))
 }
 
+# El tipo de una columna, para decidir como se compara, es el tipo base: un
+# `DOMAIN` de PostgreSQL y un alias de SQL Server son un tipo estandar con otro
+# nombre, y por ese nombre ninguna regla los reconocia. Un dominio sobre `real`
+# buscaba el valor con el literal de un doble (0 de 3 donde la memoria cuenta 2)
+# y uno sobre `char(5)` se salteaba la guarda del relleno (2 de 3 donde cuenta
+# 0). Va en la consulta de catalogo que ya se hace.
+#
+# Un dominio puede estar sobre otro: se baja hasta el que no lo es, con el
+# modificador -el `(10,2)` de `numeric`- que declara el ultimo. `de_base` es lo
+# que se pide de ese tipo y `propio`, lo mismo para una columna sin dominio.
+.sql_tipo_base_postgresql_dbi <- function(de_base, propio) {
+  paste0(
+    "CASE WHEN t.typtype = 'd' THEN (WITH RECURSIVE lupa_d AS (",
+    "SELECT p.oid, p.typname, p.typtype, p.typbasetype, p.typtypmod, ",
+    "a.atttypmod AS modificador FROM pg_catalog.pg_type p ",
+    "WHERE p.oid = a.atttypid UNION ALL ",
+    "SELECT p.oid, p.typname, p.typtype, p.typbasetype, p.typtypmod, ",
+    "lupa_d.typtypmod FROM pg_catalog.pg_type p ",
+    "JOIN lupa_d ON lupa_d.typtype = 'd' AND p.oid = lupa_d.typbasetype) ",
+    "SELECT ", de_base, " FROM lupa_d WHERE typtype <> 'd') ELSE ", propio, " END"
+  )
+}
+
+# `sys.types` da el tipo de sistema de un alias en `system_type_id`. Los tipos
+# del CLR -`geography`, `hierarchyid`- no tienen otro debajo y quedan con el suyo.
+.sql_tipo_base_sqlserver_dbi <- function(vistas = "") {
+  paste0(
+    "COALESCE((SELECT lupa_b.name FROM ", vistas, "sys.types lupa_b ",
+    "WHERE lupa_b.user_type_id = t.system_type_id), t.name)"
+  )
+}
+
 .esquema_medicion_dbi <- function(conexion, ref_tabla, motor, contador = NULL,
                                   sesion = NULL) {
   consultas <- character()
@@ -1067,8 +1099,12 @@
     }
     sql_pg <- paste0(
       "SELECT current_database() AS lupa_base, n.nspname AS lupa_esquema, ",
-      "c.relname AS lupa_tabla, a.attname AS column_name, t.typname AS typname, ",
-      "pg_catalog.format_type(a.atttypid, a.atttypmod) AS formatted_type, ",
+      "c.relname AS lupa_tabla, a.attname AS column_name, ",
+      .sql_tipo_base_postgresql_dbi("typname", "t.typname"), " AS typname, ",
+      .sql_tipo_base_postgresql_dbi(
+        "pg_catalog.format_type(oid, modificador)",
+        "pg_catalog.format_type(a.atttypid, a.atttypmod)"
+      ), " AS formatted_type, ",
       "co.collname AS collation_name, ",
       if (tiene_det) "co.collisdeterministic" else "TRUE",
       " AS coll_det ",
@@ -1384,7 +1420,8 @@
     ) else " "
     sql_ss_con <- function(con_mascara) if (!is.na(esquema_cat)) {
       paste0(
-        "SELECT ", identidad_ss, "c.name AS column_name, t.name AS data_type, ",
+        "SELECT ", identidad_ss, "c.name AS column_name, ",
+        .sql_tipo_base_sqlserver_dbi(vistas), " AS data_type, ",
         "c.collation_name, c.precision, c.scale", mascara_ss(con_mascara),
         "FROM ", vistas, "sys.columns c ",
         "JOIN ", vistas, "sys.objects o ON o.object_id = c.object_id ",
@@ -1396,7 +1433,8 @@
       )
     } else {
       paste0(
-        "SELECT ", identidad_ss, "c.name AS column_name, t.name AS data_type, ",
+        "SELECT ", identidad_ss, "c.name AS column_name, ",
+        .sql_tipo_base_sqlserver_dbi(vistas), " AS data_type, ",
         "c.collation_name, c.precision, c.scale", mascara_ss(con_mascara),
         "FROM sys.columns c ",
         "JOIN sys.types t ON t.user_type_id = c.user_type_id ",
