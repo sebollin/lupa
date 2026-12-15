@@ -3930,6 +3930,8 @@ perfilar <- function(datos,
       )
     })
   )
+  # Cada columna ya lleva la suya, por posiciones (`.mascara_compacta()`).
+  ausencias <- NULL
   dominios_evaluados <- .evaluar_dominios(
     datos, nombres, resultados, dominios_resueltos,
     aplicabilidad_resuelta$mascaras, fecha_hora, fecha_es_date,

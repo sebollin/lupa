@@ -4593,7 +4593,7 @@
   }
   verdad$fila_publicada <- publicada
   verdad$faltantes_disfrazados <- disfrazados
-  verdad$ausencia_declarada <- ausencia
+  verdad$ausencia_declarada <- .mascara_compacta(ausencia)
   verdad
 }
 
@@ -4775,7 +4775,9 @@
   # la función exportada `inferir_tipo()` nunca devuelve ese caché.
   # Con `inferencia_dada` el tipo viene de la columna guardada (la que voto con
   # sus celdas declaradas, como hasta ahora: ver `.perfilar_columna_con_ausencia()`)
-  # y los formatos de fecha se detectan en esta, sin ellas.
+  # y los formatos de fecha se detectan en esta, sin ellas. Donde aquella no los
+  # detecto -una columna numerica- tampoco esta: su intermedio, tantas cadenas
+  # como filas, quedaba retenido hasta el final del perfil.
   inferencia <- if (is.null(inferencia_dada)) {
     .inferir_tipo_interno(
       if (!.es_columna_blob(x) &&
@@ -4787,7 +4789,8 @@
       convencion_numero_texto = numeros_texto$convencion
     )
   } else inferencia_dada
-  formatos <- if (is.null(inferencia_dada)) {
+  formatos <- if (is.null(inferencia_dada) ||
+                  is.null(inferencia$formatos_fecha)) {
     inferencia$formatos_fecha
   } else {
     .detectar_formatos_fecha_interno(x_analisis_diagnostico, muestra = muestra)
@@ -4797,7 +4800,7 @@
       x_analisis_diagnostico, muestra = muestra
     )
   }
-  if (!is.null(inferencia_dada)) inferencia$formatos_fecha <- formatos
+  if (!is.null(inferencia$formatos_fecha)) inferencia$formatos_fecha <- formatos
   # El tipo y su estado deben salir de la misma tabla de formatos. En texto,
   # esta es la tabla que ya uso `.inferir_tipo_interno` para calcular
   # `compatibles`; para fechas nativas es la deteccion que acaba de completar
@@ -5284,9 +5287,8 @@
     casi_clave = casi_clave,
     faltantes_disfrazados = faltantes_disfrazados,
     regla_ausencia = regla,
-    # Sin celdas declaradas no se guarda la mascara entera: un vector logico
-    # por columna, retenido hasta el final del perfil, era el pico de memoria
-    # que el uso por omision pagaba sin declarar nada.
+    # No se guarda la mascara entera: un vector logico por columna, retenido
+    # hasta el final del perfil, se notaba en el pico de memoria.
     ausencia_declarada = .mascara_compacta(ausencia_declarada),
     diagnostico_texto = diagnostico_texto,
     numeros_texto = numeros_texto,

@@ -114,10 +114,29 @@ test_that("sin celdas declaradas el resultado de una columna no guarda la mascar
     x, "x", 2000L, 20L, FALSE, FALSE, 0.01,
     sentinelas_numericos = -999, cadenas_ausencia = character()
   ))
-  expect_identical(which(con$ausencia_declarada), c(3L, 50L))
+  expect_lt(as.numeric(object.size(con$ausencia_declarada)), 1024)
   expect_identical(
     which(lupa:::.ausencia_declarada_de(x, con)), c(3L, 50L)
   )
+})
+
+test_that("un centinela declarado no deja intermedios en el resultado de la columna", {
+  # El detector de formatos de fecha corria tambien sobre la columna entera y su
+  # intermedio -tantas cadenas como filas- quedaba hasta el final del perfil.
+  set.seed(5)
+  x <- sample(c(0:120, NA), 1e5, TRUE)
+  guardada <- x
+  ausencia <- seq_along(x) %in% c(3L, 50L)
+  guardada[ausencia] <- 999L
+  x[ausencia] <- NA
+  perfilar_x <- function(...) suppressWarnings(lupa:::.perfilar_columna(
+    x, "x", 2000L, 20L, FALSE, FALSE, 0.01, sentinelas_numericos = 999, ...
+  ))
+  sin <- perfilar_x()
+  con <- perfilar_x(ausencia = ausencia, original = guardada)
+  expect_null(con$meses_texto)
+  expect_null(con$inferencia$formatos_fecha)
+  expect_lt(as.numeric(object.size(con)), 1.05 * as.numeric(object.size(sin)))
 })
 
 test_that("texto libre de cardinalidad alta no degrada el perfil", {
