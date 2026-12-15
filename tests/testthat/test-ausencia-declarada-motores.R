@@ -132,3 +132,54 @@ test_that("PostgreSQL anterior a la 12: con politica, la lectura exacta de un do
   expect_lt(costos[[1L]], costos[[2L]])
   expect_lt(costos[[3L]], costos[[4L]])
 })
+
+# El controlador puede entregar un valor recortado -`odbc` corta un `TIME(3)` al
+# segundo- y contados en R dos valores vecinos eran una fila duplicada: los
+# cuenta el motor (`helper-valores-vecinos.R`).
+test_that("SQL Server: los duplicados con ausencia declarada los cuenta el motor", {
+  con <- .dlot_mssql()
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  .esperar_duplicados_de_vecinos(con, "lupa_aus_vecinos", list(
+    "TIME(3)" = c("'12:00:00.100'", "'12:00:00.900'", "'12:00:00.500'"),
+    "TIME(7)" = c("'12:00:00.0000001'", "'12:00:00.0000002'", "'12:00:00'"),
+    REAL = c("1000000.1", "1000000.2", "1"),
+    MONEY = c("922337203685477.5801", "922337203685477.5802", "1"),
+    "DATETIME2(7)" = c("'2024-01-01 10:00:00.0000001'",
+                       "'2024-01-01 10:00:00.0000002'", "'2024-01-02'"),
+    "DATETIMEOFFSET(7)" = c("'2024-01-01 10:00:00.0000001 +00:00'",
+                            "'2024-01-01 10:00:00.0000002 +00:00'",
+                            "'2024-01-02 10:00:00 +00:00'"),
+    BIT = c("1", "0", "1"),
+    UNIQUEIDENTIFIER = c("'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'",
+                         "'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a12'",
+                         "'b0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'"),
+    "VARBINARY(8)" = c("0x0001", "0x0002", "0x01")
+  ))
+  for (texto in c("CHAR(10)", "NVARCHAR(20)")) {
+    .esperar_duplicados_de_vecinos(con, "lupa_aus_vecinos", list(
+      INT = c("1", "2", "3")
+    ), texto = texto)
+  }
+})
+
+test_that("PostgreSQL: los duplicados con ausencia declarada los cuenta el motor", {
+  con <- .dlot_pg()
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  .esperar_duplicados_de_vecinos(con, "lupa_aus_vecinos", list(
+    REAL = c("1000000.1", "1000000.2", "1"),
+    NUMERIC = c("1.00000000000000000001", "1.00000000000000000002", "1"),
+    MONEY = c("'92233720368547758.06'", "'92233720368547758.07'", "'1'"),
+    "TIME(6)" = c("'12:00:00.000001'", "'12:00:00.000002'", "'13:00:00'"),
+    "TIMESTAMP(6)" = c("'9999-12-31 10:00:00.000001'",
+                       "'9999-12-31 10:00:00.000002'", "'2024-01-02'"),
+    BOOLEAN = c("true", "false", "true"),
+    UUID = c("'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'",
+             "'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a12'",
+             "'b0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'"),
+    BYTEA = c("'\\x0001'", "'\\x0002'", "'\\x01'"),
+    "BIT(8)" = c("B'00000001'", "B'00000010'", "B'00000011'")
+  ))
+  .esperar_duplicados_de_vecinos(con, "lupa_aus_vecinos", list(
+    INTEGER = c("1", "2", "3")
+  ), texto = "CHAR(10)")
+})

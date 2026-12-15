@@ -255,3 +255,35 @@ test_that("SQL Server publica la moda de image en tabla completa", {
     DBI::dbDisconnect(con)
   })
 })
+
+test_that("por bloques no se cuentan los decimales que el doble junta", {
+  skip_on_cran()
+  con <- .abq_con_pg(55432L)
+  tabla <- "abq_decimal_juntos"
+  on.exit({
+    try(DBI::dbExecute(con, paste("DROP TABLE IF EXISTS", tabla)), silent = TRUE)
+    DBI::dbDisconnect(con)
+  }, add = TRUE)
+  leer <- function(valores) {
+    DBI::dbExecute(con, paste("DROP TABLE IF EXISTS", tabla))
+    DBI::dbExecute(con, paste("CREATE TABLE", tabla, "(x numeric(16,2))"))
+    DBI::dbExecute(con, paste("INSERT INTO", tabla, "VALUES", paste0(
+      "(", valores, ")", collapse = ", "
+    )))
+    r <- suppressWarnings(suppressMessages(
+      perfilar_dbi(con, tabla, bloque_filas = 2L)
+    ))$resumen_tabla
+    sql <- r$sql[r$sql$metrica %in% c("n_distintos", "moda"), ]
+    list(x = as.numeric(r$columnas[1, c(
+      "n_distintos", "moda", "frecuencia_moda", "minimo", "maximo"
+    )]), estado = unique(sql$estado), motivo = sql$motivo)
+  }
+  # Tres valores que R lee como dos: las magnitudes siguen, la cuenta no.
+  x <- leer(c("99999999999999.97", "99999999999999.98", "99999999999999.99",
+              "99999999999999.98"))
+  expect_equal(x$x, c(NA, NA, NA, 99999999999999.97, 99999999999999.99))
+  expect_identical(x$estado, "no_disponible")
+  expect_true(all(grepl("no distingue", x$motivo)))
+  x <- leer(c("1.25", "1.50", "1.75", "1.50"))
+  expect_equal(x$x, c(3, 1.5, 2, 1.25, 1.75))
+})

@@ -582,10 +582,11 @@ duplicadas exactas (\code{filas_duplicadas} y \code{filas_en_grupos_duplicados})
 \code{regla_columnas} por columna; la misma regla canónica se aplica en la
 muestra en R y, si el motor o la muestra no pueden reproducirla sin perder
 distinciones, la cifra queda \code{NA} con su \code{motivo}. \code{fuente} dice de dónde
-sale: la consulta al motor o \code{perfil_muestra}, cuando una columna de texto
-con ausencia declarada no deja contarlas en el motor y la muestra lee la
-tabla entera (si trae valores que R no distingue las cuenta igual el
-motor, con lo que leyó la muestra).
+sale. Las cuenta el motor; con ausencia declarada en un texto, después de
+la muestra, que si lee la tabla entera dice cómo está escrita. Sólo si el
+motor no puede (una columna de SQLite sin tipo, más escrituras de las que
+entran en una consulta) sale de \code{perfil_muestra}, y ahí únicamente si R
+representa cada celda y el controlador la entrega entera.
 Una \code{fecha} declarada queda también en \code{resumen_tabla$meta$fecha_hora}, con
 \code{resumen_tabla$meta$fecha_declarada = TRUE}, aunque no haya muestra
 (\code{bloque_muestra = "solo_agregados"}); sin \code{fecha}, esos campos no están.

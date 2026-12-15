@@ -272,11 +272,11 @@ test_that("las filas con decimales que el doble junta las cuenta el motor", {
   expect_equal(as.numeric(x$filas_duplicadas), 1)
   expect_identical(x$fuente, "sql_groupby_canonico")
   expect_identical(x$conciliacion, "conciliado")
-  # Con valores que el doble representa no hace falta otra consulta.
+  # Con valores que el doble representa, tambien.
   cargar_precision(con, c(x = "DECIMAL(38,2)"), filas(c("1.25", "1.50", "1.50")))
   x <- leer()
   expect_equal(as.numeric(x$filas_duplicadas), 1)
-  expect_identical(x$fuente, "perfil_muestra")
+  expect_identical(x$fuente, "sql_groupby_canonico")
   expect_identical(x$conciliacion, "conciliado")
 })
 
@@ -357,5 +357,81 @@ test_that("la muestra del motor cuenta aparte las celdas que el doble junta", {
     # Lo que el doble representa sigue igual.
     expect_equal(contar("DECIMAL(10,2)", c("1.25", "1.50", "1.75"))$x,
                  c(3, 0.75, 2, stats::sd(c(1.25, 1.5, 1.75, 1.25))))
+  }
+})
+
+test_that("los duplicados con ausencia declarada los cuenta el motor en todos los tipos", {
+  con <- conexion_precision()
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  casos <- list(
+    REAL = c("1000000.1", "1000000.2", "1"),
+    DOUBLE = c("0.1", "0.10000000000000002", "1"),
+    "DECIMAL(38,2)" = c("99999999999999998.25", "99999999999999998.50", "1"),
+    BIGINT = c("9007199254740992", "9007199254740993", "1"),
+    HUGEINT = c("170141183460469231731687303715884105726",
+                "170141183460469231731687303715884105727", "1"),
+    TIME = c("'12:00:00.000001'", "'12:00:00.000002'", "'13:00:00'"),
+    TIMESTAMP = c("'9999-12-31 10:00:00.000001'", "'9999-12-31 10:00:00.000002'",
+                  "'2024-01-02'"),
+    TIMESTAMP_NS = c("'2024-01-01 10:00:00.000000001'",
+                     "'2024-01-01 10:00:00.000000002'", "'2024-01-02'"),
+    "TIMESTAMP WITH TIME ZONE" = c(
+      "'9999-12-30 10:00:00.000001+00'", "'9999-12-30 10:00:00.000002+00'",
+      "'2024-01-02 00:00:00+00'"
+    ),
+    BOOLEAN = c("true", "false", "true"),
+    UUID = c("'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'",
+             "'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a12'",
+             "'b0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'"),
+    BLOB = c("'\\x00\\x01'::BLOB", "'\\x00\\x02'::BLOB", "'\\x01'::BLOB"),
+    VARCHAR = c("'a'", "'a '", "'b'")
+  )
+  .esperar_duplicados_de_vecinos(con, "vecinos", casos)
+  sqlite <- conexion_precision("sqlite")
+  on.exit(DBI::dbDisconnect(sqlite), add = TRUE)
+  .esperar_duplicados_de_vecinos(sqlite, "vecinos", list(
+    REAL = casos$DOUBLE, INTEGER = casos$BIGINT, TEXT = casos$VARCHAR
+  ))
+  # Una columna sin afinidad no se agrupa como la lee `perfilar()`: ultimo
+  # recurso, y RSQLite entrega lo que guarda la celda.
+  .esperar_duplicados_de_vecinos(sqlite, "vecinos", list(
+    BLOB = c("X'0001'", "X'0002'", "X'01'")
+  ), fuente = "perfil_muestra")
+})
+
+test_that("la muestra cuenta duplicados solo con un controlador comprobado", {
+  con <- conexion_precision()
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  otra <- structure(list(), class = "MariaDBConnection")
+  expect_true(.controlador_fiel_dbi(con, "DECIMAL(38,2)"))
+  expect_false(.controlador_fiel_dbi(con, "INTERVAL"))
+  expect_false(.controlador_fiel_dbi(con, "STRUCT(a INTEGER)"))
+  expect_false(.controlador_fiel_dbi(con, NA_character_))
+  expect_false(.controlador_fiel_dbi(otra, "INTEGER"))
+  sqlite <- conexion_precision("sqlite")
+  on.exit(DBI::dbDisconnect(sqlite), add = TRUE)
+  expect_true(.controlador_fiel_dbi(sqlite, NA_character_, 1.5))
+  expect_false(.controlador_fiel_dbi(sqlite, "DATETIME", Sys.time()))
+  # Los tipos de DuckDB de la lista llegan distintos a R, con los vecinos que el
+  # predicado de las celdas deja pasar.
+  vecinos <- list(
+    REAL = c("1000000.1", "1000000.2"), DOUBLE = c("0.1", "0.10000000000000002"),
+    "DECIMAL(15,2)" = c("9999999999999.98", "9999999999999.99"),
+    BIGINT = c("9007199254740990", "9007199254740991"),
+    TIME = c("'12:00:00.000001'", "'12:00:00.000002'"),
+    TIMESTAMP = c("'2024-01-01 10:00:00.000001'", "'2024-01-01 10:00:00.000002'"),
+    DATE = c("'9999-12-30'", "'9999-12-31'"), BOOLEAN = c("true", "false"),
+    UUID = c("'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'",
+             "'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a12'"),
+    VARCHAR = c("'a'", "'a '")
+  )
+  for (tipo in names(vecinos)) {
+    x <- DBI::dbGetQuery(con, paste0(
+      "SELECT CAST(v AS ", tipo, ") AS x FROM (VALUES (", paste(
+        vecinos[[tipo]], collapse = "), ("
+      ), ")) AS t(v)"
+    ))$x
+    expect_true(.controlador_fiel_dbi(con, tipo), info = tipo)
+    expect_equal(length(unique(x)), 2L, info = tipo)
   }
 })

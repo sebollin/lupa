@@ -363,7 +363,7 @@ test_that("el criterio nombra los centinelas numericos solo si el motor agrupa",
   expect_identical(criterio("micro"), c("consulta", "TRUE"))
   texto <- list(k = "s/d")
   expect_identical(criterio("micro", cadenas_ausencia = texto),
-                   c("perfil_muestra", "FALSE"))
+                   c("lista_muestra", "TRUE"))
   expect_identical(criterio("nano", cadenas_ausencia = texto),
                    c("lista_muestra", "TRUE"))
 })

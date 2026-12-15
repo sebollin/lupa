@@ -1631,11 +1631,11 @@ disfrazados_resumen <- function(p, columna = "k") {
 test_that("los duplicados del resumen no cuentan la celda declarada segun el tipo declarado", {
   skip_if_not_installed("DBI")
   skip_if_not_installed("RSQLite")
-  # Las celdas declaradas se igualan a los `NULL` de la tabla. Con una cadena, o
-  # en una columna sin afinidad, el motor no las lee como `NULL`: por omision la
-  # cuenta es la de `perfil_muestra`, que lee la tabla entera. Con una parte, la
-  # da el motor si la corrida leyo los valores distintos del texto; de una
-  # columna sin afinidad no los lee.
+  # Las celdas declaradas se igualan a los `NULL` de la tabla. Las cuenta el
+  # motor, con las escrituras que trae la muestra si lee la tabla entera, o las
+  # que la corrida leyo si es una parte. Una columna sin afinidad no la agrupa
+  # como la lee `perfilar()`: ahi la cuenta es la de `perfil_muestra`, si lee la
+  # tabla entera.
   contar <- function(tipo, marca, ...) {
     con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
     on.exit(DBI::dbDisconnect(con))
@@ -1679,9 +1679,9 @@ test_that("los duplicados del resumen no cuentan la celda declarada segun el tip
       expect_identical(as.numeric(x$resumen$filas_en_grupos_duplicados), 6,
                        info = info)
       expect_false(any(sin_medir), info = info)
-      expect_identical(x$resumen$fuente, if (is.infinite(muestra) || !con_lista) {
-        "perfil_muestra"
-      } else "sql_groupby_canonico", info = info)
+      expect_identical(x$resumen$fuente, if (con_lista) {
+        "sql_groupby_canonico"
+      } else "perfil_muestra", info = info)
     } else {
       expect_identical(x$resumen$estado, "no_disponible", info = info)
       expect_true(is.na(x$resumen$filas_duplicadas), info = info)
@@ -1695,11 +1695,12 @@ test_that("los duplicados del resumen no cuentan la celda declarada segun el tip
     expect_lte(x$emitidas, x$maximo, label = paste(info, "emitidas"))
     if (identical(caso$tipo, "TEXT")) {
       expect_identical(x$plan$modo, if (is.infinite(muestra)) {
-        "perfil_muestra"
+        "lista_muestra"
       } else "lista", info = info)
-      expect_identical(as.numeric(x$plan$n_consultas),
-                       if (is.infinite(muestra)) 0 else 1, info = info)
-      expect_match(x$plan$motivo, "sale de `perfil_muestra`", fixed = TRUE)
+      expect_identical(as.numeric(x$plan$n_consultas), 1, info = info)
+      expect_match(x$plan$motivo, if (is.infinite(muestra)) {
+        "despu\u00e9s de leer la muestra"
+      } else "sale de `perfil_muestra`", fixed = TRUE)
     }
   }
 })
@@ -2070,9 +2071,13 @@ test_that("con una lista de escrituras incompleta no hay cifra de duplicados", {
       expect_true(is.na(x$filas_duplicadas), info = cota)
       expect_match(x$motivo, "no se leyeron enteros sus valores distintos",
                    fixed = TRUE, info = cota)
-      # Con la tabla entera leida la cifra sale de la muestra.
+      # La muestra entera trae las escrituras. Si no entran en un `IN` el motor
+      # no las puede contar, y la cifra sale de ella: RSQLite entrega lo que
+      # guarda la celda.
       x <- contar(Inf)
-      expect_identical(x$fuente, "perfil_muestra", info = cota)
+      expect_identical(x$fuente, if (startsWith(cota, ".COTA_ESCRITURAS")) {
+        "perfil_muestra"
+      } else "sql_groupby_canonico", info = cota)
       expect_equal(x$filas_duplicadas, 3, info = cota)
     })
   }

@@ -518,17 +518,15 @@ consultas redundantes (\code{COUNT(col)} en \verb{NOT NULL}, \code{COUNT(DISTINC
 unicidad simple, verificación de \code{orden_muestra} y conteo de duplicados
 exactos en tabla completa) y quedan reflejadas en el conteo de consultas.
 \code{attr(plan, "duplicados_exactos")} dice cómo se van a contar las filas
-duplicadas: en \code{modo = "perfil_muestra"} la cifra sale de la muestra si lee
-la tabla entera, sin consulta, y en \code{modo = "lista"} la consulta depende de
-leer enteros los valores distintos de un texto con ausencia declarada y no
-entra en \code{total_minimo}. Si la tabla tiene valores que R puede no distinguir
-—instantes con más precisión que el microsegundo o con microsegundos lejos de
-1970, decimales de más de quince cifras—, \code{modo = "lista_muestra"}: la
-consulta va después de la muestra, si
-ésta lee la tabla entera y trae alguno, y sólo entra en \code{total_maximo}. Con
-cadenas declaradas en un texto de \code{columnas_opcionales} y una muestra que es
-una parte, \code{modo = "lista_opcional"}: una consulta por cada uno de esos
-textos (\code{por_leer}) y la de los duplicados, después de la muestra.
+duplicadas. Con ausencia declarada en un texto, la consulta necesita saber
+cómo está escrita en la columna: en \code{modo = "lista_muestra"} va después de la
+muestra, que lo dice si lee la tabla entera, y en \code{modo = "lista"} depende de
+leer enteros los valores distintos del texto; ninguna de las dos entra en
+\code{total_minimo}. Con cadenas declaradas en un texto de \code{columnas_opcionales} y
+una muestra acotada, \code{modo = "lista_opcional"}: si la muestra es una parte de
+la tabla, una consulta por cada uno de esos textos (\code{por_leer}) y la de los
+duplicados. Sólo en \code{modo = "perfil_muestra"}, cuando el motor no puede leer
+la columna como \code{perfilar()}, la cifra sale de la muestra, sin consulta.
 
 Contar sólo el motor daría juicios falsos con números ciertos: una tabla
 chica con una columna de geometría en texto pide pocas lecturas —magnitud

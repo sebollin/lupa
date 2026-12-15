@@ -216,15 +216,17 @@
   que guarda cada fila, o una que mezcla un BLOB, con ausencia declarada que la
   alcanza, no se envuelve ni se afirma reproducible. Los duplicados, la regla
   de `aplicabilidad`, el orden y la huella lo deciden en un solo lugar. Lo que
-  el SQL no puede decidir así (las filas duplicadas, y las cifras de una columna
+  el SQL no puede decidir así (las cifras de una columna
   cuya regla lee una de esas columnas) sale de `perfil_muestra` cuando la
   muestra lee la tabla entera, como pasa por omisión: `calculado`, con las
   cifras de `perfilar()` y sin otra consulta. Eso vale sólo donde R representa
-  cada celda: con un valor que un doble no distingue de su vecino (`DATETIME2` de
-  SQL Server, `TIMESTAMP_NS` de DuckDB, un microsegundo del año 9999, un decimal
-  de más de quince cifras), los duplicados los cuenta el motor después de
-  leer la muestra, con las escrituras que leyó, y las cifras de la columna quedan
-  `no_disponible` con el motivo. Tampoco completa nada una muestra leída después
+  cada celda y el controlador la entrega entera: con un valor que un doble no
+  distingue de su vecino (`TIMESTAMP_NS` de DuckDB, un microsegundo del año 9999,
+  un decimal de más de quince cifras) quedan
+  `no_disponible` con el motivo. Las filas duplicadas las cuenta siempre el
+  motor, después de la muestra y con las escrituras que leyó, sin consultas de
+  más: contadas en R, un `TIME(3)` de SQL Server, que `odbc` entrega cortado al
+  segundo, o un `FLOAT` de MySQL daban por iguales dos filas distintas. Tampoco completa nada una muestra leída después
   de un cambio de la tabla (`meta$estabilidad`), aunque tenga la misma cantidad
   de filas. Los topes de precisión (el desvío de un decimal,
   los enteros de 2^53 en adelante) se deciden sobre los valores que la columna
@@ -244,7 +246,7 @@
   no se leyó entera, las cifras de la regla no se publican desde el SQL. El plan no promete la consulta de duplicados
   que no se va a mandar, y `attr(plan, "duplicados_exactos")` dice de dónde sale
   la cifra; la que depende de lo que guarde una columna queda fuera de
-  `total_minimo` o sólo en `total_maximo`. En
+  `total_minimo`. En
   el resumen, las cuentas de presencia y ausencia son las de lo guardado, como
   en `perfilar()` (lo declarado es disfrazado, no faltante). Los faltantes
   disfrazados que el resumen no puede contar (una columna así, una con

@@ -7528,10 +7528,23 @@
     cuantas <- function(causa) {
       if (isTRUE(causa %in% names(causas))) causas[[causa]] else 0
     }
+    if (cuantas("muestra_parcial") > 0) {
+      return(paste0(
+        "La clase `", clase, "` no corrio porque la muestra es una parte de la",
+        " tabla y no trae todas las escrituras de la ausencia declarada."
+      ))
+    }
+    if (cuantas("sin_escrituras") > 0) {
+      return(paste0(
+        "La clase `", clase, "` no corrio porque un texto escribe su ausencia",
+        " declarada de mas formas de las que entran en una consulta."
+      ))
+    }
     if (cuantas("muestra_entera") > 0) {
       return(paste0(
-        "La clase `", clase, "` no corrio porque la muestra leyo la tabla",
-        " entera, y la cifra sale de ella."
+        "La clase `", clase, "` emitio menos consultas que las anunciadas",
+        " porque la muestra leyo la tabla entera y trajo las escrituras de los",
+        " textos opcionales."
       ))
     }
     if (cuantas("sin_tope") > 0) {
@@ -26931,17 +26944,15 @@
 #'   unicidad simple, verificación de `orden_muestra` y conteo de duplicados
 #'   exactos en tabla completa) y quedan reflejadas en el conteo de consultas.
 #'   `attr(plan, "duplicados_exactos")` dice cómo se van a contar las filas
-#'   duplicadas: en `modo = "perfil_muestra"` la cifra sale de la muestra si lee
-#'   la tabla entera, sin consulta, y en `modo = "lista"` la consulta depende de
-#'   leer enteros los valores distintos de un texto con ausencia declarada y no
-#'   entra en `total_minimo`. Si la tabla tiene valores que R puede no distinguir
-#'   —instantes con más precisión que el microsegundo o con microsegundos lejos de
-#'   1970, decimales de más de quince cifras—, `modo = "lista_muestra"`: la
-#'   consulta va después de la muestra, si
-#'   ésta lee la tabla entera y trae alguno, y sólo entra en `total_maximo`. Con
-#'   cadenas declaradas en un texto de `columnas_opcionales` y una muestra que es
-#'   una parte, `modo = "lista_opcional"`: una consulta por cada uno de esos
-#'   textos (`por_leer`) y la de los duplicados, después de la muestra.
+#'   duplicadas. Con ausencia declarada en un texto, la consulta necesita saber
+#'   cómo está escrita en la columna: en `modo = "lista_muestra"` va después de la
+#'   muestra, que lo dice si lee la tabla entera, y en `modo = "lista"` depende de
+#'   leer enteros los valores distintos del texto; ninguna de las dos entra en
+#'   `total_minimo`. Con cadenas declaradas en un texto de `columnas_opcionales` y
+#'   una muestra acotada, `modo = "lista_opcional"`: si la muestra es una parte de
+#'   la tabla, una consulta por cada uno de esos textos (`por_leer`) y la de los
+#'   duplicados. Sólo en `modo = "perfil_muestra"`, cuando el motor no puede leer
+#'   la columna como `perfilar()`, la cifra sale de la muestra, sin consulta.
 #'
 #'   Contar sólo el motor daría juicios falsos con números ciertos: una tabla
 #'   chica con una columna de geometría en texto pide pocas lecturas —magnitud
@@ -33592,12 +33603,9 @@ print.plan_perfilado_dbi <- function(x, ...) {
       ausencia_declarada$cadenas_ausencia,
       con_muestra = .solicita_muestra_dbi(bloque_muestra),
       con_lista = con_lista, con_opcionales = con_opcionales,
-      con_inexactas = identical(universo, "tabla_completa") &&
-        !isTRUE(ausencia_declarada$en_bloques) &&
-        length(.columnas_que_r_puede_juntar_dbi(
-          conexion, campos, prototipo, esquema$tipos_motor, tipos_declarados,
-          tipo_mixto
-        )) > 0L
+      tras_muestra = identical(universo, "tabla_completa") &&
+        !isTRUE(ausencia_declarada$en_bloques),
+      muestra_entera = !is.finite(muestra)
     )
   }
   # Sin nombres leidos no hay columnas que comparar, pero no porque la tabla no
@@ -35784,10 +35792,11 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #'   `regla_columnas` por columna; la misma regla canónica se aplica en la
 #'   muestra en R y, si el motor o la muestra no pueden reproducirla sin perder
 #'   distinciones, la cifra queda `NA` con su `motivo`. `fuente` dice de dónde
-#'   sale: la consulta al motor o `perfil_muestra`, cuando una columna de texto
-#'   con ausencia declarada no deja contarlas en el motor y la muestra lee la
-#'   tabla entera (si trae valores que R no distingue las cuenta igual el
-#'   motor, con lo que leyó la muestra).
+#'   sale. Las cuenta el motor; con ausencia declarada en un texto, después de
+#'   la muestra, que si lee la tabla entera dice cómo está escrita. Sólo si el
+#'   motor no puede (una columna de SQLite sin tipo, más escrituras de las que
+#'   entran en una consulta) sale de `perfil_muestra`, y ahí únicamente si R
+#'   representa cada celda y el controlador la entrega entera.
 #'   Una `fecha` declarada queda también en `resumen_tabla$meta$fecha_hora`, con
 #'   `resumen_tabla$meta$fecha_declarada = TRUE`, aunque no haya muestra
 #'   (`bloque_muestra = "solo_agregados"`); sin `fecha`, esos campos no están.
@@ -36428,8 +36437,8 @@ perfilar_dbi <- function(conexion, tabla,
   )
   resumen <- opcionales$resumen
   emitidas_tarde <- opcionales$emitidas + isTRUE(tardios$emitida)
-  if ((emitidas_tarde > 0 || identical(
-    preparacion$plan_duplicados$modo, "lista_opcional"
+  if (isTRUE(preparacion$plan_duplicados$modo %in% c(
+    "lista_muestra", "lista_opcional"
   )) && is.data.frame(plan_ejecutado)) {
     clase_tardia <- as.character(plan_ejecutado$clase_consulta) %in%
       .clase_consulta_por_etapa_dbi(
@@ -36438,8 +36447,10 @@ perfilar_dbi <- function(conexion, tabla,
     plan_ejecutado$n_consultas[clase_tardia] <- emitidas_tarde
   }
   con_escrituras_de_muestra <- isTRUE(tardios$emitida)
+  ajustado <- .plan_sin_tardias_dbi(plan_publicado, preparacion, list(
+    emitidas = emitidas_tarde, causa = opcionales$causa %||% tardios$causa
+  ))
   tardios <- NULL
-  ajustado <- .plan_sin_opcionales_dbi(plan_publicado, preparacion, opcionales)
   plan_publicado <- ajustado$plan
   preparacion <- ajustado$preparacion
   if (is.data.frame(resumen$meta$plan)) resumen$meta$plan <- plan_publicado

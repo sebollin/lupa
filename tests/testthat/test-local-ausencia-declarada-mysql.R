@@ -115,3 +115,26 @@ test_that("en un BIGINT el centinela 2^53 no saca a su vecino del resumen", {
     DBI::dbDisconnect(con)
   }
 })
+
+# RMySQL entrega un `FLOAT` con seis cifras: contados en R, dos valores vecinos
+# eran una fila duplicada. Los cuenta el motor (`helper-valores-vecinos.R`).
+test_that("MySQL y MariaDB: los duplicados con ausencia declarada los cuenta el motor", {
+  for (maria in c(FALSE, TRUE)) {
+    con <- .adl_conectar(maria)
+    .esperar_duplicados_de_vecinos(con, "lupa_adl_vecinos", list(
+      FLOAT = c("1.234567", "1.234568", "2"),
+      DOUBLE = c("0.1", "0.10000000000000002", "1"),
+      "DECIMAL(38,2)" = c("99999999999999998.25", "99999999999999998.50", "1"),
+      "BIGINT UNSIGNED" = c("18446744073709551614", "18446744073709551615", "1"),
+      "TIME(6)" = c("'12:00:00.000001'", "'12:00:00.000002'", "'13:00:00'"),
+      "DATETIME(6)" = c("'9999-12-31 10:00:00.000001'",
+                        "'9999-12-31 10:00:00.000002'", "'2024-01-02'"),
+      "BIT(8)" = c("b'00000001'", "b'00000010'", "b'00000011'"),
+      "VARBINARY(8)" = c("0x0001", "0x0002", "0x01")
+    ))
+    .esperar_duplicados_de_vecinos(con, "lupa_adl_vecinos", list(
+      INTEGER = c("1", "2", "3")
+    ), texto = "CHAR(10)")
+    DBI::dbDisconnect(con)
+  }
+})

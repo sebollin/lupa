@@ -75,10 +75,10 @@ test_that("dos instantes que R lee iguales no son una fila duplicada", {
   expect_equal(as.numeric(x$filas_duplicadas), 1)
   expect_equal(as.numeric(x$muestra), 1)
   expect_identical(x$conciliacion, "conciliado")
-  # Cerca de 1970 la muestra alcanza, y no hace falta otra consulta.
+  # Cerca de 1970 la muestra alcanzaria, y tambien los cuenta el motor.
   crear("cerca", c("2024-01-01 10:00:00.000001", "2024-01-01 10:00:00.000002"))
   x <- duplicados("cerca")
-  expect_identical(x$fuente, "perfil_muestra")
+  expect_identical(x$fuente, "sql_groupby_canonico")
   expect_equal(as.numeric(x$filas_duplicadas), 1)
   expect_identical(x$conciliacion, "conciliado")
   # Si la consulta no se puede mandar, no hay cifra: la de la muestra es otra.
