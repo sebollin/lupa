@@ -207,6 +207,9 @@ test_that("una tabla de 600 instantes no pierde el resumen de la muestra del mot
                  info = info)
     expect_identical(z$moda[c(1L, 600L)], c("infinity", "infinity"), info = info)
     expect_equal(as.numeric(z$frecuencia_moda[c(1L, 600L)]), c(2, 2), info = info)
-    expect_false(any(perfil$resumen_tabla$sql$estado == "no_disponible"), info = info)
+    # Las columnas del medio estan vacias: no tienen moda, y lo dicen.
+    sql <- perfil$resumen_tabla$sql
+    con_datos <- sql$columna %in% c("c1", "c2", "c600")
+    expect_false(any(sql$estado[con_datos] == "no_disponible"), info = info)
   })
 })
