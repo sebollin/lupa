@@ -24309,15 +24309,14 @@
   informacion <- tryCatch(.info_dbi_corrida(conexion), error = function(e) NULL)
   version <- if (is.list(informacion)) informacion$server.version else NULL
   if (is.null(version) || !length(version) || is.na(version[[1L]]) ||
-      !nzchar(as.character(version[[1L]]))) {
+      !nzchar(trimws(as.character(version[[1L]])))) {
     # Algunos controladores publican `db.version` como `16.0` en lugar del
     # entero que libpq llama `server.version` (`160000` en este caso).
     version <- if (is.list(informacion)) informacion$db.version else NULL
   }
-  # Y otros, la respuesta de `version()`: `PostgreSQL 8.0.2 on i686-pc-linux-gnu`.
-  version <- sub(
-    "^[[:space:]]*[Pp]ostgre[Ss][Qq][Ll][[:space:]]+", "", as.character(version[1L])
-  )
+  # Y otros, la respuesta de `version()`: `PostgreSQL 8.0.2 on i686-pc-linux-gnu`,
+  # o el nombre del servicio delante (`Amazon Redshift 8.0.2`).
+  version <- sub("^[^0-9]*", "", as.character(version[1L]))
   if (!length(version) || is.na(version) || !nzchar(version)) return(NA_integer_)
   entero <- if (grepl("^[0-9]+$", version)) {
     suppressWarnings(as.integer(version))

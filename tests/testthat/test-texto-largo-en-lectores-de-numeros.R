@@ -53,3 +53,9 @@ test_that("una unidad separada por un espacio duro es la misma", {
     }
   }
 })
+
+test_that("una celda de espacios de Unicode es un blanco", {
+  x <- c("a", "b", "  ", intToUtf8(0xA0L), intToUtf8(c(0x3000L, 0x20L)), "c")
+  z <- suppressMessages(perfilar(data.frame(x = x), fecha = "2026-01-15"))$columnas
+  expect_equal(z$n_blancos, 3)
+})

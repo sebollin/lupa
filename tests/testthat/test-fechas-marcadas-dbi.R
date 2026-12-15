@@ -65,6 +65,8 @@ test_that("Redshift por RPostgres no recibe un `infinity`, y PostgreSQL si", {
   expect_null(marcadas(db.version = "8.0.2"))
   expect_null(marcadas(db.version = 80323L))
   expect_null(marcadas(server.version = "", db.version = "8.0.2"))
+  expect_null(marcadas(server.version = "   ", db.version = "8.0.2"))
+  expect_null(marcadas(server.version = "Amazon Redshift 8.0.2"))
   expect_null(marcadas(db.version = "PostgreSQL 8.0.2 on i686-pc-linux-gnu, Redshift 1.0"))
   # Sin auxiliar, la proyeccion es la de siempre.
   expect_identical(

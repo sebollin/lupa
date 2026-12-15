@@ -4800,7 +4800,7 @@
   n_blancos <- if (is.character(x_analisis_diagnostico) ||
                    is.factor(x_analisis_diagnostico)) {
     sum(!is.na(x_analisis_diagnostico) &
-          !nzchar(trimws(as.character(x_analisis_diagnostico))))
+          !nzchar(.recortar_borde_texto(as.character(x_analisis_diagnostico))))
   } else {
     0L
   }
