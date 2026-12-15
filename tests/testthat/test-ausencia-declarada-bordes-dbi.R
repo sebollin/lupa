@@ -254,9 +254,10 @@ test_that("la moda de numeros escritos recorta el borde del paquete y no lee byt
   escritos <- c("10.50", "10.5\u00a0", " 9.0", "9", "11")
   expect_equal(.moda_numero_escrito_dbi(escritos),
                list(moda = "9", frecuencia = 2L))
-  # Con un texto de bytes invalidos la columna no trae numeros escritos.
+  # Un texto de bytes invalidos no compite, y la lectura no aborta.
   raro <- rawToChar(as.raw(c(0x39, 0xff)))
-  expect_null(.moda_numero_escrito_dbi(c(escritos, raro)))
+  expect_equal(.moda_numero_escrito_dbi(c(escritos, raro, raro, raro)),
+               list(moda = "9", frecuencia = 2L))
   expect_true(is.na(.numero_dbi(raro)))
   expect_true(is.na(.escalar_finito_dbi(raro)))
 })
