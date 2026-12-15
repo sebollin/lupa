@@ -109,6 +109,13 @@
   la muestra leída en R, podía ser ese texto, y la corrida terminaba en
   `invalid multibyte string`.
 
+- Dos filas que sólo se distinguen porque una tiene una ausencia declarada
+  (`"N/A"` en `cadenas_ausencia`) donde la otra tiene `NA` son filas duplicadas
+  exactas. `perfilar()` y `perfilar_dbi()` las contaban como distintas. En
+  `perfilar_dbi()` con una muestra que es una parte de la tabla y ese texto en
+  `columnas_opcionales`, la corrida lee sus valores con una consulta más por
+  columna, que el plan anuncia y `max_consultas` cuenta.
+
 - Una celda declarada ausencia (`cadenas_ausencia`, global o por columna, y
   `sentinelas_numericos`) no es un valor en ninguna familia de `perfilar()`: el
   perfil se calcula sobre la tabla con esas celdas en `NA` y solo una lista

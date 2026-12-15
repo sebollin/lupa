@@ -524,7 +524,10 @@ leer enteros los valores distintos de un texto con ausencia declarada y no
 entra en \code{total_minimo}. Si la tabla tiene instantes que R puede no
 distinguir —con más precisión que el microsegundo, o con microsegundos lejos
 de 1970—, \code{modo = "lista_muestra"}: la consulta va después de la muestra, si
-ésta lee la tabla entera y trae alguno, y sólo entra en \code{total_maximo}.
+ésta lee la tabla entera y trae alguno, y sólo entra en \code{total_maximo}. Con
+cadenas declaradas en un texto de \code{columnas_opcionales} y una muestra que es
+una parte, \code{modo = "lista_opcional"}: una consulta por cada uno de esos
+textos (\code{por_leer}) y la de los duplicados, después de la muestra.
 
 Contar sólo el motor daría juicios falsos con números ciertos: una tabla
 chica con una columna de geometría en texto pide pocas lecturas —magnitud

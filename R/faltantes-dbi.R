@@ -3497,7 +3497,8 @@
 .duplicados_sin_ausencia_declarada_dbi <- function(
     conexion, plan, campos, columna_sql, lectura, tipos_declarados,
     tipos_motor, sentinelas_numericos, cadenas_ausencia, con_muestra,
-    con_lista = character(), con_submicro = FALSE) {
+    con_lista = character(), con_submicro = FALSE,
+    con_opcionales = character()) {
   if (!is.list(plan) || !identical(plan$modo, "consulta") ||
       length(plan$expresiones) != length(campos)) {
     return(plan)
@@ -3546,6 +3547,25 @@
         plan$motivo_motor, "La consulta se manda despu\u00e9s de leer la muestra,",
         "si lee la tabla entera y tiene instantes que R no distingue, con las",
         "escrituras que guarda cada texto."
+      )
+    }
+    # Solo faltan textos de `columnas_opcionales`, que la corrida no lee: sus
+    # valores se piden aparte (`.duplicados_con_opcionales_dbi()`).
+    por_leer <- intersect(ausencia$texto, con_opcionales)
+    if (isTRUE(con_muestra) && length(por_leer) &&
+        all(sin_leer %in% por_leer)) {
+      plan$modo <- "lista_opcional"
+      plan$expresiones <- envuelto$expresiones
+      plan$criterio <- envuelto$criterio
+      plan$por_lista <- union(por_lista, por_leer)
+      plan$por_leer <- por_leer
+      plan$depende_lectura <- plan$por_lista
+      plan$n_consultas <- plan$n_consultas_max <- 1L + length(por_leer)
+      plan$motivo <- paste0(
+        plan$motivo_motor, " Despu\u00e9s de la muestra, si es una parte de la ",
+        "tabla, se leen los valores distintos de ",
+        paste0("`", por_leer, "`", collapse = ", "),
+        " y se cuentan en el motor con las escrituras que guarda cada texto."
       )
     }
     return(plan)
@@ -4339,6 +4359,119 @@
     perfil$cobertura_diagnosticos <- diagnosticos
   }
   salida$bloque$perfil <- perfil
+  salida
+}
+
+# Las filas duplicadas en modo `"lista_opcional"`: la corrida no lee los valores
+# distintos de un texto de `columnas_opcionales` -sus faltantes disfrazados los
+# cuenta la muestra-, y con una muestra que es una parte no hay de donde saber
+# cuales son ausencia declarada. Se leen aca, una consulta por columna con la
+# cota de los demas textos, y despues se cuentan los duplicados. Van despues de
+# la muestra y solo si el tope alcanza para todas y para el cierre de
+# estabilidad: no desplazan ninguna. Si la muestra lee la tabla entera, o una
+# lectura falla o no entra en la cota, no se publica una cuenta parcial.
+.duplicados_con_opcionales_dbi <- function(conexion, preparacion, presupuesto,
+                                           resumen, bloque, tabla_sql,
+                                           declaracion) {
+  salida <- list(resumen = resumen, emitidas = 0, causa = NULL)
+  plan <- preparacion$plan_duplicados
+  if (!is.list(plan) || !identical(plan$modo, "lista_opcional")) return(salida)
+  if (.perfil_cubre_tabla_dbi(bloque$perfil, preparacion) &&
+      !identical(bloque$instantes$exactos, FALSE)) {
+    salida$causa <- "muestra_entera"
+    return(salida)
+  }
+  salida$causa <- "sin_lista"
+  sin_cuenta <- function(motivo) {
+    salida$resumen$meta$duplicados_exactos$motivo_motor <- paste(
+      "No se cuentan filas duplicadas exactas en el motor:", motivo
+    )
+    salida
+  }
+  escrituras <- presupuesto$escrituras_ausencia
+  leidas <- setdiff(plan$por_lista, plan$por_leer)
+  if (!all(vapply(leidas, function(campo) is.list(escrituras[[campo]]),
+                  logical(1L)))) return(salida)
+  if (.saldo_dbi(presupuesto) < plan$n_consultas + 1) {
+    salida$causa <- "sin_tope"
+    return(sin_cuenta(paste0(
+      "`max_consultas` no alcanza para leer los valores de ",
+      paste0("`", plan$por_leer, "`", collapse = ", "), "."
+    )))
+  }
+  antes <- presupuesto$usadas
+  campos <- preparacion$campos
+  tipos_motor <- preparacion$esquema$tipos_motor
+  alias <- function(nombre) .citar_identificador_dbi(conexion, nombre)
+  for (campo in plan$por_leer) {
+    i <- .indice_nombre(campo, campos)
+    policy <- .politicas_faltantes_dbi(
+      conexion, campos, preparacion$prototipo, preparacion$tipos, tipos_motor,
+      rep(FALSE, length(campos)), declaracion$sentinelas_numericos,
+      declaracion$cadenas_ausencia,
+      texto_guardado = .columnas_texto_guardado_perfil_dbi(
+        preparacion$tipo_mixto
+      )
+    )[[campo]]
+    leida <- preparacion$campos_sql[[i]]
+    agrupada <- if (isTRUE(policy$texto_guardado)) {
+      .expresion_texto_guardado_dbi(preparacion$esquema$campos_sql[[i]])
+    } else leida
+    crudos <- if (is.list(policy) && isTRUE(policy$exacta)) {
+      .faltantes_dbi_texto_crudos(
+        conexion, tabla_sql, agrupada, policy, presupuesto,
+        etapa = "duplicados_exactos", universo = preparacion$universo,
+        alias = alias
+      )
+    }
+    escritas <- if (is.list(crudos)) .escrituras_ausencia_dbi(
+      conexion, .escrituras_de_crudos_dbi(crudos, policy),
+      .expresion_crudos_dbi(conexion, campo, leida, policy)
+    )
+    if (!is.list(escritas)) {
+      salida$emitidas <- presupuesto$usadas - antes
+      return(sin_cuenta(paste0(
+        "no se pudieron leer enteros los valores distintos de `", campo, "`."
+      )))
+    }
+    escrituras[[campo]] <- escritas
+  }
+  duplicados <- .calcular_duplicados_exactos_dbi(
+    conexion, tabla_sql, .duplicados_con_escrituras_dbi(
+      conexion, plan, campos, escrituras
+    ), preparacion$dialecto, preparacion$universo, presupuesto = presupuesto
+  )
+  salida$emitidas <- presupuesto$usadas - antes
+  if (!identical(duplicados$estado, "calculado")) {
+    duplicados$pendiente <- TRUE
+    duplicados$motivo_motor <- duplicados$motivo
+  }
+  salida$resumen$meta$duplicados_exactos <- duplicados
+  salida
+}
+
+# El plan de la corrida cuando `.duplicados_con_opcionales_dbi()` mando menos
+# consultas que las anunciadas, con su causa para la conciliacion.
+.plan_sin_opcionales_dbi <- function(plan, preparacion, opcionales) {
+  salida <- list(plan = plan, preparacion = preparacion)
+  previstas <- preparacion$plan_duplicados$n_consultas
+  clases <- as.character(plan$clase_consulta)
+  clase <- .clase_consulta_por_etapa_dbi("duplicados_exactos", clases)
+  if (is.null(opcionales$causa) || !is.data.frame(plan) || is.na(clase) ||
+      !isTRUE(opcionales$emitidas < previstas)) return(salida)
+  ajustes <- preparacion$ajustes_por_datos %||% numeric()
+  causas <- attr(ajustes, "causas_de_menos", exact = TRUE) %||% list()
+  causas[[clase]] <- stats::setNames(
+    previstas - opcionales$emitidas, opcionales$causa
+  )
+  ajustes[[clase]] <- opcionales$emitidas - previstas
+  attr(ajustes, "causas_de_menos") <- causas
+  salida$preparacion$ajustes_por_datos <- ajustes
+  salida$preparacion$plan_rehecho <- TRUE
+  salida$plan$n_consultas[clases %in% clase] <- opcionales$emitidas
+  attr(salida$plan, "total") <- sum(
+    as.numeric(salida$plan$n_consultas), na.rm = TRUE
+  )
   salida
 }
 

@@ -1053,7 +1053,10 @@ confirman que no hay otra. Si no, y para los duplicados, salen de
 \code{perfil_muestra} con \code{muestra = Inf} o una muestra que alcanza a toda la tabla
 (\code{metodo = "perfil_muestra"} en \code{resumen_tabla$sql}, sin otra consulta). Con
 una parte de la tabla, los duplicados se cuentan en el motor con las
-escrituras leídas y la regla sin confirmar queda \code{no_disponible}.
+escrituras leídas y la regla sin confirmar queda \code{no_disponible}. Los valores
+de un texto de \code{columnas_opcionales} con cadenas declaradas no se leen para
+otra cosa: en ese caso se piden aparte, una consulta por columna, si
+\code{max_consultas} alcanza para todas y para cerrar la corrida.
 \code{universo = "muestra_motor"} sondea las formas declaradas por el adaptador y
 usa \code{TABLESAMPLE} cuando el motor lo acepta, o una función pseudoaleatoria con
 el límite del dialecto. Si ninguna forma es compatible, las métricas SQL

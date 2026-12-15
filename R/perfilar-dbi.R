@@ -7528,6 +7528,18 @@
     cuantas <- function(causa) {
       if (isTRUE(causa %in% names(causas))) causas[[causa]] else 0
     }
+    if (cuantas("muestra_entera") > 0) {
+      return(paste0(
+        "La clase `", clase, "` no corrio porque la muestra leyo la tabla",
+        " entera, y la cifra sale de ella."
+      ))
+    }
+    if (cuantas("sin_tope") > 0) {
+      return(paste0(
+        "La clase `", clase, "` no corrio porque `max_consultas` no alcanzaba",
+        " para leer los textos opcionales y cerrar la corrida."
+      ))
+    }
     if (cuantas("sin_lista") > 0) {
       return(paste0(
         "La clase `", clase, "` no corrio porque la corrida no leyo enteros los",
@@ -26896,7 +26908,10 @@
 #'   entra en `total_minimo`. Si la tabla tiene instantes que R puede no
 #'   distinguir —con más precisión que el microsegundo, o con microsegundos lejos
 #'   de 1970—, `modo = "lista_muestra"`: la consulta va después de la muestra, si
-#'   ésta lee la tabla entera y trae alguno, y sólo entra en `total_maximo`.
+#'   ésta lee la tabla entera y trae alguno, y sólo entra en `total_maximo`. Con
+#'   cadenas declaradas en un texto de `columnas_opcionales` y una muestra que es
+#'   una parte, `modo = "lista_opcional"`: una consulta por cada uno de esos
+#'   textos (`por_leer`) y la de los duplicados, después de la muestra.
 #'
 #'   Contar sólo el motor daría juicios falsos con números ciertos: una tabla
 #'   chica con una columna de geometría en texto pide pocas lecturas —magnitud
@@ -33308,6 +33323,20 @@ print.plan_perfilado_dbi <- function(x, ...) {
       ausencia_declarada$columnas_opcionales, names(reglas_aplicabilidad)
     ))]
   } else character()
+  # Los textos opcionales con cadenas declaradas, que no estan en `con_lista`.
+  con_opcionales <- if (is.list(ausencia_declarada) &&
+                        identical(universo, "tabla_completa") &&
+                        is.finite(muestra) &&
+                        !isTRUE(ausencia_declarada$en_bloques) &&
+                        .faltantes_dbi_motor_texto(.senas_conexion_dbi(conexion))) {
+    Filter(function(campo) {
+      .nombres_presentes(campo, ausencia_declarada$columnas_opcionales) &&
+        !.nombres_presentes(campo, names(reglas_aplicabilidad)) &&
+        length(.cadenas_de_columna(
+          ausencia_declarada$cadenas_ausencia, campo
+        )) > 0L
+    }, campos)
+  } else character()
   toca_ausencia_declarada <- function(columnas) {
     if (!is.list(ausencia_declarada) || !length(columnas)) return(FALSE)
     ausencia <- .envolturas_ausencia_declarada_columnas_dbi(
@@ -33475,7 +33504,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
       ausencia_declarada$sentinelas_numericos,
       ausencia_declarada$cadenas_ausencia,
       con_muestra = .solicita_muestra_dbi(bloque_muestra),
-      con_lista = con_lista,
+      con_lista = con_lista, con_opcionales = con_opcionales,
       con_submicro = identical(universo, "tabla_completa") &&
         !isTRUE(ausencia_declarada$en_bloques) &&
         length(.instantes_finos_dbi(
@@ -34043,7 +34072,10 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #' `perfil_muestra` con `muestra = Inf` o una muestra que alcanza a toda la tabla
 #' (`metodo = "perfil_muestra"` en `resumen_tabla$sql`, sin otra consulta). Con
 #' una parte de la tabla, los duplicados se cuentan en el motor con las
-#' escrituras leídas y la regla sin confirmar queda `no_disponible`.
+#' escrituras leídas y la regla sin confirmar queda `no_disponible`. Los valores
+#' de un texto de `columnas_opcionales` con cadenas declaradas no se leen para
+#' otra cosa: en ese caso se piden aparte, una consulta por columna, si
+#' `max_consultas` alcanza para todas y para cerrar la corrida.
 #' `universo = "muestra_motor"` sondea las formas declaradas por el adaptador y
 #' usa `TABLESAMPLE` cuando el motor lo acepta, o una función pseudoaleatoria con
 #' el límite del dialecto. Si ninguna forma es compatible, las métricas SQL
@@ -36294,14 +36326,30 @@ perfilar_dbi <- function(conexion, tabla,
   resumen <- tardios$resumen
   bloque <- tardios$bloque
   bloque$escrituras <- NULL
-  if (isTRUE(tardios$emitida) && is.data.frame(plan_ejecutado)) {
+  opcionales <- .duplicados_con_opcionales_dbi(
+    conexion, preparacion, presupuesto, resumen, bloque, tabla_metricas_sql,
+    declaracion = list(
+      sentinelas_numericos = argumentos_muestra[["sentinelas_numericos"]],
+      cadenas_ausencia = argumentos_muestra[["cadenas_ausencia"]]
+    )
+  )
+  resumen <- opcionales$resumen
+  emitidas_tarde <- opcionales$emitidas + isTRUE(tardios$emitida)
+  if ((emitidas_tarde > 0 || identical(
+    preparacion$plan_duplicados$modo, "lista_opcional"
+  )) && is.data.frame(plan_ejecutado)) {
     clase_tardia <- as.character(plan_ejecutado$clase_consulta) %in%
       .clase_consulta_por_etapa_dbi(
         "duplicados_exactos", as.character(plan_ejecutado$clase_consulta)
       )
-    plan_ejecutado$n_consultas[clase_tardia] <- 1
+    plan_ejecutado$n_consultas[clase_tardia] <- emitidas_tarde
   }
   tardios <- NULL
+  ajustado <- .plan_sin_opcionales_dbi(plan_publicado, preparacion, opcionales)
+  plan_publicado <- ajustado$plan
+  preparacion <- ajustado$preparacion
+  if (is.data.frame(resumen$meta$plan)) resumen$meta$plan <- plan_publicado
+  opcionales <- ajustado <- NULL
   cierre_perfil <- .cierre_lectura_perfilar_dbi(
     conexion = conexion, tabla = tabla, preparacion = preparacion,
     presupuesto = presupuesto, resumen = resumen, plan = plan, bloque = bloque,
@@ -38435,6 +38483,8 @@ perfilar_dbi <- function(conexion, tabla,
       almacenamiento_sqlite = preparacion$almacenamiento_sqlite,
       columnas_escrituras = if (identical(
         preparacion$plan_duplicados$modo, "lista_muestra"
+      ) || identical(
+        preparacion$plan_duplicados$modo, "lista_opcional"
       )) preparacion$plan_duplicados$por_lista else character(),
       columnas_instantes = as.character(
         resumen$meta$politica_ausencia$sin_universo
