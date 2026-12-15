@@ -2613,15 +2613,19 @@
 #' `99999999` que se repite en la cédula de una tabla de movimientos—: no se
 #' publica, se declara y se resuelve con los rellenos de esa columna, o la
 #' acción queda `bloqueada`. Un centinela declarado que no aparece en ninguna
-#' protegida se publica: es la declaración del usuario.
+#' protegida se publica: es la declaración del usuario. Las acciones de filas
+#' duplicadas llevan la misma declaración y siguen la misma regla: lo tapado se
+#' resuelve si da las filas que contó el perfil, o quedan `bloqueada`.
 #'
 #' `marcar_filas_duplicadas` añade dos columnas. `.fila_duplicada` reproduce la
 #' semántica de [duplicated()] y marca sólo las apariciones posteriores;
 #' `.grupo_duplicado` identifica a **todas** las filas que participan en cada
 #' grupo de contenido idéntico. Las acciones de duplicados comparan las filas
 #' con la misma igualdad que el perfil, también con columnas `integer64`,
-#' matrices, `data.frame` anidados o `POSIXlt`; una tabla con columnas de lista
-#' deja las acciones bloqueadas. Las de columnas duplicadas comparan el
+#' matrices, `data.frame` anidados o `POSIXlt`, y con las celdas que el perfil
+#' tuvo por declaradas ausentes (`cadenas_ausencia`, `sentinelas_numericos`)
+#' como `NA`; una tabla con columnas de lista deja las acciones bloqueadas. Las
+#' de columnas duplicadas comparan el
 #' contenido como el perfil: un factor con nivel `NA` y el mismo factor sin ese
 #' nivel, un `POSIXlt` y su `POSIXct`, o dos factores sin orden con los mismos
 #' niveles en otro orden, son la misma columna también al aplicar. Si alguna
@@ -2825,20 +2829,17 @@ planificar_limpieza <- function(perfil, datos = NULL,
          call. = FALSE)
   }
   # Las conversiones (tipo, fecha, numero regional) se comprueban sobre la tabla
-  # sin la ausencia declarada del perfil: el plan convierte esas celdas a `NA`
-  # antes (`convertir_ausencias_textuales`, `convertir_sentinelas_numericos`) y
-  # una celda declarada no es un valor que la conversion tenga que leer. Con la
-  # celda adentro, un `"01/01/1900"` declarado en una columna de fechas ISO
-  # dejaba bloqueada la conversion a fecha que la misma columna sin el admite.
+  # como la van a encontrar: el plan convierte antes a `NA` las cadenas declaradas
+  # (`convertir_ausencias_textuales`, que se aplica sola), y una de esas celdas no
+  # es un valor que la conversion tenga que leer. Con la celda adentro, un
+  # `"01/01/1900"` declarado en una columna de fechas ISO dejaba bloqueada la
+  # conversion a fecha que la misma columna sin el admite. Los centinelas
+  # numericos, no: `convertir_sentinelas_numericos` espera la decision del usuario,
+  # y la conversion los encuentra guardados. Sin contarlos, juntar `"-999,00"` y
+  # `"-999"` en un solo numero salia reversible y se aplicaba sola.
+  declaradas <- .declaracion_ausencia_plan(perfil$meta)
   datos_conversion <- if (!is.null(datos)) {
-    .datos_sin_ausencia_declarada(datos, tryCatch(
-      .ausencias_declaradas_tabla(
-        datos, names(datos),
-        .declaracion_desde_meta(perfil$meta, "sentinelas_numericos"),
-        .declaracion_desde_meta(perfil$meta, "cadenas_ausencia")
-      ),
-      error = function(e) NULL
-    ))
+    .datos_con_ausencia_del_plan(datos, declaradas["cadenas_ausencia"])
   }
   acciones <- list()
   hallazgos <- perfil$hallazgos
@@ -3778,10 +3779,10 @@ planificar_limpieza <- function(perfil, datos = NULL,
           "vuelve a contar esas filas como duplicadas exactas."
         ), n_participantes, TRUE,
         estado = if (con_lista) "bloqueada" else "lista", aplicar = !con_lista,
-        parametros = list(
+        parametros = c(list(
           columna_marca = ".fila_duplicada",
           columna_grupo = ".grupo_duplicado"
-        ), orden = 30L, grupo = grupo_hallazgo,
+        ), declaradas), orden = 30L, grupo = grupo_hallazgo,
         decision_grupo = "recomendada",
         recomendacion_grupo = "marcar_filas_duplicadas"
       ))
@@ -3792,8 +3793,8 @@ planificar_limpieza <- function(perfil, datos = NULL,
           "el orden de entrada pasa a determinar qu\u00e9 registro sobrevive."
         ), perfil$general$filas_duplicadas, FALSE,
         estado = if (con_lista) "bloqueada" else "lista",
-        aplicar = FALSE, orden = 35L, grupo = grupo_hallazgo,
-        decision_grupo = "recomendada",
+        aplicar = FALSE, parametros = declaradas, orden = 35L,
+        grupo = grupo_hallazgo, decision_grupo = "recomendada",
         recomendacion_grupo = "marcar_filas_duplicadas",
         destructiva = TRUE
       ))
@@ -4232,6 +4233,9 @@ planificar_limpieza <- function(perfil, datos = NULL,
   resultado <- .aplicabilidad_en_plan(resultado, perfil)
   resultado <- .bloquear_marcas_existentes(resultado, nombres_tabla)
   resultado <- .bloquear_columnas_ausentes(resultado, datos)
+  resultado <- .conversiones_tras_ausencia_plan(
+    resultado, datos, datos_conversion
+  )
   class(resultado) <- c("plan_limpieza", "data.frame")
   # El plan se arma desde `perfil$hallazgos`, asi que por construccion no puede
   # tener una accion para un diagnostico que no se evaluo. Quien trabaja desde
@@ -6493,6 +6497,81 @@ rbind.plan_limpieza <- function(..., deparse.level = 1) {
              logical(1L)))
 }
 
+# La ausencia declarada con que el perfil conto las filas duplicadas, para las
+# acciones que las buscan en los datos: `"S/D"` declarado y `NA` son la misma
+# celda, y el plan no espera que otra accion la haya convertido. Vacia sin nada
+# declarado.
+.declaracion_ausencia_plan <- function(meta) {
+  salida <- list(
+    sentinelas_numericos = .declaracion_desde_meta(meta, "sentinelas_numericos"),
+    cadenas_ausencia = .declaracion_desde_meta(meta, "cadenas_ausencia")
+  )
+  salida[c(
+    .hay_sentinelas_declarados(salida$sentinelas_numericos) ||
+      anyNA(unlist(salida$sentinelas_numericos)),
+    length(salida$cadenas_ausencia) > 0L
+  )]
+}
+
+# Una conversion comprobada sin las cadenas declaradas de su columna cuenta con
+# que `convertir_ausencias_textuales` las quite antes. Si esa accion espera al
+# usuario -el perfil no guardo que textos decidio-, la conversion la espera con
+# ella: activa sola, encontraba la cadena guardada y quedaba `fallida`.
+.conversiones_tras_ausencia_plan <- function(plan, datos, datos_conversion) {
+  if (is.null(datos) || !nrow(plan)) return(plan)
+  conversiones <- which(plan$aplicar & plan$estrategia %in% c(
+    "convertir_numero_regional", "convertir_fecha_confirmada", "convertir_tipo"
+  ))
+  for (j in conversiones) {
+    k <- .indice_nombre(plan$columna[[j]], names(datos))
+    if (is.na(k) || identical(sum(is.na(datos[[k]])),
+                              sum(is.na(datos_conversion[[k]])))) next
+    previa <- plan$estrategia == "convertir_ausencias_textuales" &
+      .nombres_para_operar(plan$columna) %in%
+        .nombres_para_operar(plan$columna[[j]])
+    if (any(plan$aplicar[previa])) next
+    plan$aplicar[[j]] <- FALSE
+    plan$recomendada[[j]] <- FALSE
+    plan$justificacion[[j]] <- paste0(
+      plan$justificacion[[j]], " La columna tiene celdas declaradas ausentes ",
+      "que este plan no convierte solo; activar esta acci\u00f3n junto con ",
+      "`convertir_ausencias_textuales`."
+    )
+  }
+  plan
+}
+
+# Los datos con esa declaracion en `NA`, para comparar; no se escriben. Un
+# centinela que la proteccion tapo en el plan (`valores_enmascarados`) son los
+# rellenos de cada columna que lo declara, como en
+# `.valores_sentinelas_accion()`.
+.datos_con_ausencia_del_plan <- function(datos, declaradas) {
+  sentinelas <- declaradas[["sentinelas_numericos"]]
+  cadenas <- declaradas[["cadenas_ausencia"]]
+  if (is.null(sentinelas) && is.null(cadenas)) return(datos)
+  tapados <- isTRUE(declaradas[["valores_enmascarados"]])
+  .datos_sin_ausencia_declarada(datos, tryCatch(
+    if (!tapados) {
+      .ausencias_declaradas_tabla(datos, names(datos), sentinelas, cadenas)
+    } else {
+      lapply(seq_along(datos), function(i) {
+        valores <- .sentinelas_de_columna(sentinelas, names(datos)[[i]])
+        if (anyNA(valores)) {
+          rellenos <- suppressWarnings(
+            as.numeric(.rellenos_de_columna(datos[[i]]))
+          )
+          valores <- c(valores, rellenos)
+          valores <- unique(valores[!is.na(valores)])
+        }
+        .mascara_ausencia_declarada_entrada(
+          datos[[i]], valores, .cadenas_de_columna(cadenas, names(datos)[[i]])
+        )
+      })
+    },
+    error = function(e) NULL
+  ))
+}
+
 .grupos_filas_duplicadas <- function(datos) {
   datos_base <- .tabla_identidad_filas(datos)
   if (!length(datos_base)) {
@@ -6947,7 +7026,9 @@ rbind.plan_limpieza <- function(..., deparse.level = 1) {
     ))
   }
   if (identical(estrategia, "marcar_filas_duplicadas")) {
-    marcas <- .grupos_filas_duplicadas(datos)
+    marcas <- .grupos_filas_duplicadas(
+      .datos_con_ausencia_del_plan(datos, parametros)
+    )
     datos <- .agregar_marca(datos, parametros$columna_marca, marcas$repetidas)
     datos <- .agregar_marca(datos, parametros$columna_grupo, marcas$grupos)
     return(list(
@@ -6979,7 +7060,9 @@ rbind.plan_limpieza <- function(..., deparse.level = 1) {
     # doble- eran la misma fila. Sobre `id = -1, -2, 3, -1` el perfil contaba 1
     # duplicada, el marcador marcaba la fila 4 y esta accion borraba ademas la
     # fila 2, con `n_cambiadas = 2`. Medido.
-    eliminar <- .grupos_filas_duplicadas(datos)$repetidas
+    eliminar <- .grupos_filas_duplicadas(
+      .datos_con_ausencia_del_plan(datos, parametros)
+    )$repetidas
     retiradas <- .filtrar_filas(datos, eliminar)
     datos <- .filtrar_filas(datos, !eliminar)
     return(list(

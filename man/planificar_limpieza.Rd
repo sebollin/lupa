@@ -581,15 +581,19 @@ personal cuando el centinela declarado aparece en una protegida —el
 \code{99999999} que se repite en la cédula de una tabla de movimientos—: no se
 publica, se declara y se resuelve con los rellenos de esa columna, o la
 acción queda \code{bloqueada}. Un centinela declarado que no aparece en ninguna
-protegida se publica: es la declaración del usuario.
+protegida se publica: es la declaración del usuario. Las acciones de filas
+duplicadas llevan la misma declaración y siguen la misma regla: lo tapado se
+resuelve si da las filas que contó el perfil, o quedan \code{bloqueada}.
 
 \code{marcar_filas_duplicadas} añade dos columnas. \code{.fila_duplicada} reproduce la
 semántica de \code{\link[=duplicated]{duplicated()}} y marca sólo las apariciones posteriores;
 \code{.grupo_duplicado} identifica a \strong{todas} las filas que participan en cada
 grupo de contenido idéntico. Las acciones de duplicados comparan las filas
 con la misma igualdad que el perfil, también con columnas \code{integer64},
-matrices, \code{data.frame} anidados o \code{POSIXlt}; una tabla con columnas de lista
-deja las acciones bloqueadas. Las de columnas duplicadas comparan el
+matrices, \code{data.frame} anidados o \code{POSIXlt}, y con las celdas que el perfil
+tuvo por declaradas ausentes (\code{cadenas_ausencia}, \code{sentinelas_numericos})
+como \code{NA}; una tabla con columnas de lista deja las acciones bloqueadas. Las
+de columnas duplicadas comparan el
 contenido como el perfil: un factor con nivel \code{NA} y el mismo factor sin ese
 nivel, un \code{POSIXlt} y su \code{POSIXct}, o dos factores sin orden con los mismos
 niveles en otro orden, son la misma columna también al aplicar. Si alguna

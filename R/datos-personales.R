@@ -4571,6 +4571,7 @@
   plan <- .marcadores_ausencia_ejecutables(plan, originales, declarados)
   plan <- .guarda_sentinelas_ejecutable(plan, originales)
   plan <- .centinelas_tapados_en_plan(plan, antes, datos)
+  plan <- .duplicados_tapados_en_plan(plan, datos)
   .marcar_mapas_tapados(plan, originales)
 }
 
@@ -4650,9 +4651,11 @@
   # `convertir_sentinelas_numericos` tambien lleva la declaracion
   # `cadenas_ausencia`, para no tocar las celdas que son marca textual: es la
   # misma declaracion y guarda su valor por la misma razon. Su lista `valores`
-  # es numerica y no entra en lo de abajo.
+  # es numerica y no entra en lo de abajo. Las acciones de filas duplicadas la
+  # llevan para comparar como el perfil.
   indices <- which(as.character(plan$estrategia) %in% c(
-    "convertir_ausencias_textuales", "convertir_sentinelas_numericos"
+    "convertir_ausencias_textuales", "convertir_sentinelas_numericos",
+    "marcar_filas_duplicadas", "conservar_primera_duplicada"
   ))
   for (i in indices) {
     parametros <- plan$parametros[[i]]
@@ -4755,6 +4758,45 @@
       }
     }
     plan$parametros[[i]] <- parametros
+  }
+  plan
+}
+
+# Lo mismo para las acciones de filas duplicadas, que llevan los centinelas
+# declarados de toda la tabla para comparar como el perfil. El declarado que es un
+# valor protegido ya falta en `meta`, con un `NA` en su lugar: se ofrece resolverlo
+# con los rellenos solo si asi salen, sobre los datos del plan, las filas que conto
+# el perfil.
+.duplicados_tapados_en_plan <- function(plan, datos) {
+  for (i in which(as.character(plan$estrategia) %in% c(
+    "marcar_filas_duplicadas", "conservar_primera_duplicada"
+  ))) {
+    parametros <- plan$parametros[[i]]
+    if (isTRUE(parametros$valores_enmascarados) ||
+        !anyNA(unlist(parametros$sentinelas_numericos))) next
+    parametros$valores_enmascarados <- TRUE
+    plan$parametros[[i]] <- parametros
+    n <- if (inherits(datos, "data.frame")) tryCatch({
+      marcas <- .grupos_filas_duplicadas(
+        .datos_con_ausencia_del_plan(datos, parametros)
+      )
+      if (plan$estrategia[[i]] == "marcar_filas_duplicadas") {
+        sum(!is.na(marcas$grupos))
+      } else {
+        sum(marcas$repetidas)
+      }
+    }, error = function(e) NULL)
+    if (isTRUE(n == plan$n_afectadas[[i]])) next
+    plan$estado[[i]] <- "bloqueada"
+    plan$aplicar[[i]] <- FALSE
+    plan$recomendada[[i]] <- FALSE
+    plan$justificacion[[i]] <- paste0(
+      plan$justificacion[[i]], " Un centinela declarado es un valor protegido: ",
+      "el plan no lo publica y no puede reconstruirlo sobre los datos, as\u00ed ",
+      "que la acci\u00f3n no encontrar\u00eda las mismas filas. Para ejecutarla, ",
+      "escribir el valor en `sentinelas_numericos` y pasar `estado` a `lista`, o ",
+      "planificar con `proteger_datos_personales = FALSE`."
+    )
   }
   plan
 }

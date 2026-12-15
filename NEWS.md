@@ -1547,6 +1547,18 @@
 
 ## Limpieza
 
+- Con ausencia declarada (`cadenas_ausencia`, `sentinelas_numericos`), el plan
+  trata esas celdas como las contó el perfil:
+  - `marcar_filas_duplicadas` y `conservar_primera_duplicada` comparan las filas
+    con esas celdas como `NA`, aunque ninguna otra acción las convierta, y llevan
+    la declaración en `parametros`. Marcar sigue siendo lo que se recomienda;
+    quitar filas hay que elegirlo;
+  - las conversiones a fecha, a número o de tipo se comprueban sin las cadenas
+    declaradas, que `convertir_ausencias_textuales` quita antes: un
+    `"01/01/1900"` declarado ya no impide convertir una columna de fechas ISO. Si
+    esa acción queda para activar a mano, la conversión la espera;
+  - un centinela numérico sí cuenta, porque convertirlo lo decide el usuario:
+    juntar `"-999,00"` y `"-999"` en un solo número sigue siendo destructivo.
 - La reparación de texto ya no da por `reparado` lo que sólo existe en la
   lectura que arma la propia reparación: una vocal acentuada, un espacio duro y
   una ligadura OE ya no se convierten en un ideograma o en los puntos
