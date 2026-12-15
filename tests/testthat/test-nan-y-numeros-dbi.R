@@ -98,7 +98,7 @@ test_that("el NaN de un decimal traido como texto se lee como NaN", {
   expect_equal(nrow(r$cobertura), 0L)
   # Lo que no es un numero sigue dejando la columna como texto, y se declara.
   r <- leer(c("NaN", "10", "diez"))
-  expect_identical(r$datos$x, c("NaN", "10", "diez"))
+  expect_identical(r$datos$x, c(NA, "10", "diez"))
   expect_equal(nrow(r$cobertura), 1L)
   # Sin `NaN`, los enteros siguen siendo enteros.
   expect_identical(leer(c("10", NA, "7"))$datos$x, c(10L, NA, 7L))
@@ -138,4 +138,72 @@ test_that("el infinito de un decimal se escribe como el de un doble", {
   # En una columna de texto es una palabra.
   expect_identical(.texto_moda_decimal_dbi("Infinity", "text"), "Infinity")
   expect_identical(.texto_moda_decimal_dbi(NA_character_, "numeric"), NA_character_)
+})
+
+test_that("un NaN no cambia como se leen los enteros de al lado", {
+  skip_if_not_installed("bit64")
+  leer <- function(x) {
+    .convertir_enteros_ancho_muestra_dbi(
+      data.frame(x = x, stringsAsFactors = FALSE), "x", c(x = "numeric")
+    )
+  }
+  # Lo que no entra en un doble queda en la clase de siempre, sin el `NaN`, y la
+  # cuenta de los `NaN` va aparte.
+  anchos <- c("10", "9223372036854775808", "9223372036854775809")
+  r <- leer(c(anchos, "NaN"))
+  expect_identical(r$datos$x, c(leer(anchos)$datos$x, NA))
+  expect_identical(r$nan$x, c(FALSE, FALSE, FALSE, TRUE))
+  de_64 <- c("10", "9007199254740993")
+  r <- leer(c("NaN", de_64, NA))
+  expect_s3_class(r$datos$x, "integer64")
+  expect_identical(as.character(r$datos$x), c(NA, de_64, NA))
+  expect_identical(r$nan$x, c(TRUE, FALSE, FALSE, FALSE))
+  # Lo que entra en un doble lo recibe en su celda.
+  r <- leer(c("10", "NaN", "3000000000"))
+  expect_identical(r$datos$x, c(10, NaN, 3e9))
+  expect_length(r$nan, 0L)
+})
+
+test_that("los NaN apartados se cuentan donde los cuenta la memoria", {
+  perfil <- list(columnas = data.frame(
+    columna = c("a", "x"), n_nan = c(0L, NA), n_valores_excluidos_resumen = c(0L, 1L)
+  ))
+  r <- .contar_nan_apartados_dbi(perfil, list(x = c(TRUE, FALSE, TRUE, TRUE)), 3)
+  expect_identical(r$columnas$n_nan, c(0L, 2L))
+  expect_identical(r$columnas$n_valores_excluidos_resumen, c(0L, 3L))
+  expect_identical(.contar_nan_apartados_dbi(perfil, list(), 3), perfil)
+})
+
+test_that("con enteros enormes y un NaN, los distintos y la moda no se funden", {
+  for (motor in c("pg", "pg93")) .mlo_con_tablas(motor, "lupa_nyn", function(con) {
+    valores <- c(rep("10", 3L), rep("9223372036854775808", 2L),
+                 rep("9223372036854775809", 2L), "'NaN'")
+    DBI::dbExecute(con, "CREATE TABLE lupa_nyn (id integer PRIMARY KEY, x numeric)")
+    DBI::dbExecute(con, paste0(
+      "INSERT INTO lupa_nyn VALUES ",
+      paste0("(", seq_along(valores), ", ", valores, ")", collapse = ", ")
+    ))
+    for (via in list(list(), list(universo = "muestra_motor", muestra_motor = 1000),
+                     list(metricas = "moda"), list(bloque_filas = 3L))) {
+      r <- .mlo_callar(do.call(perfilar_dbi, c(
+        list(con, "lupa_nyn", fecha = "2026-01-15"), via
+      )))
+      info <- paste(motor, paste(names(via), collapse = " "))
+      z <- r$perfil_muestra$columnas
+      z <- z[z$columna == "x", ]
+      expect_identical(z$moda, "10", info = info)
+      expect_equal(as.numeric(z$frecuencia_moda), 3, info = info)
+      expect_equal(as.numeric(z$n_distintos), 3, info = info)
+      expect_equal(as.numeric(z$n_faltantes), 1, info = info)
+      expect_equal(as.numeric(z$n_nan), 1, info = info)
+      z <- r$resumen_tabla$columnas
+      z <- z[z$columna == "x", ]
+      # Una cifra del resumen es la buena o no esta.
+      if (!is.na(z$n_distintos)) expect_equal(as.numeric(z$n_distintos), 3, info = info)
+      if (!is.na(z$moda)) expect_identical(z$moda, "10", info = info)
+      cb <- r$resumen_tabla$cobertura
+      expect_false(any(c("x::moda", "x::n_distintos", "x::n_faltantes") %in%
+                         cb$elemento[cb$estado == "divergencia"]), info = info)
+    }
+  })
 })

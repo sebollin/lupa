@@ -29000,8 +29000,9 @@ print.plan_perfilado_dbi <- function(x, ...) {
 .convertir_enteros_ancho_muestra_dbi <- function(
     datos, columnas_castadas, tipos_declarados = NULL) {
   cobertura <- .cobertura_diagnosticos_vacia()
+  nan <- list()
   if (!is.data.frame(datos) || !length(columnas_castadas)) {
-    return(list(datos = datos, cobertura = cobertura))
+    return(list(datos = datos, cobertura = cobertura, nan = nan))
   }
   for (columna in intersect(columnas_castadas, names(datos))) {
     posicion <- match(columna, names(datos))
@@ -29009,6 +29010,25 @@ print.plan_perfilado_dbi <- function(x, ...) {
       tipos_declarados, columna, posicion
     ) %||% NA_character_
     es_decimal <- .tipo_declarado_decimal_dbi(tipo)
+    # El `NaN` de un `numeric` de PostgreSQL es una ausencia. Se aparta antes de
+    # elegir la clase: la columna se lee como si no estuviera, y vuelve a su celda
+    # si lo que queda entra en un doble. Con un entero desde 2^53 al lado no hay
+    # clase que tenga los dos: queda `NA` y su cuenta va aparte (`nan`).
+    es_nan <- if (es_decimal && is.character(datos[[posicion]])) {
+      .minusculas_ascii(datos[[posicion]]) %in% "nan"
+    } else rep(FALSE, nrow(datos))
+    con_nan <- function(valores) {
+      if (!any(es_nan)) return(valores)
+      if (is.character(valores) || (inherits(valores, "integer64") &&
+            any(abs(as.numeric(valores)) >= .MAX_ENTERO_EXACTO_DBI, na.rm = TRUE))) {
+        nan[[columna]] <<- es_nan
+        return(valores)
+      }
+      valores <- as.numeric(valores)
+      valores[es_nan] <- NaN
+      valores
+    }
+    if (any(es_nan)) datos[[posicion]][es_nan] <- NA_character_
     if (.bit64_disponible_dbi()) {
       texto <- as.character(datos[[posicion]])
       convertido <- tryCatch(
@@ -29036,23 +29056,19 @@ print.plan_perfilado_dbi <- function(x, ...) {
           is.na(convertido) |
             (convertido >= -2147483648 & convertido <= 2147483647)
         )
-        datos[[posicion]] <- if (isTRUE(cabe_entero)) {
+        datos[[posicion]] <- con_nan(if (isTRUE(cabe_entero)) {
           as.integer(convertido)
         } else {
           convertido
-        }
+        })
         next
       }
       texto_no_entero <- !is.na(texto) &
         !grepl("^[+-]?[0-9]+$", texto, perl = TRUE)
       if (es_decimal && any(texto_no_entero)) {
         convertido_decimal <- suppressWarnings(as.numeric(texto))
-        # El `NaN` de un `numeric` de PostgreSQL se lee, y es `NaN`: no es un
-        # texto que no se pudo leer. Tomado por eso, la columna entera quedaba
-        # como texto, con la moda `NaN` y sin media.
-        if (all(is.na(texto) | !is.na(convertido_decimal) |
-                  .minusculas_ascii(texto) %in% "nan")) {
-          datos[[posicion]] <- convertido_decimal
+        if (all(is.na(texto) | !is.na(convertido_decimal))) {
+          datos[[posicion]] <- con_nan(convertido_decimal)
           next
         }
       }
@@ -29067,6 +29083,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
         " falta el paquete opcional `bit64` para convertirla a `integer64`."
       )
     }
+    datos[[posicion]] <- con_nan(datos[[posicion]])
     cobertura <- rbind(
       cobertura,
       .nuevo_diagnostico_no_evaluado(
@@ -29079,7 +29096,27 @@ print.plan_perfilado_dbi <- function(x, ...) {
       )
     )
   }
-  list(datos = datos, cobertura = cobertura)
+  list(datos = datos, cobertura = cobertura, nan = nan)
+}
+
+# Los `NaN` que no entraron en la clase de su columna (ver arriba) se cuentan
+# donde los cuenta `perfilar()`: son ausencias, y valores excluidos del resumen.
+# `filas`, las que perfilo: la muestra recortada son las primeras.
+.contar_nan_apartados_dbi <- function(perfil, nan, filas) {
+  if (!is.list(perfil) || !is.data.frame(perfil$columnas)) return(perfil)
+  for (columna in names(nan)) {
+    j <- .indice_nombre(columna, as.character(perfil$columnas$columna))
+    cuantos <- sum(nan[[columna]][seq_len(min(filas, length(nan[[columna]])))])
+    if (is.na(j) || !cuantos) next
+    for (campo in intersect(c("n_nan", "n_valores_excluidos_resumen"),
+                            names(perfil$columnas))) {
+      previa <- perfil$columnas[[campo]][[j]]
+      perfil$columnas[[campo]][[j]] <- as.integer(
+        (if (is.na(previa)) 0 else previa) + cuantos
+      )
+    }
+  }
+  perfil
 }
 
 .tipo_real_dbi <- function(tipo, senas = NULL) {
@@ -30249,6 +30286,9 @@ print.plan_perfilado_dbi <- function(x, ...) {
   perfil <- .ajustar_longitudes_binarias_dbi(
     perfil, datos_muestra, proyeccion_muestra$columnas_binarias,
     proyeccion_muestra$columnas_binarias_prefijo
+  )
+  perfil <- .contar_nan_apartados_dbi(
+    perfil, conversion_muestra$nan, nrow(datos_muestra)
   )
   perfil <- .contar_ausentes_fecha_texto_dbi(
     perfil, datos_muestra, .columnas_texto_guardado_dbi(tipo_mixto), argumentos

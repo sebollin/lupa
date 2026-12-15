@@ -1846,6 +1846,9 @@
           perfil, datos, proyeccion_muestra$columnas_binarias,
           proyeccion_muestra$columnas_binarias_prefijo
         )
+        perfil <- .contar_nan_apartados_dbi(
+          perfil, conversion_muestra$nan, nrow(datos)
+        )
         perfil <- .contar_ausentes_fecha_texto_dbi(
           perfil, datos,
           .columnas_texto_guardado_dbi(preparacion$tipo_mixto), args
@@ -1892,6 +1895,9 @@
         perfil_resumen <- tryCatch(
           do.call(perfilar, c(list(datos = datos_completos), args_completos)),
           error = function(e) NULL
+        )
+        perfil_resumen <- .contar_nan_apartados_dbi(
+          perfil_resumen, conversion_muestra$nan, nrow(datos_completos)
         )
         perfil_completo_fallido <- is.null(perfil_resumen)
         resumen_sin_materializacion <- perfil_completo_fallido
