@@ -1000,6 +1000,12 @@
   fila
 }
 
+.MOTIVO_CELDAS_BLOQUES_JUNTAS_DBI <- paste(
+  "Con `bloque_filas` se cuenta en R, con un doble que no distingue todas las",
+  "cifras que guarda el motor: valores distintos se contar\u00edan como uno. Sin",
+  "bloques la cuenta el motor sobre el valor exacto."
+)
+
 .fila_y_registros_bloques_dbi <- function(campo, n_total, metricas,
                                           acumuladores, prototipo, tipos,
                                           incluir_valores, fuente,
@@ -1010,7 +1016,8 @@
                                           prototipo_desconocido = FALSE,
                                           decimal_exacto = NULL,
                                           ausencia = NULL,
-                                          texto_guardado = FALSE) {
+                                          texto_guardado = FALSE,
+                                          conexion = NULL) {
   fila <- .fila_vacia_bloques_dbi(campo, n_total)
   # Lo que la politica de ausencia declarada dice de esta columna: si tiene un
   # universo declarado y que centinelas salen de sus magnitudes.
@@ -1504,6 +1511,24 @@
       )
     } else .motivo_decimal_doble_dbi(bloques = TRUE, mediana_por_valor = TRUE)
     sql$motivo[afectadas] <- motivo_columna
+  }
+  # Por debajo de 2^53 las magnitudes valen, pero un decimal de mas de quince
+  # cifras se junta con su vecino: los distintos y la moda, contados en R, no
+  # (`.celdas_exactas_dbi()`).
+  if (.tipo_decimal_o_moneda_dbi(tipo_campo) && is.double(extremos) &&
+      any(.celdas_exactas_dbi(extremos, tipo_campo, conexion) %in% FALSE)) {
+    contadas <- c(
+      "n_distintos", "tasa_distintos",
+      if (!isTRUE(moda_precalculada$ok)) c("moda", "frecuencia_moda")
+    )
+    tapar <- as.character(sql$metrica) %in% contadas &
+      as.character(sql$estado) == "calculado"
+    for (nombre in intersect(unique(as.character(sql$metrica[tapar])),
+                             names(fila))) {
+      fila[[nombre]] <- fila[[nombre]][NA_integer_]
+    }
+    sql$estado[tapar] <- "no_disponible"
+    sql$motivo[tapar] <- .MOTIVO_CELDAS_BLOQUES_JUNTAS_DBI
   }
   # Con bloques el desvio sale de los dobles que entrego el controlador: un
   # decimal muy grande frente a su desvio no se publica (ver
@@ -2584,7 +2609,7 @@
         ausencia = ausencia,
         texto_guardado = .nombres_presentes(
           campo, .columnas_texto_guardado_dbi(preparacion$tipo_mixto)
-        )
+        ), conexion = conexion
       )
     } else {
       # Sin saldo para la lectura, la fila tiene la misma forma que la de una

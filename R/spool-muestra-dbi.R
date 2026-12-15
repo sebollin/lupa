@@ -2416,6 +2416,12 @@
     politica = argumentos_ausencia,
     texto_guardado = .columnas_texto_guardado_dbi(preparacion$tipo_mixto)
   )
+  alineada <- .alinear_distintos_spool_dbi(
+    alineada$columnas, alineada$sql, datos_completos, campos,
+    tipos = preparacion$esquema$tipos_motor %||% preparacion$tipos,
+    conexion = conexion, textos = datos_materializados,
+    instantes = instantes_escritos, politica = argumentos_ausencia
+  )
   columnas <- alineada$columnas
   sql <- alineada$sql
   sql <- .marcar_nivel_sql_dbi(sql)
@@ -2787,6 +2793,90 @@
   }
   list(columnas = columnas, sql = sql)
 }
+
+# Los distintos de la muestra leida en R, por celda. `perfilar()` los cuenta sobre
+# los dobles, que juntan un decimal de muchas cifras o un instante lejano con su
+# vecino (`.celdas_exactas_dbi()`): tres decimales daban uno, con frecuencia uno.
+# Donde la muestra trae la escritura del motor decide ella; sin ella, no se
+# publican. Tampoco el desvio de esos instantes, si sale del redondeo.
+.alinear_distintos_spool_dbi <- function(columnas, sql, datos, campos, tipos,
+                                         conexion, textos = NULL,
+                                         instantes = NULL, politica = NULL) {
+  salida <- list(columnas = columnas, sql = sql)
+  if (!is.data.frame(datos) || !is.data.frame(sql) || !nrow(sql) ||
+      !is.data.frame(columnas) || !"n_distintos" %in% names(columnas)) {
+    return(salida)
+  }
+  no_aplica <- .mascaras_ausencia_muestra_dbi(
+    datos, politica, centinelas = FALSE
+  )
+  columna_sql <- .nombres_para_operar(as.character(sql$columna))
+  retirar <- function(campo, j, metricas) {
+    for (metrica in intersect(metricas, names(columnas))) {
+      columnas[[metrica]][[j]] <<- NA
+    }
+    filas <- columna_sql %in% .nombres_para_operar(campo) &
+      as.character(sql$metrica) %in% metricas &
+      as.character(sql$estado) %in% .ESTADOS_QUE_AFIRMAN_VALOR_DBI
+    sql$estado[filas] <<- "no_disponible"
+    sql$motivo[filas] <<- .MOTIVO_CELDAS_LEIDAS_JUNTAS_DBI
+  }
+  for (i in seq_along(campos)) {
+    campo <- campos[[i]]
+    posicion <- .indice_nombre(campo, names(datos))
+    j <- .indice_nombre(campo, as.character(columnas$columna))
+    if (is.na(posicion) || is.na(j)) next
+    v <- datos[[posicion]]
+    if (!is.double(v) || !is.null(dim(v))) next
+    cuentan <- which(!is.na(v) & !no_aplica(campo, v))
+    x <- v[cuentan]
+    exactas <- .celdas_exactas_dbi(
+      x, .atributo_columna_dbi(tipos, campo, i) %||% NA_character_, conexion
+    )
+    if (all(exactas %in% TRUE)) next
+    instante <- inherits(v, "POSIXt")
+    escrito <- if (instante) instantes[[campo]] else {
+      k <- .indice_nombre(campo, names(textos))
+      if (!is.na(k) && is.character(textos[[k]])) {
+        # `1.50` y `1.5` son el mismo numero.
+        .numero_escrito_canonico(.recortar_borde_texto(textos[[k]]))
+      }
+    }
+    escrito <- if (length(escrito) == length(v)) {
+      as.character(escrito)[cuentan]
+    } else rep(NA_character_, length(x))
+    con_texto <- !is.na(escrito)
+    if (any(!con_texto & exactas %in% FALSE)) {
+      retirar(campo, j, c("n_distintos", "tasa_distintos"))
+    } else {
+      dobles <- as.numeric(x)
+      leidos <- length(unique(dobles))
+      n <- length(unique(escrito[con_texto])) +
+        length(unique(dobles[!con_texto]))
+      previos <- as.numeric(columnas$n_distintos[[j]])
+      if (n != leidos && isTRUE(previos > 0)) {
+        columnas$n_distintos[[j]] <- previos + n - leidos
+        if ("tasa_distintos" %in% names(columnas)) {
+          columnas$tasa_distintos[[j]] <-
+            columnas$tasa_distintos[[j]] * (previos + n - leidos) / previos
+        }
+      }
+    }
+    desvio <- if ("desvio" %in% names(columnas)) columnas$desvio[[j]] else NA
+    if (instante && length(x) > 1L && is.finite(desvio) && (
+      desvio == 0 || .desvio_mal_condicionado_dbi(desvio, range(as.numeric(x)))
+    )) {
+      retirar(campo, j, "desvio")
+    }
+  }
+  list(columnas = columnas, sql = sql)
+}
+
+.MOTIVO_CELDAS_LEIDAS_JUNTAS_DBI <- paste(
+  "La muestra se lee en R, con un doble que no distingue todas las cifras que",
+  "guarda el motor: valores distintos se contar\u00edan como uno. La cifra la",
+  "cuenta el motor con `bloque_muestra = \"solo_agregados\"`."
+)
 
 .MOTIVO_FRECUENCIA_INSTANTE_LECTURA_R_DBI <- paste(
   "La frecuencia de la moda de este instante no se cuenta en la muestra le\u00edda",
