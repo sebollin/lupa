@@ -615,8 +615,7 @@
       } else character()
       tiene_dia_candidato <- any(granularidades_candidatas == "dia")
       if (tiene_mes && !tiene_dia && !tiene_dia_candidato) {
-        valores <- trimws(as.character(x))
-        presentes <- !is.na(valores) & nzchar(valores)
+        presentes <- .presentes_para_convertir(x)
         return(list(
           valores = numeric(), clase = "fecha_granularidad_incompleta",
           n_fechas_resumidas = 0L,
@@ -3300,10 +3299,11 @@
   textos <- as.character(x)
   # Una celda de solo espacios no es un valor presente -el perfil la cuenta
   # como ausencia-. Contada, bajaba la proporcion de la columna: con mas de un
-  # 20 % de celdas asi la convencion no se evaluaba y `1.500` se leia 1,5. Es
-  # presente lo que `trimws()` no deja vacio, preguntado en una sola pasada.
-  presentes <- !is.na(textos) &
-    grepl("[^ \t\r\n]", textos, perl = TRUE, useBytes = TRUE)
+  # 20 % de celdas asi la convencion no se evaluaba y `1.500` se leia 1,5, y con
+  # una sola la conversion regional quedaba bloqueada. Los espacios son los del
+  # paquete, no los de ASCII: una planilla deja un espacio duro en la celda
+  # vacia.
+  presentes <- .presentes_para_convertir(textos)
   n_presentes <- sum(presentes)
   vacio$n_presentes <- n_presentes
   if (!n_presentes || !any(grepl("[0-9]", textos[presentes], perl = TRUE))) {
@@ -3348,10 +3348,11 @@
   textos <- as.character(x)
   # Una celda de solo espacios no es un valor presente -el perfil la cuenta
   # como ausencia-. Contada, bajaba la proporcion de la columna: con mas de un
-  # 20 % de celdas asi la convencion no se evaluaba y `1.500` se leia 1,5. Es
-  # presente lo que `trimws()` no deja vacio, preguntado en una sola pasada.
-  presentes <- !is.na(textos) &
-    grepl("[^ \t\r\n]", textos, perl = TRUE, useBytes = TRUE)
+  # 20 % de celdas asi la convencion no se evaluaba y `1.500` se leia 1,5, y con
+  # una sola la conversion regional quedaba bloqueada. Los espacios son los del
+  # paquete, no los de ASCII: una planilla deja un espacio duro en la celda
+  # vacia.
+  presentes <- .presentes_para_convertir(textos)
   n_presentes <- sum(presentes)
   vacio$n_presentes <- n_presentes
   if (is.null(vocabulario) && !is.null(n_distintos) &&

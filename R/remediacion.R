@@ -6002,9 +6002,24 @@ rbind.plan_limpieza <- function(..., deparse.level = 1) {
 # `n_espacios_borde`, despues del recorte en bytes que tolera lo que no es UTF-8
 # valido: una celda de solo un espacio duro es un blanco para el perfil, que la
 # cuenta como faltante disfrazado, y tambien para la conversion. La usan las
-# conversiones a numero, a numero regional y a fecha.
+# conversiones a numero, a numero regional y a fecha, y el analisis que las
+# propone. El recorte corre solo sobre las celdas sin ningun caracter visible de
+# ASCII, que son las unicas que puede dejar vacias.
 .presentes_para_convertir <- function(x) {
-  !is.na(x) & nzchar(.recortar_borde_texto(.recortar_bytes(as.character(x))))
+  presentes <- !is.na(x)
+  texto <- as.character(x)
+  dudosas <- presentes &
+    !grepl("[!-~]", texto, perl = TRUE, useBytes = TRUE)
+  # Lo que no es UTF-8 valido es un valor presente que no se lee, y el recorte
+  # aborta si ademas viene declarado UTF-8.
+  dudosas[dudosas] <- Encoding(texto[dudosas]) == "latin1" |
+    validUTF8(texto[dudosas])
+  if (any(dudosas)) {
+    presentes[dudosas] <- nzchar(
+      .recortar_borde_texto(.recortar_bytes(texto[dudosas]))
+    )
+  }
+  presentes
 }
 
 .texto_regional_normalizado <- function(x, parametros) {

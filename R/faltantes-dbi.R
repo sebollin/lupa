@@ -309,7 +309,9 @@
     return(FALSE)
   }
   formas <- trimws(textos)
-  presentes <- !is.na(formas) & nzchar(formas)
+  # Los presentes de la inferencia, que no cuenta un blanco: con mas de un 20 %
+  # de celdas de solo un espacio duro la columna se daba por no numerica.
+  presentes <- .presentes_para_convertir(textos)
   if (!any(presentes)) return(FALSE)
   numero <- grepl("^[+-]?[0-9]+$", formas, perl = TRUE) |
     is.finite(.leer_numeros_texto(formas, convencion))
