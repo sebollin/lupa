@@ -3539,11 +3539,43 @@ match <- function(x, table, nomatch = NA_integer_, incomparables = NULL) {
 
 .comillas_sin_locale_uno <- function(texto, quote) {
   if (is.na(texto)) return("NA")
-  if (Encoding(texto) == "bytes") return(encodeString(texto, quote = quote))
+  if (Encoding(texto) == "bytes") {
+    # La comilla se pone aca: `encodeString(quote = )` sobre un texto `bytes` que la
+    # trae adentro lee de mas, y la cita terminaba con memoria ajena (`\0d`).
+    escrito <- encodeString(texto)
+    if (!nzchar(quote)) return(escrito)
+    return(paste0(
+      quote, gsub(quote, paste0("\\", quote), escrito, fixed = TRUE), quote
+    ))
+  }
   texto <- .latin1_a_utf8(texto)
-  bytes <- as.integer(charToRaw(texto))
   comilla <- if (nzchar(quote)) utf8ToInt(quote) else -1L
-  partes <- character()
+  terminar <- function(partes) {
+    salida <- paste0(quote, paste0(partes, collapse = ""), quote)
+    Encoding(salida) <- "unknown"
+    .declarar_utf8_valido(salida)
+  }
+  # Un texto valido se parte de una vez y se escribe de nuevo solo lo que se escapa.
+  # Letra por letra y juntando cada una al final de un vector, citar un texto de
+  # diez mil caracteres tardaba un cuarto de segundo, y cuatro veces mas el doble.
+  if (validUTF8(texto)) {
+    Encoding(texto) <- "UTF-8"
+    codigos <- utf8ToInt(texto)
+    if (!anyNA(codigos)) {
+      escapar <- which(
+        codigos == 0x5CL | codigos == comilla | codigos < 0x20L |
+          (codigos >= 0x7FL & codigos <= 0x9FL) | codigos %in% c(0x2028L, 0x2029L)
+      )
+      if (!length(escapar)) return(terminar(texto))
+      partes <- intToUtf8(codigos, multiple = TRUE)
+      partes[escapar] <- vapply(
+        codigos[escapar], .caracter_citado, character(1L), comilla = comilla
+      )
+      return(terminar(partes))
+    }
+  }
+  bytes <- as.integer(charToRaw(texto))
+  partes <- character(length(bytes))
   i <- 1L
   n <- length(bytes)
   while (i <= n) {
@@ -3558,16 +3590,14 @@ match <- function(x, table, nomatch = NA_integer_, incomparables = NULL) {
       }
     }
     if (is.na(codigo)) {
-      partes <- c(partes, sprintf("\\x%02x", b))
+      partes[[i]] <- sprintf("\\x%02x", b)
       i <- i + 1L
       next
     }
-    partes <- c(partes, .caracter_citado(codigo, comilla))
+    partes[[i]] <- .caracter_citado(codigo, comilla)
     i <- i + largo
   }
-  salida <- paste0(quote, paste0(partes, collapse = ""), quote)
-  Encoding(salida) <- "unknown"
-  .declarar_utf8_valido(salida)
+  terminar(partes)
 }
 
 .caracter_citado <- function(codigo, comilla) {
