@@ -2227,7 +2227,7 @@ match <- function(x, table, nomatch = NA_integer_, incomparables = NULL) {
     return(.texto_instante_utc(x[[1L]]))
   }
   if (inherits(x, "Date")) {
-    return(format(x[[1L]], "%Y-%m-%d"))
+    return(.texto_fecha(x[[1L]]))
   }
   if (is.numeric(x)) {
     return(.formatear_numero_publicado(x[[1L]]))
@@ -2467,33 +2467,40 @@ match <- function(x, table, nomatch = NA_integer_, incomparables = NULL) {
   salida <- .escritura_exacta_temporal(format(x, formato, tz = "UTC"), numero)
   escritos <- is.finite(numero) & !is.na(salida)
   salida[escritos] <- paste(salida[escritos], "UTC")
-  infinitos <- is.infinite(numero)
-  salida[infinitos] <- ifelse(numero[infinitos] > 0, "Inf", "-Inf")
   salida[is.na(numero)] <- NA_character_
-  salida
+  .completar_texto_temporal(salida, numero, "segundos desde 1970")
+}
+
+# El texto de una fecha o de un instante que `format()` no escribe: un infinito,
+# `Inf` o `-Inf`; uno tan lejos que no tiene ano, su numero. Sin texto salia
+# `NA`, y quien lo leia lo tomaba por ausente: la moda de una columna, el grupo de
+# `perfilar_por()`, la clave con que se comparan dos celdas.
+.completar_texto_temporal <- function(texto, numero, unidad) {
+  infinitos <- is.infinite(numero)
+  texto[infinitos] <- ifelse(numero[infinitos] > 0, "Inf", "-Inf")
+  sin_texto <- is.na(texto) & !is.na(numero)
+  if (any(sin_texto)) {
+    texto[sin_texto] <- paste(
+      .etiqueta_numero_reversible(numero[sin_texto]), unidad
+    )
+  }
+  texto
+}
+
+.texto_fecha <- function(x) {
+  .completar_texto_temporal(
+    format(x, "%Y-%m-%d"), as.numeric(x), "d\u00edas desde 1970"
+  )
 }
 
 .etiqueta_numero_reversible <- function(x) {
   # Tres clases que `is.double()` da por dobles y no lo son para esto: un
   # `integer64` guarda sus bits en un doble -`sprintf()` los leia crudos y la
   # etiqueta salia `4.45e-308`-, y una fecha o fecha-hora salia como su numero de
-  # dias o de segundos. Cada una tiene su escritura reversible. La que esta tan
-  # lejos que `format()` no la escribe se identifica por su numero: sin texto,
-  # `perfilar_por()` la sumaba al grupo de las ausentes.
+  # dias o de segundos. Cada una tiene su escritura reversible.
   if (inherits(x, "integer64")) return(as.character(x))
-  if (inherits(x, c("Date", "POSIXt"))) {
-    es_fecha <- inherits(x, "Date")
-    salida <- if (es_fecha) as.character(x) else .texto_instante_utc(x)
-    numero <- as.numeric(if (es_fecha) x else as.POSIXct(x))
-    sin_texto <- is.na(salida) & !is.na(numero)
-    if (any(sin_texto)) {
-      salida[sin_texto] <- paste(
-        .etiqueta_numero_reversible(numero[sin_texto]),
-        if (es_fecha) "d\u00edas desde 1970" else "segundos desde 1970"
-      )
-    }
-    return(salida)
-  }
+  if (inherits(x, "POSIXt")) return(.texto_instante_utc(x))
+  if (inherits(x, "Date")) return(unname(.texto_fecha(x)))
   # Y el complejo no entraba: `as.character()` le da 15 cifras a cada parte y
   # `1e17` y `1e17 + 32` caian en un solo grupo, el defecto que esta funcion
   # cerro para los dobles.

@@ -289,10 +289,12 @@
     # Un instante, en UTC y con su rotulo, como el resto del paquete: con
     # `as.character()` salia en la hora de la sesion y sin zona.
     .texto_instante_utc(validos)
+  } else if (inherits(validos, "Date")) {
+    .texto_fecha(validos)
   } else if (inherits(validos, "difftime")) {
     .etiqueta_numero_reversible(as.double(unclass(validos)))
   } else if ((is.double(validos) || is.complex(validos)) &&
-             !inherits(validos, c("Date", "integer64"))) {
+             !inherits(validos, "integer64")) {
     .etiqueta_numero_reversible(validos)
   } else {
     as.character(validos)

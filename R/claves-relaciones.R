@@ -645,12 +645,15 @@ detectar_claves <- function(datos, max_combinacion = 3, normalizar = NULL,
     # `POSIXct` UTC daba dos claves. Medido. Se pasa por el
     # instante antes de escribir.
     x <- as.POSIXct(x)
-    return(.escritura_exacta_temporal(
+    return(.completar_texto_temporal(.escritura_exacta_temporal(
       format(x, "%Y-%m-%d %H:%M:%S", tz = "UTC"), as.numeric(x)
-    ))
+    ), as.numeric(x), "segundos desde 1970"))
   }
   if (inherits(x, "Date")) {
-    return(.escritura_exacta_temporal(format(x, "%Y-%m-%d"), as.numeric(x)))
+    return(.completar_texto_temporal(
+      .escritura_exacta_temporal(format(x, "%Y-%m-%d"), as.numeric(x)),
+      as.numeric(x), "d\u00edas desde 1970"
+    ))
   }
   # Una duracion se compara por su valor, como el doble que es. Con la clase,
   # `match()` y `%in%` la pasan por `as.character()` -15 cifras-, y

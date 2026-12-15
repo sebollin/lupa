@@ -2185,9 +2185,7 @@
   # La misma escritura que `.texto_valor()`: con la fraccion de segundo exacta.
   if (inherits(x, "POSIXt")) return(.texto_instante_utc(x))
   if (inherits(x, "Date")) {
-    salida <- format(x, "%Y-%m-%d")
-    salida[is.na(x)] <- NA_character_
-    return(salida)
+    return(.texto_fecha(x))
   }
   if ((is.double(x) && !inherits(x, "integer64") && is.null(attr(x, "class"))) ||
       (is.integer(x) && is.null(attr(x, "class")))) {

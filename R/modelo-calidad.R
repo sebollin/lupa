@@ -27,7 +27,7 @@
   }
   if (inherits(x, "Date")) {
     return(paste0(
-      "Date:", paste(format(x, "%Y-%m-%d"), collapse = ",")
+      "Date:", paste(.texto_fecha(x), collapse = ",")
     ))
   }
   # Un doble con la escritura que vuelve a SU valor: 15 cifras cuando alcanzan
