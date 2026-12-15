@@ -19389,6 +19389,8 @@
           conexion, .escrituras_de_crudos_dbi(crudos, policy),
           .expresion_crudos_dbi(conexion, campo, nombres_sql[[campo]], policy)
         )
+        presupuesto$centinelas_canonicos[[campo]] <-
+          .centinelas_canonicos_dbi(crudos, policy)
       }
       # Es una consulta condicional, como las guardas numericas: el plan la
       # deja en el techo y la cuenta la corrida que la manda.
@@ -22376,7 +22378,10 @@
     )
   }, logical(1L))
   names(es_numerico_faltantes) <- campos
-  if (!is.null(presupuesto)) presupuesto$escrituras_ausencia <- list()
+  if (!is.null(presupuesto)) {
+    presupuesto$escrituras_ausencia <- list()
+    presupuesto$centinelas_canonicos <- list()
+  }
   # La regla lee antes sus columnas sin la ausencia declarada, como en
   # `perfilar()`; la que no se puede leer asi no se aplica y se declara.
   aplicabilidad_sql <- .reglas_sin_ausencia_declarada_dbi(
@@ -22539,6 +22544,9 @@
   }
   agregados <- .incorporar_validos_estructurales_dbi(
     agregados, columnas_not_null_skip, n_total, universo
+  )
+  ausencia <- .reglas_comprobadas_dbi(
+    ausencia, presupuesto$centinelas_canonicos
   )
   agregados <- .validos_con_regla_dbi(agregados, ausencia)
   agregados <- .incorporar_distintos_estructurales_dbi(

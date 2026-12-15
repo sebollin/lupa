@@ -427,6 +427,77 @@
   )
 }
 
+# Como se escribe cada centinela declarado en la envoltura de un texto
+# (`.envoltura_ausencia_declarada_dbi()`).
+.formas_centinelas_texto <- function(declarados) {
+  exactitud <- .exactos_sentinelas(declarados)
+  formas <- .texto_identidad(as.numeric(declarados))
+  formas[!is.na(exactitud$exactos)] <-
+    exactitud$exactos[!is.na(exactitud$exactos)]
+  unique(formas)
+}
+
+# Si la forma canonica con que una regla de `aplicabilidad` reconocio los
+# centinelas de un texto era la de todas las celdas declaradas, y solo la de
+# ellas. La regla entra en el SQL antes de leer los valores; la lectura de los
+# valores distintos, que viene despues, la comprueba contra la mascara de
+# `perfilar()`. `NULL` si no se leyeron enteros. Una columna numerica que guarda
+# tambien texto tiene sus numeros guardados como numeros, y la regla los
+# compara por su valor.
+.centinelas_canonicos_dbi <- function(lectura, policy) {
+  if (isTRUE(lectura$sin_valores)) return(TRUE)
+  crudos <- lectura$crudos
+  if (!is.list(crudos) || is.null(crudos$convencion)) return(NULL)
+  raw <- crudos$valores[!is.na(crudos$valores)]
+  declarados <- .sentinelas_numericos_declarados(policy$numericos)
+  if (!length(declarados)) return(TRUE)
+  reconocidas <- trimws(raw) %in% .formas_centinelas_texto(declarados)
+  if (isTRUE(policy$texto_guardado)) {
+    numero <- grepl(
+      "^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$", raw,
+      perl = TRUE, useBytes = TRUE
+    )
+    reconocidas[numero] <- suppressWarnings(as.numeric(raw[numero])) %in%
+      as.numeric(declarados)
+  }
+  identical(reconocidas, .mascara_ausencia_declarada_entrada(
+    raw, policy$numericos, policy$cadenas, convencion = crudos$convencion
+  ))
+}
+
+# Las reglas que leyeron un texto con la forma canonica de sus centinelas,
+# comprobadas con `canonicos` (`.centinelas_canonicos_dbi()`, por columna
+# leida). La que no se confirma deja a su columna sin universo: sus cifras
+# salen de `perfil_muestra` si lee la tabla entera, o no se publican
+# (`.completar_desde_perfil_dbi()`).
+.reglas_comprobadas_dbi <- function(ausencia, canonicos) {
+  for (campo in names(ausencia$por_comprobar)) {
+    leidas <- ausencia$por_comprobar[[campo]]
+    fallan <- leidas[!vapply(leidas, function(nombre) {
+      isTRUE(canonicos[[nombre]])
+    }, logical(1L))]
+    if (!length(fallan)) next
+    motivo <- if (isFALSE(canonicos[[fallan[[1L]]]])) {
+      paste0(
+        "la regla lee `", fallan[[1L]], "`, que guarda un centinela declarado ",
+        "escrito de una forma que el SQL no reconoce"
+      )
+    } else {
+      paste0(
+        "la regla lee `", fallan[[1L]], "`, que tiene centinelas declarados en ",
+        "un texto, y la corrida no ley\u00f3 enteros sus valores para saber si ",
+        "est\u00e1n escritos de otra forma"
+      )
+    }
+    ausencia$aplicadas <- setdiff(ausencia$aplicadas, campo)
+    ausencia$sin_universo <- union(ausencia$sin_universo, campo)
+    ausencia$sin_aplicar[nrow(ausencia$sin_aplicar) + 1L, ] <- list(
+      "aplicabilidad", campo, motivo
+    )
+  }
+  ausencia
+}
+
 # La expresion binaria de `.faltantes_dbi_texto_crudos()` para cualquier
 # referencia a la columna (`lupa_orden.k`). `leida` es la columna como la lee el
 # resumen: si no es su identificador (un `char(n)` de PostgreSQL se lee sin el
@@ -3278,11 +3349,7 @@
   }
   if (!length(declarados)) return(list())
   if (texto) {
-    exactitud <- .exactos_sentinelas(declarados)
-    escrituras <- .texto_identidad(as.numeric(declarados))
-    escrituras[!is.na(exactitud$exactos)] <-
-      exactitud$exactos[!is.na(exactitud$exactos)]
-    formas <- paste(vapply(unique(escrituras), function(forma) {
+    formas <- paste(vapply(.formas_centinelas_texto(declarados), function(forma) {
       as.character(DBI::dbQuoteString(conexion, forma))
     }, character(1L)), collapse = ", ")
     motor <- .senas_conexion_dbi(conexion)
@@ -3694,7 +3761,11 @@
       salida[[campo]] <- list(
         motivo = motivos[[sin_leer[[1L]]]], por_ausencia_declarada = TRUE
       )
+      next
     }
+    salida[[campo]]$por_comprobar <- intersect(
+      leidas_por[[j]], names(ausencia$canonicas)
+    )
   }
   attr(salida, "retraducir") <- NULL
   salida
@@ -3974,6 +4045,9 @@
       regla <- if (is.list(traducida)) traducida$sql else NULL
       if (length(regla) == 1L && !is.na(regla) && !is.na(sql_de(campo))) {
         salida$aplicadas <- c(salida$aplicadas, campo)
+        if (length(traducida$por_comprobar)) {
+          salida$por_comprobar[[campo]] <- traducida$por_comprobar
+        }
         salida$agregados_extra[[campo]] <- c(
           n_aplicables = .suma_condicion_faltantes_dbi(regla, senas),
           n_no_aplica = .suma_condicion_faltantes_dbi(

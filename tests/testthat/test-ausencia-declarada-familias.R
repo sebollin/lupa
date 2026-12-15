@@ -2064,3 +2064,78 @@ test_that("con una lista de escrituras incompleta no hay cifra de duplicados", {
     })
   }
 })
+
+test_that("una regla que lee un texto con centinelas se publica si la lectura confirma su forma", {
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("RSQLite")
+  # La regla entra en el SQL con la forma canonica del centinela, antes de leer
+  # los valores. Si el texto lo guarda escrito de otra forma, la cifra contaba
+  # esa fila: no se publica, salvo que la muestra lea la tabla entera.
+  motores <- c("sqlite", if (requireNamespace("duckdb", quietly = TRUE)) "duckdb")
+  argumentos <- list(
+    sentinelas_numericos = list(k = 999), aplicabilidad = list(v = ~ !is.na(k)),
+    analizar_dependencias = FALSE, fecha = fecha_fija_familias
+  )
+  for (motor in motores) for (forma in c("999", " 999", "999.0", "9.99e2", "0999")) {
+    canonica <- trimws(forma) == "999"
+    d <- data.frame(k = c("a", "b", forma, "c", NA, "999 x"), v = 1:6 * 10)
+    con <- if (identical(motor, "sqlite")) {
+      DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+    } else DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), ":memory:")
+    DBI::dbWriteTable(con, "t", d)
+    memoria <- suppressWarnings(do.call(perfilar, c(list(d), argumentos)))$columnas
+    memoria <- memoria[memoria$columna == "v", ]
+    expect_equal(memoria$media, 130 / 4, info = forma)
+    for (muestra in c(Inf, 2)) {
+      info <- paste(motor, dQuote(forma, FALSE), muestra)
+      p <- suppressMessages(suppressWarnings(do.call(
+        perfilar_dbi, c(list(con, "t", muestra = muestra), argumentos)
+      )))
+      resumen <- p$resumen_tabla
+      fila <- resumen$columnas[resumen$columnas$columna == "v", ]
+      media <- resumen$sql[resumen$sql$columna == "v" &
+                             resumen$sql$metrica == "media", ]
+      if (is.infinite(muestra) || canonica) {
+        for (campo in c("n_aplicables", "n_faltantes", "media", "minimo",
+                        "maximo", "n_distintos")) {
+          expect_equal(as.numeric(fila[[campo]]), as.numeric(memoria[[campo]]),
+                       info = paste(info, campo))
+        }
+        expect_identical(media$estado, "calculado", info = info)
+        expect_identical(media$metodo == "perfil_muestra", is.infinite(muestra),
+                         info = info)
+      } else {
+        expect_true(is.na(fila$media) && is.na(fila$n_aplicables), info = info)
+        expect_identical(media$estado, "no_disponible", info = info)
+        expect_match(media$motivo, "de una forma que el SQL no reconoce",
+                     fixed = TRUE, info = info)
+      }
+    }
+    DBI::dbDisconnect(con)
+  }
+})
+
+test_that("una regla que lee un texto sin leer entero no publica sobre una parte de la tabla", {
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("RSQLite")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "t", data.frame(
+    k = c("a", "b", "999", "c"), v = 1:4 * 10
+  ))
+  media <- function(...) {
+    p <- perfil_dbi_familias(
+      con, "t", sentinelas_numericos = list(k = 999),
+      aplicabilidad = list(v = ~ !is.na(k)), ...
+    )
+    sql <- p$resumen_tabla$sql
+    sql[sql$columna == "v" & sql$metrica == "media", ]
+  }
+  # `muestra = Inf` no lee los distintos, y los topes cortan la muestra.
+  for (x in list(media(max_celdas_muestra = 4),
+                 media(bloque_muestra = "solo_agregados"))) {
+    expect_identical(x$estado, "no_disponible")
+    expect_match(x$motivo, "no ley\u00f3 enteros sus valores", fixed = TRUE)
+  }
+  expect_identical(media()$estado, "calculado")
+})

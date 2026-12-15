@@ -190,7 +190,10 @@
   en binario; con `incluir_valores = FALSE` esas escrituras no salen en el SQL
   publicado. Si la corrida no las leyó enteras (más de 100.000 valores
   distintos, más de 500 escrituras, una columna opcional o con su propia
-  regla), queda `no_disponible` con el motivo. El plan no promete la consulta de duplicados
+  regla), queda `no_disponible` con el motivo. La regla de `aplicabilidad` que
+  lee un texto con centinelas entra en el SQL con la forma escrita del centinela
+  y se comprueba después contra esa lectura: si la columna guarda otra forma, o
+  no se leyó entera, las cifras de la regla no se publican desde el SQL. El plan no promete la consulta de duplicados
   que no se va a mandar, y `attr(plan, "duplicados_exactos")` dice de dónde sale
   la cifra; la que depende de lo que guarde una columna queda fuera de
   `total_minimo` o sólo en `total_maximo`. En
