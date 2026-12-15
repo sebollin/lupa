@@ -1844,3 +1844,36 @@ test_that("todo el que decide sobre la ausencia declarada en SQL usa la lectura 
     ), "lectura_ausencia_dbi", fixed = TRUE
   )
 })
+
+test_that("la muestra reconoce un centinela numerico en una columna REAL que guarda tambien texto", {
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("RSQLite")
+  # SQLite escribe `999.0` el numero 999 de una columna `REAL`, y la columna se
+  # lee como texto por el otro valor. La muestra que se afirma reproducible es
+  # la de la tabla con la celda declarada en `NULL`.
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con))
+  for (tabla in c("dato", "verdad")) {
+    DBI::dbExecute(con, paste0("CREATE TABLE ", tabla, " (k REAL, v INTEGER)"))
+    DBI::dbExecute(con, paste0(
+      "INSERT INTO ", tabla, " VALUES (1, 10), ('x', 20), (",
+      if (identical(tabla, "dato")) "999" else "NULL", ", 30), (4.5, 40)"
+    ))
+  }
+  media <- function(p) {
+    x <- as.data.frame(p$perfil_muestra$columnas)
+    x$media[x$columna == "v"]
+  }
+  for (via in list(list(orden_muestra = "k"), list(clave = "k"))) {
+    for (n in 1:3) {
+      info <- paste(names(via), n)
+      dato <- do.call(perfil_dbi_familias, c(
+        list(con, "dato", muestra = n, sentinelas_numericos = list(k = 999)), via
+      ))
+      verdad <- do.call(perfil_dbi_familias, c(list(con, "verdad", muestra = n), via))
+      expect_true(dato$perfil_muestra$meta$origen_dbi$muestreo$reproducible,
+                  info = info)
+      expect_equal(media(dato), media(verdad), info = info)
+    }
+  }
+})
