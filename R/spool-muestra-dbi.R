@@ -2697,8 +2697,9 @@
   columna_sql <- .nombres_para_operar(as.character(sql$columna))
   # La moda cuenta las celdas validas de las filas a las que la columna aplica,
   # centinelas incluidos: lo que cuentan la via SQL y `perfilar()`.
-  politica[["sentinelas_numericos"]] <- NULL
-  no_aplica <- .mascaras_ausencia_muestra_dbi(datos, politica)
+  no_aplica <- .mascaras_ausencia_muestra_dbi(
+    datos, politica, centinelas = FALSE
+  )
   for (i in seq_along(campos)) {
     campo <- campos[[i]]
     posicion_datos <- .indice_nombre(campo, names(datos))

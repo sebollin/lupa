@@ -4963,13 +4963,18 @@
 # por la politica de ausencia declarada, con las mismas reglas que `perfilar()`:
 # las que no aplican (`.resolver_aplicabilidad()`) y los centinelas declarados
 # (`.mascara_sentinelas_resumen()`). Devuelve una funcion `(columna, valores)`.
-.mascaras_ausencia_muestra_dbi <- function(datos, politica) {
+#
+# Con `centinelas = FALSE` quedan solo las filas donde la columna no aplica, que
+# es lo que mira una cuenta que incluye los centinelas, como la moda: la regla
+# igual se resuelve sin la ausencia declarada de las columnas que lee.
+.mascaras_ausencia_muestra_dbi <- function(datos, politica, centinelas = TRUE) {
   nada <- function(columna, valores) rep(FALSE, length(valores))
   if (!is.list(politica) || !is.data.frame(datos)) return(nada)
   sentinelas <- politica[["sentinelas_numericos"]]
   opcionales <- politica[["columnas_opcionales"]] %||% character()
   aplicabilidad <- politica[["aplicabilidad"]]
-  declara <- !is.null(sentinelas) && .hay_sentinelas_declarados(sentinelas)
+  declara <- isTRUE(centinelas) && !is.null(sentinelas) &&
+    .hay_sentinelas_declarados(sentinelas)
   universo <- length(opcionales) > 0L ||
     (is.list(aplicabilidad) && length(aplicabilidad) > 0L)
   if (!declara && !universo) return(nada)
