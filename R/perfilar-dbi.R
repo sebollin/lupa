@@ -30295,6 +30295,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
       isTRUE(muestreo_meta$reproducible)) {
     perfil$meta$muestra_huella <- list(
       metodo = .METODO_MUESTRA_HUELLA_MOTOR,
+      regla = .regla_huella_dbi(muestreo_meta$codificacion_huella),
       funcion_hash = muestreo_meta$funcion_hash,
       codificacion_huella = muestreo_meta$codificacion_huella %||% NA_character_,
       alcance_reproducibilidad = muestreo_meta$alcance_reproducibilidad %||% "motor",
@@ -34437,7 +34438,10 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #'   `alcance_reproducibilidad = "entre_motores_md5"`; en SQLite, en SQL Server
 #'   anterior a 2019 o con otros tipos dependientes del motor se publica
 #'   `alcance_reproducibilidad = "motor"` (reproducible en ese motor, sin
-#'   prometer la misma selección en otros motores). Si no hay clave disponible
+#'   prometer la misma selección en otros motores).
+#'   `perfil_muestra$meta$muestra_huella$regla` nombra la regla que eligió las
+#'   filas (`"sqlite_v2"` en SQLite): dos muestras con la misma regla y la misma
+#'   clave traen las mismas filas de la misma tabla. Si no hay clave disponible
 #'   ni `clave =`, DBI no garantiza el orden ni la pertenencia de la muestra
 #'   limitada y `meta` lo declara expresamente. No se usa cuando
 #'   `bloque_muestra = "solo_agregados"`. Con la lectura por bloques, la

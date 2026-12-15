@@ -94,7 +94,10 @@ fechas ISO, UUID en minúsculas o texto UTF-8), se publica
 \code{alcance_reproducibilidad = "entre_motores_md5"}; en SQLite, en SQL Server
 anterior a 2019 o con otros tipos dependientes del motor se publica
 \code{alcance_reproducibilidad = "motor"} (reproducible en ese motor, sin
-prometer la misma selección en otros motores). Si no hay clave disponible
+prometer la misma selección en otros motores).
+\code{perfil_muestra$meta$muestra_huella$regla} nombra la regla que eligió las
+filas (\code{"sqlite_v2"} en SQLite): dos muestras con la misma regla y la misma
+clave traen las mismas filas de la misma tabla. Si no hay clave disponible
 ni \verb{clave =}, DBI no garantiza el orden ni la pertenencia de la muestra
 limitada y \code{meta} lo declara expresamente. No se usa cuando
 \code{bloque_muestra = "solo_agregados"}. Con la lectura por bloques, la

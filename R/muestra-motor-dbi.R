@@ -403,10 +403,10 @@
 }
 
 # Serializacion inyectiva de una clave simple o compuesta: separa NULL de '' y
-# antepone el largo en bytes UTF-8 de cada componente (en SQLite, el largo en
-# caracteres) para impedir colisiones entre ('a|b', 'c') y ('a', 'b|c') y
-# unificar decimales, fechas ISO, enteros grandes, UUID y texto Unicode entre
-# los motores con MD5.
+# antepone el largo en bytes UTF-8 de cada componente para impedir colisiones
+# entre ('a|b', 'c') y ('a', 'b|c') y unificar decimales, fechas ISO, enteros
+# grandes, UUID y texto Unicode entre los motores con MD5. SQLite no la usa: ver
+# `.huella_sqlite_dbi()`.
 .expresion_clave_canonica_dbi <- function(cols_sql, motor_hash,
                                           tipos_canonicos = NULL,
                                           soporta_utf8_mssql = FALSE) {
@@ -533,13 +533,7 @@
         "(CAST(", c_sql, " AS nvarchar(4000)) COLLATE DATABASE_DEFAULT) END"
       ))
     }
-    paste0(
-      "CASE WHEN ", c_sql, " IS NULL THEN 'N' ",
-      "WHEN typeof(", c_sql, ") = 'blob' THEN 'B' || CAST(length(hex(",
-      c_sql, ")) AS TEXT) || ':' || hex(", c_sql, ") ",
-      "ELSE 'V' || CAST(length(CAST(", c_sql,
-      " AS TEXT)) AS TEXT) || ':' || CAST(", c_sql, " AS TEXT) END"
-    )
+    NA_character_
   }
 
   partes <- vapply(seq_len(n_cols), parte, character(1L), USE.NAMES = FALSE)
@@ -630,37 +624,102 @@
     ))
   }
   if (identical(motor_hash, "sqlite")) {
-    # SQLite no trae md5() de serie. Esta mezcla entera de dos pasos en modulo
-    # primo 2^31 - 1 usa solo funciones escalares estandar, evita desborde a
-    # REAL (cada producto es < 2^62) y distribuye uniformemente claves
-    # numericas y textuales; el desempate por las columnas de la clave cierra
-    # cualquier colision.
-    pos_expr <- function(pos, mult) {
-      paste0("COALESCE(unicode(substr(", canon, ", ", pos, ", 1)), 0) * ", mult)
-    }
-    terminos <- c(
-      paste0("length(", canon, ") * 1315423"),
-      pos_expr(1L, 2654435L), pos_expr(2L, 48271L), pos_expr(3L, 16807L),
-      pos_expr(4L, 69621L), pos_expr(5L, 3935559L), pos_expr(6L, 1103515L),
-      pos_expr(7L, 214013L), pos_expr(8L, 2531011L),
-      pos_expr(-1L, 6364136L), pos_expr(-2L, 1442695L),
-      pos_expr(-3L, 2246822L), pos_expr(-4L, 3266489L),
-      paste0(
-        "COALESCE(unicode(substr(", canon, ", (length(", canon,
-        ") / 2) + 1, 1)), 0) * 6682652"
-      )
-    )
-    h1 <- paste0("((", paste(terminos, collapse = " + "), ") % 2147483647)")
-    expr <- paste0(
-      "(((", h1, " * 48271 + 123456789) % 2147483647 + 2147483647) % 2147483647)"
-    )
     return(list(
-      expr = expr, funcion = "huella_sql_sqlite", soporta_umbral_hex = FALSE,
-      alcance_reproducibilidad = "motor",
+      expr = .huella_sqlite_dbi(cols_sql), funcion = "huella_sql_sqlite",
+      soporta_umbral_hex = FALSE, alcance_reproducibilidad = "motor",
       codificacion_huella = "huella_sql_sqlite"
     ))
   }
   NULL
+}
+
+# SQLite no trae md5() de serie: la huella es una cuenta entera, modulo el primo
+# 2^31 - 1, con funciones que tiene toda version y sin que ningun producto pase de
+# 2^63 -de ahi en mas SQLite sigue en coma flotante y la cuenta deja de ser exacta-.
+#
+# Entra el valor entero de cada columna de la clave. La cuenta anterior leia ocho
+# caracteres del principio, uno del medio y cuatro del final, y en un `REAL` dos de
+# esos cuatro son el `.0`: diez mil claves seguidas daban 101 huellas, y un codigo
+# con el final fijo, una sola. Las claves con la misma huella salen por orden de
+# clave, seguidas: la muestra eran las primeras filas de la tabla.
+#
+# Un numero entra como numero, asi `5` guardado como `INTEGER` o como `REAL` da la
+# misma huella. Un texto entra por su hexadecimal, de a 18 cifras que SQLite lee
+# como un entero: las letras A a F se escriben 10 a 15 para que el `CAST` no se
+# corte en ellas. Hasta 216 cifras, con sumandos fijos; lo que sigue, con una
+# consulta recursiva. La suma es lineal, y con claves seguidas una cuenta lineal
+# elige filas a distancias regulares: la quinta potencia del final rompe eso y, en
+# este primo, no junta dos valores distintos. El sumando suelto evita que el cero y
+# el texto vacio tengan la huella mas chica y salgan en toda muestra.
+.REGLA_HUELLA_SQLITE_DBI <- "sqlite_v2"
+
+# Con que regla se eligieron las filas: dos muestras de la misma tabla con la misma
+# regla y la misma clave traen las mismas. Cambia si cambia la cuenta; la de los
+# motores con MD5 es la codificacion de la clave.
+.regla_huella_dbi <- function(codificacion) {
+  if (length(codificacion) != 1L || is.na(codificacion)) return(NA_character_)
+  if (identical(codificacion, "huella_sql_sqlite")) .REGLA_HUELLA_SQLITE_DBI else
+    codificacion
+}
+
+.MULTIPLICADORES_HUELLA_SQLITE_DBI <- list(
+  cifras = c(80149152L, 123711819L, 86571109L, 126890753L, 100682552L, 79834268L,
+             131944849L, 71967562L, 130745104L, 98179223L, 93388383L, 75477048L),
+  siguen = c(83347932L, 125465650L, 120233817L, 119345710L, 94881206L, 102671275L),
+  paso = 92021494L, largo = 110880766L, entero = c(90419003L, 73887968L),
+  columna = 82361953L, suelto = 746350081L
+)
+
+.huella_sqlite_dbi <- function(cols_sql) {
+  m <- .MULTIPLICADORES_HUELLA_SQLITE_DBI
+  p <- 2147483647L
+  cifras <- function(desde, por) {
+    paste0("CAST(substr(lupa_v, ", desde, ", 18) AS INTEGER) % ", p, " * ", por,
+           collapse = " + ")
+  }
+  tramo <- function(k) cifras(18L * (k - 1L) + 1L, m$cifras[k])
+  si_sigue <- function(largo, sumandos) {
+    paste0(" + CASE WHEN length(lupa_v) > ", largo, " THEN ", sumandos,
+           " ELSE 0 END")
+  }
+  del_texto <- paste0(
+    "length(lupa_v) * ", m$largo, " + ", tramo(1:2), si_sigue(36L, tramo(3:6)),
+    si_sigue(108L, tramo(7:12)), si_sigue(216L, paste0(
+      "(WITH RECURSIVE lupa_r(lupa_i, lupa_w) AS (SELECT 217, 0 UNION ALL ",
+      "SELECT lupa_i + 108, (lupa_w * ", m$paso, " + ",
+      cifras(paste("lupa_i +", 18L * (0:5)), m$siguen), ") % ", p,
+      " FROM lupa_r WHERE lupa_i <= length(lupa_v)) ",
+      "SELECT lupa_w FROM lupa_r ORDER BY lupa_i DESC LIMIT 1)"
+    ))
+  )
+  de_columna <- function(columna) {
+    texto <- paste0("hex(", columna, ")")
+    for (k in 1:6) {
+      texto <- paste0("replace(", texto, ", '", LETTERS[[k]], "', '", 9L + k, "')")
+    }
+    entero <- paste0("CAST(", columna, " AS INTEGER)")
+    # Las consultas sin `FROM` calculan el valor una vez: escrito en cada uso se
+    # calcularia en cada uno.
+    paste0(
+      "(SELECT CASE typeof(lupa_v) WHEN 'integer' THEN lupa_v % ", p, " * ",
+      m$entero[[1L]], " + (lupa_v / ", p, ") % ", p, " * ", m$entero[[2L]],
+      " WHEN 'null' THEN 7 ELSE ", del_texto, " END FROM (SELECT CASE typeof(",
+      columna, ") WHEN 'integer' THEN ", columna, " WHEN 'null' THEN NULL ",
+      "WHEN 'real' THEN CASE WHEN ", columna, " = ", entero, " THEN ", entero,
+      " ELSE ", texto, " END ELSE ", texto, " END AS lupa_v))"
+    )
+  }
+  suma <- de_columna(cols_sql[[1L]])
+  for (columna in cols_sql[-1L]) {
+    suma <- paste0(suma, " % ", p, " * ", m$columna, " + ", de_columna(columna))
+    suma <- paste0("(", suma, ")")
+  }
+  cuadrado <- paste0("(lupa_x * lupa_x % ", p, ")")
+  paste0(
+    "(SELECT (", cuadrado, " * ", cuadrado, " % ", p, " * lupa_x + 1) % ", p,
+    " FROM (SELECT (", suma, " % ", p, " + ", p, " + ", m$suelto, ") % ", p,
+    " AS lupa_x))"
+  )
 }
 
 # Umbral sobremuestreado a 6 desviaciones estandar para el prefiltro WHERE:

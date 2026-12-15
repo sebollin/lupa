@@ -113,10 +113,13 @@ test_that("un NA que la muestra no explica sigue siendo una divergencia, y al re
     })
     expect_identical(sin_resumen, paste0("comun::", metrica), label = metrica)
   }
-  # Un conteo que siempre existe no se explica por una muestra vacia.
+  # Un conteo que siempre existe no se explica por una muestra vacia: una columna
+  # rala de la que no llego ningun valor.
+  de_muestra <- r$perfil_muestra$columnas
+  vacia <- de_muestra$columna[de_muestra$n_faltantes == de_muestra$n][[1L]]
   for (metrica in c("n_distintos", "n_faltantes", "frecuencia_moda")) {
-    expect_true(paste0("dos::", metrica) %in% corroborar(function(z) {
-      z$perfil_muestra$columnas[[metrica]][fila(z$perfil_muestra$columnas, "dos")] <- NA
+    expect_true(paste0(vacia, "::", metrica) %in% corroborar(function(z) {
+      z$perfil_muestra$columnas[[metrica]][fila(z$perfil_muestra$columnas, vacia)] <- NA
       z
     }), label = metrica)
   }
@@ -176,37 +179,6 @@ test_that("una muestra al azar que llega sin los valores de la tabla diverge", {
   expect_identical(.cmr_divergen(correr(1L, clave = "id")), "x::desvio")
   # Las primeras cuarenta de un orden son todas nulas en la tabla misma.
   expect_identical(.cmr_divergen(correr(NULL, orden_muestra = "id")), character())
-})
-
-test_that("en SQLite la muestra por clave no es un sorteo y no acusa", {
-  skip_if_not_installed("DBI")
-  con <- .cmr_con("sqlite")
-  on.exit(DBI::dbDisconnect(con), add = TRUE)
-  n <- 20000L
-  datos <- data.frame(id = 16000000 + seq_len(n), x = 5, y = 5)
-  correr <- function() suppressWarnings(suppressMessages(perfilar_dbi(
-    con, "t", fecha = "2026-01-15", muestra = 200L, clave = "id"
-  )))
-  # La seleccion no mira los valores: las filas que trae, y el tramo mas largo
-  # sin ninguna, que es media tabla.
-  DBI::dbWriteTable(con, "t", datos)
-  r <- correr()
-  sql <- r$perfil_muestra$meta$origen_dbi$muestreo$sql_muestra
-  traidas <- sort(DBI::dbGetQuery(con, sql)$id) - 16000000
-  expect_length(traidas, 200L)
-  bordes <- c(0, traidas, n + 1)
-  k <- which.max(diff(bordes))
-  expect_gt(max(diff(bordes)), n * 0.4)
-  # Una columna llena solo en ese tramo, y otra solo fuera de el.
-  tramo <- seq(bordes[[k]] + 1, bordes[[k + 1L]] - 1)
-  datos$x[-tramo] <- NA
-  datos$y[tramo] <- NA
-  DBI::dbWriteTable(con, "t", datos, overwrite = TRUE)
-  r <- correr()
-  columnas <- r$perfil_muestra$columnas
-  expect_equal(columnas$n_faltantes[columnas$columna == "x"], 200)
-  expect_equal(columnas$n_faltantes[columnas$columna == "y"], 0)
-  expect_identical(.cmr_divergen(r), character())
 })
 
 test_that("una clave que se repite no es un sorteo y no acusa", {
