@@ -4082,7 +4082,8 @@
       # La mascara del perfil si la armo sobre este mismo texto: ver
       # `.cache_trazas_numero()`.
       mascara <- .mascara_trazas_numero(
-        resultado$numeros_texto$cache_trazas_numero, texto_completo, tipo
+        resultado$numeros_texto$cache_trazas_numero, texto_completo, tipo,
+        resultado$numeros_texto$convencion
       )
       if (is.null(mascara)) NULL else which(
         !is.na(texto_completo) & nzchar(texto_completo) & mascara

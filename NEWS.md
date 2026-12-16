@@ -1874,6 +1874,14 @@
 - `perfilar_dbi()` en SQLite, con la tabla dada por `DBI::Id()` y su esquema, ya no
   manda dos consultas que `max_consultas` no contaba: con un tope de 17 salían 19.
 
+- `perfilar()` y `planificar_limpieza()` dicen lo mismo de un teléfono entre
+  importes. Junto a `1.234,56`, `099.123.456` contaba como un número escrito como
+  texto: `numero_texto_seguro` salía `TRUE`, el hallazgo sugería convertir y el plan
+  bloqueaba la conversión por ese valor. Ahora no entra en `n_numeros_texto`,
+  `numero_texto_seguro` es `FALSE` y la evidencia de `numero_como_texto` lo nombra
+  aparte, sin que los importes pierdan su hallazgo. Vale también con el punto
+  decimal y con una moneda o una unidad.
+
 - `aplicar()`: una sola celda que no es UTF-8 válido, en otra fila, ya no deja
   `fallida` a `convertir_sentinelas_numericos`, a `marcar_outliers` ni a
   `winsorizar_outliers` sobre una columna de texto. La acción se aplica a las demás

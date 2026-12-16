@@ -2395,14 +2395,15 @@
   c(list(textos = textos), .mascaras_trazas_numero(partes))
 }
 
-# La mascara de un tipo: la del perfil si se armo sobre el mismo texto -la
-# descomposicion es celda por celda, asi que da lo mismo-, o la de una
-# descomposicion nueva.
-.mascara_trazas_numero <- function(cache, texto, tipo) {
+# La mascara de un tipo: la del perfil si se armo sobre el mismo texto, o la de
+# una descomposicion nueva. La descomposicion es celda por celda; lo que la
+# columna no lee sale de su `convencion`, la que el perfil publica.
+.mascara_trazas_numero <- function(cache, texto, tipo, convencion = "") {
   if (is.list(cache) && identical(cache$textos, texto)) return(cache[[tipo]])
   partes <- tryCatch(.componentes_numero_texto_optimizado(texto),
                      error = function(e) NULL)
   if (is.null(partes)) return(NULL)
+  partes <- .partes_que_se_leen(partes, .presentes_para_convertir(texto), convencion)
   .mascaras_trazas_numero(partes)[[tipo]]
 }
 
@@ -3244,6 +3245,51 @@
   ))
 }
 
+.convencion_de_partes <- function(partes, presentes, especiales) {
+  hay_evidencia_coma <- any(partes$evidencia_coma[presentes])
+  hay_evidencia_punto <- any(partes$evidencia_punto[presentes])
+  if (hay_evidencia_coma && hay_evidencia_punto) {
+    "mixta"
+  } else if (hay_evidencia_coma) {
+    "decimal_coma"
+  } else if (hay_evidencia_punto) {
+    "decimal_punto"
+  } else if (any((partes$punto_tres | partes$coma_tres) & especiales)) {
+    "ambigua"
+  } else {
+    "sin_separadores"
+  }
+}
+
+# Cuales de esos numeros, ya sin unidad ni moneda, no se leen con la convencion
+# decimal de la columna. Lo preguntan el perfil, que los cuenta, y la conversion
+# del plan, que se detiene con uno: si lo contestan por separado, el perfil dice
+# que la columna se puede convertir y el plan que no.
+.numeros_sin_lectura <- function(cuerpo, convencion) {
+  distintos <- unique(cuerpo)
+  leidos <- .leer_numeros_texto(distintos, convencion)
+  (is.na(leidos) & !is.nan(leidos))[match(cuerpo, distintos)]
+}
+
+# `099.123.456` junto a `1.234,56` tiene la forma de un numero con miles, pero
+# los miles no empiezan con cero: es un telefono o un codigo, y la columna no lo
+# lee. Deja de contar como numero escrito como texto y queda en `sin_lectura`.
+# Solo con una convencion decimal, y solo si alguno trae el separador de miles:
+# sin el, todo lo que tiene la forma se lee.
+.partes_que_se_leen <- function(partes, presentes, convencion) {
+  miles <- switch(convencion, decimal_coma = partes$tiene_punto,
+                  decimal_punto = partes$tiene_coma, NULL)
+  candidatos <- which(presentes & partes$compatible)
+  if (is.null(miles) || !any(miles[candidatos])) return(partes)
+  fuera <- candidatos[.numeros_sin_lectura(partes$cuerpo[candidatos], convencion)]
+  if (!length(fuera)) return(partes)
+  for (campo in c("compatible", "compatible_coma", "compatible_punto")) {
+    partes[[campo]][fuera] <- FALSE
+  }
+  partes$sin_lectura <- seq_along(partes$compatible) %in% fuera
+  partes
+}
+
 # Las dos formas de analizar numeros escritos como texto -la directa y la que
 # pasa por el vocabulario- comparten toda la interpretacion: convencion decimal,
 # unidad y moneda. Lo unico que cambia entre ellas es COMO se obtienen `partes`,
@@ -3268,19 +3314,7 @@
 .interpretar_numeros_texto <- function(partes, presentes, especiales,
                                       n_presentes) {
   sin_conversion <- .numeros_sin_conversion(partes, presentes)
-  hay_evidencia_coma <- any(partes$evidencia_coma[presentes])
-  hay_evidencia_punto <- any(partes$evidencia_punto[presentes])
-  convencion <- if (hay_evidencia_coma && hay_evidencia_punto) {
-    "mixta"
-  } else if (hay_evidencia_coma) {
-    "decimal_coma"
-  } else if (hay_evidencia_punto) {
-    "decimal_punto"
-  } else if (any((partes$punto_tres | partes$coma_tres) & especiales)) {
-    "ambigua"
-  } else {
-    "sin_separadores"
-  }
+  convencion <- .convencion_de_partes(partes, presentes, especiales)
   compatibles_convencion <- switch(
     convencion,
     decimal_coma = partes$compatible_coma,
@@ -3296,6 +3330,10 @@
       sin_conversion$forma
     )
   }
+  # Un telefono entre importes no vuelve ambigua la convencion de los importes.
+  sin_lectura <- if (is.null(partes$sin_lectura)) FALSE else
+    presentes & partes$sin_lectura
+  compatibles_convencion <- compatibles_convencion | sin_lectura
   ambiguos <- convencion %in% c("ambigua", "mixta") |
     any(presentes & !compatibles_convencion)
   unidades <- unique(partes$unidad[presentes & partes$compatible])
@@ -3326,11 +3364,27 @@
       ), 3L), quote = '"'), collapse = "; ")
     )
   }
+  n_sin_lectura <- sum(sin_lectura)
+  if (n_sin_lectura > 0L) {
+    evidencia <- paste0(
+      evidencia, "; ", .miles_trabajo(n_sin_lectura),
+      if (n_sin_lectura == 1L) {
+        " valor agrupa de a tres cifras con un cero adelante, no se lee como n\u00famero y no se convierte: "
+      } else {
+        " valores agrupan de a tres cifras con un cero adelante, no se leen como n\u00fameros y no se convierten: "
+      },
+      paste(.comillas_sin_locale(utils::head(
+        unique(partes$texto[sin_lectura]), 3L
+      ), quote = '"'), collapse = "; ")
+    )
+  }
   list(
     n = sum(especiales),
     proporcion = if (n_presentes) compatibles / n_presentes else NA_real_,
+    # Con la forma y no con la lectura: unos telefonos no apagan el hallazgo de
+    # los importes de la misma columna.
     proporcion_forma = if (n_presentes) {
-      (compatibles + n_sin_conversion) / n_presentes
+      (compatibles + n_sin_conversion + n_sin_lectura) / n_presentes
     } else NA_real_,
     ambiguo = isTRUE(ambiguos),
     seguro = compatibles == n_presentes && !isTRUE(ambiguos) &&
@@ -3352,6 +3406,11 @@
 # cuesta nada y devuelve `NULL`.
 .numeros_sin_conversion <- function(partes, presentes) {
   candidatos <- which(presentes & !partes$compatible)
+  # Los que no se leen por sus miles no llevan un sufijo rechazado: ver
+  # `.partes_que_se_leen()`.
+  if (!is.null(partes$sin_lectura)) {
+    candidatos <- candidatos[!partes$sin_lectura[candidatos]]
+  }
   if (!length(candidatos)) return(NULL)
   textos <- partes$texto[candidatos]
   valores <- unique(textos)
@@ -3439,6 +3498,10 @@
   partes <- .componentes_numero_texto(textos)
   especiales <- presentes & partes$compatible & partes$especial
   if (!any(especiales)) return(vacio)
+  partes <- .partes_que_se_leen(
+    partes, presentes, .convencion_de_partes(partes, presentes, especiales)
+  )
+  especiales <- especiales & partes$compatible
   salida <- .interpretar_numeros_texto(partes, presentes, especiales, n_presentes)
   salida$cache_trazas_numero <- .cache_trazas_numero(textos, partes)
   salida
@@ -3524,6 +3587,10 @@
   if (!any(especiales)) {
     return(vacio)
   }
+  partes <- .partes_que_se_leen(
+    partes, presentes, .convencion_de_partes(partes, presentes, especiales)
+  )
+  especiales <- especiales & partes$compatible
   salida <- .interpretar_numeros_texto(partes, presentes, especiales, n_presentes)
   salida$cache_trazas_numero <- .cache_trazas_numero(textos, partes)
   salida

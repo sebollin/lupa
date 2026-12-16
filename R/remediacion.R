@@ -6157,8 +6157,7 @@ rbind.plan_limpieza <- function(..., deparse.level = 1) {
     cuerpo <- .recortar_borde_texto(as.character(partes$cuerpo[candidatos]))
     sin_lectura <- if (length(convencion) == 1L &&
                        convencion %in% c("decimal_coma", "decimal_punto")) {
-      leidos <- .leer_numeros_texto(cuerpo, convencion)
-      is.na(leidos) & !is.nan(leidos)
+      .numeros_sin_lectura(cuerpo, convencion)
     } else {
       fuera <- !.formas_numero_texto(cuerpo)
       if (identical(convencion, "ambigua")) {
