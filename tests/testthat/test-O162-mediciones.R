@@ -233,8 +233,8 @@ test_that("B2: una relacion aritmetica entre codigos declarados no se publica", 
 
 # Una tabla de SQLite con tres declaraciones: `v` con tres
 # centinelas `-999` y 37 valores 1,5 .. 55,5; `w` solo donde `tipo == "a"` (30
-# de 40 filas; 10 `NA`); y `t`, de afinidad INTEGER, con dos textos que RSQLite
-# lee como 0 -la divergencia real que tiene que seguir saliendo-.
+# de 40 filas; 10 `NA`); y `t`, de afinidad INTEGER, con dos textos entre diez
+# numeros.
 .tabla_politicas_O162 <- function() {
   tipo <- rep(c("a", "b", "a", "a"), 10)
   d <- data.frame(
@@ -348,14 +348,21 @@ test_that("M1: la corroboracion no publica como divergencia lo que una declaraci
       "politica_ausencia")
   )
 
-  # Control: la divergencia real sigue saliendo, con los centinelas declarados.
-  # RSQLite lee como 0 los dos textos de `t`: la muestra publica `minimo = 0`
-  # y el SQL no lo puede leer como numero.
+  # `t` guarda numeros y dos textos: las cifras de los dos lados son las de sus
+  # diez numeros, y coinciden.
   real <- suppressWarnings(perfilar_dbi(
     con, "m", sentinelas_numericos = -999, proteger_datos_personales = FALSE,
     analizar_dependencias = FALSE
   ))
-  expect_true("t::minimo" %in% .divergencias_O162(real))
+  de_t <- real$resumen_tabla$columnas$columna == "t"
+  expect_equal(real$resumen_tabla$columnas$minimo[de_t], 1)
+  expect_identical(.divergencias_O162(real), character())
+  # Control: una diferencia real sigue saliendo, con los centinelas declarados.
+  real$resumen_tabla$columnas$minimo[de_t] <- 0
+  cruce <- lupa:::.cobertura_corroboracion_bloques_dbi(
+    real$resumen_tabla, real$perfil_muestra
+  )$cobertura
+  expect_identical(cruce$elemento[cruce$estado == "divergencia"], "t::minimo")
 })
 
 test_that("M1: el BIGINT desde 2^53 no publica divergencias que la guarda crea a proposito", {

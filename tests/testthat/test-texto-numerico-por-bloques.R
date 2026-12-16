@@ -103,8 +103,8 @@ test_that("no hay mas consultas, y lo privado y lo no pedido siguen igual", {
   expect_identical(estado(privado, "maximo"), "omitido_por_privacidad")
   expect_identical(estado(privado, "media"), "calculado")
   expect_true(is.na(privado$columnas$maximo[privado$columnas$columna == "coma"]))
-  # Sin una cadena declarada la columna sigue como en el resumen sin bloques.
-  expect_identical(estado(perfil(), "media"), "no_aplica")
+  # Sin una cadena declarada la columna tambien las da, si se lee como numero.
+  expect_identical(estado(perfil(), "media"), "calculado")
 })
 
 test_that("sin todos los valores distintos, la muestra entera o el motivo", {

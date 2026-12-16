@@ -34940,9 +34940,10 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #' `no_disponible` en cualquier otro caso, también la moda de una muestra sin
 #' repetidos, porque la tabla puede tenerla.
 #'
-#' Las magnitudes de una columna de texto numérico con `cadenas_ausencia`
-#' declaradas reusan la lectura de valores crudos de la regla de ausencia y
-#' publican `metodo = "texto_numerico"` con el `consulta_id` de esa lectura.
+#' Una columna de texto que [perfilar()] lee como número tiene magnitudes,
+#' declare o no `cadenas_ausencia`. Reusan la lectura de valores crudos de la
+#' regla de ausencia, sin otra consulta, y publican
+#' `metodo = "texto_numerico"` con el `consulta_id` de esa lectura.
 #' Con `muestra = Inf`, la lectura por omisión, la tabla entera ya está en el
 #' perfil de la muestra y la regla de ausencia no manda esa lectura: las
 #' magnitudes salen del perfil de [perfilar()] sobre todas las filas, con
@@ -34974,9 +34975,11 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #' tabla entera) donde [perfilar()] sobre la tabla leída clasifica distinto.
 #' Con más de 100.000 valores
 #' distintos se leen los más frecuentes, el `NULL` primero, y la columna
-#' conserva su `no_aplica` sólo si ninguna fila no leída la haría numérica.
-#' Con `muestra = Inf` en la tabla completa la regla de ausencia no lee los
-#' valores crudos, y un texto con números conserva su `no_aplica`.
+#' conserva su `no_aplica` sólo si ninguna fila no leída la haría numérica; sin
+#' `cadenas_ausencia` declaradas lo conserva siempre.
+#' Con `bloque_muestra = "solo_agregados"` y `muestra = Inf` en la tabla
+#' completa no se lee ningún valor, y un texto con números conserva su
+#' `no_aplica`.
 #'
 #' El estado de cada magnitud sigue una precedencia, la misma en las tres
 #' vías: `no_solicitado`, `omitido_por_privacidad`, el `no_aplica` de una
@@ -35565,8 +35568,8 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #' magnitudes: los centinelas declarados, los `NaN` y los infinitos. Publica
 #' `NA`, nunca un cero por omisión, cuando el SQL no puede establecer esa
 #' cuenta: la columna no tiene magnitudes SQL (un texto con números, por
-#' ejemplo, salvo que tenga `cadenas_ausencia` declaradas y la regla de
-#' ausencia haya leído sus valores crudos: entonces las magnitudes y esta
+#' ejemplo, salvo que el perfil haya leído sus valores: entonces las
+#' magnitudes y esta
 #' cuenta salen de esos valores con la regla de [perfilar()], y la cuenta se
 #' publica con o sin `"validos"` y aunque las magnitudes pedidas sean
 #' privadas, porque se leyeron todos los valores); no se pidieron
@@ -39820,9 +39823,10 @@ perfilar_dbi <- function(conexion, tabla,
 # conservaba el `no_aplica` del controlador aunque `perfilar()` lea la columna
 # como numero sobre todas sus filas. Es la regla de la muestra del motor: lo
 # que se leyo es todo, asi que las cifras y el estado de la columna son los de
-# `perfilar()` sobre lo leido. Como en la consulta de pares, solo para las
-# columnas con una cadena de ausencia declarada, y solo toca las magnitudes que
-# siguen en el `no_aplica` del controlador; lo no pedido y lo privado ya tienen
+# `perfilar()` sobre lo leido. La consulta de pares es solo para las columnas con
+# una cadena de ausencia declarada, porque cuesta; aca la cifra ya esta calculada y
+# vale para toda columna que `perfilar()` lee como numero. Solo toca las magnitudes
+# que siguen en el `no_aplica` del controlador; lo no pedido y lo privado ya tienen
 # su estado.
 # Los hechos de la columna (clase, validos, utilizables y que hay entre los no
 # nulos) los lee despues la funcion de estados.
@@ -39832,7 +39836,6 @@ perfilar_dbi <- function(conexion, tabla,
 # sin tipo y una `BLOB` conservaban el estado del resumen del motor, aunque con una
 # muestra mas chica la primera si daba sus cifras.
 .texto_numerico_desde_perfil_dbi <- function(resumen, bloque, preparacion,
-                                             cadenas_ausencia = NULL,
                                              pendiente = NULL,
                                              por_lo_leido = FALSE) {
   if (!is.list(resumen) || !is.data.frame(resumen$sql) ||
@@ -39859,12 +39862,15 @@ perfilar_dbi <- function(conexion, tabla,
     startsWith(motivos, prefijo) | motivos %in% pendiente |
     (as.character(sql$estado) %in% c("no_aplica", "no_disponible") &
        .nombres_presentes(as.character(sql$columna), leidas_texto))
+  # La muestra aplica toda regla de `aplicabilidad`. Si el SQL no pudo con la de una
+  # columna, sus cuentas son de todas las filas, y una media de algunas no va al lado.
+  sin_regla <- resumen$meta$politica_ausencia$sin_aplicar
+  sin_regla <- if (is.data.frame(sin_regla)) {
+    as.character(sin_regla$columna)[sin_regla$politica %in% "aplicabilidad"]
+  }
   for (j in seq_len(nrow(columnas))) {
     campo <- as.character(columnas$columna[[j]])
-    if (!is.null(hechos[[campo]][["clase"]])) next
-    # Como en la consulta de pares: solo las columnas con una cadena de
-    # ausencia declarada, que `perfilar()` excluye de su resumen numerico.
-    if (!length(.cadenas_de_columna(cadenas_ausencia, campo))) next
+    if (!is.null(hechos[[campo]][["clase"]]) || campo %in% sin_regla) next
     i <- .indice_nombre(campo, as.character(perfil$columnas$columna))
     if (is.na(i)) next
     fila <- perfil$columnas[i, , drop = FALSE]
@@ -39963,7 +39969,7 @@ perfilar_dbi <- function(conexion, tabla,
   )
   resumen <- .completar_desde_perfil_dbi(resumen, bloque, preparacion, tabla)
   resumen <- .texto_numerico_desde_perfil_dbi(
-    resumen, bloque, preparacion, cadenas_ausencia,
+    resumen, bloque, preparacion,
     por_lo_leido = .es_sqlite_tipo_mixto_dbi(conexion)
   )
   estructura <- list(resumen_tabla = resumen, perfil_muestra = bloque$perfil)

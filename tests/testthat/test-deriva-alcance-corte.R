@@ -438,12 +438,32 @@ test_that("el rango que el resumen del motor no calcula no es un cambio", {
     r <- as.data.frame(suppressWarnings(suppressMessages(comparar_perfiles(a, b))))
     r[r$aspecto == "rango", , drop = FALSE]
   }
+  # `grande` no tiene un rango en el resumen. El de `monto` si, y solo cambia donde
+  # cambiaron los datos.
   for (r in list(rangos(base("t", "2026-01-01"), .ac_perfil(d, "2026-02-01")),
-                 rangos(.ac_perfil(d), base("t", "2026-02-01")),
-                 rangos(base("t", "2026-01-01"), base("t2", "2026-02-01")))) {
+                 rangos(.ac_perfil(d), base("t", "2026-02-01")))) {
+    expect_identical(as.character(r$cambio), "no_comparable")
+    expect_match(paste(r$descripcion, r$evidencia), "grande: sin_cifra_sql")
+    expect_no_match(paste(r$descripcion, r$evidencia), "monto")
+  }
+  r <- rangos(base("t", "2026-01-01"), base("t2", "2026-02-01"))
+  expect_identical(as.character(r$cambio[r$columna %in% "monto"]), "modificado")
+  r <- r[!r$columna %in% "monto", ]
+  expect_identical(as.character(r$cambio), "no_comparable")
+  expect_match(paste(r$descripcion, r$evidencia), "grande: ")
+  # Un perfil que no trae la cifra, como los guardados por una version anterior, no
+  # afirma un cambio contra uno que la trae.
+  viejo <- base("t", "2026-01-01")
+  de_monto <- viejo$resumen_tabla$columnas$columna == "monto"
+  viejo$resumen_tabla$columnas$minimo[de_monto] <- NA
+  viejo$resumen_tabla$columnas$maximo[de_monto] <- NA
+  filas <- viejo$resumen_tabla$sql$columna == "monto" &
+    viejo$resumen_tabla$sql$metrica %in% c("minimo", "maximo")
+  viejo$resumen_tabla$sql$estado[filas] <- "no_aplica"
+  for (r in list(rangos(viejo, base("t2", "2026-02-01")),
+                 rangos(base("t2", "2026-01-01"), viejo))) {
     expect_identical(as.character(r$cambio), "no_comparable")
     expect_match(paste(r$descripcion, r$evidencia), "monto")
-    expect_match(paste(r$descripcion, r$evidencia), "sin_cifra_sql")
   }
   # Los de memoria, que lo calculan los dos, se afirman.
   r <- rangos(.ac_perfil(d), .ac_perfil(otra, "2026-02-01"))

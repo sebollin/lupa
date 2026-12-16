@@ -1190,9 +1190,10 @@ valores y para la moda cuando ningún valor de la tabla se repite;
 \code{no_disponible} en cualquier otro caso, también la moda de una muestra sin
 repetidos, porque la tabla puede tenerla.
 
-Las magnitudes de una columna de texto numérico con \code{cadenas_ausencia}
-declaradas reusan la lectura de valores crudos de la regla de ausencia y
-publican \code{metodo = "texto_numerico"} con el \code{consulta_id} de esa lectura.
+Una columna de texto que \code{\link[=perfilar]{perfilar()}} lee como número tiene magnitudes,
+declare o no \code{cadenas_ausencia}. Reusan la lectura de valores crudos de la
+regla de ausencia, sin otra consulta, y publican
+\code{metodo = "texto_numerico"} con el \code{consulta_id} de esa lectura.
 Con \code{muestra = Inf}, la lectura por omisión, la tabla entera ya está en el
 perfil de la muestra y la regla de ausencia no manda esa lectura: las
 magnitudes salen del perfil de \code{\link[=perfilar]{perfilar()}} sobre todas las filas, con
@@ -1224,9 +1225,11 @@ huella puede llevar a que el motor publique cifras (las correctas de la
 tabla entera) donde \code{\link[=perfilar]{perfilar()}} sobre la tabla leída clasifica distinto.
 Con más de 100.000 valores
 distintos se leen los más frecuentes, el \code{NULL} primero, y la columna
-conserva su \code{no_aplica} sólo si ninguna fila no leída la haría numérica.
-Con \code{muestra = Inf} en la tabla completa la regla de ausencia no lee los
-valores crudos, y un texto con números conserva su \code{no_aplica}.
+conserva su \code{no_aplica} sólo si ninguna fila no leída la haría numérica; sin
+\code{cadenas_ausencia} declaradas lo conserva siempre.
+Con \code{bloque_muestra = "solo_agregados"} y \code{muestra = Inf} en la tabla
+completa no se lee ningún valor, y un texto con números conserva su
+\code{no_aplica}.
 
 El estado de cada magnitud sigue una precedencia, la misma en las tres
 vías: \code{no_solicitado}, \code{omitido_por_privacidad}, el \code{no_aplica} de una
@@ -1824,8 +1827,8 @@ con la regla de \code{\link[=perfilar]{perfilar()}}, los valores presentes que n
 magnitudes: los centinelas declarados, los \code{NaN} y los infinitos. Publica
 \code{NA}, nunca un cero por omisión, cuando el SQL no puede establecer esa
 cuenta: la columna no tiene magnitudes SQL (un texto con números, por
-ejemplo, salvo que tenga \code{cadenas_ausencia} declaradas y la regla de
-ausencia haya leído sus valores crudos: entonces las magnitudes y esta
+ejemplo, salvo que el perfil haya leído sus valores: entonces las
+magnitudes y esta
 cuenta salen de esos valores con la regla de \code{\link[=perfilar]{perfilar()}}, y la cuenta se
 publica con o sin \code{"validos"} y aunque las magnitudes pedidas sean
 privadas, porque se leyeron todos los valores); no se pidieron

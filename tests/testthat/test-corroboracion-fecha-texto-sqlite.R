@@ -23,7 +23,8 @@ testthat::skip_on_cran()
   list(
     divergen = cobertura$elemento[cobertura$estado == "divergencia"],
     no_comparadas = meta$no_comparadas, meta = meta,
-    sql = r$resumen_tabla$sql, muestra = r$perfil_muestra$columnas
+    sql = r$resumen_tabla$sql, resumen = r$resumen_tabla$columnas,
+    muestra = r$perfil_muestra$columnas
   )
 }
 
@@ -89,11 +90,16 @@ test_that("declarada TEXT, la misma columna tampoco diverge", {
   }
 })
 
-test_that("un numero guardado como texto en una columna numerica si diverge", {
-  # La muestra lee `1,5` y el motor no: esa diferencia es la que se declara.
+test_that("un numero guardado como texto en una columna numerica tiene sus cifras", {
+  # El motor no lee `1,5` como numero: el resumen quedaba sin cifra y divergia de la
+  # muestra. Ahora es la que `perfilar()` calcula sobre la tabla entera, y lo dice.
   r <- .cft_corrida("NUMERIC", c("'1,5'", "'2,5'", "'4,25'", "'1,5'"))
   expect_identical(r$muestra$tipo_inferido[r$muestra$columna == "x"], "doble")
-  expect_true("x::maximo" %in% r$divergen)
+  expect_identical(r$divergen, character())
+  expect_equal(r$resumen$maximo[r$resumen$columna == "x"], 4.25)
+  maximo <- r$sql[r$sql$columna == "x" & r$sql$metrica == "maximo", ]
+  expect_identical(maximo$estado, "calculado")
+  expect_identical(maximo$metodo, "perfil_muestra")
 })
 
 test_that("una cadena declarada ausente no saca a la columna de las fechas", {

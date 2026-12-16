@@ -2191,8 +2191,10 @@ test_that("lo que sale de la muestra entera tiene el estado que le daria el resu
     sql <- sql[sql$columna %in% c("i", "v", "cedula"), ]
     list(estado = stats::setNames(
       as.character(sql$estado), paste(sql$columna, sql$metrica)
-    ), metodo = sql$metodo, columnas = p$resumen_tabla$columnas)
+    ), metodo = sql$metodo[sql$columna != "cedula"],
+    columnas = p$resumen_tabla$columnas)
   }
+  # `cedula` es un texto con numeros: sus cuentas de signo salen siempre de la muestra.
   directo <- estados()
   expect_false("perfil_muestra" %in% directo$metodo)
   # Con la ausencia escrita de una forma corriente las cifras son las del motor;

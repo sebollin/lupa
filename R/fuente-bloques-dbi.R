@@ -2181,8 +2181,7 @@
 
 # ---- Las magnitudes de un texto con numeros, por bloques -------------------
 #
-# Una columna de texto con `cadenas_ausencia` tiene magnitudes si `perfilar()` la
-# lee como numero. El resumen del motor las saca de sus valores distintos con las
+# Una columna de texto tiene magnitudes si `perfilar()` la lee como numero. El resumen del motor las saca de sus valores distintos con las
 # filas de cada uno (`.magnitudes_texto_numerico_dbi()`), y el recorrido por bloques
 # ya arma esos pares para los distintos y la moda: es la misma cuenta, sin otra
 # consulta y sin guardar la columna. Si el mapa no esta o paso su tope, las da el
@@ -2209,10 +2208,9 @@
   guardan_texto <- .columnas_texto_guardado_dbi(preparacion$tipo_mixto)
   de_texto <- vapply(seq_along(campos), function(i) {
     campo <- campos[[i]]
-    length(.cadenas_de_columna(cadenas, campo)) > 0L &&
-      !.faltantes_dbi_tipo_binario(
-        .atributo_columna_dbi(preparacion$esquema$tipos_motor, campo, i)
-      ) && any(as.character(sql[[i]]$motivo) %in% pendientes)
+    !.faltantes_dbi_tipo_binario(
+      .atributo_columna_dbi(preparacion$esquema$tipos_motor, campo, i)
+    ) && any(as.character(sql[[i]]$motivo) %in% pendientes)
   }, logical(1L))
   if (!any(de_texto)) return(salida)
   faltantes <- list()
@@ -2230,8 +2228,11 @@
         .atributo_columna_dbi(preparacion$tipos, campo, i)
       )
     }) next
-    # Pasado su tope, el mapa no conserva ningun valor.
+    # Pasado su tope, el mapa no conserva ningun valor. Solo una cadena declarada
+    # dice que se esperaba un numero: sin ella, un nombre o una direccion con muchos
+    # valores distintos no tiene magnitudes que echar en falta.
     if (!completo) {
+      if (!length(.cadenas_de_columna(cadenas, campo))) next
       salida$sin_pares <- c(salida$sin_pares, campo)
       tocar <- as.character(sql[[i]]$motivo) %in% pendientes
       salida$sql[[i]]$estado[tocar] <- "no_disponible"
@@ -2280,18 +2281,21 @@
 # Lo que los pares no pudieron dar, con el perfil de la muestra si lee la tabla
 # entera. Lo que queda sin cifra lo dice la cobertura.
 .completar_texto_bloques_dbi <- function(resumen, bloque, preparacion, campos,
-                                         cadenas, sqlite = FALSE) {
+                                         sqlite = FALSE) {
   # Una `BLOB` de SQLite se recorre por el largo y la huella de sus bytes, aunque
   # guarde texto: la lee el perfil.
-  if (sqlite && length(cadenas)) resumen <- .texto_numerico_desde_perfil_dbi(
-    resumen, bloque, preparacion, cadenas, por_lo_leido = TRUE
+  # Sin cadena declarada, lo que los pares no dieron conserva el motivo de una
+  # columna que no es numerica, y el perfil de la tabla entera puede desmentirlo.
+  if (is.list(bloque)) resumen <- .texto_numerico_desde_perfil_dbi(
+    resumen, bloque, preparacion, pendiente = .MOTIVO_NO_NUMERICA_BLOQUES_DBI,
+    por_lo_leido = sqlite
   )
   if (!length(campos)) return(resumen)
   perfil <- if (is.list(bloque)) bloque$perfil else NULL
   if (is.list(perfil) && is.data.frame(perfil$columnas)) {
     entera <- .perfil_cubre_tabla_dbi(perfil, preparacion)
     if (entera) resumen <- .texto_numerico_desde_perfil_dbi(
-      resumen, bloque, preparacion, cadenas,
+      resumen, bloque, preparacion,
       pendiente = .MOTIVO_TEXTO_SIN_PARES_BLOQUES_DBI
     )
     tipos <- perfil$columnas$tipo_inferido[
@@ -3216,7 +3220,7 @@
         intersect("desglose_sin_utilizables", names(bloque_muestra))
       ], list(perfil = perfil_muestra))
     },
-    preparacion_leida, textos$sin_pares, argumentos[["cadenas_ausencia"]],
+    preparacion_leida, textos$sin_pares,
     sqlite = .es_sqlite_tipo_mixto_dbi(conexion)
   )
   # Lo emitido se lee al final: la lectura de `perfil_muestra` y la proteccion

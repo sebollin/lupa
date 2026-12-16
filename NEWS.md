@@ -1872,6 +1872,14 @@
   permiso sobre columnas sueltas, el perfil dice que puede haber una columna `INVISIBLE`
   que la credencial no lee, y no cuenta filas duplicadas si las hay en las visibles.
 
+- `resumen_tabla` da las magnitudes de una columna de texto que `perfilar()` lee como
+  número: mínimo, máximo, media, mediana, desvío, ceros, negativos y cuántos valores
+  quedaron afuera. Antes las dejaba en `NA` con `no_aplica`, aunque la memoria y
+  `universo = "muestra_motor"` las dieran. No manda más consultas. Dos casos siguen sin
+  cifra: `bloque_muestra = "solo_agregados"` con la tabla completa, que no lee valores, y
+  más de 100.000 valores distintos con una muestra parcial. Un perfil guardado con una
+  versión anterior trae esas cifras en `NA`.
+
 - En una muestra del motor, las magnitudes de una columna protegida como dato personal
   decían en `resumen_tabla$sql` que la consulta terminó sin un valor. Ahora son
   `omitido_por_privacidad`, como por la tabla entera. El valor no se publicaba.

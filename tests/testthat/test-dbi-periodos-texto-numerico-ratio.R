@@ -2398,10 +2398,11 @@ test_that("leyendo la tabla entera el texto numerico toma las cifras del perfil"
   expect_identical(sql$estado[sql$metrica == "media"], "calculado")
   expect_identical(p$resumen_tabla$columnas$media, memoria$media)
   expect_identical(p$resumen_tabla$columnas$mediana, memoria$mediana)
-  # Sin una cadena declarada, como con la consulta de pares, no cambia nada.
+  # Sin una cadena declarada son las mismas: ninguna celda dice `S/D`.
   q <- suppressWarnings(perfilar_dbi(con, "t", fecha = fecha))
   expect_identical(q$resumen_tabla$sql$estado[q$resumen_tabla$sql$metrica ==
-                                                "media"], "no_aplica")
+                                                "media"], "calculado")
+  expect_identical(q$resumen_tabla$columnas$media, memoria$media)
   # Y una columna sin valores utilizables dice que hay en ella.
   DBI::dbWriteTable(con, "u", data.frame(
     x = c(rep("42", 30L), rep("fuera de rango", 7L), rep(NA, 10L)),

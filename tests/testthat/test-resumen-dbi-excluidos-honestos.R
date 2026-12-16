@@ -39,10 +39,13 @@ testthat::test_that(
         testthat::expect_true(
           "n_valores_excluidos_resumen" %in% names(columnas), info = motor
         )
-        testthat::expect_true(
-          is.na(.reh_fila(columnas, "tx")$n_valores_excluidos_resumen),
+        # Cuatro de los cinco presentes son numeros: la cuenta es la de
+        # `perfilar()`, que deja afuera `xx`.
+        testthat::expect_equal(
+          .reh_fila(columnas, "tx")$n_valores_excluidos_resumen, 1,
           info = motor
         )
+        testthat::expect_equal(.reh_fila(columnas, "tx")$media, -3.5, info = motor)
 
         DBI::dbWriteTable(con, "t_metricas", data.frame(
           x = c(1.5, 2.5, Inf, -Inf, NaN, NA_real_, 3, 3, Inf),

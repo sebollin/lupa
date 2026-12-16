@@ -39,10 +39,11 @@ test_that("el texto con numeros da sus magnitudes, cualquiera sea el tipo declar
         expect_equal(.tos_cifras(r$resumen_tabla$columnas), memoria, info = info)
         expect_false("divergencia" %in% r$resumen_tabla$cobertura$estado, info = info)
       }
-      # Sin una cadena declarada, la via directa conserva su alcance.
-      if (caso == "numeros" && tipo == "NUMERIC") {
+      # Sin una cadena declarada son las de `perfilar()` sin ella.
+      if (tipo == "NUMERIC") {
         r <- .tos_callar(perfilar_dbi(con, "t"))$resumen_tabla$columnas
-        expect_true(all(is.na(.tos_cifras(r))))
+        sin_cadena <- .tos_callar(perfilar(data.frame(v = textos)))$columnas
+        expect_equal(.tos_cifras(r), .tos_cifras(sin_cadena), info = caso)
       }
       DBI::dbDisconnect(con)
     }
@@ -71,10 +72,13 @@ test_that("el motor no suma los textos de una columna numerica", {
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
   on.exit(DBI::dbDisconnect(con), add = TRUE)
   # SQLite los suma como 10, 20, 30, 0 y 1: la media salia 12,2, `calculado`.
-  DBI::dbExecute(con, "CREATE TABLE t (id INTEGER PRIMARY KEY, v NUMERIC, d DATE, n NUMERIC)")
+  # En `p` son menos los numeros que los textos, y no es una columna numerica.
   DBI::dbExecute(con, paste(
-    "INSERT INTO t VALUES (1, 10, '2024-01-01', 1), (2, 20, '2024-01-02', 2),",
-    "(3, 'S/D', '2024-01-03', 3), (4, 30, NULL, 4), (5, '1,5', '2024-01-05', 5)"
+    "CREATE TABLE t (id INTEGER PRIMARY KEY, v NUMERIC, p NUMERIC, d DATE, n NUMERIC)"
+  ))
+  DBI::dbExecute(con, paste(
+    "INSERT INTO t VALUES (1, 10, 10, '2024-01-01', 1), (2, 20, 'a', '2024-01-02', 2),",
+    "(3, 'S/D', 'b', '2024-01-03', 3), (4, 30, 'c', NULL, 4), (5, '1,5', 5, '2024-01-05', 5)"
   ))
   for (via in list(list(), list(bloque_muestra = "solo_agregados"), list(bloque_filas = 2L),
                    list(universo = "muestra_motor", muestra_motor = 100,
@@ -83,13 +87,18 @@ test_that("el motor no suma los textos de una columna numerica", {
       list(con, "t", incluir_valores = FALSE), via
     )))$resumen_tabla
     info <- paste(names(via), collapse = " ")
-    for (campo in c("v", "d")) {
+    for (campo in c("p", "d")) {
       fila <- r$columnas[r$columnas$columna == campo, .tos_magnitudes]
       expect_true(all(is.na(unlist(fila))), info = paste(info, campo))
     }
-    estado <- r$sql[r$sql$columna == "v" & r$sql$metrica == "media", ]
+    estado <- r$sql[r$sql$columna == "p" & r$sql$metrica == "media", ]
     expect_identical(estado$estado, "no_disponible", info = info)
     if (!length(via)) expect_match(estado$motivo, "guarda textos", fixed = TRUE)
+    # La que se lee como numero da la media de sus cuatro numeros, si la corrida leyo
+    # los valores.
+    solo_agregados <- identical(names(via), "bloque_muestra")
+    expect_equal(r$columnas$media[r$columnas$columna == "v"],
+                 if (solo_agregados) NA_real_ else 15.375, info = info)
     # La que guarda solo numeros sigue igual.
     expect_equal(r$columnas$media[r$columnas$columna == "n"], 3, info = info)
   }
