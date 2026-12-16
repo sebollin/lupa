@@ -2963,7 +2963,9 @@
       !any(grepl(puede_faltar, textos, perl = TRUE, useBytes = TRUE))) {
     return(expr)
   }
-  sin_relleno <- grepl("_nopad_", .minusculas_ascii(cotejamiento), fixed = TRUE)
+  sin_relleno <- grepl(
+    "_nopad_", .minusculas_ascii(cotejamiento), fixed = TRUE, useBytes = TRUE
+  )
   paste0(
     "CONVERT(", expr, " USING utf8mb4) COLLATE ",
     if (sin_relleno) "utf8mb4_nopad_bin" else "utf8mb4_bin"
