@@ -84,3 +84,112 @@
     " otra: ", leyo(lectura_a, a, "anterior"), "; ", leyo(lectura_b, b, "nueva")
   ))
 }
+
+# El tipo que una muestra infirio de los valores de una columna puede no ser el
+# de la columna entera, y con el van el resumen y los diagnosticos que solo
+# corren con ese tipo. Aunque las dos lecturas infieran lo mismo: medido, con el
+# 79 % de una columna de texto en numeros en las dos entregas, dos muestras
+# infieren `doble` y salia `rango modificado` de una columna que la tabla entera
+# lee como texto y no tiene rango. El perfil ya trae con que saberlo: el resumen
+# se calcula sobre la columna entera, y los valores que dejo afuera son los que
+# no cumplen el tipo; de una hora, las invalidas que conto `hora_invalida`. Si
+# con esas cuentas no se decide -un formato de fecha sin confirmar, ausencias
+# declaradas que salieron del resumen-, queda la proporcion de la muestra. `NA`
+# si es el de la columna; si no, la frase que lo dice.
+.tipo_ajeno_a_la_columna_deriva <- function(perfil, indice, lectura) {
+  if (isTRUE(lectura$cubre)) return(NA_character_)
+  campo <- function(nombre) {
+    valor <- perfil$columnas[[nombre]]
+    if (is.null(valor)) NA else valor[[indice]]
+  }
+  cifra <- function(nombre) {
+    valor <- suppressWarnings(as.numeric(campo(nombre)))
+    if (is.finite(valor)) valor else 0
+  }
+  tipo <- as.character(campo("tipo_inferido"))
+  exigida <- formals(.inferir_tipo_interno)$umbral
+  valores <- cifra("n_aplicables") - cifra("n_faltantes") - cifra("n_blancos")
+  no_cumple <- function(cumplen) {
+    paste0(
+      "la muestra infiri\u00f3 `", tipo, "` y en la columna entera lo cumple a lo",
+      " sumo la proporci\u00f3n ", .formatear_decimal_publicado(cumplen / valores, 4L),
+      " de los valores, menos que la que se exige (",
+      .formatear_decimal_publicado(exigida), ")"
+    )
+  }
+  if (valores < 1) return(NA_character_)
+  if (identical(tipo, "hora")) {
+    invalidas <- perfil$hallazgos$n_afectados[
+      perfil$hallazgos$tipo_hallazgo %in% "hora_invalida" &
+        .nombres_para_operar(as.character(perfil$hallazgos$columna)) %in%
+          .nombres_para_operar(as.character(campo("columna")))
+    ]
+    if (length(invalidas) != 1L || is.na(invalidas) ||
+        (valores - invalidas) / valores >= exigida) return(NA_character_)
+    return(no_cumple(valores - invalidas))
+  }
+  if (!tipo %in% c("entero", "doble", "fecha", "fecha-hora") ||
+      as.character(campo("estado_resumen_cuantitativo")) %in%
+        c(NA, .ESTADOS_SIN_RESUMEN_CUANTITATIVO)) {
+    return(NA_character_)
+  }
+  cumplen <- cifra("n_aplicables") - cifra("n_faltantes") -
+    cifra("n_valores_excluidos_resumen")
+  if (cumplen / valores >= exigida) return(NA_character_)
+  formatos <- perfil$formatos_fecha
+  formatos <- if (is.list(formatos) && length(formatos) >= indice) {
+    formatos[[indice]]
+  }
+  sin_confirmar <- is.data.frame(formatos) && "estado" %in% names(formatos) &&
+    any(!formatos$estado %in% "confirmado")
+  # Una ausencia declarada sale del resumen aunque cumpla el tipo, y una fecha
+  # de otra granularidad tambien.
+  a_lo_sumo <- min(valores, cumplen + cifra("n_faltantes_disfrazados") +
+                     cifra("n_fechas_excluidas_granularidad"))
+  if (!sin_confirmar && a_lo_sumo / valores < exigida) return(no_cumple(a_lo_sumo))
+  leidos <- cifra("n_filas_analizadas_tipo")
+  proporcion <- cifra("proporcion_tipo_inferido")
+  if (leidos < 1) return(NA_character_)
+  cotas <- .proporcion_en_la_tabla_deriva(
+    proporcion, proporcion,
+    list(leidos = leidos, sin_leer = lectura$total - lectura$filas),
+    stats::pnorm(-.Z_RUIDO_DERIVA)
+  )
+  if (cotas[[1L]] >= exigida) return(NA_character_)
+  paste0(
+    "la muestra infiri\u00f3 `", tipo, "` de ", .texto_numero_deriva(leidos),
+    if (leidos == 1) " valor" else " valores", ", que no alcanzan para saber",
+    " si es el tipo de la columna entera"
+  )
+}
+
+# Los hallazgos que salen igual con el tipo que infirio la muestra y con el de la
+# columna entera. Medido en las columnas de texto de 1.141 pares de tablas donde
+# la muestra infirio otro tipo: estos salieron con las mismas cuentas y la misma
+# severidad en todas, de 10 a 170 veces cada uno; `outliers`, `fecha_invalida`,
+# `formatos_fecha_mixtos`, `hora_invalida` y `tipo_declarado_distinto`, en
+# ninguna. Se suman a `.TIPOS_HALLAZGO_SIN_COMPUERTA_DERIVA`. Los segundos, solo
+# si el tipo no es de fecha: con el, se buscan ademas los centinelas de fecha
+# escritos, como `0000-00-00`.
+.TIPOS_HALLAZGO_IGUAL_CON_OTRO_TIPO_DERIVA <- c(
+  "alta_cardinalidad", "constante", "numero_como_texto"
+)
+.TIPOS_HALLAZGO_IGUAL_SIN_FECHA_DERIVA <- c(
+  "casi_duplicados_vocabulario", "faltantes", "faltantes_disfrazados"
+)
+
+# La frase de `.tipo_ajeno_a_la_columna_deriva()` si el tipo ajeno de alguna de
+# las columnas condiciona `que` -un tipo de hallazgo, o el aspecto de una cifra-,
+# y `NA` si no. `ajena` es la de `.compuertas_deriva()`.
+.tipo_ajeno_que_condiciona_deriva <- function(que, columna, ajena, miembros = NULL) {
+  que <- as.character(que)
+  if (!length(ajena) || que %in% c(.TIPOS_HALLAZGO_SIN_COMPUERTA_DERIVA,
+                                   .TIPOS_HALLAZGO_IGUAL_CON_OTRO_TIPO_DERIVA)) {
+    return(NA_character_)
+  }
+  for (nombre in names(ajena)) {
+    if (que %in% .TIPOS_HALLAZGO_IGUAL_SIN_FECHA_DERIVA && !ajena[[nombre]]$fecha) next
+    if (.columna_entre_deriva(columna, nombre, miembros)) return(ajena[[nombre]]$motivo)
+  }
+  NA_character_
+}

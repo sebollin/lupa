@@ -1427,6 +1427,12 @@
     tabla de 40 filas en otro orden, con `muestra = 13`, publicaba patrones
     `modificado` en 17 de 20 pruebas. Si cabe, la fila sale `no_comparable` con
     su `delta`, su severidad y entre qué proporciones puede estar cada tabla.
+  - **Un tipo inferido que no es el de la columna entera.** Dos muestras pueden
+    inferir lo mismo y la tabla no: con el 79 % de una columna de texto en
+    números, las dos infieren `doble`. Las cuentas del resumen, que se calcula
+    sobre la columna entera, lo dicen, y lo que sólo existe con ese tipo (rango,
+    alcance del resumen, media, dispersión, atípicos, fechas y horas inválidas)
+    sale `no_comparable`.
   - **Lo que el perfil decide sobre la muestra.** En una columna cuyo tipo se
     infiere de sus valores —texto o factor, también con otra clase encima,
     como `glue`—, el tipo inferido y los formatos de fecha detectados, cada uno

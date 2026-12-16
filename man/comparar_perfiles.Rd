@@ -90,8 +90,10 @@ siguiente.
 \code{meta$filas_totales}), una parte de sus diagnósticos —el dominio, los
 patrones, los formatos de fecha, el tipo inferido— lee sólo las filas
 elegidas, y el resto sigue leyendo la columna entera. Lo que una lectura no
-vio no es algo que se fue ni algo que llegó, y una muestra nunca prueba una
-ausencia. Lo que sigue vale entre dos perfiles en memoria y entre un objeto
+vio no es algo que se fue ni algo que llegó. La regla es una sola: una muestra
+prueba que lo que leyó existe; nunca prueba una ausencia; y de una proporción,
+o del tipo que el perfil decide con ella, prueba sólo lo que vale para todas
+las tablas de las que pudo salir. Lo que sigue vale entre dos perfiles en memoria y entre un objeto
 de \code{\link[=perfilar_dbi]{perfilar_dbi()}} y un perfil en memoria: el de la base entra con su
 perfil de muestra, que leyó \code{meta$muestra_efectiva} de las
 \code{filas_totales_fuente} de su tabla. Con dos perfiles en memoria, un hallazgo que está en uno solo sale
@@ -134,6 +136,19 @@ de ellas —espacios, caracteres invisibles, codificación, mayúsculas, formas
 Unicode, columnas duplicadas— se comparan como siempre. En las demás
 columnas el tipo es el de su clase, que no depende de los valores, y se
 compara como siempre.
+
+Que los dos perfiles decidan lo mismo tampoco alcanza: con el 79 \% de una
+columna de texto en números, dos muestras pueden inferir \code{doble} y la tabla
+entera es de texto. El perfil trae con qué saberlo, porque el resumen se
+calcula sobre la columna entera y cuenta los valores que no cumplen el tipo
+(\code{n_valores_excluidos_resumen}). Si lo cumple menos del 80 \% que exige
+\code{\link[=inferir_tipo]{inferir_tipo()}}, o esas cuentas no lo deciden y la muestra tampoco lo
+prueba, lo que sólo existe con ese tipo sale \code{no_comparable}: el rango, el
+alcance del resumen, la media y la dispersión, los atípicos, las fechas y las
+horas inválidas y los demás diagnósticos de números y de fechas —con un tipo
+de fecha, también los faltantes, que suman los centinelas de fecha
+escritos—. Los que salen igual con cualquier tipo, como la cardinalidad alta
+o un número escrito como texto, se comparan como siempre.
 
 Si además las dos lecturas son de distinta cantidad de filas y alguna es una
 muestra —otra \code{muestra}, otro \code{max_celdas_muestra}, otra cantidad de

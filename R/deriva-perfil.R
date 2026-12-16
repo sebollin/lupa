@@ -4070,7 +4070,7 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 # demas columnas el tipo es el de su clase, sobre la columna entera, y la
 # compuerta no depende de la muestra.
 .compuertas_deriva <- function(anterior, actual, mapa_a, mapa_b, lecturas) {
-  sin <- list(de_muestra = character(), distinta = character())
+  sin <- list(de_muestra = character(), distinta = character(), ajena = list())
   if (is.null(lecturas$a) || is.null(lecturas$b)) return(sin)
   if (lecturas$a$cubre && lecturas$b$cubre) return(sin)
   campos <- c("tipo_declarado", "tipo_inferido")
@@ -4116,6 +4116,7 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
   }
   de_muestra <- character()
   distinta <- character()
+  ajena <- list()
   for (clave in intersect(mapa_a$clave, mapa_b$clave)) {
     lugar_a <- match(clave, mapa_a$clave)
     lugar_b <- match(clave, mapa_b$clave)
@@ -4131,9 +4132,44 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
     de_muestra <- c(de_muestra, nombres)
     if (!identical(compuerta(anterior, indice_a), compuerta(actual, indice_b))) {
       distinta <- c(distinta, nombres)
+      next
     }
+    # Dos muestras que deciden lo mismo pueden no decidir lo de la tabla.
+    motivo <- c(
+      if (de_los_valores(anterior, indice_a)) {
+        .tipo_ajeno_a_la_columna_deriva(anterior, indice_a, lecturas$a)
+      } else NA_character_,
+      if (de_los_valores(actual, indice_b)) {
+        .tipo_ajeno_a_la_columna_deriva(actual, indice_b, lecturas$b)
+      } else NA_character_
+    )
+    if (all(is.na(motivo))) next
+    ajena[unique(nombres)] <- list(list(
+      motivo = paste(paste0(
+        "en el perfil ", c("anterior", "nuevo"), ", ", motivo
+      )[!is.na(motivo)], collapse = "; "),
+      fecha = startsWith(compuerta(anterior, indice_a)$tipo, "fecha")
+    ))
   }
-  list(de_muestra = unique(de_muestra), distinta = unique(distinta))
+  list(de_muestra = unique(de_muestra), distinta = unique(distinta), ajena = ajena)
+}
+
+# Por que no se afirma lo que condiciona la compuerta de una columna
+# (`.compuertas_deriva()`): no es la misma en los dos perfiles o, con `ajeno`
+# (`.tipo_ajeno_que_condiciona_deriva()`), es la misma y no es la de la columna
+# entera. `que` es lo que condiciona.
+.motivo_compuerta_deriva <- function(que, ajeno = NA_character_) {
+  if (!is.na(ajeno)) {
+    return(paste0(
+      "el tipo inferido de la columna, que condiciona ", que, ", puede no ser el",
+      " de la columna entera: ", ajeno
+    ))
+  }
+  paste0(
+    "lo que el perfil decide sobre la muestra para esta columna -el tipo",
+    " inferido, los formatos de fecha y su estado-, que condiciona ", que,
+    ", no es lo mismo en los dos perfiles"
+  )
 }
 
 # Las cuentas de la tabla de formatos de fecha de un perfil: cuantos valores
@@ -4235,7 +4271,8 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 # siempre. Devuelve `afirma` y, si no afirma, el motivo que va a la descripcion.
 .otra_lectura_lo_habria_visto <- function(hallazgo, lectura_con, lectura_sin,
                                           nombre_sin,
-                                          compuerta_distinta = FALSE) {
+                                          compuerta_distinta = FALSE,
+                                          tipo_ajeno = NA_character_) {
   afirma <- list(afirma = TRUE, motivo = NA_character_)
   if (is.null(lectura_con) || is.null(lectura_sin)) return(afirma)
   leyo <- function(lectura, nombre) {
@@ -4251,17 +4288,16 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
   # diagnostico que se midio igual con cualquier compuerta sigue la regla de
   # abajo. La compuerta sale de una muestra solo si algun lado muestreo.
   sin_cubre <- isTRUE(lectura_sin$cubre)
-  if (isTRUE(compuerta_distinta) &&
-      !tipo %in% .TIPOS_HALLAZGO_SIN_COMPUERTA_DERIVA &&
-      !(sin_cubre && isTRUE(lectura_con$cubre))) {
+  frena <- !is.na(tipo_ajeno) || (
+    isTRUE(compuerta_distinta) && !tipo %in% .TIPOS_HALLAZGO_SIN_COMPUERTA_DERIVA
+  )
+  if (frena && !(sin_cubre && isTRUE(lectura_con$cubre))) {
     nombre_con <- if (identical(nombre_sin, "anterior")) "nueva" else "anterior"
     return(list(afirma = FALSE, motivo = paste0(
       if (sin_cubre) leyo(lectura_con, nombre_con) else {
         leyo(lectura_sin, nombre_sin)
       },
-      " y lo que el perfil decide sobre la muestra para esta columna",
-      " -el tipo inferido, los formatos de fecha y su estado-, que condiciona",
-      " este diagn\u00f3stico, no es lo mismo en los dos perfiles: ",
+      " y ", .motivo_compuerta_deriva("este diagn\u00f3stico", tipo_ajeno), ": ",
       if (sin_cubre) {
         paste0(
           "un hallazgo que nace de lo que decidi\u00f3 una muestra puede",
@@ -4386,8 +4422,10 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' `meta$filas_totales`), una parte de sus diagnósticos —el dominio, los
 #' patrones, los formatos de fecha, el tipo inferido— lee sólo las filas
 #' elegidas, y el resto sigue leyendo la columna entera. Lo que una lectura no
-#' vio no es algo que se fue ni algo que llegó, y una muestra nunca prueba una
-#' ausencia. Lo que sigue vale entre dos perfiles en memoria y entre un objeto
+#' vio no es algo que se fue ni algo que llegó. La regla es una sola: una muestra
+#' prueba que lo que leyó existe; nunca prueba una ausencia; y de una proporción,
+#' o del tipo que el perfil decide con ella, prueba sólo lo que vale para todas
+#' las tablas de las que pudo salir. Lo que sigue vale entre dos perfiles en memoria y entre un objeto
 #' de [perfilar_dbi()] y un perfil en memoria: el de la base entra con su
 #' perfil de muestra, que leyó `meta$muestra_efectiva` de las
 #' `filas_totales_fuente` de su tabla. Con dos perfiles en memoria, un hallazgo que está en uno solo sale
@@ -4430,6 +4468,19 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' Unicode, columnas duplicadas— se comparan como siempre. En las demás
 #' columnas el tipo es el de su clase, que no depende de los valores, y se
 #' compara como siempre.
+#'
+#' Que los dos perfiles decidan lo mismo tampoco alcanza: con el 79 % de una
+#' columna de texto en números, dos muestras pueden inferir `doble` y la tabla
+#' entera es de texto. El perfil trae con qué saberlo, porque el resumen se
+#' calcula sobre la columna entera y cuenta los valores que no cumplen el tipo
+#' (`n_valores_excluidos_resumen`). Si lo cumple menos del 80 % que exige
+#' [inferir_tipo()], o esas cuentas no lo deciden y la muestra tampoco lo
+#' prueba, lo que sólo existe con ese tipo sale `no_comparable`: el rango, el
+#' alcance del resumen, la media y la dispersión, los atípicos, las fechas y las
+#' horas inválidas y los demás diagnósticos de números y de fechas —con un tipo
+#' de fecha, también los faltantes, que suman los centinelas de fecha
+#' escritos—. Los que salen igual con cualquier tipo, como la cardinalidad alta
+#' o un número escrito como texto, se comparan como siempre.
 #'
 #' Si además las dos lecturas son de distinta cantidad de filas y alguna es una
 #' muestra —otra `muestra`, otro `max_celdas_muestra`, otra cantidad de
@@ -5515,7 +5566,7 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     columnas_resolucion_distinta, columnas_faltantes_distintos,
     sin_deriva_global, umbral_cambio, umbral_error, agregar,
     lecturas = lecturas, compuerta_distinta = compuertas$distinta,
-    politicas = politicas
+    politicas = politicas, compuerta_ajena = compuertas$ajena
   )
   cambios <- acumulador$obtener()
   .comparar_final_deriva(
@@ -10840,7 +10891,7 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     columnas_resolucion_distinta, columnas_faltantes_distintos,
     sin_deriva_global, umbral_cambio, umbral_error, agregar,
     lecturas = list(a = NULL, b = NULL), compuerta_distinta = character(),
-    politicas = list()) {
+    politicas = list(), compuerta_ajena = list()) {
   separar <- .hermanos_a_separar_deriva(anterior, actual)
   hallazgos_a <- .resumir_hallazgos_deriva(anterior, separar)
   hallazgos_b <- .resumir_hallazgos_deriva(actual, separar)
@@ -10881,7 +10932,10 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     vista <- .otra_lectura_lo_habria_visto(
       x, lecturas$b, lecturas$a, "anterior",
       compuerta_distinta = .columna_entre_deriva(x$columna, compuerta_distinta,
-                                                 x$miembros)
+                                                 x$miembros),
+      tipo_ajeno = .tipo_ajeno_que_condiciona_deriva(
+        x$tipo_hallazgo, x$columna, compuerta_ajena, x$miembros
+      )
     )
     if (!vista$afirma) {
       agregar(
@@ -11106,7 +11160,10 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
       .otra_lectura_lo_habria_visto(
         x, lecturas$a, lecturas$b, "nueva",
         compuerta_distinta = .columna_entre_deriva(x$columna, compuerta_distinta,
-                                                   x$miembros)
+                                                   x$miembros),
+        tipo_ajeno = .tipo_ajeno_que_condiciona_deriva(
+          x$tipo_hallazgo, x$columna, compuerta_ajena, x$miembros
+        )
       )
     }
     if (!vista$afirma) {
@@ -11194,10 +11251,16 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     # `sospechoso` y la que infiere `fecha`, `error`, sobre la misma tabla. La
     # fila queda con sus dos valores y su severidad, sin afirmar el cambio.
     # Salvo los diagnosticos que se miden igual con cualquier compuerta.
-    frenado <- !as.character(hallazgos_b$tipo_hallazgo[[indice_b]]) %in%
-      .TIPOS_HALLAZGO_SIN_COMPUERTA_DERIVA &&
-      .columna_entre_deriva(hallazgos_b$columna[[indice_b]], compuerta_distinta,
-                            hallazgos_b$miembros[[indice_b]])
+    tipo_ajeno <- .tipo_ajeno_que_condiciona_deriva(
+      hallazgos_b$tipo_hallazgo[[indice_b]], hallazgos_b$columna[[indice_b]],
+      compuerta_ajena, hallazgos_b$miembros[[indice_b]]
+    )
+    frenado <- !is.na(tipo_ajeno) || (
+      !as.character(hallazgos_b$tipo_hallazgo[[indice_b]]) %in%
+        .TIPOS_HALLAZGO_SIN_COMPUERTA_DERIVA &&
+        .columna_entre_deriva(hallazgos_b$columna[[indice_b]], compuerta_distinta,
+                              hallazgos_b$miembros[[indice_b]])
+    )
     # Ni si su severidad o su cuenta la decide una politica que cambio.
     politica <- .politica_que_condiciona_deriva(
       hallazgos_b$tipo_hallazgo[[indice_b]], hallazgos_b$columna[[indice_b]],
@@ -11235,9 +11298,7 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
           if (identical(aspecto, "conteo_hallazgo")) {
             " cambi\u00f3 su cuenta"
           } else " cambi\u00f3 su severidad",
-          ": lo que el perfil decide sobre la muestra para esta columna -el",
-          " tipo inferido, los formatos de fecha y su estado-, que condiciona",
-          " este diagn\u00f3stico, no es lo mismo en los dos perfiles."
+          ": ", .motivo_compuerta_deriva("este diagn\u00f3stico", tipo_ajeno), "."
         ),
         evidencia = evidencia
       )
@@ -11526,13 +11587,14 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
           }, "."
         )))
       }
-      if (aspecto %in% de_compuerta &&
+      tipo_ajeno <- if (aspecto %in% de_compuerta) {
+        .tipo_ajeno_que_condiciona_deriva(aspecto, x$columna, compuertas$ajena)
+      } else NA_character_
+      if (!is.na(tipo_ajeno) || aspecto %in% de_compuerta &&
           .columna_entre_deriva(x$columna, compuertas$distinta)) {
         return(sin_afirmar(x, paste0(
-          "No se afirma el cambio: lo que el perfil decide sobre la muestra",
-          " para esta columna -el tipo inferido, los formatos de fecha y su",
-          " estado-, que condiciona esta cifra, no es lo mismo en los dos",
-          " perfiles."
+          "No se afirma el cambio: ",
+          .motivo_compuerta_deriva("esta cifra", tipo_ajeno), "."
         )))
       }
       x
