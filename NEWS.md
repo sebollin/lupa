@@ -1330,8 +1330,10 @@
   explicara. `~ g == "a"`, `~ "a" == g` y `~ (g == "a")` son la misma. Una regla
   que llama funciones del usuario, o cuyo resultado depende del idioma de la
   sesión o de un método que no se puede identificar, no se da por la misma
-  aunque se escriba igual: sale `no_comparable` y la descripción lo dice. La
-  ayuda de `comparar_perfiles()` enumera qué se puede certificar.
+  aunque se escriba igual: sale `no_comparable` y la descripción lo dice. Una que
+  usa el método de un paquete que lee una opción de la sesión (`bit64` lee
+  `integer64_semantics`) es otra si la opción cambió. La ayuda de
+  `comparar_perfiles()` enumera qué se puede certificar.
 - Lo que un perfil no pudo ver no se afirma. Si la cobertura de uno de los dos
   dice que una búsqueda no recorrió todo su insumo, porque la cortó un tope o le
   faltó un paquete opcional, un hallazgo que está en uno solo sale

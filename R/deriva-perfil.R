@@ -5241,6 +5241,10 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' —su base de código R con `sysdata.rda`, el compilado, `data/` y lo que vino
 #' de `inst/`, con sus archivos ocultos— y la misma identidad de cada paquete
 #' de `Depends` e `Imports` de su `DESCRIPTION`, hasta el final de la cadena.
+#' También las opciones de la sesión que el método lee con `getOption("x")` u
+#' `options("x")`, en su código o en el de las funciones de su paquete que llama,
+#' con la huella del valor que tenían al perfilar: `bit64`, por ejemplo, lee
+#' `integer64_semantics`.
 #' Entran también `doc/`, `html/`, `INDEX`, las noticias y lo que el paquete
 #' escribe en su carpeta después de instalado: el código puede leerlos, y si lo
 #' escrito cambia, la fila declara (de las 422 carpetas instaladas de una
@@ -5262,8 +5266,8 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' comprimido (la carpeta temporal donde se compila queda en el compilado). El
 #' mismo fuente instalado en otra biblioteca da otra base de código R, porque
 #' guarda la carpeta donde se instaló. En los dos casos la fila declara. No
-#' cubre el estado de la sesión que un método lee —otras opciones que `scipen` y
-#' `OutDec`, variables de entorno, la zona horaria, el idioma y el orden de los
+#' cubre el estado de la sesión que un método lee —una opción con un nombre
+#' calculado, variables de entorno, la zona horaria, el idioma y el orden de los
 #' textos, la semilla—,
 #' lo que lea fuera de su carpeta y de las de sus dependencias declaradas —un
 #' paquete sólo de `Suggests` o que no declara, un archivo del sistema—, un
@@ -8978,6 +8982,8 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
 .certificar_regla_deriva <- function(regla, tipos, resolver, con_clase = TRUE,
                                      prototipo = NULL, datos = NULL) {
   no <- list(nivel = "c", forma = NULL)
+  rm(list = ls(.OPCIONES_DE_LA_REGLA_DERIVA, all.names = TRUE),
+     envir = .OPCIONES_DE_LA_REGLA_DERIVA)
   if (!inherits(regla, "formula") || length(regla) != 2L) return(no)
   claves <- .nombres_para_operar(names(tipos))
   tipo_de <- function(nombre) {
@@ -9143,7 +9149,8 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   forma <- tryCatch(.regla_canonica_deriva(expr, tipo_de, despacho$reescribir),
                     error = function(e) NULL)
   if (is.null(forma)) return(no)
-  list(nivel = nivel, forma = forma, metodos = metodos)
+  list(nivel = nivel, forma = forma, metodos = metodos,
+       opciones = if (length(metodos)) .opciones_de_la_regla_deriva())
 }
 
 # Cuantas filas tiene el prototipo de los datos sobre el que se miden las partes
@@ -9333,8 +9340,93 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   codigo <- paste(.deparse_por_omision(f), collapse = "\n")
   paquete <- .codigo_paquete_deriva(ambiente)
   if (is.na(paquete)) return(NA_character_)
-  paste0(getNamespaceName(ambiente), "@", version, ":", .md5_textos(codigo), ":",
-         paquete)
+  identidad <- paste0(getNamespaceName(ambiente), "@", version, ":", .md5_textos(codigo),
+                      ":", paquete)
+  .anotar_opciones_leidas_deriva(identidad, f, ambiente)
+  identidad
+}
+
+# Las opciones de la sesion que leen los metodos de una regla: el mismo codigo
+# con otra opcion elige otras filas. Medido: un metodo de un paquete que devuelve
+# `TRUE` si una opcion lo dice, y la opcion que cambia entre los dos perfiles,
+# daban la misma regla y cinco cambios que no hubo. `bit64`, por ejemplo, lee
+# `integer64_semantics` y `bit64.promoteInteger64ToCharacter`. Los nombres se
+# leen del codigo del metodo y del de las funciones de su paquete que llama: los
+# de `getOption("x")` y `options("x")`. Uno calculado no se sabe. La lectura de
+# cada funcion se guarda en la sesion, por su identidad, que cambia con los
+# archivos del paquete.
+.OPCIONES_LEIDAS_DERIVA <- new.env(parent = emptyenv())
+.OPCIONES_DE_LA_REGLA_DERIVA <- new.env(parent = emptyenv())
+
+.anotar_opciones_leidas_deriva <- function(identidad, f, ambiente) {
+  opciones <- get0(identidad, envir = .OPCIONES_LEIDAS_DERIVA, inherits = FALSE)
+  if (is.null(opciones)) {
+    opciones <- tryCatch(.opciones_que_lee_deriva(f, ambiente),
+                         error = function(e) character())
+    assign(identidad, opciones, envir = .OPCIONES_LEIDAS_DERIVA)
+  }
+  for (opcion in opciones) assign(opcion, TRUE, envir = .OPCIONES_DE_LA_REGLA_DERIVA)
+  invisible(opciones)
+}
+
+.opciones_que_lee_deriva <- function(f, ambiente) {
+  encontradas <- character()
+  llamadas <- character()
+  mirar <- function(x) {
+    if (is.call(x)) {
+      cabeza <- x[[1L]]
+      # `base::getOption("x")` tambien.
+      nombre <- if (is.symbol(cabeza)) as.character(cabeza) else if (
+        is.call(cabeza) && length(cabeza) == 3L && is.symbol(cabeza[[3L]])
+      ) as.character(cabeza[[3L]]) else ""
+      if (nombre %in% c("getOption", "options") && length(x) > 1L &&
+          is.character(x[[2L]]) && length(x[[2L]]) == 1L &&
+          (nombre == "getOption" || is.null(names(x)) || !nzchar(names(x)[[2L]]))) {
+        encontradas <<- c(encontradas, x[[2L]])
+      }
+      if (nzchar(nombre)) llamadas <<- c(llamadas, nombre)
+    }
+    if (is.symbol(x)) llamadas <<- c(llamadas, as.character(x))
+    if (is.call(x) || is.pairlist(x) || is.expression(x)) {
+      # Un argumento vacio (`x[, 1]`, el de una funcion sin valor por omision) no
+      # se puede nombrar sin evaluarlo.
+      for (parte in as.list(x)[!vapply(as.list(x), identical, logical(1L), quote(expr = ))]) {
+        mirar(parte)
+      }
+    }
+  }
+  vistas <- character()
+  pendientes <- list(f)
+  while (length(pendientes)) {
+    actual <- pendientes[[1L]]
+    pendientes <- pendientes[-1L]
+    if (is.primitive(actual)) next
+    llamadas <- character()
+    mirar(formals(actual))
+    mirar(body(actual))
+    nuevas <- setdiff(llamadas, c(vistas, ""))
+    vistas <- c(vistas, nuevas)
+    for (nombre in nuevas) {
+      otra <- get0(nombre, envir = ambiente, mode = "function", inherits = FALSE)
+      if (!is.null(otra)) pendientes <- c(pendientes, list(otra))
+    }
+  }
+  unique(encontradas)
+}
+
+# Las opciones anotadas para una regla, como se escriben en su huella: el nombre
+# y la huella de su valor al perfilar, o `sin_valor`.
+.opciones_de_la_regla_deriva <- function() {
+  nombres <- .sort_por_bytes(ls(.OPCIONES_DE_LA_REGLA_DERIVA, all.names = TRUE))
+  vapply(nombres, function(nombre) {
+    valor <- getOption(nombre)
+    escrito <- if (grepl("^[A-Za-z0-9._-]+$", nombre, useBytes = TRUE)) nombre else {
+      .md5_textos(nombre)
+    }
+    paste0(escrito, "=", if (is.null(valor)) "sin_valor" else if (is.atomic(valor)) {
+      .huella_constante_regla_deriva(valor)
+    } else .huella_objeto_deriva(valor))
+  }, character(1L), USE.NAMES = FALSE)
 }
 
 # La identidad de un paquete sale solo de lo instalado, nunca del estado de la
@@ -9347,7 +9439,8 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
 # corre no entran: dos sesiones con la misma instalacion dan la misma. Dos
 # instalaciones que se comportan distinto dan otra; reinstalar el mismo fuente
 # da la misma salvo el codigo compilado, si el compilador no lo reproduce (la
-# fila declara). Quedan afuera el estado de la sesion que un metodo lee, lo que
+# fila declara). Quedan afuera el estado de la sesion que un metodo lee -sus
+# opciones van aparte, `.opciones_de_la_regla_deriva()`-, lo que
 # lee fuera de su carpeta y de las de sus dependencias declaradas -un paquete
 # solo de `Suggests` o que no declara, un archivo del sistema-, un metodo que
 # otro paquete registra para una generica que el metodo llama por dentro, una
@@ -10127,6 +10220,11 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   # regla con otro metodo -otro paquete, otra version, o sin el- es otra.
   if (length(certificada$metodos)) {
     texto <- paste0(texto, " | metodos: ", paste(certificada$metodos, collapse = "; "))
+  }
+  # Y las opciones de la sesion que esos metodos leen, con el valor que tenian:
+  # con otro, el mismo codigo puede elegir otras filas.
+  if (length(certificada$opciones)) {
+    texto <- paste0(texto, " | opciones: ", paste(certificada$opciones, collapse = "; "))
   }
   # Las opciones de la sesion que escriben los numeros, siempre, y si con ellas
   # la regla eligio sobre los datos de este perfil otras filas que con las

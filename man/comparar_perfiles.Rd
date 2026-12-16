@@ -798,6 +798,10 @@ los archivos de su carpeta instalada que su código puede ejecutar o leer
 —su base de código R con \code{sysdata.rda}, el compilado, \verb{data/} y lo que vino
 de \verb{inst/}, con sus archivos ocultos— y la misma identidad de cada paquete
 de \code{Depends} e \code{Imports} de su \code{DESCRIPTION}, hasta el final de la cadena.
+También las opciones de la sesión que el método lee con \code{getOption("x")} u
+\code{options("x")}, en su código o en el de las funciones de su paquete que llama,
+con la huella del valor que tenían al perfilar: \code{bit64}, por ejemplo, lee
+\code{integer64_semantics}.
 Entran también \verb{doc/}, \verb{html/}, \code{INDEX}, las noticias y lo que el paquete
 escribe en su carpeta después de instalado: el código puede leerlos, y si lo
 escrito cambia, la fila declara (de las 422 carpetas instaladas de una
@@ -819,8 +823,8 @@ igual si se compila en la misma carpeta, y distinto desde un paquete
 comprimido (la carpeta temporal donde se compila queda en el compilado). El
 mismo fuente instalado en otra biblioteca da otra base de código R, porque
 guarda la carpeta donde se instaló. En los dos casos la fila declara. No
-cubre el estado de la sesión que un método lee —otras opciones que \code{scipen} y
-\code{OutDec}, variables de entorno, la zona horaria, el idioma y el orden de los
+cubre el estado de la sesión que un método lee —una opción con un nombre
+calculado, variables de entorno, la zona horaria, el idioma y el orden de los
 textos, la semilla—,
 lo que lea fuera de su carpeta y de las de sus dependencias declaradas —un
 paquete sólo de \code{Suggests} o que no declara, un archivo del sistema—, un
