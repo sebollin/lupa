@@ -2352,9 +2352,14 @@
   }
   # Como se compara un texto: con la intercalacion binaria que ya fija cada
   # motor o, si el esquema lo pide (`texto_por_bytes`), por sus bytes en los seis.
-  texto_comparado <- function(sql, columna = NULL) {
+  # `literales`, los textos que tiene del otro lado.
+  texto_comparado <- function(sql, columna = NULL, literales = NULL) {
     if (!isTRUE(esq$texto_por_bytes)) {
-      return(.sql_texto_igualdad_bytes_dbi(sql, motor))
+      sql <- .sql_texto_igualdad_bytes_dbi(sql, motor)
+      if (is.null(columna) || is.null(literales)) return(sql)
+      return(.columna_ante_literales_dbi(
+        sql, literales, esq$cotejamientos[[columna]], motor
+      ))
     }
     .sql_texto_exacto_dbi(
       sql, motor, if (is.null(columna)) NA_character_ else esq$tipos_base[[columna]]
@@ -2573,7 +2578,9 @@
         lado_b <- .sql_texto_por_bytes_dbi(lado_b, motor)
       } else {
         if (identical(a$clase, "texto") && !isTRUE(a$es_predicado)) {
-          lado_a <- texto_comparado(lado_a, a$columna)
+          lado_a <- texto_comparado(
+            lado_a, a$columna, if (is.null(b$sql)) b$valor
+          )
         }
         if (!is.null(b$sql) && identical(b$clase, "texto") &&
             !isTRUE(b$es_predicado)) {
@@ -2625,7 +2632,7 @@
       )
       dentro <- if (length(lista)) {
         izquierda <- if (identical(a$clase, "texto")) {
-          texto_comparado(a$sql, a$columna)
+          texto_comparado(a$sql, a$columna, resto)
         } else {
           a$sql
         }
@@ -2914,6 +2921,55 @@
 # 4. Compilacion de cada nodo desde la especificacion
 # ---------------------------------------------------------------------------
 
+# El juego de caracteres de una columna de texto de MySQL o MariaDB, que es el
+# prefijo del nombre de su intercalacion (`latin1_bin`). Un texto armado por la
+# consulta -un literal, un `CAST(... AS CHAR)`- sale en el de la conexion, y
+# `COLLATE` rechaza sobre el la intercalacion de una columna de otro. `NA` si el
+# nombre no lo dice.
+.juego_mysql_dbi <- function(cotejamiento) {
+  if (length(cotejamiento) != 1L || is.na(cotejamiento)) return(NA_character_)
+  cotejamiento <- .minusculas_ascii(as.character(cotejamiento))
+  if (!grepl("^[a-z0-9]+_", cotejamiento, useBytes = TRUE)) {
+    return(NA_character_)
+  }
+  sub("_.*$", "", cotejamiento, useBytes = TRUE)
+}
+
+# La columna contra la que se comparan `textos` escritos como literales. Si uno
+# puede no entrar en su juego de caracteres -una omega en `latin1`, un emoji en
+# `utf8mb3`-, MySQL y MariaDB rechazan la consulta entera. Se lleva la columna a
+# `utf8mb4`, que no pierde nada, con la intercalacion binaria que trata los
+# espacios finales como la suya: la comparacion es la misma, por bytes.
+#
+# El literal no se toca. Llevado al juego de la columna, lo que no entra se vuelve
+# `?`, y casa con un `?` guardado. Con un `COLLATE` escrito, choca con el que
+# `conformidad_dbi()` escribe en la columna.
+#
+# Solo donde hace falta. `utf16` y `utf32` tienen todo lo de `utf8mb4`, y
+# `utf8mb3` y `ucs2` todo menos lo que pasa de U+FFFF, que en UTF-8 son cuatro
+# bytes. En los demas juegos, cualquier cosa que no sea ASCII.
+.columna_ante_literales_dbi <- function(expr, textos, cotejamiento, motor) {
+  if (!motor %in% c("mysql", "mariadb")) return(expr)
+  juego <- .juego_mysql_dbi(cotejamiento)
+  if (is.na(juego)) return(expr)
+  puede_faltar <- switch(
+    juego,
+    utf8mb4 = , utf16 = , utf16le = , utf32 = NULL,
+    utf8 = , utf8mb3 = , ucs2 = "[\\xF0-\\xF7]",
+    "[^\\x01-\\x7F]"
+  )
+  textos <- enc2utf8(as.character(textos))
+  if (is.null(puede_faltar) ||
+      !any(grepl(puede_faltar, textos, perl = TRUE, useBytes = TRUE))) {
+    return(expr)
+  }
+  sin_relleno <- grepl("_nopad_", .minusculas_ascii(cotejamiento), fixed = TRUE)
+  paste0(
+    "CONVERT(", expr, " USING utf8mb4) COLLATE ",
+    if (sin_relleno) "utf8mb4_nopad_bin" else "utf8mb4_bin"
+  )
+}
+
 # La igualdad de una clave contra la del referencial, como la compara R: por el
 # texto canonico de cada valor. Misma clase o numero contra numero, por valor;
 # texto contra texto, por bytes (`.sql_texto_igualdad_bytes_dbi()`); texto contra
@@ -2932,7 +2988,10 @@
   tipo_txt <- switch(
     motor,
     duckdb = "VARCHAR",
-    mysql = , mariadb = "CHAR",
+    mysql = , mariadb = {
+      juego <- if (coll_ok) .juego_mysql_dbi(coll_txt) else NA_character_
+      if (is.na(juego)) "CHAR" else paste0("CHAR CHARACTER SET ", juego)
+    },
     sqlserver = if (identical(tp_txt, "nvarchar")) "NVARCHAR(20)" else "VARCHAR(20)",
     "TEXT"
   )
@@ -3366,7 +3425,10 @@
         .verificar_literal_espacios_dbi(lits, esq, spec$columna, motor)
         if (length(lits)) {
           x_cmp <- if (identical(clase, "texto")) {
-            .sql_texto_igualdad_bytes_dbi(x, motor)
+            .columna_ante_literales_dbi(
+              .sql_texto_igualdad_bytes_dbi(x, motor), lits,
+              esq$cotejamientos[[spec$columna]], motor
+            )
           } else {
             x
           }

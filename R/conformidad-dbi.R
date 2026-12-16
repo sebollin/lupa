@@ -1018,15 +1018,11 @@
 # El tipo al que MySQL y MariaDB convierten un literal para escribirlo como lo
 # guardaria la columna: `CAST()` solo admite unos pocos destinos, y no el tipo
 # declarado (`VARCHAR(20)`, `INT`). El texto lleva el juego de caracteres de su
-# intercalacion, que es el prefijo de su nombre: sin el, `COLLATE` rechaza la
-# intercalacion de una columna `latin1` sobre un literal de la conexion.
+# intercalacion (`.juego_mysql_dbi()`).
 .cast_mysql_conformidad <- function(base, completo, cotejamiento) {
   precision <- regmatches(completo, regexpr("\\([0-9]+\\)", completo, useBytes = TRUE))
   precision <- if (length(precision)) precision else ""
-  juego <- if (!is.na(cotejamiento) &&
-               grepl("^[a-z0-9]+_", cotejamiento, useBytes = TRUE)) {
-    sub("_.*$", "", cotejamiento, useBytes = TRUE)
-  } else NA_character_
+  juego <- .juego_mysql_dbi(cotejamiento)
   switch(
     base,
     char = , varchar = , tinytext = , text = , mediumtext = , longtext = ,

@@ -146,6 +146,11 @@ que siguen.
   - la moda de un `BIGINT UNSIGNED` de MariaDB por encima de 2^63 era `-1`;
   - una columna compuesta de DuckDB (`INTEGER[]`, `STRUCT`) publicaba una moda que no
     era ninguna celda.
+- **En MariaDB se lee el texto que no está en Unicode.** Con una sesión UTF-8, toda
+  columna `latin1`, `latin2`, `ascii` o de otro juego que no fuera Unicode quedaba fuera
+  de `perfil_muestra`, sin tipo, patrones ni hallazgos, aunque sólo tuviera ASCII: el
+  motor rechazaba la consulta (`Illegal mix of collations`), y la cobertura lo decía.
+  Ahora se perfila como una `utf8mb4`.
 - **SQLite: una columna que guarda valores de tipos distintos se lee de una sola
   forma**, en cualquier orden de filas y por cualquier vía. RSQLite la tipaba por la
   primera fila: un `'ND'` en una columna `INTEGER` se leía como `0`, y la cifra cambiaba

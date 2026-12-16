@@ -29716,11 +29716,15 @@ print.plan_perfilado_dbi <- function(x, ...) {
         )
       } else if (grepl("mysql|mariadb", senas, perl = TRUE)) {
         paste0(
+          # `MD5()` sale en la codificacion de la sesion, y MariaDB no la
+          # mezcla con una columna de otra (`latin1`, `latin2`, `ascii`,
+          # `gbk`): rechaza el `CASE` entero, aunque el texto sea ASCII. En
+          # `ascii` se lleva con cualquiera, y la columna queda como esta.
           "CASE WHEN ", expr, " IS NULL THEN NULL WHEN CHAR_LENGTH(",
           expr, ") > ", format(max_largo, scientific = FALSE, trim = TRUE),
           " THEN CONCAT('lupa_texto_largo:', CHAR_LENGTH(", expr,
-          "), ':', OCTET_LENGTH(", expr, "), ':', MD5(", expr,
-          ")) ELSE ", fuente, " END AS ", alias
+          "), ':', OCTET_LENGTH(", expr, "), ':', CONVERT(MD5(", expr,
+          ") USING ascii)) ELSE ", fuente, " END AS ", alias
         )
       } else {
         fuente
