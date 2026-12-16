@@ -6979,31 +6979,43 @@
     seq_along(tipos), function(i) .tipo_declarado_entero_ancho_dbi(tipos[[i]]),
     logical(1L)
   )
+  # Un decimal o un entero que un doble no sostiene: su mediana pide una consulta mas.
+  ancho <- ancho | (numericas & vapply(
+    seq_along(tipos), function(i) .tipo_decimal_o_moneda_dbi(tipos[[i]]), logical(1L)
+  ))
   adicionales <- 0
   no_finitos <- 0
   con_rechazo <- FALSE
   if (length(pedidas) && isTRUE(datos_sql) && n_numericas > 0) {
+    candidatas <- rep(FALSE, length(numericas))
     if (identical(as.character(preparacion$universo), "tabla_completa")) {
       # Las magnitudes de una columna con infinitos o `NaN` se vuelven a pedir sobre
       # sus valores finitos (`.magnitudes_finitas_dbi()`): el conteo, la sonda de
       # magnitud si hace falta y cada familia pedida. Que los guarde no lo dice el
-      # esquema, asi que se cuenta toda la que puede.
+      # esquema, asi que se cuenta toda la que puede. En SQLite cada mediana va en su
+      # consulta, ya contada, que en esa columna no se manda.
       candidatas <- .pueden_guardar_no_finitos_dbi(conexion, tipos, numericas)
+      en_sqlite <- grepl("sqlite", .senas_conexion_dbi(conexion), fixed = TRUE,
+                         useBytes = TRUE)
       no_finitos <- sum(candidatas) * (
-        1 + length(pedidas) + any(c("mediana", "desvio") %in% pedidas)
+        1 + length(pedidas) + any(c("mediana", "desvio") %in% pedidas) -
+          (en_sqlite && "mediana" %in% pedidas)
       )
       # Un `numeric` de PostgreSQL que no entra en un doble tumba ademas la sentencia
       # de todas las columnas, y se suman las dos cosas.
       con_rechazo <- any(candidatas & grepl("numeric|decimal", tipos, perl = TRUE))
     }
+    # Lo que puede pedir de mas una columna con valores finitos, que es menos: solo en
+    # las que no se contaron arriba.
+    resto <- numericas & !candidatas
     senas <- .senas_conexion_dbi(conexion)
     if (grepl("sqlite", senas, fixed = TRUE, useBytes = TRUE)) {
       # `typeof()` es la consulta que descubre texto en una afinidad numerica;
       # la mediana de esa columna se omite despues de descubrirlo.
-      adicionales <- adicionales + n_numericas
+      adicionales <- adicionales + sum(resto)
     }
-    if ("mediana" %in% pedidas) adicionales <- adicionales + sum(ancho)
-    if ("desvio" %in% pedidas) adicionales <- adicionales + n_numericas
+    if ("mediana" %in% pedidas) adicionales <- adicionales + sum(ancho & resto)
+    if ("desvio" %in% pedidas) adicionales <- adicionales + sum(resto)
   }
   if (identical(as.character(preparacion$universo), "muestra_motor") &&
       is.list(preparacion$muestreo) &&

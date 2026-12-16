@@ -14,7 +14,9 @@ testthat::skip_on_cran()
 
 .pnf_casos <- list(
   sqlite = list(c("REAL", "9e999"), c("INTEGER", "9e999")),
-  duckdb = list(c("DOUBLE", "'Infinity'"), c("FLOAT", "'NaN'")),
+  # Un `DECIMAL` no los guarda, y desde 2^53 su mediana pide otra consulta.
+  duckdb = list(c("DOUBLE", "'Infinity'"), c("FLOAT", "'NaN'"),
+                c("DECIMAL(20,2)", "9007199254740993.25")),
   # La sentencia del desvio de un `real` no terminaba de planificarse.
   pg = list(c("double precision", "'Infinity'"), c("numeric", "'NaN'"),
             c("numeric", "1e400"), c("real", "'Infinity'"))
@@ -23,7 +25,8 @@ testthat::skip_on_cran()
 for (motor in names(.pnf_casos)) {
   test_that(paste("el maximo del plan alcanza, y con el no se pierde nada:", motor), {
     metricas <- list(
-      omision = NULL, desvio = "desvio", varias = c("mediana", "desvio"),
+      omision = NULL, desvio = "desvio", mediana = "mediana",
+      varias = c("mediana", "desvio"),
       basicos = c("basicos", "desvio")
     )
     for (caso in .pnf_casos[[motor]]) .mlo_con_tablas(motor, "lupa_pnf", function(con) {
