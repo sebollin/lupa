@@ -150,7 +150,14 @@ la columna sigue siendo un \code{error}, aunque no se afirme—. Vale también c
 la misma cantidad de filas leídas, y entonces sin fila \code{muestra}: dos
 muestras del mismo tamaño no son las mismas filas cuando la tabla cambió
 —una fila vieja sale de la muestra desplazada por una nueva, y entra cuando
-otras cambian o se van—.
+otras cambian o se van—. La proporción de uno que está en los dos es la de
+las filas leídas: con esa cuenta, la de la tabla puede estar entre dos cotas,
+y el cambio se afirma si las de una entrega y las de la otra no se tocan (al
+nivel 0,001, con la distribución hipergeométrica: cuenta cuántas filas
+quedaron sin leer). Si se tocan, la diferencia cabe en lo que cambia una
+muestra de las mismas filas a otra, y la fila sale \code{no_comparable} con su
+\code{delta}, su severidad y las cotas. Con 100.000 filas leídas, la \code{muestra} por
+omisión, las cotas están a menos de un punto; con 35, a más de veinte.
 
 Los nombres de columnas y las configuraciones que contienen texto del usuario
 se comparan por sus bytes, no por la marca de codificación ni por la

@@ -1388,9 +1388,8 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
     cortados <- list(patron = character(), n = integer(), largos = 0L, otros = 0L,
                      total = 0L)
   }
-  evaluados <- if (cortados$total) {
-    as.numeric(attr(perfil$patrones[[indice]], "n_evaluados", exact = TRUE) %||% 0)
-  } else 1
+  valores <- as.numeric(attr(perfil$patrones[[indice]], "n_evaluados", exact = TRUE) %||% 0)
+  evaluados <- if (cortados$total) valores else 1
   total <- evaluados + cortados$total
   ocultos <- .ocultos_de_la_columna_deriva(cortados)
   tope <- perfil$meta[["max_largo_valor_vocabulario", exact = TRUE]]
@@ -1456,6 +1455,10 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
       data.frame(patron = patrones, stringsAsFactors = FALSE), cota(patrones)
     ),
     fuera = cota, ocultos = ocultos$filas, fuera_oculto = cota_oculto,
+    lectura = list(
+      leidos = valores + cortados$total,
+      sin_leer = max(0, perfil$meta$filas_totales - perfil$meta$muestra_efectiva)
+    ),
     # Lo mas que puede tener un patron del que no se sabe ni la huella.
     sin_huella = max(
       peso, ocultos$resto / total, ocultos$filas$n[is.na(ocultos$filas$entero)] / total
@@ -1526,21 +1529,37 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
     seguros <- vapply(cambio, .alcanza_umbral_deriva, logical(1L), umbral)
     clase <- ifelse(antes$maximo == 0, "aparecido",
                     ifelse(ahora$maximo == 0, "desaparecido", "modificado"))
+    # Con una muestra, el cambio puede ser de las filas leidas y no de la tabla.
+    pruebas <- lapply(seq_along(cambio), function(i) {
+      if (!seguros[[i]] || clase[[i]] != "modificado") {
+        return(list(probado = TRUE, motivo = NA_character_))
+      }
+      .cambio_de_la_tabla_deriva(antes[i, ], ahora[i, ], cambio[[i]],
+                                 columna_a$lectura, columna_b$lectura)
+    })
+    clase[!vapply(pruebas, function(x) x$probado, logical(1L))] <- "no_comparable"
     nombre <- "[patr\u00f3n que el perfil no escribe]"
-    for (cual in intersect(c("aparecido", "desaparecido", "modificado"), clase[seguros])) {
+    for (cual in intersect(
+      c("aparecido", "desaparecido", "modificado", "no_comparable"), clase[seguros]
+    )) {
       de_la_clase <- which(seguros & clase == cual)
       mayor <- de_la_clase[[which.max(abs(cambio[de_la_clase]))]]
       agregar(
         columna, "patron", cual, grado(cambio[[mayor]]),
         if (!identical(cual, "aparecido")) nombre else NA_character_,
         if (!identical(cual, "desaparecido")) nombre else NA_character_,
-        delta = cambio[[mayor]], significativo = TRUE,
+        delta = cambio[[mayor]], significativo = !identical(cual, "no_comparable"),
+        sin_probar = identical(cual, "no_comparable"),
         descripcion = paste0(
           switch(cual, aparecido = "Apareci\u00f3", desaparecido = "Desapareci\u00f3",
-                 "Cambi\u00f3 la proporci\u00f3n de"),
+                 modificado = "Cambi\u00f3 la proporci\u00f3n de",
+                 "No se afirma que cambi\u00f3 la proporci\u00f3n de"),
           " un patr\u00f3n de formato de los textos que superan el tope de largo ",
           "(`max_largo_valor_vocabulario`). El perfil no lo escribe, por largo o ",
-          "porque son demasiados."
+          "porque son demasiados.",
+          if (identical(cual, "no_comparable")) {
+            paste0(" No se afirma porque ", pruebas[[mayor]]$motivo, ".")
+          }
         ),
         evidencia = paste0(
           "Proporci\u00f3n anterior: ", .proporcion_entre_deriva(antes[mayor, ]),
@@ -4428,7 +4447,14 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' la misma cantidad de filas leídas, y entonces sin fila `muestra`: dos
 #' muestras del mismo tamaño no son las mismas filas cuando la tabla cambió
 #' —una fila vieja sale de la muestra desplazada por una nueva, y entra cuando
-#' otras cambian o se van—.
+#' otras cambian o se van—. La proporción de uno que está en los dos es la de
+#' las filas leídas: con esa cuenta, la de la tabla puede estar entre dos cotas,
+#' y el cambio se afirma si las de una entrega y las de la otra no se tocan (al
+#' nivel 0,001, con la distribución hipergeométrica: cuenta cuántas filas
+#' quedaron sin leer). Si se tocan, la diferencia cabe en lo que cambia una
+#' muestra de las mismas filas a otra, y la fila sale `no_comparable` con su
+#' `delta`, su severidad y las cotas. Con 100.000 filas leídas, la `muestra` por
+#' omisión, las cotas están a menos de un punto; con 35, a más de veinte.
 #'
 #' Los nombres de columnas y las configuraciones que contienen texto del usuario
 #' se comparan por sus bytes, no por la marca de codificación ni por la
@@ -5515,7 +5541,7 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   agregar <- function(columna, aspecto, cambio, severidad, valor_anterior,
                       valor_actual, delta = NA_real_, cambio_relativo = NA_real_,
                       significativo = TRUE, descripcion, evidencia = "",
-                      universo = NULL) {
+                      universo = NULL, sin_probar = FALSE) {
     k <<- k + 1L
     if (is.null(universo)) {
       clave <- if (length(columna) && !is.na(columna)) columna else NA_character_
@@ -5541,6 +5567,10 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
       universo_anterior = universo[[1L]], universo_actual = universo[[2L]],
       stringsAsFactors = FALSE
     )
+    # Una fila que no se afirma porque la muestra no la prueba
+    # (`.cambio_de_la_tabla_deriva()`): habla de las filas leidas y no dice nada
+    # de lo que sale de la columna entera.
+    if (sin_probar) attr(cambios[[k]], "sin_probar") <<- TRUE
   }
   # `modificar()` reescribe las filas ya guardadas: lo que una politica decide
   # en una columna se sabe despues de comparar sus medidas.
@@ -6438,13 +6468,25 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
           # en cada entrega. Es una decision, y esta escrita en la ayuda.
           delta <- ahora$minimo - antes$minimo
           if (!.alcanza_umbral_deriva(delta, umbral_cambio)) next
+          prueba <- .cambio_de_la_tabla_deriva(
+            antes, ahora, delta, columna_a$lectura, columna_b$lectura
+          )
           agregar(
-            columna, "patron", "modificado", grado(delta), patron, patron,
-            delta = delta, significativo = TRUE,
-            descripcion = paste(
-              "Cambi\u00f3 la proporci\u00f3n de un patr\u00f3n de formato que sigue",
-              "presente."
-            ),
+            columna, "patron", if (prueba$probado) "modificado" else "no_comparable",
+            grado(delta), patron, patron,
+            delta = delta, significativo = prueba$probado,
+            sin_probar = !prueba$probado,
+            descripcion = if (prueba$probado) {
+              paste(
+                "Cambi\u00f3 la proporci\u00f3n de un patr\u00f3n de formato que sigue",
+                "presente."
+              )
+            } else {
+              paste0(
+                "No se afirma que cambi\u00f3 la proporci\u00f3n de un patr\u00f3n de",
+                " formato: ", prueba$motivo, "."
+              )
+            },
             evidencia = paste0(
               "Proporci\u00f3n: ", fmt(antes$minimo), " -> ", fmt(ahora$minimo), "."
             )
@@ -6474,14 +6516,27 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
         baja <- antes$minimo - ahora$maximo
         cota <- max(sube, baja)
         if (cota > 0 && .alcanza_umbral_deriva(cota, umbral_cambio)) {
+          delta <- if (sube > baja) sube else -baja
+          prueba <- .cambio_de_la_tabla_deriva(
+            antes, ahora, delta, columna_a$lectura, columna_b$lectura
+          )
           agregar(
-            columna, "patron", "modificado", grado(cota), valor_a, valor_b,
-            delta = if (sube > baja) sube else -baja, significativo = TRUE,
-            descripcion = paste0(
-              if (sube > baja) "Aument\u00f3" else "Baj\u00f3",
-              " la proporci\u00f3n de un patr\u00f3n de formato, por lo menos en lo que ",
-              "dice `delta`: ", por_que, "."
-            ),
+            columna, "patron", if (prueba$probado) "modificado" else "no_comparable",
+            grado(cota), valor_a, valor_b,
+            delta = delta, significativo = prueba$probado,
+            sin_probar = !prueba$probado,
+            descripcion = if (prueba$probado) {
+              paste0(
+                if (sube > baja) "Aument\u00f3" else "Baj\u00f3",
+                " la proporci\u00f3n de un patr\u00f3n de formato, por lo menos en lo que ",
+                "dice `delta`: ", por_que, "."
+              )
+            } else {
+              paste0(
+                "No se afirma que cambi\u00f3 la proporci\u00f3n de un patr\u00f3n de",
+                " formato: ", por_que, ", y ", prueba$motivo, "."
+              )
+            },
             evidencia = evidencia
           )
           next
@@ -7336,7 +7391,13 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   # no trae la unidad o la politica de centinelas, o una configuracion que
   # redefine el universo -centinelas, aplicabilidad, columnas opcionales-, o una
   # fila `no_comparable` o de unidad de la misma columna. Las filas nuevas no
-  # pueden contradecir a las que la comparacion ya publica.
+  # pueden contradecir a las que la comparacion ya publica. La proporcion de un
+  # patron que la muestra no prueba no cuenta: el reparto de las categorias sale
+  # de la columna entera. Medido: al dejar de afirmarla se callaban 82 derivas de
+  # categorias ciertas en 1.141 pares de tablas.
+  cambios <- cambios[!vapply(
+    cambios, function(x) isTRUE(attr(x, "sin_probar")), logical(1L)
+  )]
   filas_publicadas <- if (length(cambios)) do.call(rbind, lapply(cambios, function(x) {
     x[, c("columna", "aspecto", "cambio")]
   })) else data.frame(
@@ -11259,7 +11320,10 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     sin_confirmar = NULL, sin_atribuir = NULL,
     lecturas = list(a = NULL, b = NULL),
     compuertas = list(de_muestra = character(), distinta = character())) {
-  cambios <- .juntar_frenos_lectura_ausencia_deriva(cambios)
+  cambios <- .juntar_frenos_lectura_ausencia_deriva(lapply(cambios, function(x) {
+    attr(x, "sin_probar") <- NULL
+    x
+  }))
   # Un hallazgo sobre una marca del plan no describe los datos: el `NA` de
   # `.grupo_duplicado` es "la fila no esta en ningun grupo", y despues de
   # `aplicar()` la deriva publicaba sus "faltantes" como hallazgo aparecido con

@@ -1420,6 +1420,13 @@
     mismo tamaño no son las mismas filas cuando la tabla cambió. La fila que
     no se afirma conserva su severidad: un formato que desaparece de toda la
     columna sigue siendo un `error`.
+  - **La proporción de un patrón que está en los dos.** Sale `modificado` sólo
+    si la diferencia no cabe en lo que cambia una muestra de las mismas filas a
+    otra, al nivel 0,001: con las cuentas de cada lectura, las proporciones que
+    puede tener una tabla y las que puede tener la otra no se tocan. La misma
+    tabla de 40 filas en otro orden, con `muestra = 13`, publicaba patrones
+    `modificado` en 17 de 20 pruebas. Si cabe, la fila sale `no_comparable` con
+    su `delta`, su severidad y entre qué proporciones puede estar cada tabla.
   - **Lo que el perfil decide sobre la muestra.** En una columna cuyo tipo se
     infiere de sus valores —texto o factor, también con otra clase encima,
     como `glue`—, el tipo inferido y los formatos de fecha detectados, cada uno
