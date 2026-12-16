@@ -145,3 +145,34 @@ test_that("donde empieza a no entrar, y que se dice si no se pudo preguntar", {
     expect_match(sql$motivo, "no se sabe", fixed = TRUE)
   })
 })
+
+test_that("sin bloques, lo que tiene que volver a fallar no se pide", {
+  .mlo_con_tablas("pg", "lupa_ded", function(con) {
+    DBI::dbExecute(con, "CREATE TABLE lupa_ded (id INTEGER PRIMARY KEY, v numeric, w numeric)")
+    DBI::dbExecute(con, paste(
+      "INSERT INTO lupa_ded VALUES (1, 1e400, 1.5), (2, 2e400, 2.5), (3, 5, 3.5)"
+    ))
+    fallidas <- character()
+    consultar <- .consultar_dbi
+    testthat::local_mocked_bindings(
+      .consultar_dbi = function(conexion, sql, ...) {
+        r <- consultar(conexion, sql, ...)
+        if (!isTRUE(r$ok)) fallidas <<- c(fallidas, sql)
+        r
+      }, .package = "lupa"
+    )
+    r <- .mlo_callar(perfilar_dbi(con, "lupa_ded"))$resumen_tabla
+    # Los valores finitos se preguntan una vez, y la sentencia de todas las columnas no
+    # se repite igual sin el contador de escrituras.
+    expect_length(grep("lupa_finitos", fallidas, fixed = TRUE), 1L)
+    consolidadas <- grep("lupa_l1_c3_media", fallidas, fixed = TRUE, value = TRUE)
+    expect_length(grep("lupa_l1_c1_media", consolidadas, fixed = TRUE), 1L)
+    de <- function(campo) r$columnas[r$columnas$columna == campo, ]
+    expect_equal(c(de("w")$media, de("w")$mediana, de("id")$maximo), c(2.5, 2.5, 3))
+    expect_true(all(is.na(unlist(de("v")[c("minimo", "maximo", "media", "mediana", "desvio")]))))
+    expect_equal(as.numeric(de("v")$n_distintos), 3)
+    estados <- r$sql$estado[r$sql$columna == "v" &
+                              r$sql$metrica %in% c("media", "mediana", "desvio")]
+    expect_identical(unique(estados), "no_disponible")
+  })
+})

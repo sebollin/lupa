@@ -18464,11 +18464,18 @@
     completo, con_total = incluir_total,
     con_universo = incluir_total && universo_separado
   )
+  llave_ini <- paste(
+    clave(completo), isTRUE(incluir_total),
+    isTRUE(incluir_total && universo_separado), sep = "|"
+  )
+  # Puede ser el contador lo que el motor no acepta: se repite sin el. Un valor que no
+  # entra en el tipo de una expresion es de una columna, y la encuentra la biseccion.
+  motivo_ini <- cache[[llave_ini]]$consulta$motivo
+  if (!isTRUE(inicial) && isTRUE(usar_cnt_ini) &&
+      any(.es_desborde_motor_dbi(motivo_ini)) && !.motivo_de_permiso_dbi(motivo_ini)) {
+    usar_cnt_ini <- FALSE
+  }
   if (!isTRUE(inicial) && isTRUE(usar_cnt_ini)) {
-    llave_ini <- paste(
-      clave(completo), isTRUE(incluir_total),
-      isTRUE(incluir_total && universo_separado), sep = "|"
-    )
     cache[[llave_ini]] <- NULL
     usar_cnt_ini <- FALSE
     inicial <- sondear(
@@ -20173,6 +20180,18 @@
   )
   conteos <- conteos_columna$conteos
   n_total_consulta <- conteos_columna$n_total_consulta
+  # Si los valores finitos no se pueden ni contar -un `numeric` de PostgreSQL con un
+  # numero que no entra en un doble no se compara con un infinito-, las demas consultas
+  # repiten la condicion y fallan por lo mismo.
+  if (isTRUE(solo_finitos) && "validos" %in% metricas &&
+      !isTRUE(conteos$validos$ok)) {
+    registros <- omitir(
+      list(), metricas, "no_disponible", conteos$validos$motivo
+    )
+    return(list(
+      fila = fila, sql = do.call(rbind, registros), literales = literales
+    ))
+  }
   # Un agregado sobre una muestra vacia devuelve ceros y una fila valida para
   # SQL, pero eso no significa que se hayan observado cero valores: no se
   # observo ninguna fila. `n_validos` y `n_distintos` no alcanzan para hacer la
@@ -27147,7 +27166,10 @@
 #'   proporcional y se cuenta según las columnas numéricas solicitadas. Ambos
 #'   extremos incluyen la preparación y el perfilado; el rechazo de lotes puede
 #'   agregar las sondas de bisección declaradas por
-#'   `total_lotes_rechazados`. El costo real cae entre los extremos cuando
+#'   `total_lotes_rechazados`. Una columna que guarda infinitos o números que no
+#'   entran en un doble puede sumar algunas más: eso lo dicen los datos, que el
+#'   plan no lee. `max_consultas` se respeta igual, y la conciliación de la corrida
+#'   lo declara. El costo real cae entre los extremos cuando
 #'   `universo` es `"tabla_completa"` o `attr(plan, "muestreo")$estado` es
 #'   `"disponible"`; en `"no_sondeado"` la forma sólo se construyó localmente
 #'   y el intervalo queda condicionado a que la sonda de la corrida la acepte.
