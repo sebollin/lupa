@@ -1908,10 +1908,10 @@
 - `perfilar_dbi()`: un argumento que nombra una columna que existe y no se puede leer
   no aborta ni pierde la muestra. No se le aplica, y una fila de la cobertura lo
   dice. En una colección tampoco aborta las demás tablas.
-- `perfilar_dbi()` con RMariaDB declara que la tabla tiene una columna que la
+- `perfilar_dbi()` en MySQL y MariaDB declara que la tabla tiene una columna que la
   credencial no puede leer (`meta$permisos_sin_consultar` vale `"ocultas"`) y no
   cuenta sus filas duplicadas exactas: dos filas que sólo difieren en ella parecerían
-  iguales. RMySQL no permite saberlo.
+  iguales.
 - Las columnas BLOB (la clase `blob` de RSQLite, una lista de `raw` como la
   que entrega DuckDB, sin clase, con `I()` o con la clase `list`, o una
   `vctrs_list_of` de `raw`) se leen igual en todo el paquete. El `NULL` es un

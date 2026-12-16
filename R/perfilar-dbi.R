@@ -1250,8 +1250,7 @@
 # columna sin ningun permiso, y el perfil contaba como duplicadas filas que solo
 # difieren en ella. Se sabe sin otra consulta cuando el motor rechazo por permiso
 # la de cero filas sobre la tabla entera -en RMariaDB, la de `dbListFields()`- y
-# ninguna de las listadas lo explica; con RMySQL, que lista con `DESCRIBE`, no
-# se sabe. Un sinonimo, una tabla de otra base o un catalogo que la
+# ninguna de las listadas lo explica. Un sinonimo, una tabla de otra base o un catalogo que la
 # credencial no lee vuelven a la lectura de siempre, y ahi una columna
 # enmascarada se lee como dato: `perfilar_dbi()` publicaba `n_distintos = 1` de
 # la mascara y `relaciones_coleccion()` relacionaba dos mascaras con cobertura
@@ -1304,9 +1303,31 @@
       origen = "presupuesto", presupuesto_desconocido = TRUE
     ))
   }
+  if (is.null(tabla_sql)) {
+    tabla_sql <- tryCatch(
+      .citar_identificador_dbi(conexion, tabla),
+      error = function(e) NA_character_
+    )
+  }
+  # RMySQL lista con `DESCRIBE`, que calla la columna sin permiso. Si ademas se va a
+  # consultar el catalogo, en su lugar va la consulta de cero filas sobre la tabla
+  # entera, que es la de RMariaDB: cuesta lo mismo y el rechazo dice que hay otras.
+  con_cero_filas <- isTRUE(catalogo) && inherits(conexion, "MySQLConnection") &&
+    is.character(tabla_sql) && length(tabla_sql) == 1L && !is.na(tabla_sql)
   if (omitir_listado) {
     listados <- character()
     error <- NULL
+  } else if (con_cero_filas) {
+    listados <- tryCatch(
+      names(.traer_con_presupuesto_dbi(
+        conexion, paste0("SELECT * FROM ", as.character(tabla_sql), " WHERE 1 = 0"),
+        presupuesto
+      )),
+      error = function(e) e
+    )
+    if (inherits(listados, "lupa_error_transaccion_dbi")) .detener(listados)
+    error <- if (inherits(listados, "condition")) listados else NULL
+    listados <- if (is.null(error)) as.character(listados) else character()
   } else {
     # Esta es la unica llamada a `.listar_campos_dbi()`: las demas puertas
     # leen las columnas de aca. Las imitaciones de las pruebas pueden tener la
@@ -1325,12 +1346,6 @@
     error <- if (inherits(listados, "condition")) listados else NULL
     listados <- if (is.null(error) && length(listados)) as.character(listados) else
       character()
-  }
-  if (is.null(tabla_sql)) {
-    tabla_sql <- tryCatch(
-      .citar_identificador_dbi(conexion, tabla),
-      error = function(e) NA_character_
-    )
   }
   # El SQL citado es una vista para el motor, no la identidad: con RMySQL una
   # tabla temporal cuyo nombre literal lleva un punto vuelve a parecer una
@@ -1396,7 +1411,7 @@
   # `SHOW COLUMNS` si lista.
   temporal_mysql <- identical(motor_columnas, "mysql") &&
     isTRUE(attr(permisos, "es_temporal", exact = TRUE))
-  listado_proyeccion <- inherits(conexion, "MariaDBConnection") ||
+  listado_proyeccion <- inherits(conexion, "MariaDBConnection") || con_cero_filas ||
     (inherits(conexion, "MySQLConnection") && inherits(tabla, "Id"))
   if (temporal_mysql && length(listados) &&
       anyNA(.indice_nombre(listados, catalogo))) {
@@ -34190,10 +34205,9 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #' `resumen_tabla$meta$permisos_sin_consultar` dice qué parte no contestó (`"columnas"`,
 #' `"mascaras"` u `"origen"`, el de una vista que no se pudo comprobar): una columna enmascarada de esa tabla se mide como si la
 #' máscara fuera el valor. En MySQL y MariaDB el catálogo ni siquiera lista una
-#' columna sin permiso. Con RMariaDB se sabe que falta alguna, aunque no cuál: la
-#' misma fila lo declara, con `"ocultas"`, y las filas duplicadas exactas de la
-#' tabla no se cuentan. RMySQL no avisa de que falte una columna, así que con una
-#' credencial con permiso por columnas el perfil describe sólo las visibles.
+#' columna sin permiso. Se sabe que falta alguna, aunque no cuál: la misma fila lo
+#' declara, con `"ocultas"`, y las filas duplicadas exactas de la tabla no se
+#' cuentan.
 #'
 #' Un argumento que nombra una columna que existe y no se pudo leer —sin permiso,
 #' o de un tipo que el controlador no trae— no se le aplica, y lo demás sigue:

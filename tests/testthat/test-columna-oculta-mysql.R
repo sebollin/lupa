@@ -8,6 +8,11 @@ test_that("una columna que la credencial no ve se declara: MariaDB", {
   .coc_probar("mariadb")
 })
 
+# RMySQL lista con `DESCRIBE`, que la calla: en su lugar va la consulta de cero filas.
+test_that("una columna que la credencial no ve se declara: MySQL por RMySQL", {
+  .coc_probar("mysql")
+})
+
 test_that("el rechazo sobre la tabla entera dice que falta una columna", {
   skip_if_not_installed("RSQLite")
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
