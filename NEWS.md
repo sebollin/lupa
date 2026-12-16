@@ -1956,6 +1956,10 @@
   es un faltante disfrazado, una celda que sólo tiene espacios duros es un blanco, y
   un `30` con un espacio duro es un número. En la 0.1.2 una sola celda así dejaba la
   columna como texto, sin cifras.
+  El plan también lo trata como al espacio común: `convertir_tipo`, que quedaba
+  bloqueada por esa celda, sale activa; y si la columna trae el mismo número con el
+  espacio y sin él, sigue bloqueada y ahora se declara destructiva, porque convertir
+  funde los dos textos.
 - `detectar_duplicados_aproximados()` ya no da por iguales dos celdas que sólo
   tienen caracteres que no se ven.
 - `perfilar_dbi()` con `muestra`: una métrica que la muestra no pudo calcular, por no
