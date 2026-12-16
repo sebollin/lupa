@@ -463,10 +463,10 @@ condicional puede agregar consultas. La mediana queda fuera de ese supuesto
 proporcional y se cuenta según las columnas numéricas solicitadas. Ambos
 extremos incluyen la preparación y el perfilado; el rechazo de lotes puede
 agregar las sondas de bisección declaradas por
-\code{total_lotes_rechazados}. Una columna que guarda infinitos o números que no
-entran en un doble puede sumar algunas más: eso lo dicen los datos, que el
-plan no lee. \code{max_consultas} se respeta igual, y la conciliación de la corrida
-lo declara. El costo real cae entre los extremos cuando
+\code{total_lotes_rechazados}. Una columna con infinitos, \code{NaN} o números que no
+entran en un doble repite consultas sobre sus valores finitos: eso lo dicen los
+datos, que el plan no lee, y el máximo lo cuenta en toda columna cuyo tipo
+puede guardarlos. El costo real cae entre los extremos cuando
 \code{universo} es \code{"tabla_completa"} o \code{attr(plan, "muestreo")$estado} es
 \code{"disponible"}; en \code{"no_sondeado"} la forma sólo se construyó localmente
 y el intervalo queda condicionado a que la sonda de la corrida la acepte.

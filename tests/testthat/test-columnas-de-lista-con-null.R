@@ -66,3 +66,37 @@ test_that("una parte toda NULL de un BLOB no decide por la columna", {
   expect_identical(r$tipo_declarado[[2L]], "blob")
   expect_identical(r$n_faltantes[[2L]], 3L)
 })
+
+test_that("otra lectura de las listas no es un cambio de los datos", {
+  d <- data.frame(id = 1:40, n = (1:40) %% 7)
+  d$lista <- rep(list(1:2, NULL, 3L, "a"), 10)
+  d$bytes <- rep(list(as.raw(1), NULL), 20)
+  perfilar_asi <- function(x) suppressWarnings(perfilar(x, fecha = "2026-01-15"))
+  nuevo <- perfilar_asi(d)
+  # Como lo dejaba la 0.1.2: el `NULL` era un valor, y un BLOB sin clase una lista.
+  viejo <- nuevo
+  viejo$meta$lectura_listas <- NULL
+  cuales <- viejo$columnas$columna %in% c("lista", "bytes")
+  viejo$columnas$tipo_declarado[cuales] <- "lista"
+  viejo$columnas$n_faltantes[cuales] <- 0L
+  viejo$columnas$prop_faltantes[cuales] <- 0
+  viejo$columnas$n_distintos[cuales] <- c(4L, 2L)
+  viejo$hallazgos <- viejo$hallazgos[!viejo$hallazgos$columna %in% c("lista", "bytes"), ]
+  comparar <- function(a, b) as.data.frame(suppressWarnings(comparar_perfiles(a, b)))
+  for (par in list(list(viejo, nuevo), list(nuevo, viejo))) {
+    r <- comparar(par[[1L]], par[[2L]])
+    de_listas <- r[r$columna %in% c("lista", "bytes"), ]
+    expect_gt(nrow(de_listas), 0L)
+    expect_identical(unique(de_listas$cambio), "no_comparable")
+    expect_false(anyDuplicated(de_listas[c("columna", "aspecto")]) > 0L)
+    expect_match(de_listas$descripcion, "`NULL` de una columna de lista", fixed = TRUE)
+  }
+  # Un cambio de otra columna se sigue viendo, y entre dos de ahora, tambien el de una lista.
+  otro <- d
+  otro$n[1:20] <- NA
+  otro$lista <- rep(list(1:2, NULL), 20)
+  r <- comparar(viejo, perfilar_asi(otro))
+  expect_true("modificado" %in% r$cambio[r$columna %in% "n" & r$aspecto == "faltantes"])
+  r <- comparar(nuevo, perfilar_asi(otro))
+  expect_true("modificado" %in% r$cambio[r$columna %in% "lista" & r$aspecto == "faltantes"])
+})

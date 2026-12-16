@@ -58,6 +58,11 @@
 
 .es_faltante_blob <- function(v) is.null(v) || identical(v, .BLOB_AUSENTE)
 
+# Como leyo un perfil el `NULL` de una columna de lista, en `meta$lectura_listas`. Uno
+# que no lo registra es de una version que lo contaba como un valor, y leia como lista
+# un BLOB sin la clase `blob` (`.frenar_lectura_listas_deriva()`).
+.LECTURA_LISTAS_PERFIL <- "null_faltante"
+
 # El `NULL` de las listas de una tabla, escrito como faltante: lo es en una BLOB y en
 # cualquier otra columna de lista -una `LIST` o un `MAP` de DuckDB, o la que arma el
 # usuario-, como lo cuenta el motor. Solo copia la columna que tiene un `NULL`; la

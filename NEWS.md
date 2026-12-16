@@ -28,6 +28,12 @@
   `universo = "muestra_motor"` los distintos de un decimal de más de quince cifras
   o los de un `TIMESTAMP_NS` pueden subir. Los detalles, más abajo.
 
+  En `perfilar()` y en `medir()`, el `NULL` de una columna de lista, o de un BLOB sin la
+  clase `blob`, es un faltante. Antes era un valor más. Cambian sus faltantes, sus
+  distintos y sus hallazgos, y `NoNulo` da 0 en esas filas. Contra un perfil guardado por
+  una versión anterior, `comparar_perfiles()` no afirma cambios en esas columnas: salen
+  `no_comparable`.
+
 - `perfilar_dbi()` publica las magnitudes de una columna de texto con números
   y `cadenas_ausencia` declaradas (mínimo, máximo, media, mediana, desvío,
   ceros, negativos y excluidos) con los valores crudos que ya leyó la regla de

@@ -4677,6 +4677,7 @@ perfilar <- function(datos,
     sentinelas_numericos = meta_ausencias$sentinelas_numericos,
     cadenas_ausencia = meta_ausencias$cadenas_ausencia,
     lectura_ausencia = .LECTURA_AUSENCIA_PERFIL,
+    lectura_listas = .LECTURA_LISTAS_PERFIL,
     # Que hallazgos sabe buscar esta version, para que la comparacion no de por
     # nuevo uno que el otro perfil no buscaba (`.hallazgos_buscados_por()`).
     hallazgos_buscados = .hallazgos_que_busca(),

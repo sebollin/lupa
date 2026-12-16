@@ -927,6 +927,9 @@ columna con una declaración guarda celdas declaradas
 \code{configuracion_lectura_ausencia} lo dice y lo que esas celdas deciden sale
 \code{no_comparable}, una fila por columna y aspecto; las demás columnas se comparan
 como siempre. Volver a perfilar los datos anteriores lo resuelve.
+El \code{NULL} de una columna de lista se cuenta hoy como un faltante, y cada perfil lo
+registra en \code{meta$lectura_listas}. Contra un perfil que no lo registra, lo que
+cambió en una columna que ése leyó como lista sale \code{no_comparable}.
 Cada perfil registra además, en \code{meta$hallazgos_buscados}, qué tipos de
 hallazgo sabe buscar la versión que lo hizo. Uno que está en un perfil y que
 la versión del otro no buscaba sale \code{no_comparable} y la descripción lo dice:

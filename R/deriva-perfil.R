@@ -5396,6 +5396,9 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' `configuracion_lectura_ausencia` lo dice y lo que esas celdas deciden sale
 #' `no_comparable`, una fila por columna y aspecto; las demás columnas se comparan
 #' como siempre. Volver a perfilar los datos anteriores lo resuelve.
+#' El `NULL` de una columna de lista se cuenta hoy como un faltante, y cada perfil lo
+#' registra en `meta$lectura_listas`. Contra un perfil que no lo registra, lo que
+#' cambió en una columna que ése leyó como lista sale `no_comparable`.
 #' Cada perfil registra además, en `meta$hallazgos_buscados`, qué tipos de
 #' hallazgo sabe buscar la versión que lo hizo. Uno que está en un perfil y que
 #' la versión del otro no buscaba sale `no_comparable` y la descripción lo dice:
@@ -8231,6 +8234,66 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     x$evidencia <- paste0(
       length(filas), if (length(filas) == 1L) " diferencia" else " diferencias",
       " entre los dos perfiles que no se afirman."
+    )
+    cambios[[filas[[1L]]]] <- x
+    quitar <- c(quitar, filas[-1L])
+  }
+  if (length(quitar)) cambios[-quitar] else cambios
+}
+
+# Uno de los dos perfiles es de una version que contaba como un valor el `NULL` de una
+# columna de lista, y que leia como lista un BLOB sin la clase `blob`: sobre los mismos
+# datos salian otros faltantes, otros distintos, otro tipo y otros hallazgos. Lo que
+# cambio en una columna que ese perfil leyo como lista no se afirma, una fila por
+# columna y aspecto. Si ninguno lo registra, los dos la leyeron igual.
+.frenar_lectura_listas_deriva <- function(cambios, anterior, actual) {
+  registra <- vapply(list(anterior, actual), function(perfil) {
+    identical(perfil$meta[["lectura_listas"]], .LECTURA_LISTAS_PERFIL)
+  }, logical(1L))
+  if (!length(cambios) || registra[[1L]] == registra[[2L]]) return(cambios)
+  viejo <- if (registra[[1L]]) actual else anterior
+  if (!all(c("columna", "tipo_declarado") %in% names(viejo$columnas))) return(cambios)
+  listas <- .nombres_para_operar(as.character(
+    viejo$columnas$columna[viejo$columnas$tipo_declarado %in% "lista"]
+  ))
+  if (!length(listas)) return(cambios)
+  texto <- function(x, campo) as.character(x[[campo]][[1L]])
+  de_la_tabla <- c("filas_vacias", "faltantes_conjuntos", "ausencia_dependiente")
+  frenadas <- vapply(cambios, function(x) {
+    if (texto(x, "cambio") %in% "no_comparable") return(FALSE)
+    if (is.na(texto(x, "columna"))) {
+      return(any(c(texto(x, "valor_anterior"), texto(x, "valor_actual")) %in% de_la_tabla))
+    }
+    .nombres_para_operar(texto(x, "columna")) %in% listas
+  }, logical(1L))
+  if (!any(frenadas)) return(cambios)
+  grupos <- vapply(cambios, function(x) {
+    paste(.clave_bytes(texto(x, "columna")), texto(x, "aspecto"))
+  }, character(1L))
+  quitar <- integer()
+  for (grupo in unique(grupos[frenadas])) {
+    filas <- which(frenadas & grupos == grupo)
+    juntar <- function(campo) {
+      valores <- unique(vapply(cambios[filas], texto, character(1L), campo = campo))
+      valores <- valores[!is.na(valores)]
+      if (length(valores)) paste(valores, collapse = ", ") else NA_character_
+    }
+    x <- cambios[[filas[[1L]]]]
+    if (length(filas) > 1L) {
+      x$valor_anterior <- juntar("valor_anterior")
+      x$valor_actual <- juntar("valor_actual")
+      x$delta <- NA_real_
+      x$cambio_relativo <- NA_real_
+    }
+    x$cambio <- "no_comparable"
+    x$severidad <- "sospechoso"
+    x$descripcion <- paste0(
+      "No se sabe si cambi\u00f3 (`", texto(x, "aspecto"), "`): uno de los perfiles es ",
+      "de una versi\u00f3n del paquete que contaba como un valor el `NULL` de una ",
+      "columna de lista, y el otro lo cuenta como un faltante."
+    )
+    x$evidencia <- paste(
+      "Volver a perfilar los datos anteriores con la versi\u00f3n actual lo resuelve."
     )
     cambios[[filas[[1L]]]] <- x
     quitar <- c(quitar, filas[-1L])
@@ -11747,6 +11810,7 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     attr(x, "sin_probar") <- NULL
     x
   }))
+  cambios <- .frenar_lectura_listas_deriva(cambios, anterior, actual)
   # Un hallazgo sobre una marca del plan no describe los datos: el `NA` de
   # `.grupo_duplicado` es "la fila no esta en ningun grupo", y despues de
   # `aplicar()` la deriva publicaba sus "faltantes" como hallazgo aparecido con
