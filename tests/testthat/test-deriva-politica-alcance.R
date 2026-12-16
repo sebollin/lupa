@@ -275,9 +275,20 @@ test_that("una lectura que muestreo no frena el patron raro por la configuracion
   d$ciudad[c(3, 18, 45, 77, 120, 250)] <- "MONTEVIDEO"
   limpio <- d
   limpio$ciudad[limpio$ciudad == "MONTEVIDEO"] <- "Montevideo"
-  antes <- .alcance_perfil(d, "2026-01-01", muestra = 100)
-  expect_true("patron_raro" %in% antes$hallazgos$tipo_hallazgo)
-  r <- .alcance_comparar(antes, .alcance_perfil(limpio, "2026-02-01", muestra = Inf))
-  expect_true(any(r$aspecto == "configuracion_patrones"))
-  expect_identical(as.character(.alcance_fila(r, "patron_raro")$cambio), "resuelto")
+  # Con 350 de las 400 filas es raro en la tabla tambien; con 100 no se sabe, y
+  # el motivo es la muestra y no la configuracion.
+  despues <- .alcance_perfil(limpio, "2026-02-01", muestra = Inf)
+  for (muestra in c(350, 100)) {
+    antes <- .alcance_perfil(d, "2026-01-01", muestra = muestra)
+    expect_true("patron_raro" %in% antes$hallazgos$tipo_hallazgo)
+    r <- .alcance_comparar(antes, despues)
+    expect_true(any(r$aspecto == "configuracion_patrones"))
+    fila <- .alcance_fila(r, "patron_raro")
+    if (muestra == 350) {
+      expect_identical(as.character(fila$cambio), "resuelto")
+    } else {
+      expect_identical(as.character(fila$cambio), "no_comparable")
+      expect_match(fila$descripcion, "filas le\u00eddas de 400", fixed = TRUE)
+    }
+  }
 })

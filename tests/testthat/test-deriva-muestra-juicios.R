@@ -1,6 +1,6 @@
 # Lo que el perfil decide con la proporcion de lo que leyo -el tipo de una
-# columna de texto, la severidad de un hallazgo- es de la tabla solo si la
-# muestra, o las cuentas de la columna entera, lo prueban.
+# columna de texto, la severidad de un hallazgo, que un patron sea raro- es de la
+# tabla solo si la muestra, o las cuentas de la columna entera, lo prueban.
 
 .perfil_juicios <- function(datos, ...) {
   if (!is.data.frame(datos)) datos <- data.frame(x = datos, stringsAsFactors = FALSE)
@@ -159,6 +159,62 @@ test_that("la severidad que cambia solo porque se leyeron otras filas no se afir
                          .perfil_juicios(tabla(1000L), muestra = 400))
   fila <- r[r$aspecto == "severidad_hallazgo" & r$cambio == "modificado", ]
   expect_identical(c(fila$valor_anterior, fila$valor_actual), c("sospechoso", "ok"))
+})
+
+test_that("un patron raro de una muestra chica puede no serlo en la tabla", {
+  skip_on_cran()
+  # El 6 % de la tabla no es raro (`umbral_patron_raro = 0.05`); en muchas
+  # muestras de 100 lo es.
+  set.seed(5L)
+  tabla <- data.frame(
+    x = sample(rep(c("AB12", "a-1"), c(940L, 60L))), orden = seq_len(1000L),
+    stringsAsFactors = FALSE
+  )
+  entera <- .perfil_juicios(tabla)
+  raro <- function(p) "patron_raro" %in% p$hallazgos$tipo_hallazgo
+  expect_false(raro(entera))
+  frenados <- 0L
+  for (muestra in seq(60, 200, by = 20)) {
+    corta <- .perfil_juicios(tabla, muestra = muestra)
+    if (!raro(corta)) next
+    for (par in list(list(entera, corta), list(corta, entera))) {
+      r <- .comparar_juicios(par[[1L]], par[[2L]])
+      fila <- r[r$aspecto == "hallazgo" &
+                  (r$valor_actual %in% "patron_raro" | r$valor_anterior %in% "patron_raro"), ]
+      expect_identical(fila$cambio, "no_comparable")
+      expect_match(fila$descripcion, "en la tabla puede no serlo", fixed = TRUE)
+      frenados <- frenados + 1L
+    }
+  }
+  expect_gt(frenados, 0L)
+  # Uno que es raro con cualquiera de las tablas posibles se afirma.
+  sucia <- tabla
+  sucia$x[] <- "AB12"
+  limpia <- .perfil_juicios(sucia)
+  sucia$x[sample.int(1000L, 12L)] <- "a-1"
+  r <- .comparar_juicios(limpia, .perfil_juicios(sucia, muestra = 700))
+  expect_identical(
+    r$cambio[r$aspecto == "hallazgo" & r$valor_actual %in% "patron_raro"], "aparecido"
+  )
+})
+
+test_that("la cuenta de los patrones raros no cambia porque uno cruce el corte en la muestra", {
+  skip_on_cran()
+  set.seed(8L)
+  tabla <- data.frame(
+    x = sample(rep(c("norte", "s/d", "Sur"), c(3730L, 190L, 80L))),
+    orden = seq_len(4000L), stringsAsFactors = FALSE
+  )
+  cuentas <- character()
+  for (muestra in c(400, 600, 800, 1000, 1200)) {
+    for (otra in c(2500, 3000, 3400, 3800)) {
+      r <- .comparar_juicios(.perfil_juicios(tabla, muestra = muestra),
+                             .perfil_juicios(tabla, muestra = otra))
+      cuentas <- c(cuentas, r$cambio[r$aspecto == "conteo_hallazgo"])
+    }
+  }
+  expect_gt(length(cuentas), 0L)
+  expect_true(all(cuentas == "no_comparable"))
 })
 
 test_that("el contraste con la columna entera usa las cuentas del perfil", {

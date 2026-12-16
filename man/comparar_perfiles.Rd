@@ -92,8 +92,9 @@ patrones, los formatos de fecha, el tipo inferido— lee sólo las filas
 elegidas, y el resto sigue leyendo la columna entera. Lo que una lectura no
 vio no es algo que se fue ni algo que llegó. La regla es una sola: una muestra
 prueba que lo que leyó existe; nunca prueba una ausencia; y de una proporción,
-o de lo que el perfil decide con ella —una severidad, un tipo—, prueba sólo lo
-que vale para todas las tablas de las que pudo salir. Lo que sigue vale entre dos perfiles en memoria y entre un objeto
+o de lo que el perfil decide con ella —una severidad, un tipo, que un patrón
+sea raro—, prueba sólo lo que vale para todas las tablas de las que pudo
+salir. Lo que sigue vale entre dos perfiles en memoria y entre un objeto
 de \code{\link[=perfilar_dbi]{perfilar_dbi()}} y un perfil en memoria: el de la base entra con su
 perfil de muestra, que leyó \code{meta$muestra_efectiva} de las
 \code{filas_totales_fuente} de su tabla. Con dos perfiles en memoria, un hallazgo que está en uno solo sale
@@ -179,6 +180,13 @@ quedaron sin leer). Si se tocan, la diferencia cabe en lo que cambia una
 muestra de las mismas filas a otra, y la fila sale \code{no_comparable} con su
 \code{delta}, su severidad y las cotas. Con 100.000 filas leídas, la \code{muestra} por
 omisión, las cotas están a menos de un punto; con 35, a más de veinte.
+
+Que un patrón sea \strong{raro} también es un juicio sobre esa proporción: el que es
+el 4 \% de una muestra puede ser el 6 \% de la tabla, y no ser raro. Un
+\code{patron_raro} de una muestra sale \code{aparecido} o \code{resuelto}, contra una
+lectura que cubre su tabla, sólo si alguno de sus patrones es raro y el
+dominante lo es con las cotas del 99 \%; y el cambio de su cuenta, si las de
+una entrega y las de la otra no se tocan.
 
 Los nombres de columnas y las configuraciones que contienen texto del usuario
 se comparan por sus bytes, no por la marca de codificación ni por la

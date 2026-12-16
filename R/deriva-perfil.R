@@ -4424,8 +4424,9 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' elegidas, y el resto sigue leyendo la columna entera. Lo que una lectura no
 #' vio no es algo que se fue ni algo que llegó. La regla es una sola: una muestra
 #' prueba que lo que leyó existe; nunca prueba una ausencia; y de una proporción,
-#' o de lo que el perfil decide con ella —una severidad, un tipo—, prueba sólo lo
-#' que vale para todas las tablas de las que pudo salir. Lo que sigue vale entre dos perfiles en memoria y entre un objeto
+#' o de lo que el perfil decide con ella —una severidad, un tipo, que un patrón
+#' sea raro—, prueba sólo lo que vale para todas las tablas de las que pudo
+#' salir. Lo que sigue vale entre dos perfiles en memoria y entre un objeto
 #' de [perfilar_dbi()] y un perfil en memoria: el de la base entra con su
 #' perfil de muestra, que leyó `meta$muestra_efectiva` de las
 #' `filas_totales_fuente` de su tabla. Con dos perfiles en memoria, un hallazgo que está en uno solo sale
@@ -4512,6 +4513,13 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' muestra de las mismas filas a otra, y la fila sale `no_comparable` con su
 #' `delta`, su severidad y las cotas. Con 100.000 filas leídas, la `muestra` por
 #' omisión, las cotas están a menos de un punto; con 35, a más de veinte.
+#'
+#' Que un patrón sea **raro** también es un juicio sobre esa proporción: el que es
+#' el 4 % de una muestra puede ser el 6 % de la tabla, y no ser raro. Un
+#' `patron_raro` de una muestra sale `aparecido` o `resuelto`, contra una
+#' lectura que cubre su tabla, sólo si alguno de sus patrones es raro y el
+#' dominante lo es con las cotas del 99 %; y el cambio de su cuenta, si las de
+#' una entrega y las de la otra no se tocan.
 #'
 #' Los nombres de columnas y las configuraciones que contienen texto del usuario
 #' se comparan por sus bytes, no por la marca de codificación ni por la
@@ -10911,6 +10919,13 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   # nuevo y no en el anterior-, pero la descripcion dice que el anterior no lo
   # evaluaba, como la de `no_evaluado`.
   habilitados_ahora <- .declinados_por_declaracion_retirada(actual, anterior)
+  # El lugar de una columna en el perfil, o `NA` si su nombre se repite: un
+  # hallazgo solo trae el nombre.
+  posicion <- function(columna, mapa) {
+    cual <- which(.nombres_para_operar(mapa$original) %in%
+                    .nombres_para_operar(as.character(columna)))
+    if (length(cual) == 1L) mapa$indice[[cual]] else NA_integer_
+  }
   for (clave in nuevos) {
     x <- hallazgos_b[match(clave, hallazgos_b$clave), , drop = FALSE]
     unidas_por_tipo <- character()
@@ -10943,6 +10958,11 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
         x$tipo_hallazgo, x$columna, compuerta_ajena, x$miembros
       )
     )
+    if (vista$afirma) {
+      vista <- .raro_tambien_en_la_tabla_deriva(
+        x, actual, posicion(x$columna, mapa_b), lecturas$b
+      )
+    }
     if (!vista$afirma) {
       agregar(
         x$columna,
@@ -11172,6 +11192,11 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
         )
       )
     }
+    if (!declinado && vista$afirma) {
+      vista <- .raro_tambien_en_la_tabla_deriva(
+        x, anterior, posicion(x$columna, mapa_a), lecturas$a
+      )
+    }
     if (!vista$afirma) {
       agregar(
         x$columna, "hallazgo", "no_comparable", "sospechoso",
@@ -11281,7 +11306,10 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     }
     de_la_tabla <- function() {
       .hallazgo_cambio_en_la_tabla_deriva(
-        hallazgos_a[indice_a, ], hallazgos_b[indice_b, ], evaluados(), lecturas
+        hallazgos_a[indice_a, ], hallazgos_b[indice_b, ], evaluados(),
+        list(anterior, actual), lecturas,
+        c(posicion(hallazgos_a$columna[[indice_a]], mapa_a),
+          posicion(hallazgos_b$columna[[indice_b]], mapa_b))
       )
     }
     publicar <- function(columna, aspecto, cambio, severidad, valor_anterior,

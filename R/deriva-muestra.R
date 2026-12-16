@@ -201,11 +201,12 @@
 # `ok` -la columna entera- a `sospechoso`. Un diagnostico que lee la columna
 # entera no tiene nada que probar. `a` y `b` son filas de
 # `.resumir_hallazgos_deriva()` y `evaluados`, el denominador de cada lado.
-.hallazgo_cambio_en_la_tabla_deriva <- function(a, b, evaluados, lecturas) {
+.hallazgo_cambio_en_la_tabla_deriva <- function(a, b, evaluados, perfiles,
+                                                lecturas, posiciones) {
   si <- list(probado = TRUE, motivo = NA_character_)
   if (is.null(lecturas$a) || is.null(lecturas$b)) return(si)
   tipo <- as.character(b$tipo_hallazgo)
-  if (tipo %in% c(.TIPOS_HALLAZGO_COLUMNA_ENTERA_DERIVA, "patron_raro")) return(si)
+  if (tipo %in% .TIPOS_HALLAZGO_COLUMNA_ENTERA_DERIVA) return(si)
   hallazgos <- list(a, b)
   lados <- lapply(1:2, function(i) {
     lectura <- lecturas[[c("a", "b")[[i]]]]
@@ -240,8 +241,80 @@
     )))
   }
   p <- pmin(1, cuentas / evaluados)
+  if (identical(tipo, "patron_raro")) {
+    cola <- .cola_de_las_lecturas_deriva(lados[[1L]], lados[[2L]])
+    cotas <- lapply(1:2, function(i) {
+      if (lados[[i]]$sin_leer == 0) return(c(p[[i]], p[[i]]))
+      .patron_raro_en_la_tabla_deriva(perfiles[[i]], posiciones[[i]], lados[[i]], cola)
+    })
+    sube <- p[[2L]] > p[[1L]]
+    if (isTRUE(if (sube) cotas[[2L]][[1L]] > cotas[[1L]][[2L]] else
+      cotas[[1L]][[1L]] > cotas[[2L]][[2L]])) return(si)
+    return(list(probado = FALSE, motivo = paste(
+      "que un patr\u00f3n sea raro lo decide su proporci\u00f3n en las filas",
+      "le\u00eddas, y en la tabla puede no serlo"
+    )))
+  }
   .cambio_de_la_tabla_deriva(
     list(minimo = p[[1L]], maximo = p[[1L]]), list(minimo = p[[2L]], maximo = p[[2L]]),
     p[[2L]] - p[[1L]], lados[[1L]], lados[[2L]]
   )
+}
+
+# Entre que proporciones de la tabla pueden estar los valores que `patron_raro`
+# cuenta, si el perfil leyo una muestra. Raro es un juicio de proporcion: un
+# patron es raro si no pasa `umbral_patron_raro` y otro alcanza
+# `umbral_patron_dominante`, y uno que en la muestra es el 4,9 % puede ser el
+# 5,1 % de la tabla. Lo menos son los que son raros con cualquiera de las tablas
+# posibles; lo mas, todos los que podrian serlo. Con lo menos en cero, el
+# hallazgo puede no estar en la tabla.
+.patron_raro_en_la_tabla_deriva <- function(perfil, indice, lectura, cola) {
+  nada <- c(0, 1)
+  patrones <- if (length(indice) == 1L && !is.na(indice)) perfil$patrones[[indice]]
+  resumen <- attr(patrones, "resumen_patrones", exact = TRUE)
+  raro <- perfil$meta[["umbral_patron_raro", exact = TRUE]]
+  dominante <- perfil$meta[["umbral_patron_dominante", exact = TRUE]]
+  if (!is.data.frame(resumen) || !nrow(resumen) || is.null(raro) ||
+      is.null(dominante)) return(nada)
+  conocidos <- rbind(
+    resumen[c("patron", "n")], as.data.frame(patrones)[c("patron", "n")]
+  )
+  conocidos <- conocidos[!duplicated(.clave_patron(conocidos$patron)), , drop = FALSE]
+  cota <- function(n) {
+    .proporcion_en_la_tabla_deriva(n / lectura$leidos, n / lectura$leidos, lectura, cola)
+  }
+  cotas <- vapply(conocidos$n, cota, numeric(2L))
+  desvios <- .clave_patron(conocidos$patron) %in%
+    .clave_patron(attr(patrones, "desvios_patron_raro", exact = TRUE))
+  # El primero es el dominante. Uno que no pasa el umbral y no esta entre los
+  # desvios solo difiere en el largo de una corrida de cifras: no es raro en
+  # ninguna tabla.
+  primero <- seq_along(conocidos$n) == 1L
+  solo_largo <- !primero & !desvios & conocidos$n / lectura$leidos <= raro
+  seguros <- !primero & desvios & cotas[2L, ] <= raro
+  nunca <- primero | solo_largo | cotas[1L, ] > raro
+  menos <- if (cotas[1L, 1L] >= dominante) cota(sum(conocidos$n[seguros]))[[1L]] else 0
+  c(menos, cota(lectura$leidos - sum(conocidos$n[nunca]))[[2L]])
+}
+
+# Si un `patron_raro` de una lectura que muestreo esta tambien en su tabla. Los
+# demas hallazgos de una muestra nombran filas que la muestra vio, y lo que una
+# lectura vio existe; este es un juicio sobre la proporcion de lo leido.
+.raro_tambien_en_la_tabla_deriva <- function(hallazgo, perfil, indice, lectura) {
+  si <- list(afirma = TRUE, motivo = NA_character_)
+  if (!identical(as.character(hallazgo$tipo_hallazgo), "patron_raro") ||
+      is.null(lectura) || isTRUE(lectura$cubre)) return(si)
+  leidos <- as.numeric(hallazgo$n_evaluados)
+  cotas <- if (isTRUE(leidos >= 1)) {
+    .patron_raro_en_la_tabla_deriva(
+      perfil, indice,
+      list(leidos = leidos, sin_leer = lectura$total - lectura$filas), 0.01
+    )
+  } else c(0, 1)
+  if (cotas[[1L]] > 0) return(si)
+  list(afirma = FALSE, motivo = paste0(
+    "que un patr\u00f3n sea raro lo decide su proporci\u00f3n en las ",
+    .texto_numero_deriva(lectura$filas), " filas le\u00eddas de ",
+    .texto_numero_deriva(lectura$total), ", y en la tabla puede no serlo"
+  ))
 }
