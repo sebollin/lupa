@@ -5288,9 +5288,11 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' de `inst/`, con sus archivos ocultos— y la misma identidad de cada paquete
 #' de `Depends` e `Imports` de su `DESCRIPTION`, hasta el final de la cadena.
 #' También las opciones de la sesión que el método lee con `getOption("x")` u
-#' `options("x")`, en su código o en el de las funciones de su paquete que llama,
-#' con la huella del valor que tenían al perfilar: `bit64`, por ejemplo, lee
-#' `integer64_semantics`.
+#' `options("x")`, en su código o en el de las funciones de su paquete que llama
+#' —también con el nombre entre comillas, como en `do.call("f", ...)`—, con la
+#' huella del valor que tenían al perfilar: `bit64`, por ejemplo, lee
+#' `integer64_semantics`. Una opción o una función cuyo nombre se calcula al
+#' correr no se ve.
 #' Entran también `doc/`, `html/`, `INDEX`, las noticias y lo que el paquete
 #' escribe en su carpeta después de instalado: el código puede leerlos, y si lo
 #' escrito cambia, la fila declara (de las 422 carpetas instaladas de una
@@ -9479,8 +9481,9 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
 # `TRUE` si una opcion lo dice, y la opcion que cambia entre los dos perfiles,
 # daban la misma regla y cinco cambios que no hubo. `bit64`, por ejemplo, lee
 # `integer64_semantics` y `bit64.promoteInteger64ToCharacter`. Los nombres se
-# leen del codigo del metodo y del de las funciones de su paquete que llama: los
-# de `getOption("x")` y `options("x")`. Uno calculado no se sabe. La lectura de
+# leen del codigo del metodo y del de las funciones de su paquete que nombra,
+# entre comillas o no: los de `getOption("x")` y `options("x")`. Uno calculado no
+# se sabe. La lectura de
 # cada funcion se guarda en la sesion, por su identidad, que cambia con los
 # archivos del paquete.
 .OPCIONES_LEIDAS_DERIVA <- new.env(parent = emptyenv())
@@ -9497,6 +9500,12 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   invisible(opciones)
 }
 
+# Las funciones de R base que llaman o traen otra por su nombre entre comillas.
+.LLAMAN_POR_NOMBRE_DERIVA <- c(
+  "do.call", "get", "get0", "mget", "match.fun", "lapply", "sapply", "vapply",
+  "mapply", "Map", "Reduce", "Filter", "apply", "tapply", "outer"
+)
+
 .opciones_que_lee_deriva <- function(f, ambiente) {
   encontradas <- character()
   llamadas <- character()
@@ -9511,6 +9520,11 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
           is.character(x[[2L]]) && length(x[[2L]]) == 1L &&
           (nombre == "getOption" || is.null(names(x)) || !nzchar(names(x)[[2L]]))) {
         encontradas <<- c(encontradas, x[[2L]])
+      }
+      if (nombre %in% .LLAMAN_POR_NOMBRE_DERIVA) {
+        for (parte in as.list(x)[-1L]) {
+          if (is.character(parte)) llamadas <<- c(llamadas, parte)
+        }
       }
       if (nzchar(nombre)) llamadas <<- c(llamadas, nombre)
     }

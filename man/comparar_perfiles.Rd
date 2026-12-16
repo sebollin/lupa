@@ -811,9 +811,11 @@ los archivos de su carpeta instalada que su código puede ejecutar o leer
 de \verb{inst/}, con sus archivos ocultos— y la misma identidad de cada paquete
 de \code{Depends} e \code{Imports} de su \code{DESCRIPTION}, hasta el final de la cadena.
 También las opciones de la sesión que el método lee con \code{getOption("x")} u
-\code{options("x")}, en su código o en el de las funciones de su paquete que llama,
-con la huella del valor que tenían al perfilar: \code{bit64}, por ejemplo, lee
-\code{integer64_semantics}.
+\code{options("x")}, en su código o en el de las funciones de su paquete que llama
+—también con el nombre entre comillas, como en \code{do.call("f", ...)}—, con la
+huella del valor que tenían al perfilar: \code{bit64}, por ejemplo, lee
+\code{integer64_semantics}. Una opción o una función cuyo nombre se calcula al
+correr no se ve.
 Entran también \verb{doc/}, \verb{html/}, \code{INDEX}, las noticias y lo que el paquete
 escribe en su carpeta después de instalado: el código puede leerlos, y si lo
 escrito cambia, la fila declara (de las 422 carpetas instaladas de una

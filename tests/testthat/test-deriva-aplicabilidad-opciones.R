@@ -72,6 +72,29 @@ test_that("las opciones se leen del metodo y de lo que llama de su paquete", {
   expect_identical(.opciones_que_lee_deriva(ambiente$vuelta, ambiente), "cinco")
 })
 
+test_that("una funcion del paquete llamada por su nombre entre comillas tambien", {
+  ambiente <- new.env()
+  for (i in 1:4) {
+    ambiente[[paste0("f", i)]] <- eval(substitute(
+      function(x) getOption(opcion), list(opcion = paste0("opcion", i))
+    ))
+  }
+  metodo <- function(x, ...) {
+    do.call("f1", list(x))
+    otra <- get("f2")
+    vapply(x, "f3", numeric(1L))
+    "f4"
+  }
+  # La cuarta es un texto, no una llamada.
+  expect_setequal(.opciones_que_lee_deriva(metodo, ambiente),
+                  c("opcion1", "opcion2", "opcion3"))
+  # Un nombre que se arma al correr no se ve.
+  expect_identical(
+    .opciones_que_lee_deriva(function(x) do.call(paste0("f", 1), list(x)), ambiente),
+    character()
+  )
+})
+
 test_that("una regla sobre integer64 lleva las opciones de bit64", {
   skip_on_cran()
   skip_if_not_installed("bit64")
