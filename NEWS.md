@@ -540,7 +540,8 @@ que siguen.
 - «Motores y escala» muestra qué aplica el resumen SQL de lo que se declara, y cómo
   comprobar con `conformidad_dbi()` que el servidor cuenta igual que R. «Perfilar una
   base», cómo compilar un plan antes de correrlo. Las dos, también en inglés.
-- «Comparar entregas y seguir la calidad» explica el sello de definición y sus avisos;
+- «Comparar entregas y seguir la calidad» muestra qué prueba una muestra y la deriva de
+  la distribución, y explica el sello de definición y sus avisos;
   «Leer un perfil», cómo decidir sobre los hallazgos, y «Colecciones», el informe de la
   colección.
 
