@@ -79,6 +79,11 @@ test_that("un hallazgo que la otra version no buscaba no aparece ni se resuelve"
   expect_setequal(r$valor_actual, agregados)
   expect_identical(unique(as.character(r$cambio)), "no_comparable")
   expect_match(r$descripcion, "versi\u00f3n del paquete que no buscaba este hallazgo \\(0\\.1\\.2\\)")
+  # Ni es un `error`, aunque el hallazgo lo sea en el perfil: `filas_vacias`.
+  expect_true("error" %in% nuevo$hallazgos$severidad[
+    nuevo$hallazgos$tipo_hallazgo == "filas_vacias"
+  ])
+  expect_false(any(r$severidad == "error"))
   # Al reves -el segundo perfil hecho con la version vieja- no se resolvieron.
   despues <- .hb_de_version(.hb_perfil(datos, "2026-03-01"), "0.1.2")
   r <- .hb_filas(nuevo, despues)

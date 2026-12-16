@@ -11446,8 +11446,16 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
                     .nombres_para_operar(as.character(columna)))
     if (length(cual) == 1L) mapa$indice[[cual]] else NA_integer_
   }
+  buscaba_el_anterior <- .hallazgos_buscados_por(anterior)
   for (clave in nuevos) {
     x <- hallazgos_b[match(clave, hallazgos_b$clave), , drop = FALSE]
+    # Que la version del anterior no lo buscara no es un `error` de la entrega:
+    # le pasa a toda tabla con ese hallazgo en la primera comparacion despues de
+    # actualizar, con los mismos datos.
+    severidad_sin_afirmar <- if (identical(as.character(x$severidad), "error") &&
+        !as.character(x$tipo_hallazgo) %in% buscaba_el_anterior) {
+      "sospechoso"
+    } else x$severidad
     unidas_por_tipo <- character()
     if (identical(as.character(x$tipo_hallazgo), "columnas_duplicadas")) {
       miembros_nuevos <- .miembros_duplicadas_deriva(hallazgos_b, clave)
@@ -11491,7 +11499,7 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     if (!vista$afirma) {
       agregar(
         x$columna,
-        "hallazgo", "no_comparable", x$severidad, NA_character_,
+        "hallazgo", "no_comparable", severidad_sin_afirmar, NA_character_,
         x$tipo_hallazgo,
         descripcion = paste0(
           "El perfil nuevo trae un hallazgo que el anterior no tiene, pero no",
@@ -11519,7 +11527,7 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     if (!is.null(politica)) {
       agregar(
         x$columna,
-        "hallazgo", "no_comparable", x$severidad, NA_character_,
+        "hallazgo", "no_comparable", severidad_sin_afirmar, NA_character_,
         x$tipo_hallazgo,
         descripcion = paste0(
           "El perfil nuevo trae un hallazgo que el anterior no tiene, pero no",
