@@ -5908,6 +5908,10 @@
   mysql = c(
     tinyint = "TINYINT", smallint = "SMALLINT", mediumint = "MEDIUMINT",
     int = "INT", bigint = "BIGINT", float = "FLOAT", double = "DOUBLE",
+    `tinyint unsigned` = "TINYINT UNSIGNED",
+    `smallint unsigned` = "SMALLINT UNSIGNED",
+    `mediumint unsigned` = "MEDIUMINT UNSIGNED",
+    `int unsigned` = "INT UNSIGNED", `bigint unsigned` = "BIGINT UNSIGNED",
     decimal = "DECIMAL", char = "CHAR", varchar = "VARCHAR",
     tinytext = "TINYTEXT", text = "TEXT", mediumtext = "MEDIUMTEXT",
     longtext = "LONGTEXT", enum = "ENUM", date = "DATE", datetime = "DATETIME"
@@ -5926,8 +5930,13 @@
 # La clase de un numero la dice el catalogo, no lo que trajo el controlador:
 # RMariaDB entrega un `BIGINT` como `integer64` si hay filas y como doble si no
 # hay ninguna, y la preparacion lee la tabla sin filas. Comparado como doble,
-# 2^53 + 1 era igual a 2^53.
+# 2^53 + 1 era igual a 2^53. Un entero sin signo de hasta 32 bits entra en un doble
+# y no en un entero de R; uno de 64 se compara como entero, y MySQL y MariaDB lo
+# comparan bien contra un negativo y por encima de 2^63, donde R no lo lee.
 .CLASE_NUMERO_SERVIDOR_DBI <- c(
+  `tinyint unsigned` = "doble", `smallint unsigned` = "doble",
+  `mediumint unsigned` = "doble", `int unsigned` = "doble",
+  `bigint unsigned` = "entero64",
   int2 = "entero", int4 = "entero", int8 = "entero64", tinyint = "entero",
   smallint = "entero", mediumint = "entero", int = "entero",
   bigint = "entero64", float4 = "doble", float8 = "doble", real = "doble",

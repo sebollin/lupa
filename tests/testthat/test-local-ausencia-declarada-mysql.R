@@ -193,3 +193,39 @@ test_that("MySQL y MariaDB: el resumen aplica la regla de `aplicabilidad` como `
     }
   })
 })
+
+test_that("MySQL y MariaDB: la regla lee una columna sin signo", {
+  for (motor in names(.adl_motores)) local({
+    con <- .adl_conectar(.adl_motores[[motor]])
+    on.exit(DBI::dbDisconnect(con), add = TRUE)
+    .adl_borrar(con, "lupa_aus_signo")
+    on.exit(.adl_borrar(con, "lupa_aus_signo"), add = TRUE, after = FALSE)
+    DBI::dbExecute(con, paste(
+      "CREATE TABLE lupa_aus_signo (t TINYINT UNSIGNED, i INT UNSIGNED,",
+      "b BIGINT UNSIGNED, x INT)"
+    ))
+    DBI::dbExecute(con, paste(
+      "INSERT INTO lupa_aus_signo VALUES (0, 0, 0, 1), (200, 4294967295,",
+      "9007199254740993, 2), (5, 5, 9007199254740992, 4), (7, 3000000000,",
+      "18446744073709551615, 8), (NULL, NULL, NULL, 16)"
+    ))
+    # `x` son potencias de dos: la suma dice que filas cuenta cada regla. A mano,
+    # con lo que guarda la tabla: R no lee un entero desde 2^63.
+    casos <- list(
+      list(~ t > 100, 2), list(~ t >= -1, 15), list(~ t == 5, 4),
+      list(~ i == 4294967295, 2), list(~ i > 2147483647, 10), list(~ i != 5, 11),
+      list(~ i %in% c(0, 3000000000), 9), list(~ i < 5.5, 5),
+      list(~ b > -1, 15), list(~ b == 9007199254740992, 4),
+      list(~ b > 9007199254740992, 10), list(~ b == -1, 0), list(~ is.na(b), 16)
+    )
+    for (caso in casos) {
+      info <- paste(motor, deparse(caso[[1L]][[2L]]))
+      r <- .adl_dbi(con, "lupa_aus_signo", muestra = 1,
+                    aplicabilidad = list(x = caso[[1L]]))$resumen_tabla
+      fila <- .adl_fila(r$columnas, "x")
+      suma <- if (fila$n_aplicables > 0) fila$media * fila$n_aplicables else 0
+      expect_equal(suma, caso[[2L]], info = info)
+      expect_identical(nrow(r$meta$politica_ausencia$sin_aplicar), 0L, info = info)
+    }
+  })
+})
