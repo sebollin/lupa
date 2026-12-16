@@ -183,7 +183,8 @@ testthat::test_that(
     plan <- suppressWarnings(suppressMessages(plan_perfilado_dbi(
       con, "lupa_plan_cotas"
     )))
-    # Una mas que antes: la sentencia que mide los tipos guardados (SQLite).
-    testthat::expect_equal(attr(plan, "total_maximo"), 31)
+    # La sentencia que mide los tipos guardados (SQLite), y las seis que repite
+    # `x` si guarda infinitos: ahi el tipo declarado no lo impide.
+    testthat::expect_equal(attr(plan, "total_maximo"), 37)
   }
 )
