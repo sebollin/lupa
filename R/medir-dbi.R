@@ -1801,7 +1801,9 @@
       " no est\u00e1 en UTC (time_zone = `", sesion$tz %||% "desconocido", "`)"
     )
   }
-  if (identical(clase, "texto")) {
+  # Comparado por sus bytes (`.sql_texto_exacto_dbi()`), el relleno que R lee
+  # esta de los dos lados.
+  if (identical(clase, "texto") && !isTRUE(esq$texto_por_bytes)) {
     if (identical(motor, "postgresql") && identical(tp, "bpchar")) {
       .no_traducible_dbi(
         "la columna `", columna, "` es `char(n)` (`bpchar`): PostgreSQL ignora ",
@@ -2236,6 +2238,33 @@
   tiene_columna <- function(e) {
     any(all.names(e, functions = FALSE) %in% names(visibles))
   }
+  # Como se compara un texto: con la intercalacion binaria que ya fija cada
+  # motor o, si el esquema lo pide (`texto_por_bytes`), por sus bytes en los seis.
+  texto_comparado <- function(sql, columna = NULL) {
+    if (!isTRUE(esq$texto_por_bytes)) {
+      return(.sql_texto_igualdad_bytes_dbi(sql, motor))
+    }
+    .sql_texto_exacto_dbi(
+      sql, motor, if (is.null(columna)) NA_character_ else esq$tipos_base[[columna]]
+    )
+  }
+  # Un entero de 64 bits se compara en R con el otro lado llevado a `integer64`:
+  # con un entero menor que 2^53 es la misma comparacion que en el motor. La
+  # pertenencia (`%in%`) depende de la version de R y no entra.
+  literal_comparado <- function(valor, clase, columna, pertenencia = FALSE) {
+    if (isTRUE(esq$entero64_exacto) && identical(clase, "entero64") &&
+        !pertenencia && is.numeric(valor) && is.null(attributes(valor)) &&
+        length(valor) == 1L && is.finite(valor) && valor == trunc(valor) &&
+        abs(valor) < .MAX_ENTERO_EXACTO_DBI) {
+      return(formatC(valor, format = "f", digits = 0))
+    }
+    if (isTRUE(esq$texto_por_bytes) && identical(clase, "texto") &&
+        is.character(valor) && length(valor) == 1L && !is.na(valor)) {
+      return(.literal_texto_exacto_dbi(conexion, valor, motor))
+    }
+    .literal_sql_medicion(conexion, valor, clase, motor, esq = esq,
+                          columna = columna)
+  }
   como_logico <- function(r) {
     if (!identical(r$clase, "logico")) {
       .no_traducible_dbi("la expresi\u00f3n no es l\u00f3gica en R (es `", r$clase, "`)")
@@ -2276,7 +2305,9 @@
         if (identical(clase, "logico") && identical(motor, "sqlite")) {
           .no_traducible_dbi("SQLite guarda el l\u00f3gico como entero")
         }
-        .validar_columna_comparacion_dbi(esq, nombre, motor)
+        .validar_columna_comparacion_dbi(
+          esq, nombre, motor, cotejamiento_propio = isTRUE(esq$texto_por_bytes)
+        )
       }
       return(list(
         sql = .columna_sql_medicion(conexion, esq, nombre, motor, alias = alias),
@@ -2379,19 +2410,18 @@
           .verificar_literal_espacios_dbi(b$valor, esq, a$columna, motor)
           registrar_guarda_col(a$columna, a$sql)
         }
-        .literal_sql_medicion(conexion, b$valor, a$clase, motor,
-                              esq = esq, columna = a$columna)
+        literal_comparado(b$valor, a$clase, a$columna)
       }
       if (por_bytes) {
         lado_a <- .sql_texto_por_bytes_dbi(lado_a, motor)
         lado_b <- .sql_texto_por_bytes_dbi(lado_b, motor)
       } else {
         if (identical(a$clase, "texto") && !isTRUE(a$es_predicado)) {
-          lado_a <- .sql_texto_igualdad_bytes_dbi(lado_a, motor)
+          lado_a <- texto_comparado(lado_a, a$columna)
         }
         if (!is.null(b$sql) && identical(b$clase, "texto") &&
             !isTRUE(b$es_predicado)) {
-          lado_b <- .sql_texto_igualdad_bytes_dbi(lado_b, motor)
+          lado_b <- texto_comparado(lado_b, b$columna)
         }
       }
       op <- switch(f, "==" = "=", "!=" = "<>", f)
@@ -2426,13 +2456,12 @@
       registrar_guarda_col(a$columna, a$sql)
       lista <- vapply(
         as.list(resto),
-        function(v) .literal_sql_medicion(conexion, v, a$clase, motor,
-                                          esq = esq, columna = a$columna),
+        function(v) literal_comparado(v, a$clase, a$columna, pertenencia = TRUE),
         character(1L)
       )
       dentro <- if (length(lista)) {
         izquierda <- if (identical(a$clase, "texto")) {
-          .sql_texto_igualdad_bytes_dbi(a$sql, motor)
+          texto_comparado(a$sql, a$columna)
         } else {
           a$sql
         }
@@ -2544,6 +2573,49 @@
     sqlite = paste0("(", expr, " COLLATE BINARY)"),
     duckdb = paste0("(CAST(", expr, " AS VARCHAR) COLLATE \"binary\")"),
     expr
+  )
+}
+
+# Un texto por sus bytes, tal como lo lee R: distingue mayusculas, acentos y
+# espacios finales sea cual sea la intercalacion de la columna, que en MySQL,
+# MariaDB y SQL Server no los distingue por omision. La usa la regla de
+# `aplicabilidad` de un resumen, que la evalua sobre lo que `perfilar()` leeria.
+# SQL Server no tiene una intercalacion que mire los espacios del final; los bytes
+# del `nvarchar`, si. Un `char(n)` se compara sin su relleno, como lo lee
+# `perfilar_dbi()` (`.lectura_convertida_dbi()`): PostgreSQL lo saca al
+# convertir a `TEXT`, MySQL y MariaDB al leerlo.
+.sql_texto_exacto_dbi <- function(expr, motor, tipo_base = NA_character_) {
+  switch(
+    motor,
+    postgresql = .sql_texto_por_bytes_dbi(
+      paste0("CAST(", expr, " AS TEXT)"), motor
+    ),
+    mysql = , mariadb = .sql_texto_por_bytes_dbi(expr, motor),
+    sqlserver = {
+      if (as.character(tipo_base) %in% c("char", "nchar")) {
+        expr <- paste0("RTRIM(", expr, ")")
+      }
+      paste0("CONVERT(VARBINARY(MAX), CAST(", expr, " AS NVARCHAR(MAX)))")
+    },
+    .sql_texto_igualdad_bytes_dbi(expr, motor)
+  )
+}
+
+# El literal para esa comparacion. En MySQL y MariaDB, lo que no es ASCII llano
+# va en hexadecimal: el motor lee un literal con el juego de caracteres de la
+# sesion, que puede no ser UTF-8, y su barra invertida depende de `sql_mode`.
+.literal_texto_exacto_dbi <- function(conexion, valor, motor) {
+  texto <- enc2utf8(valor)
+  if (!validUTF8(texto)) .no_traducible_dbi("un texto con bytes inv\u00e1lidos")
+  if (motor %in% c("mysql", "mariadb") &&
+      grepl("[^ -~]|['\\\\]", texto, perl = TRUE, useBytes = TRUE)) {
+    return(paste0("0x", paste(format(charToRaw(texto)), collapse = "")))
+  }
+  citado <- as.character(.citar_texto_dbi(conexion, texto))
+  switch(
+    motor,
+    sqlserver = .sql_texto_exacto_dbi(paste0("N", citado), motor),
+    citado
   )
 }
 

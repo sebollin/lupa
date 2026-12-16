@@ -977,11 +977,12 @@
   consultas agregadas, para `bloque_filas` y para `universo = "muestra_motor"`,
   en los siete motores. Una regla de `aplicabilidad` restringe todas las cifras
   de su columna a las filas donde se cumple: los bloques y la muestra del motor
-  la evalúan en R, y las consultas agregadas de SQLite y DuckDB la traducen al
-  SQL del motor si está hecha de comparaciones, `%in%`, `is.na()`, `&`, `|` y
-  `!` sobre columnas y valores. La que no se puede traducir, y toda regla en los
-  motores de servidor, no se aplica a medias en las agregadas: se declara para
-  esa columna. La lista por omisión y `sentinelas_naniar` se siguen señalando
+  la evalúan en R, y las consultas agregadas la traducen al SQL de los siete
+  motores si está hecha de comparaciones, `%in%`, `is.na()`, `&`, `|` y `!`
+  sobre columnas y valores. Un texto se compara por sus bytes, así que
+  `~ g == "a"` no cuenta `A`, `á` ni `"a "` aunque el cotejamiento de la columna
+  los iguale. La que no se puede traducir no se aplica a medias en las
+  agregadas: se declara para esa columna. La lista por omisión y `sentinelas_naniar` se siguen señalando
   sin excluir: sin declaración nada cambia. `resumen_tabla$columnas` gana
   `n_valores_excluidos_resumen` y, con universo declarado, `n_aplicables`,
   `n_no_aplica` y `n_aplicabilidad_indeterminada`;

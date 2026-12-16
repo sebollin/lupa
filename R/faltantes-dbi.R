@@ -3684,7 +3684,9 @@
   if (!length(declarados) && !(texto && length(cadenas))) return(list())
   if (texto) {
     motor <- .senas_conexion_dbi(conexion)
-    sin_recorte <- is.null(.recorte_blancos_r_dbi("x", motor))
+    recorte <- .recorte_blancos_r_dbi
+    sin_celdas <- NULL
+    sin_recorte <- is.null(recorte("x", motor))
     motivo_cadenas <- paste0(
       "la regla lee `", nombre, "`, que tiene cadenas de ausencia ",
       "declaradas, y el resumen no las lee como NA dentro de la regla"
@@ -3694,26 +3696,30 @@
       .formas_cadenas_texto(cadenas)
     )
     if (sin_recorte) {
-      return(list(
-        causa = if (length(cadenas)) "cadenas" else "centinelas_texto",
-        motivo = if (length(cadenas)) motivo_cadenas else paste0(
-          "la columna `", nombre, "` tiene centinelas declarados escritos como ",
-          "texto, y este motor no recorta los blancos como R"
-        ),
-        condicion_sin_celdas = .condicion_formas_sin_celdas_dbi(conexion, formas)
-      ))
+      sin_celdas <- .condicion_formas_sin_celdas_dbi(conexion, formas)
+      recorte <- .recorte_blancos_por_tramo_dbi
+      if (is.null(recorte("x", motor)) || !length(formas)) {
+        return(list(
+          causa = if (length(cadenas)) "cadenas" else "centinelas_texto",
+          motivo = if (length(cadenas)) motivo_cadenas else paste0(
+            "la columna `", nombre, "` tiene centinelas declarados escritos ",
+            "como texto, y este motor no recorta los blancos como R"
+          ),
+          condicion_sin_celdas = sin_celdas
+        ))
+      }
     }
     if (!length(formas)) {
       return(list(causa = "cadenas", motivo = motivo_cadenas))
     }
     formas <- paste(vapply(formas, function(forma) {
-      as.character(.citar_texto_dbi(conexion, forma))
+      .citar_texto_centinela_dbi(conexion, .motor_faltantes_dbi(motor), forma)
     }, character(1L)), collapse = ", ")
     condicion <- function(ref) {
       # Byte a byte: una intercalacion que ignore los acentos igualaria un valor
       # que nadie declaro, y la comprobacion no lo veria.
       escrita <- paste0(.sql_texto_binario_faltantes_dbi(
-        .recorte_blancos_r_dbi(ref, motor), .motor_faltantes_dbi(motor)
+        recorte(ref, motor), .motor_faltantes_dbi(motor)
       ), " IN (", formas, ")")
       guardada <- .condicion_centinelas_declarados_dbi(
         conexion, politica_numeros, ref
@@ -3726,8 +3732,11 @@
       }
     }
     return(list(
-      causa = if (length(cadenas)) "cadenas" else "centinelas_escritura",
+      causa = if (length(cadenas)) "cadenas" else if (sin_recorte) {
+        "centinelas_texto"
+      } else "centinelas_escritura",
       motivo_canonica = if (length(cadenas)) motivo_cadenas,
+      condicion_sin_celdas = sin_celdas,
       condicion = condicion,
       envoltura = function(ref, cruda = ref) {
         paste0("CASE WHEN ", condicion(cruda), " THEN NULL ELSE ", ref, " END")
@@ -4129,7 +4138,9 @@
       }
       if (is.function(resultado$envoltura)) {
         salida$canonicas[[nombre]] <- resultado$envoltura
-        salida$condiciones_canonicas[[nombre]] <- resultado$condicion
+        if (!is.function(resultado$condicion_sin_celdas)) {
+          salida$condiciones_canonicas[[nombre]] <- resultado$condicion
+        }
         resultado <- list(
           causa = resultado$causa,
           motivo = resultado$motivo_canonica %||% paste0(
@@ -4201,6 +4212,36 @@
     return(paste0("btrim(", ref, ", ' ' || chr(9) || chr(10) || chr(13))"))
   }
   NULL
+}
+
+# El mismo recorte donde el motor no recorta un conjunto de caracteres: el tramo
+# del texto que queda al sacar los blancos de los bordes, medido sobre una copia
+# con los cuatro blancos llevados a espacio. Lo del medio sale del texto como
+# esta: una tabulacion interior no pasa por un espacio. El largo se cuenta en las
+# unidades que usa `SUBSTRING()`, y en SQL Server `LEN()` no cuenta los espacios
+# del final.
+.recorte_blancos_por_tramo_dbi <- function(ref, senas) {
+  motor <- .motor_faltantes_dbi(senas)
+  if (!motor %in% c("mysql", "mariadb", "sqlserver")) return(NULL)
+  texto <- .sql_texto_binario_faltantes_dbi(ref, motor)
+  en_servidor <- identical(motor, "sqlserver")
+  blanco <- function(codigo) {
+    if (en_servidor) paste0("NCHAR(", codigo, ")") else
+      sprintf("CONVERT(0x%02X USING utf8mb4)", codigo)
+  }
+  llano <- texto
+  for (codigo in c(9L, 10L, 13L)) {
+    llano <- paste0("REPLACE(", llano, ", ", blanco(codigo), ", ", blanco(32L), ")")
+  }
+  largo <- function(x) {
+    if (en_servidor) paste0("DATALENGTH(", x, ") / 2") else
+      paste0("CHAR_LENGTH(", x, ")")
+  }
+  paste0(
+    "SUBSTRING(", texto, ", 1 + ", largo(llano), " - ",
+    largo(paste0("LTRIM(", llano, ")")), ", ",
+    largo(paste0("LTRIM(RTRIM(", llano, "))")), ")"
+  )
 }
 
 # Las reglas traducidas de `aplicabilidad` (`.aplicabilidad_sql_resumen_dbi()`)
@@ -5707,10 +5748,15 @@
 # armado con lo que la preparacion de `perfilar_dbi()` ya leyo y sin otra
 # consulta: el prototipo, el tipo de cada columna y el `CREATE TABLE` de donde
 # sale su cotejamiento. Es lo mismo que `.esquema_medicion_dbi()` lee del
-# catalogo en SQLite y DuckDB. `NULL` donde eso no alcanza -otro motor, o un
-# tipo que la preparacion no leyo-.
+# catalogo en SQLite y DuckDB; en un servidor, `.esquema_reglas_servidor_dbi()`.
+# `NULL` donde eso no alcanza -otro motor, o un tipo que la preparacion no
+# leyo-.
 .esquema_reglas_preparacion_dbi <- function(conexion, preparacion) {
   senas <- .senas_conexion_dbi(conexion)
+  servidor <- .motor_faltantes_dbi(senas)
+  if (servidor %in% names(.TIPOS_REGLA_SERVIDOR_DBI)) {
+    return(.esquema_reglas_servidor_dbi(conexion, preparacion, servidor))
+  }
   motor <- if (grepl("sqlite", senas, fixed = TRUE, useBytes = TRUE)) {
     "sqlite"
   } else if (grepl("duckdb", senas, fixed = TRUE, useBytes = TRUE)) {
@@ -5752,8 +5798,81 @@
     tipos_base = stats::setNames(rep(NA_character_, length(campos)), campos),
     cotejamientos = cotejamientos, colacion_determinista = sin_dato,
     colacion_binaria = sin_dato, colacion_no_pad = sin_dato,
-    colacion_bin2 = sin_dato,
+    colacion_bin2 = sin_dato, entero64_exacto = TRUE,
     sesion = list(ok = TRUE, motor = motor, n_consultas = 0L),
+    n_campos = length(campos), prototipo = .normalizar_columnas_texto(proto)
+  )
+}
+
+# Los tipos que una regla puede leer en cada servidor, con el nombre que les da
+# su catalogo: los que el motor compara como `perfilar()`, comprobado leyendo y
+# comparando en el. Es una lista cerrada: una regla que lee otro tipo no se
+# traduce y lo declara. El texto se compara por sus bytes
+# (`.sql_texto_exacto_dbi()`) y no depende del cotejamiento de la columna; un
+# instante con zona, por su epoca, y no depende de la zona de la sesion -el
+# `TIMESTAMP` de MySQL y MariaDB, que si, no esta-.
+.TIPOS_REGLA_SERVIDOR_DBI <- list(
+  postgresql = c(
+    int2 = "SMALLINT", int4 = "INTEGER", int8 = "BIGINT",
+    float4 = "REAL", float8 = "DOUBLE PRECISION", numeric = "NUMERIC",
+    bool = "BOOLEAN", text = "TEXT", varchar = "VARCHAR", bpchar = "CHARACTER",
+    date = "DATE", timestamp = "TIMESTAMP", timestamptz = "TIMESTAMPTZ"
+  ),
+  mysql = c(
+    tinyint = "TINYINT", smallint = "SMALLINT", mediumint = "MEDIUMINT",
+    int = "INT", bigint = "BIGINT", float = "FLOAT", double = "DOUBLE",
+    decimal = "DECIMAL", char = "CHAR", varchar = "VARCHAR",
+    tinytext = "TINYTEXT", text = "TEXT", mediumtext = "MEDIUMTEXT",
+    longtext = "LONGTEXT", enum = "ENUM", date = "DATE", datetime = "DATETIME"
+  ),
+  sqlserver = c(
+    tinyint = "TINYINT", smallint = "SMALLINT", int = "INT", bigint = "BIGINT",
+    real = "REAL", float = "FLOAT", decimal = "DECIMAL", numeric = "NUMERIC",
+    bit = "BIT", char = "CHAR", nchar = "NCHAR", varchar = "VARCHAR",
+    nvarchar = "NVARCHAR", date = "DATE", datetime = "DATETIME",
+    datetime2 = "DATETIME2", smalldatetime = "SMALLDATETIME",
+    datetimeoffset = "DATETIMEOFFSET"
+  )
+)
+.TIPOS_REGLA_SERVIDOR_DBI$mariadb <- .TIPOS_REGLA_SERVIDOR_DBI$mysql
+
+# El mismo esquema para un servidor. La sesion no se consulta: lo que dependeria
+# de ella se compara de una forma que no depende, o no se traduce.
+.esquema_reglas_servidor_dbi <- function(conexion, preparacion, motor) {
+  campos <- preparacion$campos
+  proto <- preparacion$prototipo
+  if (!is.data.frame(proto) || !length(campos)) return(NULL)
+  posiciones <- .indice_nombre(campos, names(proto))
+  if (anyNA(posiciones)) return(NULL)
+  proto <- proto[posiciones]
+  names(proto) <- campos
+  del_motor <- vapply(seq_along(campos), function(i) {
+    tipo <- .atributo_columna_dbi(preparacion$esquema$tipos_motor, campos[[i]], i)
+    if (length(tipo) != 1L || is.na(tipo)) return(NA_character_)
+    .minusculas_ascii(trimws(as.character(tipo)))
+  }, character(1L))
+  base <- trimws(sub("[(].*$", "", del_motor))
+  conocidos <- .TIPOS_REGLA_SERVIDOR_DBI[[motor]]
+  por_campo <- function(x) stats::setNames(x, campos)
+  sin_dato <- por_campo(rep(NA, length(campos)))
+  list(
+    motor = motor, campos = campos,
+    clases = vapply(proto, .clase_r_columna_dbi, character(1L)),
+    tipos = por_campo(unname(conocidos[base])), tipos_base = por_campo(base),
+    cotejamientos = por_campo(rep("desconocido", length(campos))),
+    colacion_determinista = sin_dato, colacion_binaria = sin_dato,
+    colacion_no_pad = sin_dato, colacion_bin2 = sin_dato,
+    texto_por_bytes = TRUE, entero64_exacto = TRUE,
+    sin_comparar = campos[is.na(base) | !base %in% names(conocidos)],
+    sesion = list(
+      ok = TRUE, motor = motor, n_consultas = 0L, es_utc = FALSE,
+      version_num = if (identical(motor, "postgresql")) {
+        .version_servidor_postgresql_dbi(conexion)
+      } else NA_integer_,
+      # `perfilar_dbi()` lee el doble que guarda la columna, en toda version.
+      float8_exacto = TRUE,
+      es_rmysql = identical(.controlador_dbi(conexion), "RMySQL")
+    ),
     n_campos = length(campos), prototipo = .normalizar_columnas_texto(proto)
   )
 }
@@ -5836,7 +5955,16 @@
         ))
         next
       }
-      traducida <- tryCatch({
+      ajenas <- intersect(all.vars(f), esq$sin_comparar)
+      traducida <- if (length(ajenas)) {
+        tipo <- esq$tipos_base[[ajenas[[1L]]]]
+        list(motivo = paste0(
+          "la regla lee `", ajenas[[1L]], "`, ",
+          if (is.na(tipo)) "cuyo tipo el cat\u00e1logo no dice" else
+            paste0("de tipo `", tipo, "`"),
+          ", y el resumen no comprob\u00f3 que este motor lo compare como R"
+        ))
+      } else tryCatch({
         expr <- .resolver_constantes_regla_dbi(f[[2L]], environment(f), campos)
         .traducir_predicado_dbi(
           expr, environment(f), as.list(esq$clases), esq, esq$motor, conexion

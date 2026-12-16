@@ -1785,11 +1785,15 @@ la regla se cumple; \code{n_no_aplica} cuenta las filas donde no se cumple y
 \code{n_aplicabilidad_indeterminada} aquellas donde no se sabe, porque la
 columna que discrimina falta. Con \code{bloque_filas} o
 \code{universo = "muestra_motor"} el resumen evalúa la regla en R sobre las
-filas que lee. Las consultas agregadas la traducen al SQL del motor con la
-semántica de \code{NA} de R, sin consultas nuevas; hoy en SQLite y DuckDB. La
-regla que no se puede traducir —una función, aritmética sobre columnas, el
-orden de un texto, una comparación entre tipos que R convierte y el motor
-no— no se aplica a medias: esa columna cuenta todas las filas y lo dice.
+filas que lee. Las consultas agregadas la traducen al SQL de los siete
+motores con la semántica de \code{NA} de R y sin consultas nuevas. Un texto se
+compara por sus bytes: \code{g == "a"} distingue mayúsculas, acentos y espacios
+finales aunque el cotejamiento de la columna no los distinga, que es lo
+común en MySQL, MariaDB y SQL Server. La regla que no se puede traducir
+—una función, aritmética sobre columnas, el orden de un texto, una
+comparación entre tipos que R convierte y el motor no, o un tipo del
+servidor que no se comprobó, como \code{TIMESTAMP} de MySQL— no se aplica a
+medias: esa columna cuenta todas las filas y lo dice.
 La regla que no da un valor lógico (ver \code{aplicabilidad}) no se aplica por
 ningún camino y no figura en \code{meta$politica_ausencia}: tiene una sola fila
 en \code{resumen_tabla$cobertura}, la de su columna en el bloque

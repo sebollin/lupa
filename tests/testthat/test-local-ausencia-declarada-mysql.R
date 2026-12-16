@@ -150,3 +150,27 @@ test_that("sin leer celdas, duda de lo que lee R y no de lo corriente", {
     DBI::dbDisconnect(con)
   }
 })
+
+test_that("MySQL y MariaDB: el resumen aplica la regla de `aplicabilidad` como `perfilar()`", {
+  expect_identical(length(.adl_motores), 2L)
+  for (motor in names(.adl_motores)) local({
+    con <- .adl_conectar(.adl_motores[[motor]])
+    on.exit(DBI::dbDisconnect(con), add = TRUE)
+    .adl_borrar(con, "lupa_aus_regla")
+    on.exit(.adl_borrar(con, "lupa_aus_regla"), add = TRUE, after = FALSE)
+    datos <- .rgs_crear(
+      con, "lupa_aus_regla",
+      "VARCHAR(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci", "DOUBLE",
+      function(v) if (!nzchar(v)) "''" else paste0(
+        "CONVERT(0x", paste(format(charToRaw(enc2utf8(v))), collapse = ""),
+        " USING utf8mb4)"
+      )
+    )
+    # La premisa: un cotejamiento que iguala la caja, el acento y los blancos.
+    comun <- DBI::dbGetQuery(
+      con, "SELECT COUNT(*) AS n FROM lupa_aus_regla WHERE g = 'a'"
+    )$n
+    expect_gt(as.numeric(comun), sum(datos$g %in% "a"))
+    .rgs_comprobar(con, "lupa_aus_regla")
+  })
+})

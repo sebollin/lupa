@@ -205,3 +205,54 @@ test_that("SQL Server: sin leer celdas, duda de lo que lee R y no de lo corrient
     "VARCHAR(30) COLLATE Modern_Spanish_CI_AI"
   ), "mssql", nacional = TRUE)
 })
+
+test_that("PostgreSQL: el resumen aplica la regla de `aplicabilidad` como `perfilar()`", {
+  con <- .dlot_pg()
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  .adm_borrar(con, "lupa_aus_regla")
+  on.exit(.adm_borrar(con, "lupa_aus_regla"), add = TRUE, after = FALSE)
+  .rgs_crear(con, "lupa_aus_regla", "VARCHAR(10)", "DOUBLE PRECISION",
+             function(v) as.character(DBI::dbQuoteString(con, v)))
+  .rgs_comprobar(con, "lupa_aus_regla")
+})
+
+test_that("SQL Server: el resumen aplica la regla de `aplicabilidad` como `perfilar()`", {
+  con <- .dlot_mssql()
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  .adm_borrar(con, "lupa_aus_regla")
+  on.exit(.adm_borrar(con, "lupa_aus_regla"), add = TRUE, after = FALSE)
+  # La premisa: un cotejamiento que iguala la caja, el acento y los blancos.
+  datos <- .rgs_crear(
+    con, "lupa_aus_regla", "NVARCHAR(10) COLLATE Latin1_General_CI_AI", "FLOAT",
+    function(v) paste0("N", as.character(DBI::dbQuoteString(con, v)))
+  )
+  comun <- DBI::dbGetQuery(
+    con, "SELECT COUNT(*) AS n FROM lupa_aus_regla WHERE g = 'a'"
+  )$n
+  expect_gt(as.numeric(comun), sum(datos$g %in% "a"))
+  .rgs_comprobar(con, "lupa_aus_regla")
+})
+
+test_that("el texto de una regla viaja a cada servidor sin depender de su sesion", {
+  literal <- function(x, motor) {
+    lupa:::.literal_texto_exacto_dbi(DBI::ANSI(), x, motor)
+  }
+  for (motor in c("mysql", "mariadb")) {
+    expect_identical(literal("a", motor), "'a'", info = motor)
+    # Fuera del ASCII llano, en hexadecimal: ni el juego de caracteres de la
+    # sesion ni su barra invertida lo cambian.
+    expect_identical(literal("\u00e1", motor), "0xc3a1", info = motor)
+    expect_identical(literal("c\\d", motor), "0x635c64", info = motor)
+    expect_identical(literal("x'y", motor), "0x782779", info = motor)
+  }
+  expect_identical(literal("x'y", "postgresql"), "'x''y'")
+  expect_identical(
+    literal("a", "sqlserver"),
+    "CONVERT(VARBINARY(MAX), CAST(N'a' AS NVARCHAR(MAX)))"
+  )
+  # SQL Server entrega un `char(n)` con su relleno, que `perfilar_dbi()` saca.
+  expect_match(lupa:::.sql_texto_exacto_dbi("c", "sqlserver", "nchar"),
+               "RTRIM(c)", fixed = TRUE)
+  expect_no_match(lupa:::.sql_texto_exacto_dbi("c", "sqlserver", "nvarchar"),
+                  "RTRIM", fixed = TRUE)
+})
