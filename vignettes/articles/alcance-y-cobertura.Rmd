@@ -427,6 +427,9 @@ El paquete separa lo que se declara de lo que sospecha:
   media. Es una conjetura, y una conjetura no mueve un promedio. Tampoco mueve
   la prueba de Benford, pero si sin esos valores la columna no se desvía,
   `desviacion_benford` lo dice y publica la prueba sin ellos.
+  Uno que se repite como los valores vecinos no aparece: el cliente `999` de una
+  tabla de pedidos es un cliente. Queda en `meta$centinelas_con_vecinos`, y si es
+  un faltante, se declara.
 - **Una lista declarada** excluye. Sus valores salen de `media`, `mediana`,
   `minimo`, `maximo` y `desvio`. `n_valores_excluidos_resumen` dice cuántos
   quedaron afuera, igual que los `NA` y las filas que `aplicabilidad` deja fuera
