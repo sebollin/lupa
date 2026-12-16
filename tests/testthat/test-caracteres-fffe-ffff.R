@@ -120,8 +120,20 @@ test_that("las distancias son las exactas en todos los caminos", {
     expect_identical(.distancias_pares_duplicados(
       .ffx_signos[[1L]], .ffx_signos[[2L]], "osa", 1L
     ), 1)
-    for (modo in list(list(), list(estrategia = "lsh"), list(lotes = TRUE),
-                      list(metodo = "osa", umbral = 1))) {
+    # LSH elige los pares por el contenido de los textos, y con otro signo puede
+    # ver otros: los que ve tienen la distancia de la comparacion de todos.
+    buscar <- function(...) {
+      pares <- .ffx_callar(detectar_duplicados_aproximados(
+        tabla(s), "t", max_resultados = 1e4L, nucleos = 1L, ...
+      ))$pares
+      stats::setNames(pares$distancia, paste(pares$fila_1, pares$fila_2))
+    }
+    todos <- buscar()
+    vistos <- buscar(estrategia = "lsh")
+    expect_gt(length(vistos), 0)
+    expect_true(all(names(vistos) %in% names(todos)))
+    expect_identical(vistos, todos[names(vistos)])
+    for (modo in list(list(), list(lotes = TRUE), list(metodo = "osa", umbral = 1))) {
       pares <- lapply(list(s, .ffx_testigo), function(x) {
         .ffx_callar(do.call(detectar_duplicados_aproximados, c(
           list(tabla(x), "t", max_resultados = 1e4L, nucleos = 1L), modo

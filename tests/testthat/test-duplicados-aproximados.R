@@ -499,8 +499,9 @@ test_that("la familia MinHash conserva RNGkind y .Random.seed", {
   kind_antes <- RNGkind()
   seed_antes <- get(".Random.seed", .GlobalEnv)
   ids <- matrix(c(1L, 2L, 0L, 2L, 3L, 0L), nrow = 2L, byrow = TRUE)
-  firma_1 <- lupa:::.firmas_minhash_lsh(ids, 6L)
-  firma_2 <- lupa:::.firmas_minhash_lsh(ids, 6L)
+  numeros <- lupa:::.numero_qgramas_lsh(c("abc", "bcd", "cde"))
+  firma_1 <- lupa:::.firmas_minhash_lsh(ids, 6L, numeros)
+  firma_2 <- lupa:::.firmas_minhash_lsh(ids, 6L, numeros)
   expect_identical(firma_1, firma_2)
   expect_identical(kind_antes, RNGkind())
   expect_identical(seed_antes, get(".Random.seed", .GlobalEnv))
@@ -593,7 +594,7 @@ test_that("una cubeta posterior puede trocearse sin perder su alcance", {
   firmas <- matrix(c(1L, 5L, 2L, 5L, 3L, 5L, 4L, 5L),
                    nrow = 4L, byrow = TRUE)
   local_mocked_bindings(
-    .firmas_minhash_lsh = function(ids, n_hashes) firmas,
+    .firmas_minhash_lsh = function(ids, n_hashes, numeros) firmas,
     .package = "lupa"
   )
   resultado <- detectar_duplicados_aproximados(
@@ -652,23 +653,23 @@ test_that("las primitivas LSH cubren casos vacios, cortos y con padding", {
   vacios <- lupa:::.ids_qgramas_por_bloques(character(), 3L)
   expect_equal(dim(vacios$ids), c(0L, 1L))
   firmas <- lupa:::.firmas_minhash_lsh(
-    matrix(c(1L, 0L, 1L, 2L), nrow = 2L, byrow = TRUE), 2L
+    matrix(c(1L, 0L, 1L, 2L), nrow = 2L, byrow = TRUE), 2L, c(7, 9)
   )
   expect_equal(dim(firmas), c(2L, 2L))
   solo_primer_id <- lupa:::.firmas_minhash_lsh(
-    matrix(c(1L, 0L, 2L, 0L), nrow = 2L, byrow = TRUE), 2L
+    matrix(c(1L, 0L, 2L, 0L), nrow = 2L, byrow = TRUE), 2L, c(7, 9)
   )
   expect_true(all(is.finite(solo_primer_id)))
   set.seed(42)
   estado <- .Random.seed
   expect_identical(
-    lupa:::.firmas_minhash_lsh(matrix(c(1L, 2L, 3L, 2L), 2L, 2L), 4L),
-    lupa:::.firmas_minhash_lsh(matrix(c(1L, 2L, 3L, 2L), 2L, 2L), 4L)
+    lupa:::.firmas_minhash_lsh(matrix(c(1L, 2L, 3L, 2L), 2L, 2L), 4L, c(7, 9, 4)),
+    lupa:::.firmas_minhash_lsh(matrix(c(1L, 2L, 3L, 2L), 2L, 2L), 4L, c(7, 9, 4))
   )
   expect_identical(.Random.seed, estado)
-  expect_equal(dim(lupa:::.firmas_minhash_lsh(matrix(0L, 2L, 2L), 2L)),
+  expect_equal(dim(lupa:::.firmas_minhash_lsh(matrix(0L, 2L, 2L), 2L, numeric())),
                c(2L, 2L))
-  expect_equal(dim(lupa:::.firmas_minhash_lsh(matrix(0L, 2L, 2L), 0L)),
+  expect_equal(dim(lupa:::.firmas_minhash_lsh(matrix(0L, 2L, 2L), 0L, numeric())),
                c(2L, 0L))
   expect_equal(lupa:::.jaccard_qgramas(character(), character()), 1)
   expect_equal(lupa:::.jaccard_qgramas(c("ab"), c("bc")), 0)

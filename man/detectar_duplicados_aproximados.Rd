@@ -316,13 +316,16 @@ irreducible: dos filas con el mismo valor son indistinguibles en esa columna, y
 su unica identidad es la posicion, que es justamente lo que varia al reordenar.
 Si importa que instancia se informa, hace falta una clave que las distinga.
 
-En el camino LSH el conjunto de \strong{candidatos} depende del orden de las filas,
-porque el vocabulario de q-gramas se numera por orden de primera aparicion y esa
-numeracion alimenta las firmas. Eso ocurre dentro de la garantia declarada en
-\verb{lsh_garantia_jaccard_*}: medido sobre 1.200 filas, de los pares que cambian al
-barajar ninguno supera un Jaccard de q-gramas de 0,8, donde el recall declarado
-es 0,9998. Conviene saberlo antes de comparar dos corridas sobre el mismo
-contenido exportado en distinto orden.
+En el camino LSH, que un par llegue a ser \strong{candidato} depende sólo de sus dos
+textos: cada q-grama se numera por su contenido, y las mismas dos celdas se ven
+siempre o no se ven nunca, en cualquier tabla, con las filas en cualquier
+orden, en cualquier idioma de sesión y sistema. Dos corridas con los mismos
+\code{lsh_bandas}, \code{lsh_filas} y \code{lsh_q} se pueden comparar: un par que está en una
+y no en la otra entró o salió de los datos. \code{alcance$lsh_version_busqueda} dice
+con qué numeración se buscó. Lo que LSH no ve, no lo ve en ninguna: la
+proporción de pares que encuentra según su parecido es la de
+\verb{lsh_garantia_jaccard_*}. Hasta la 0.1.2 se numeraban por orden de aparición, y
+el mismo par se veía en unas tablas y en otras no.
 
 \code{stringdist} es una dependencia opcional. Si no esta instalado, la funcion
 devuelve un objeto con \code{disponible = FALSE}, una tabla vacia y el motivo

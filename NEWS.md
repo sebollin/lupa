@@ -1472,6 +1472,18 @@
   distinta (al menos `umbral_cambio` y por encima del ruido). Quedan fuera los
   hallazgos que dependen de la fecha de la corrida, de cómo están escritos los
   valores o del tamaño de la tabla (duplicados, concentración).
+- **Los duplicados aproximados de una tabla de más de 10.000 filas son siempre los
+  mismos.** Por encima de ese tamaño la búsqueda no compara todos los pares: usa
+  LSH, que propone los que comparten trozos de texto. Los trozos se numeraban por
+  orden de aparición, y ver un par dependía de las demás filas y de su orden:
+  `perez` y `peres` se encontraban en 18 de 20 tablas, y una tabla de 12.000
+  filas daba 2.859, 2.902 o 3.001 pares según cómo viniera ordenada. Ahora se
+  numeran por su contenido: un par se ve siempre o nunca, en cualquier tabla,
+  orden, idioma de sesión y sistema, y esa tabla da 2.903. La proporción de pares
+  que encuentra es la misma (73,3 % de 52.034 pares con una o dos erratas), pero
+  no son los mismos pares que en la 0.1.2, así que las cifras de una tabla grande
+  pueden cambiar. Con 10.000 filas o menos no cambia nada, salvo que se pida
+  `estrategia = "lsh"`.
 - `comparar_perfiles()` ya no compara días con fechas. Si una columna cambia de
   familia de tipo, por ejemplo una fecha que SQLite guarda como número, además de
   la fila del tipo salían `rango modificado` y, si los segundos de una hora

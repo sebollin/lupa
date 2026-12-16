@@ -398,34 +398,19 @@
     return(list(runs = character(), vocabulario = 0L, bytes = 0,
                 checksum = NA_character_))
   }
-  por_primera_aparicion <- .lsh_ordenar_runs(
-    qgramas, c("ordinal", "posicion", "qgrama"), directorio,
-    "diccionario-primero", tamano = tamano
-  )
-  n_vocabulario <- sum(vapply(
-    por_primera_aparicion,
-    function(archivo) nrow(.lsh_validar_run(
-      archivo, c("qgrama", "ordinal", "posicion")
-    )), integer(1L)
-  ))
-  siguiente_id <- 1
-  con_ids <- unlist(lapply(seq_along(por_primera_aparicion), function(i) {
-    datos <- .lsh_validar_run(
-      por_primera_aparicion[[i]], c("qgrama", "ordinal", "posicion")
-    )
-    inicio <- siguiente_id
-    siguiente_id <<- siguiente_id + nrow(datos)
+  # `qgramas` ya esta en orden de q-grama y sin repetidos, que es el orden en que
+  # lo recorre `.lsh_join_diccionario()`. El numero sale del contenido, el mismo
+  # que en memoria (`.numero_qgramas_lsh()`).
+  n_vocabulario <- 0
+  runs_finales <- unlist(lapply(seq_along(qgramas), function(i) {
+    datos <- .lsh_validar_run(qgramas[[i]], c("qgrama", "ordinal", "posicion"))
+    n_vocabulario <<- n_vocabulario + nrow(datos)
     ids <- data.frame(
-      qgrama = as.character(datos$qgrama), id = as.numeric(inicio) +
-        seq_len(nrow(datos)) - 1, stringsAsFactors = FALSE
+      qgrama = as.character(datos$qgrama),
+      id = .numero_qgramas_lsh(as.character(datos$qgrama)), stringsAsFactors = FALSE
     )
-    .lsh_guardar_chunk(ids, directorio, paste0("diccionario-ids-", i))
+    .lsh_guardar_chunk(ids, directorio, paste0("diccionario-final-", i))
   }), use.names = FALSE)
-  unlink(por_primera_aparicion[file.exists(por_primera_aparicion)], force = TRUE)
-  runs_finales <- .lsh_ordenar_runs(
-    con_ids, c("qgrama", "id"), directorio, "diccionario-final",
-    tamano = tamano
-  )
   unlink(qgramas[file.exists(qgramas)], force = TRUE)
   list(
     runs = runs_finales, vocabulario = as.numeric(n_vocabulario),
@@ -532,8 +517,8 @@
   # Este camino existe para no tener el vocabulario entero en memoria, asi que
   # no arma la tabla del hash sobre todo el vocabulario: hashea los ids de cada
   # run, que es lo que cabe por vez. El costo adicional es volver a leer los runs
-  # por cada hash. Es la misma `.hash_lsh()` del camino en memoria, asi que las
-  # firmas coinciden; un id fuera de `1..vocabulario` no aporta, como antes.
+  # por cada hash. Es la misma `.hash_lsh()` del camino en memoria sobre los
+  # mismos numeros (`.numero_qgramas_lsh()`), asi que las firmas coinciden.
   for (h in seq_len(n_hashes)) {
     for (archivo in runs_ids) {
       datos <- .lsh_validar_run(archivo, c("ordinal", "id"))
@@ -544,7 +529,7 @@
       posiciones <- posiciones[validas]
       ids <- as.numeric(datos$id[validas])
       valores <- rep(NA_real_, length(ids))
-      dentro <- !is.na(ids) & ids >= 1 & ids <= vocabulario
+      dentro <- !is.na(ids)
       if (any(dentro)) valores[dentro] <- .hash_lsh(ids[dentro], h)
       minimos <- tapply(valores, posiciones, min)
       filas <- as.integer(names(minimos))
@@ -1274,8 +1259,9 @@
         lsh_tamano_firma = n_hashes, lsh_q = conf$q,
         lsh_vocabulario = estado$vocabulario, lsh_semilla_hash = 1L,
         lsh_hash_familia = "hash_entero_biyectivo_determinista",
-        lsh_candidatos_dependen_orden_filas = TRUE,
-        lsh_orden_vocabulario = "primera_aparicion",
+        lsh_candidatos_dependen_orden_filas = FALSE,
+        lsh_orden_vocabulario = "contenido",
+        lsh_version_busqueda = .VERSION_BUSQUEDA_LSH,
         lsh_max_cubeta = conf$max_cubeta,
         lsh_garantia_jaccard_09 = .garantia_lsh(
           0.9, conf$bandas, conf$filas_banda, 0

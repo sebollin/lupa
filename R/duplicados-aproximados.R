@@ -1055,15 +1055,51 @@
   list(ids = ids, vocabulario = vocabulario)
 }
 
+# Como se numera cada q-grama antes de hashearlo, que es lo que decide que pares
+# se proponen. Por su contenido: dos textos tienen las mismas firmas en cualquier
+# tabla, en cualquier orden de filas, con cualquier idioma de sesion y en
+# cualquier sistema, asi que la busqueda ve un par siempre o nunca, y que falte
+# en una entrega dice que no estaba. Numerados por orden de primera aparicion,
+# como hasta la 0.1.2, las firmas de un texto dependian de los que estaban antes:
+# `perez` y `peres` se veian en 18 de 20 tablas y en las otras dos no.
+# El `alcance` lleva esta version, y la comparacion de dos perfiles la exige
+# igual en los dos para afirmar algo de un par que falta: cambiar los hashes, la
+# numeracion o el corte en q-gramas obliga a cambiarla.
+.VERSION_BUSQUEDA_LSH <- "qgramas_por_contenido_1"
+
+# El numero de cada q-grama, en [0, 2^32): el hash de los bytes de su texto en
+# UTF-8, el mismo que eligen las filas de una muestra (`R/muestra-huella.R`).
+# Los dos hashes de ahi tienen 26 bits cada uno; juntos, 32. Dos q-gramas
+# distintos pueden tener el mismo numero -con cien mil, uno o dos pares-: para
+# la firma son uno solo, en todas las tablas, y la distancia se mide despues
+# sobre los textos.
+.numero_qgramas_lsh <- function(qgramas) {
+  if (!length(qgramas)) return(numeric())
+  hashes <- .hash_bytes_huella_vectorizado(
+    .canonizar_texto_huella(qgramas), .SEMILLAS_QGRAMAS_LSH[[1L]],
+    .SEMILLAS_QGRAMAS_LSH[[2L]]
+  )
+  .xor32_lsh(hashes$h1, hashes$h2)
+}
+
+# Cualquier semilla sirve: la proporcion de pares que se ve es, en promedio, la de
+# `.garantia_lsh()`. Pero con una fija, los pares de cada corpus se ven siempre o
+# nunca, y los candidatos que propone son siempre los mismos: en el padron
+# sintetico del banco, 120 semillas dan entre 0,6 y 4 veces los esperados, y la
+# numeracion vieja, entre 0,75 y 1,8 segun el orden de las filas. Esta es de las
+# que en nombres frecuentes con una errata, en textos al azar y en direcciones ven
+# por lo menos los pares esperados, con menos candidatos que los esperados.
+.SEMILLAS_QGRAMAS_LSH <- c(0xb090ad38, 0x6866c11a)
+
 # Las firmas MinHash y la muestra de pares de la estimacion necesitan valores
 # pseudoaleatorios fijos: dos corridas iguales tienen que dar lo mismo en
 # cualquier sesion. Salen de un hash entero de 32 bits, biyectivo y
-# determinista -`lowbias32`, de Chris Wellons-, aplicado a cada identificador
-# con una semilla distinta por funcion de hash. No usa el generador de numeros
-# aleatorios de R ni su estado: el resultado no depende de `set.seed()` ni de
-# `RNGkind()`, y la llamada no lee ni escribe `.Random.seed`. Por ser biyectivo,
-# es inyectivo como la permutacion explicita que reemplaza, y no es lineal: una
-# numeracion consecutiva de q-gramas no produce progresiones aritmeticas.
+# determinista -`lowbias32`, de Chris Wellons-, aplicado al numero de cada
+# q-grama (`.numero_qgramas_lsh()`) con una semilla distinta por funcion de hash.
+# No usa el generador de numeros aleatorios de R ni su estado: el resultado no
+# depende de `set.seed()` ni de `RNGkind()`, y la llamada no lee ni escribe
+# `.Random.seed`. Por ser biyectivo, es inyectivo como la permutacion explicita
+# que reemplaza, y no es lineal.
 #
 # Los valores viajan como dobles en [0, 2^32). Los productos se parten en
 # mitades de 16 bits para que ninguna cuenta pase de 2^53, y el XOR se hace por
@@ -1261,23 +1297,21 @@
   invisible(NULL)
 }
 
-.firmas_minhash_lsh <- function(ids, n_hashes) {
+# `ids` dice, por fila, que q-gramas del vocabulario tiene (0, ninguno), y
+# `numeros`, el de cada uno del vocabulario.
+.firmas_minhash_lsh <- function(ids, n_hashes, numeros) {
   n <- nrow(ids)
   if (!n_hashes) return(matrix(numeric(), nrow = n, ncol = 0L))
-  # Cada hash es una funcion biyectiva del identificador del q-grama
-  # (`.hash_lsh()`). Por eso es inyectivo para cualquier tamano de vocabulario y
-  # conserva la propiedad MinHash sin depender de los nombres o del orden de los
-  # q-gramas, y no es lineal, asi que una numeracion consecutiva de q-gramas no
-  # produce progresiones aritmeticas con minimos artificialmente coincidentes.
-  # Dos corridas iguales son identicas y el generador de R no se toca.
+  # Cada hash es una funcion biyectiva del numero del q-grama (`.hash_lsh()`), que
+  # sale de su contenido: la firma de un texto no depende de los demas ni del
+  # orden de las filas. Dos corridas iguales son identicas y el generador de R no
+  # se toca.
   local({
-    vocabulario <- if (length(ids)) suppressWarnings(max(ids, na.rm = TRUE)) else 0
-    if (!is.finite(vocabulario) || vocabulario < 1) vocabulario <- 0
-    vocabulario <- as.integer(vocabulario)
+    vocabulario <- length(numeros)
     firmas <- matrix(Inf, nrow = n, ncol = n_hashes)
     for (h in seq_len(n_hashes)) {
       consulta <- if (vocabulario) {
-        c(NA_real_, .hash_lsh(seq_len(vocabulario), h))
+        c(NA_real_, .hash_lsh(numeros, h))
       } else {
         NA_real_
       }
@@ -1331,7 +1365,7 @@
   ids <- indice$ids
   vocabulario <- indice$vocabulario
   vocabulario_n <- length(vocabulario)
-  firmas <- .firmas_minhash_lsh(ids, n_hashes)
+  firmas <- .firmas_minhash_lsh(ids, n_hashes, .numero_qgramas_lsh(vocabulario))
   # El índice de q-gramas ya no participa en la estimación: liberarlo antes
   # del benchmark evita que una recolección de basura se contabilice como
   # velocidad de la medida final.
@@ -1635,20 +1669,13 @@
       lsh_vocabulario = vocabulario_n,
       lsh_semilla_hash = 1L,
       lsh_hash_familia = "hash_entero_biyectivo_determinista",
-      # El vocabulario de q-gramas se numera por orden de primera aparicion y esa
-      # numeracion alimenta las firmas, asi que reordenar las filas cambia que
-      # pares se proponen como candidatos. **No es un defecto**: ocurre dentro de
-      # la garantia declarada arriba -medido sobre 1.200 filas, de los pares que
-      # cambian al barajar ninguno supera un Jaccard de q-gramas de 0,8, donde el
-      # recall declarado es 0,9998-. Pero es una propiedad del resultado y hasta
-      # ahora vivia solo en la documentacion: quien lee el `alcance` o el informe
-      # no se enteraba.
-      #
-      # El segundo campo no es decorativo: nombra el mecanismo, asi que si alguna
-      # vez la numeracion se canoniza, este valor cambia y la dependencia deja de
-      # declararse sola.
-      lsh_candidatos_dependen_orden_filas = TRUE,
-      lsh_orden_vocabulario = "primera_aparicion",
+      # El numero de un q-grama sale de su contenido (`.VERSION_BUSQUEDA_LSH`), y
+      # todos los pares de una cubeta se comparan: que pares se proponen no
+      # depende de las filas ni de su orden. Los dos campos lo decian al reves
+      # mientras se numeraban por orden de primera aparicion.
+      lsh_candidatos_dependen_orden_filas = FALSE,
+      lsh_orden_vocabulario = "contenido",
+      lsh_version_busqueda = .VERSION_BUSQUEDA_LSH,
       lsh_max_cubeta = max_cubeta,
       lsh_garantia_jaccard_09 = .garantia_lsh(
         0.9, bandas, filas_banda, pares_descartados_cubetas
@@ -2707,13 +2734,16 @@
 #' su unica identidad es la posicion, que es justamente lo que varia al reordenar.
 #' Si importa que instancia se informa, hace falta una clave que las distinga.
 #'
-#' En el camino LSH el conjunto de **candidatos** depende del orden de las filas,
-#' porque el vocabulario de q-gramas se numera por orden de primera aparicion y esa
-#' numeracion alimenta las firmas. Eso ocurre dentro de la garantia declarada en
-#' `lsh_garantia_jaccard_*`: medido sobre 1.200 filas, de los pares que cambian al
-#' barajar ninguno supera un Jaccard de q-gramas de 0,8, donde el recall declarado
-#' es 0,9998. Conviene saberlo antes de comparar dos corridas sobre el mismo
-#' contenido exportado en distinto orden.
+#' En el camino LSH, que un par llegue a ser **candidato** depende sólo de sus dos
+#' textos: cada q-grama se numera por su contenido, y las mismas dos celdas se ven
+#' siempre o no se ven nunca, en cualquier tabla, con las filas en cualquier
+#' orden, en cualquier idioma de sesión y sistema. Dos corridas con los mismos
+#' `lsh_bandas`, `lsh_filas` y `lsh_q` se pueden comparar: un par que está en una
+#' y no en la otra entró o salió de los datos. `alcance$lsh_version_busqueda` dice
+#' con qué numeración se buscó. Lo que LSH no ve, no lo ve en ninguna: la
+#' proporción de pares que encuentra según su parecido es la de
+#' `lsh_garantia_jaccard_*`. Hasta la 0.1.2 se numeraban por orden de aparición, y
+#' el mismo par se veía en unas tablas y en otras no.
 #'
 #' `stringdist` es una dependencia opcional. Si no esta instalado, la funcion
 #' devuelve un objeto con `disponible = FALSE`, una tabla vacia y el motivo

@@ -156,7 +156,8 @@ probabilidad. Uno menos parecido puede no llegar. El alcance declara 2 propiedad
 de lo que devuelve LSH:
 
 - la garantía se refiere a los q-gramas, no a la distancia final;
-- los candidatos dependen del orden de las filas, dentro de esa garantía.
+- los candidatos no dependen del orden de las filas: que un par se vea depende sólo
+  de sus dos textos, así que dos corridas se pueden comparar.
 
 La estimación de costo del camino LSH se calcula sobre una muestra reproducible de
 pares:
@@ -172,7 +173,7 @@ estimacion[c("candidatos_previstos", "muestra_estimacion", "tiempo_estimado_etap
 Cuando hay pronóstico de tiempo, es una cota inferior de la etapa de comparación
 de `stringdist`. No incluye las firmas, el bandeo ni las cubetas. Su valor no es
 determinista, y por eso esta página no lo imprime. Las mediciones de la pérdida de
-LSH y de su dependencia del orden están en el artículo
+LSH están en el artículo
 [Evidencia y rendimiento](https://sebollin.github.io/lupa/articles/evidencia-y-rendimiento.html).
 
 ## Bloquear declarando la pérdida

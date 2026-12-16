@@ -60,7 +60,7 @@ test_that("un perfil intacto no emite ese aviso", {
   )
 })
 
-test_that("el alcance LSH declara que sus candidatos dependen del orden", {
+test_that("el alcance LSH declara que sus candidatos salen del contenido", {
   skip_if_not_installed("stringdist")
   set.seed(21)
   base <- replicate(200L, paste(sample(LETTERS, 10L, TRUE), collapse = ""))
@@ -77,13 +77,11 @@ test_that("el alcance LSH declara que sus candidatos dependen del orden", {
     proteger_datos_personales = FALSE
   )$alcance
 
-  expect_true(con_lsh$lsh_candidatos_dependen_orden_filas)
-  # No es un booleano decorativo: nombra el mecanismo, asi que si la numeracion
-  # se canoniza alguna vez, este valor cambia y la dependencia deja de
-  # declararse sola.
-  expect_equal(con_lsh$lsh_orden_vocabulario, "primera_aparicion")
-  # Y no aparece donde no corresponde: el camino exhaustivo no tiene esa
-  # dependencia y no debe declarar una propiedad que no tiene.
+  expect_false(con_lsh$lsh_candidatos_dependen_orden_filas)
+  expect_equal(con_lsh$lsh_orden_vocabulario, "contenido")
+  expect_equal(con_lsh$lsh_version_busqueda, .VERSION_BUSQUEDA_LSH)
+  # Y no aparece donde no corresponde: el camino exhaustivo no propone
+  # candidatos y no declara como los elige.
   expect_false("lsh_candidatos_dependen_orden_filas" %in% names(sin_lsh))
   expect_false("lsh_orden_vocabulario" %in% names(sin_lsh))
 })

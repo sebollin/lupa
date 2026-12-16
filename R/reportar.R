@@ -897,13 +897,17 @@
       .html_texto(x$metodo), " con umbral ", .html_texto(x$umbral),
       "; el alcance y los pares omitidos se muestran abajo.</p>",
       if (identical(x$alcance$modo_comparacion[[1L]], "lsh_minhash")) paste0(
-        "<p class=\"nota\">Con MinHash/LSH el conjunto de <em>candidatos</em> ",
-        "depende del orden de las filas: el vocabulario de q-gramas se numera ",
-        "por orden de primera aparici\u00f3n y esa numeraci\u00f3n alimenta las firmas. ",
-        "Ocurre dentro de la garant\u00eda declarada en <code>lsh_garantia_jaccard_*</code>",
-        " -medido, ning\u00fan par con Jaccard de q-gramas sobre 0,8 se pierde al ",
-        "reordenar-, pero conviene saberlo antes de comparar dos corridas sobre ",
-        "el mismo contenido exportado en distinto orden.</p>"
+        "<p class=\"nota\">Con MinHash/LSH se comparan s\u00f3lo los pares que ",
+        "comparten trozos de texto: uno poco parecido puede no verse. Que se vea ",
+        # Un resultado guardado por la 0.1.2 numeraba los trozos por orden de
+        # aparicion, y lo dice en su alcance.
+        if (isFALSE(x$alcance$lsh_candidatos_dependen_orden_filas[[1L]])) {
+          "depende s\u00f3lo de sus dos textos, no de las dem\u00e1s filas ni de su orden; "
+        } else {
+          "depende tambi\u00e9n de las dem\u00e1s filas y de su orden; "
+        },
+        "<code>lsh_garantia_jaccard_*</code> dice con qu\u00e9 probabilidad se ve uno ",
+        "seg\u00fan su parecido.</p>"
       ) else ""
     )
   }
