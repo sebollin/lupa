@@ -1287,8 +1287,10 @@
   columna —faltantes, constancia, faltantes disfrazados— y la ausencia conjunta,
   no los atípicos ni el vocabulario; la aplicabilidad, todo lo de las columnas
   donde la regla cambió; y los centinelas numéricos, las cadenas de ausencia y
-  las fechas centinela, todo lo de las columnas donde puede estar uno de los
-  valores que las dos listas tratan distinto. Ese valor se busca entero y con
+  las fechas centinela, lo de las columnas donde puede estar uno de los valores
+  que las dos listas tratan distinto, y lo que relaciona a esas columnas con
+  otras: la ausencia que una explica en otra, los faltantes conjuntos, las
+  columnas iguales y las filas repetidas. Ese valor se busca entero y con
   el pliegue de la detección: declarar `cadenas_ausencia = "nana"` ya no frena
   una columna con `banana`, ni `"baja"` una que tiene `N/D` y no `baja`, ni un
   centinela `-500` una columna entre 10 y 20, ni un `-9` que sólo está donde la
@@ -1298,23 +1300,68 @@
   que se arregla en otra columna se siguen afirmando, y la muestra no frena el
   patrón raro: eso lo decide la regla de lo que una muestra no puede probar. Lo
   que se enciende o se declara sigue saliendo `aparecido` con su causa, y lo que
-  se apaga, `no_evaluado`.
+  se apaga, `no_evaluado`. Las medidas de la columna siguen la misma regla: con
+  otra regla de aplicabilidad, el rango de la misma tabla salía `modificado` de
+  [5,6, 14,8] a [56,2, 64,2].
 - `comparar_perfiles()` declara cambios de política que no veía: la
   normalización de una columna (`normalizar = list(ciudad = FALSE)`), la regla
   de una columna que cambia de nombre (`list(ciudad = FALSE)` contra
   `list(Ciudad = FALSE)`, o un dominio declarado en otra columna) y otra regla
   de aplicabilidad en una columna que ya la tenía. Publicaban hallazgos
   `resuelto` o `aparecido` sobre los mismos datos sin fila de configuración.
-  La misma regla de aplicabilidad escrita de otro modo trivial (`~ g == "a"` y
-  `~ "a" == g`, paréntesis, el orden de `&`) es la misma y no frena nada; otra
-  regla en las mismas columnas sale `no_comparable` con severidad `error`, y
-  una regla que lee un valor de su entorno (`~ g <= k`) es otra si ese valor
-  cambió, aunque el texto sea el mismo. Una columna cuyo nombre no es UTF-8
-  válido con una regla de aplicabilidad ya no hace fallar la comparación. Y una
-  política que uno de los dos perfiles no registra —un perfil de una versión
-  que no guardaba ese campo— sale `no_comparable` en su fila, con
-  `no_registrado` del lado que no lo tiene, en vez de compararse como si fuera
-  la misma; ya lo hacían los dominios.
+  Una columna cuyo nombre no es UTF-8 válido con una regla de aplicabilidad ya no
+  hace fallar la comparación. Y una política que uno de los dos perfiles no
+  registra sale `no_comparable` en su fila, con `no_registrado` del lado que no
+  la tiene, en vez de compararse como si fuera la misma.
+- Dos reglas de aplicabilidad se comparan por lo que hacen y no por cómo se
+  escriben. `perfilar()` guarda en `meta$huellas_aplicabilidad` una forma
+  canónica de cada una, con los valores que tomó de su entorno. La misma fórmula
+  `~ h <= k` con `k = 2` en una corrida y `k = 4` en la otra es otra regla: sobre
+  la misma tabla publicaba `faltantes aparecido / error` sin ninguna fila que lo
+  explicara. `~ g == "a"`, `~ "a" == g` y `~ (g == "a")` son la misma. Una regla
+  que llama funciones del usuario, o cuyo resultado depende del idioma de la
+  sesión o de un método que no se puede identificar, no se da por la misma
+  aunque se escriba igual: sale `no_comparable` y la descripción lo dice. La
+  ayuda de `comparar_perfiles()` enumera qué se puede certificar.
+- Lo que un perfil no pudo ver no se afirma. Si la cobertura de uno de los dos
+  dice que una búsqueda no recorrió todo su insumo, porque la cortó un tope o le
+  faltó un paquete opcional, un hallazgo que está en uno solo sale
+  `no_comparable`, salvo que el perfil que no lo tiene pruebe que tampoco estaba
+  en lo que no miró. Con la misma tabla, otro `max_trabajo_vocabulario` publicaba
+  `casi_duplicados_vocabulario aparecido`; con 31 columnas que podían explicar
+  una ausencia y 30 en la entrega siguiente, `posible_ausencia_estructural
+  aparecido`; y una entidad HTML que las dos entregas tenían en un texto de más
+  de 10.000 caracteres salía `aparecido` al escribirse en un valor corto. Para
+  eso `cobertura_diagnosticos$dependencia` nombra el tope que cortó cada
+  diagnóstico —antes quedaba en `NA`— y un cambio de tope que cortó en alguno de
+  los dos sale en la fila `configuracion_limites`.
+- Los patrones de una columna se comparan con los textos que superan
+  `max_largo_valor_vocabulario` adentro. Con 10 de 100 valores cortos y 400
+  textos largos del mismo patrón, pasar a 30 de 100 salía como una suba, y es una
+  baja del 82 al 30 %. Y 500 de 600 textos largos que pasaban de un molde a otro
+  no daban ninguna fila de patrones. El perfil guarda de esos textos sus
+  patrones, sin ningún valor; de un patrón de más de cien símbolos, sólo una
+  huella, que alcanza para decir que apareció, se fue o cambió su proporción. De
+  una columna protegida no guarda nada de eso, y la fila sale `no_comparable`.
+- Los duplicados aproximados comparados con otro `bloquear_por`, con otra
+  estrategia o con las columnas en otro orden no se afirman: con la misma tabla,
+  quitar `bloquear_por` publicaba `duplicados_aproximados aparecido`.
+- Un perfil guardado por la 0.1.2 o una versión anterior se puede comparar con
+  uno nuevo, y lo que cambió en el paquete no sale como un cambio de los datos:
+  - Los dieciséis hallazgos que esa versión no buscaba (`filas_vacias`,
+    `faltantes_conjuntos`, `ausencia_dependiente`, `fecha_futura`,
+    `valor_fuera_dominio`, `texto_truncado` y otros) salen `no_comparable`, y la
+    descripción dice que no los buscaba. Desde esta versión cada perfil registra
+    en `meta$hallazgos_buscados` los que busca.
+  - Lo que un tope de esa versión dejó sin mirar, también.
+  - Si la columna guarda celdas declaradas ausentes, la fila
+    `configuracion_lectura_ausencia` dice que las dos versiones las leen
+    distinto, y lo que esas celdas deciden no se compara.
+  - De los textos que superan el tope de largo esa versión no guardó los
+    patrones: si pesan lo bastante, una fila dice cuánto de la columna pueden ser.
+  - Dos hallazgos cambiaron de alcance y pueden salir sin que cambien los datos:
+    `outliers` `aparecido` en una columna de texto con enteros de más de 2^53, y
+    `casi_duplicados_vocabulario` `resuelto` entre dos valores de una sola letra.
 - `perfilar()` y `perfilar_dbi()` registran `meta$dominios` aunque ninguna
   columna tenga un dominio. Sin nada que inferir lo omitían, y
   `comparar_perfiles()` no distinguía ese perfil de uno de una versión que no
@@ -1779,6 +1826,18 @@
 
 ## Correcciones
 
+- `perfilar()` con `proteger_datos_personales = TRUE` guardaba en claro los
+  correos de una columna si cada uno tenía detrás miles de espacios: los valores
+  más largos que `max_largo_valor_vocabulario` no entraban en la clasificación.
+  Ahora entran todos, por sus dos puntas.
+- El rango y los atípicos de una columna de fechas escritas como texto no
+  contaban las que tienen miles de espacios delante.
+- `comparar_perfiles()` publicaba `bloqueo_por_con_perdida` `resuelto` si el
+  perfil nuevo no pedía duplicados aproximados. Ahora sale `no_evaluado`.
+- `perfilar()` declaraba que los duplicados aproximados quedaron sin evaluar por
+  un texto más largo que `max_largo_valor_vocabulario` aunque el
+  `max_largo_valor` de `duplicados_aproximados` lo admitiera, y lo comparaba como
+  una celda vacía. Ahora compara ese texto.
 - **`perfilar_dbi()` publicaba como cifras de la columna las de otro valor**, sin
   decirlo, con tipos que el controlador entrega cambiados:
   - una columna `DATETIME` o `TIMESTAMP` de MariaDB se resumía como un número: su
