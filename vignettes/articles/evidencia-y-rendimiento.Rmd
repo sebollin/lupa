@@ -407,7 +407,9 @@ Las 4 describen la revisión `` `r entorno$commit` ``, medida el
 `r entorno$nucleos_disponibles` núcleos y `r numero(entorno$ram_gib)` GiB de
 memoria, con `r sub("R version ([0-9.]+).*", "R \\1", entorno$r_version)`. Los
 conteos (candidatos, pares, exhaustividad, pérdida) son deterministas y se
-reproducen en cualquier equipo. Los tiempos y la memoria son de esa máquina y
+reproducen en cualquier equipo con esa revisión. Después de la 0.1.2, LSH numera los
+trozos de texto por su contenido, y los candidatos y los pares que pierde no son los
+mismos. Los tiempos y la memoria son de esa máquina y
 sirven como orden de magnitud, no como promesa. La comparación es Jaro-Winkler
 con umbral `r numero(entorno$umbral, 2)` y `r entorno$hilos_stringdist` hilos.
 
