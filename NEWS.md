@@ -166,15 +166,19 @@ que siguen.
   `no_disponible`: antes la media contaba cada texto y cada BLOB como 0. `cobertura`
   declara cada columna y `meta$lectura_tipo_mixto`, cómo se leyó.
   `relaciones_coleccion()` usa la misma lectura.
-- **El entero -2147483648**, que R lee como faltante, ya no daña el resumen: en SQLite
-  la columna se lee como doble, y en DuckDB la cobertura declara lo que depende de él.
-  `comparar_perfiles()` no lo toma por un cambio (`entero_minimo_duckdb`).
+- **El entero -2147483648**, y el -2^63 de un `BIGINT` fuera de SQLite, se cuentan como el
+  valor que son en todas las vías de `perfilar_dbi()`. R los lee como faltantes, y daban
+  un faltante de más, otro mínimo y otra media. `comparar_perfiles()` no toma el primero
+  por un cambio (`entero_minimo`).
 - **`perfilar_dbi()` no afirma filas repetidas, completas ni vacías si a la lectura le
   falta una columna**: sin permiso, enmascarada o de un tipo que el controlador no trae.
   Un cero se sigue publicando.
-- **`perfil_muestra` cuenta un `TIMESTAMP_NS` de DuckDB por la celda**, y no por el
-  microsegundo que lee R: dos celdas distintas eran una, con otra moda, otros distintos y
-  filas duplicadas que no lo son.
+- **`perfil_muestra` cuenta un `TIMESTAMP_NS` de DuckDB y un `datetime2` de SQL Server por
+  la celda**, y no por lo que el doble de R distingue: dos celdas distintas eran una, con
+  otra moda, otros distintos y filas duplicadas que no lo son.
+- **Con `bloque_filas`, la moda de un instante es la celda**, con su fracción de segundo:
+  se publicaba cortada al segundo. Si la columna guarda celdas que R no distingue, los
+  distintos y la moda quedan `no_disponible`.
 - **Con `universo = "muestra_motor"`** los distintos de un decimal de más de quince
   cifras, o de un instante a microsegundos, pueden subir: se cuentan sobre lo que
   escribió el motor y no sobre los dobles de R.
@@ -631,6 +635,8 @@ que siguen.
   `metricas = "moda"` sola, una donde nada se repite no tiene moda.
 - PostgreSQL 9.3, o con `extra_float_digits <= 0`: la lectura exacta de un `double` no
   lo era, y una comparación con un valor exacto daba falso.
+- En DuckDB, `perfil_muestra` contaba como faltante una lista con un nulo adentro
+  (`[NULL]`), que no es una celda vacía.
 - Las magnitudes de una columna protegida salen `omitido_por_privacidad` en
   `resumen_tabla$sql` por todas las vías, también si guarda textos en SQLite. El valor no
   se publicaba.

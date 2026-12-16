@@ -1025,11 +1025,11 @@ motivo, \verb{estado_sql:<anterior>_vs_<actual>} o
 cifra y, si un lado no la pidió, la métrica de \code{perfilar_dbi()} que falta
 (por ejemplo \code{basicos} para el rango). La que la protección omitió se declara
 en \code{campos_protegidos}.
-Una columna \code{INTEGER} de DuckDB que un perfil declara con el entero \code{-2^31}
-leído como faltante (\code{resumen_tabla$meta$entero_minimo_duckdb}) no publica
-las cifras de su muestra: en cualquiera de los dos lados, su faltantes, su
-cardinalidad y su rango no se comparan, y una fila \code{no_comparable} por
-aspecto lo dice con el motivo \code{entero_minimo_duckdb}.
+Hasta la 0.1.2, \code{perfilar_dbi()} contaba como faltante el entero \code{-2^31}, que es
+el faltante de los enteros de R. Contra un perfil de esas versiones, los
+faltantes, la cardinalidad y el rango de una columna que lo guarda
+(\code{resumen_tabla$meta$entero_minimo}) no se comparan, y una fila
+\code{no_comparable} por aspecto lo dice con el motivo \code{entero_minimo}.
 
 El rango y la cardinalidad del resumen SQL se comparan sólo entre columnas de
 la misma familia de tipo —número, texto, fecha, lógico—: un booleano contra un
