@@ -1000,6 +1000,21 @@
   fila
 }
 
+# Un `numeric` de PostgreSQL sin precision declarada guarda numeros que no entran en
+# un doble (`1e400`), y los bloques los leen como infinitos: quedaban fuera de las
+# magnitudes -de 1e400, 2e400, 2e400, 5 y 7 salia un maximo de 7- y contaban como uno
+# en los distintos y la moda.
+.MOTIVO_DECIMAL_DESBORDA_BLOQUES_DBI <- paste(
+  "La columna guarda n\u00fameros que no entran en un doble, y con `bloque_filas`",
+  "R los lee como infinitos: las cifras ser\u00edan las de otros valores. Sin bloques,",
+  "los distintos y la moda los cuenta el motor."
+)
+.MOTIVO_DECIMAL_INFINITO_BLOQUES_DBI <- paste(
+  "Con `bloque_filas` la columna trae infinitos, y no se sabe si los guarda o si son",
+  "n\u00fameros que no entran en un doble: lo dice la suma exacta del motor, que no se",
+  "pudo usar."
+)
+
 .MOTIVO_CELDAS_BLOQUES_JUNTAS_DBI <- paste(
   "Con `bloque_filas` se cuenta en R, con un doble que no distingue todas las",
   "cifras que guarda el motor: valores distintos se contar\u00edan como uno. Sin",
@@ -1455,11 +1470,14 @@
   entero_sin_signo <- grepl("unsigned", tipo_campo_texto, fixed = TRUE, useBytes = TRUE)
   unsigned_inconsistente <- entero_sin_signo && length(extremos) &&
     any(is.finite(extremos) & extremos < 0)
-  if ((entero_ancho || .tipo_declarado_decimal_dbi(tipo_campo) ||
+  desborda <- !is.null(decimal_exacto$desborda)
+  if (desborda || (
+    (entero_ancho || .tipo_declarado_decimal_dbi(tipo_campo) ||
        unsigned_inconsistente) &&
       is.double(extremos) &&
       (unsigned_inconsistente ||
-       any(is.finite(extremos) & abs(extremos) >= .MAX_ENTERO_EXACTO_DBI))) {
+       any(is.finite(extremos) & abs(extremos) >= .MAX_ENTERO_EXACTO_DBI))
+  )) {
     retenidas <- c(
       "minimo", "maximo", "media", "n_ceros", "n_negativos", "mediana",
       "desvio", "n_distintos", "tasa_distintos"
@@ -1478,7 +1496,7 @@
     # es monotono, y una central que llego como doble por debajo de 2^53 llego
     # exacta. Un `UNSIGNED` que aparece negativo no: ahi el doble es otro
     # numero.
-    centrales <- if (unsigned_inconsistente) NULL else {
+    centrales <- if (unsigned_inconsistente || desborda) NULL else {
       .centrales_mapa_bloques_dbi(mapa_mediana)
     }
     mediana_por_valor <- "mediana" %in% names(fila) &&
@@ -1492,10 +1510,12 @@
         NA_character_
       } else NA_real_
     }
+    # Si ninguno entro en el doble, los bloques dicen que no hay valores finitos.
     afectadas <- as.character(sql$metrica) %in% retenidas &
-      as.character(sql$estado) == "calculado"
+      as.character(sql$estado) %in% c("calculado", if (desborda) "sin_valores")
     sql$estado[afectadas] <- "no_disponible"
-    motivo_columna <- if (unsigned_inconsistente) {
+    motivo_columna <- if (desborda) decimal_exacto$desborda else if (
+      unsigned_inconsistente) {
       paste(
         "El controlador entreg\u00f3 un `UNSIGNED` fuera del rango del doble con",
         "signo: los valores aparecen negativos. Las m\u00e9tricas de magnitud no",
@@ -4296,7 +4316,8 @@
                                            .MOTIVO_DECIMAL_BLOQUES_DBI,
                                          incluir_valores = TRUE,
                                          tamano_lote = .TAMANO_LOTE_PLANOS_DBI) {
-  salida <- list(columnas = list(), consultas = 0L, sql = character())
+  salida <- list(columnas = list(), consultas = 0L, sql = character(),
+                 finitos = list())
   if (!length(columnas)) return(salida)
   senas <- .senas_conexion_dbi(conexion)
   postgres <- .postgresql_dbi(senas)
@@ -4359,6 +4380,7 @@
       columna$suma, columna$cuadrados, postgres
     )
     finitos <- leida$finitos
+    if (is.finite(finitos)) salida$finitos[[campo]] <<- finitos
     if (!is.finite(finitos) || finitos < 1 || is.null(columna$suma)) {
       return(invisible())
     }
@@ -4512,9 +4534,19 @@
     ))
   }
   exactas <- list()
+  # Los infinitos que leyeron los bloques de cada `numeric` sin precision: los unicos
+  # que pueden ser un numero que no entro en el doble.
+  infinitos <- list()
   for (i in seq_along(preparacion$campos)) {
     campo <- preparacion$campos[[i]]
     tipo <- tipo_de(campo)
+    if (.postgresql_dbi(senas) && .tipo_declarado_decimal_dbi(tipo) &&
+        is.na(.precision_declarada_dbi(tipo))) {
+      vistos <- .infinitos_leidos_bloques_dbi(
+        resultado_de(campo, "cuantitativos"), resultado_de(campo, "distintos")
+      )
+      if (vistos > 0) infinitos[[campo]] <- vistos
+    }
     if (!.mediana_decimal_por_centrales_dbi(senas, tipo) ||
         i > length(preparacion$campos_sql_proyeccion)) {
       next
@@ -4642,5 +4674,29 @@
       }
     }
   }
+  for (campo in names(infinitos)) {
+    # La suma exacta cuenta como finito lo que lo es en el motor. Si cuenta mas que
+    # los bloques, los que faltan son los que el doble no sostuvo.
+    de_mas <- if (length(exactas)) sumas$finitos[[campo]] - exactas[[campo]]$n
+    desborda <- if (length(de_mas) != 1L || is.na(de_mas)) {
+      .MOTIVO_DECIMAL_INFINITO_BLOQUES_DBI
+    } else if (de_mas > 0) .MOTIVO_DECIMAL_DESBORDA_BLOQUES_DBI
+    if (is.null(desborda)) next
+    if (is.null(salida$columnas[[campo]])) salida$columnas[[campo]] <- list()
+    salida$columnas[[campo]]$media <- NULL
+    salida$columnas[[campo]]$desvio <- NULL
+    salida$columnas[[campo]]$desborda <- desborda
+  }
   salida
+}
+
+# Cuantos infinitos leyeron los bloques de una columna, por la cuenta de las
+# magnitudes o, si no se pidieron, por los valores distintos.
+.infinitos_leidos_bloques_dbi <- function(cuantitativos, mapa) {
+  cuentas <- suppressWarnings(as.numeric(c(
+    cuantitativos$n_infinito_positivo, cuantitativos$n_infinito_negativo
+  )))
+  if (length(cuentas) && !anyNA(cuentas)) return(sum(cuentas))
+  if (!is.data.frame(mapa) || !is.double(mapa$representante)) return(0)
+  sum(as.numeric(mapa$frecuencia)[is.infinite(mapa$representante)])
 }

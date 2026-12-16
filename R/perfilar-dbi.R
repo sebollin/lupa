@@ -18511,8 +18511,9 @@
     individual <- list(consolidada = FALSE)
     extras <- faltantes_para(i)
     if ("validos" %in% metricas) {
+      # Sin el `NaN`, como en el lote: el que lo tumba puede estar al lado.
       conteos_columna <- .conteos_columna_dbi(
-        conexion, tabla_sql, nombres_sql[[campo]], alias,
+        conexion, tabla_sql, columna_operacion_de(i), alias,
         TRUE, FALSE, presupuesto, incluir_total = TRUE,
         faltantes = NULL
       )
@@ -29727,7 +29728,11 @@ print.plan_perfilado_dbi <- function(x, ...) {
         !grepl("^[+-]?[0-9]+$", texto, perl = TRUE)
       if (es_decimal && any(texto_no_entero)) {
         convertido_decimal <- suppressWarnings(as.numeric(texto))
-        if (all(is.na(texto) | !is.na(convertido_decimal))) {
+        # Un `numeric` de PostgreSQL que no entra en un doble (`1e400`) no es el
+        # infinito que daria la conversion: la columna queda como texto.
+        desborda <- is.infinite(convertido_decimal) &
+          !grepl("inf", .minusculas_ascii(texto), fixed = TRUE, useBytes = TRUE)
+        if (all(is.na(texto) | (!is.na(convertido_decimal) & !desborda))) {
           datos[[posicion]] <- con_nan(convertido_decimal)
           next
         }

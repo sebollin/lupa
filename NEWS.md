@@ -1827,6 +1827,12 @@
 
 ## Correcciones
 
+- `perfilar_dbi()` con `bloque_filas`, en PostgreSQL, ya no publica cifras de
+  otros valores en una columna `numeric` que guarda números que no entran en un
+  doble: de `1e400`, `2e400`, `2e400`, `5` y `7` salía un máximo de 7 y una moda
+  `Inf`. Las magnitudes, los distintos y la moda quedan `no_disponible`, con el
+  motivo; sin `bloque_filas` los distintos y la moda los cuenta el motor.
+
 - `perfilar()` con `proteger_datos_personales = TRUE` guardaba en claro los
   correos de una columna si cada uno tenía detrás miles de espacios: los valores
   más largos que `max_largo_valor_vocabulario` no entraban en la clasificación.
