@@ -606,7 +606,7 @@
     } else if (es_mysql) {
       paste0("TRIM(", if (funcion == "LTRIM") "LEADING" else "TRAILING",
              " '0' FROM ", x, ")")
-    } else paste0(tolower(funcion), "(", x, ", '0')")
+    } else paste0(.minusculas_ascii(funcion), "(", x, ", '0')")
   }
   list(
     texto = texto, cita = cita,

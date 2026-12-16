@@ -23,7 +23,7 @@ tablas_plan <- function() {
     d
   }
   nums <- c(seq(10, 60, length.out = 40), 900, 950, -999, -999, 901, 902, 903, 904)
-  acentos <- "José"
+  acentos <- "Jos\u00e9"
   roto <- rawToChar(as.raw(c(0x4a, 0x6f, 0x73, 0xc3, 0x83, 0xc2, 0xa9)))
   Encoding(roto) <- "UTF-8"
   lapply(list(
@@ -39,8 +39,8 @@ tablas_plan <- function() {
     ausentes_numero = t(x = c(1, NA, -999, 4, 9, NA, -999, 7), y = letters[1:8]),
     atipicos = t(x = nums, y = seq_along(nums)),
     espacios = t(x = c("a ", " S/D ", " b", "c", "d", "e ", "f", " g"), y = 1:8),
-    invisibles = t(x = c("a​", "S/D", "b c", "c", "d", "e​",
-                         "f g", "h"), y = 1:8),
+    invisibles = t(x = c("a\u200b", "S/D", "b\u00a0c", "c", "d", "e\u200b",
+                         "f\u00a0g", "h"), y = 1:8),
     caja = t(x = c("Juan", "JUAN", "juan", "Ana", "ana", "S/D", "s/d", "Ana"),
              y = 1:8),
     entidades = t(x = c("a&amp;b", "S/D", "c&eacute;", "d", "e", "f&amp;g", "h",
