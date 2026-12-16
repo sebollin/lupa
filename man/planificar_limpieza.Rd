@@ -655,6 +655,8 @@ después de la conversión, así que el idioma documentado
 \code{plan$aplicar <- plan$recomendada} no produce esa marca falsa. Por la misma
 razón, \code{eliminar_filas_ausentes} también va después: eliminar antes deja sin
 eliminar las filas cuyo ausente todavía estaba disfrazado.
+Una celda declarada en \code{cadenas_ausencia} o \code{sentinelas_numericos} cuenta como
+ausente en las dos, aunque ninguna acción la haya convertido.
 
 \code{convertir_ausencias_textuales} convierte exactamente los textos de
 \code{parametros$valores}, comparados sin mayúsculas ni espacios al borde, y las

@@ -2715,6 +2715,8 @@
 #' `plan$aplicar <- plan$recomendada` no produce esa marca falsa. Por la misma
 #' razón, `eliminar_filas_ausentes` también va después: eliminar antes deja sin
 #' eliminar las filas cuyo ausente todavía estaba disfrazado.
+#' Una celda declarada en `cadenas_ausencia` o `sentinelas_numericos` cuenta como
+#' ausente en las dos, aunque ninguna acción la haya convertido.
 #'
 #' `convertir_ausencias_textuales` convierte exactamente los textos de
 #' `parametros$valores`, comparados sin mayúsculas ni espacios al borde, y las
