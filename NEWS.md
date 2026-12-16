@@ -33,55 +33,12 @@
   una versión anterior, `comparar_perfiles()` no afirma cambios en esas columnas: salen
   `no_comparable`.
 
-- `perfilar_dbi()` publica las magnitudes de una columna de texto con números
-  y `cadenas_ausencia` declaradas (mínimo, máximo, media, mediana, desvío,
-  ceros, negativos y excluidos) con los valores crudos que ya leyó la regla de
-  ausencia, sin consultas nuevas, y son las de `perfilar()` sobre la tabla
-  leída en R. Cada valor distinto se lee con la lectura de la memoria
-  (convención decimal de la columna, notación científica, espacios,
-  centinelas y cadenas numéricas declaradas, la guarda de los enteros que un
-  doble no sostiene: `omitidos_precision` deja esas cifras sin publicar) y se
-  agrega como ella: la media y el desvío son el doble más cercano de los
-  exactos, también con valores enormes, y la mediana promedia las dos
-  centrales como `median()`. Llevan los estados de una columna numérica
-  (`calculado`, `estimado` u `observado_muestra` según el universo,
-  `no_solicitado` según `metricas`, `sin_valores`, `no_aplica` para el desvío
-  con un solo valor) y el `sql` de la consulta que las respalda. Con más filas
-  que las que `perfilar()` usa para inferir el tipo, el tipo lo decide su
-  inferencia sobre una muestra uniforme de filas del mismo tamaño, sacada de
-  los pares (valor, cuenta) sin reconstruir la columna, con la convención
-  decimal de la columna entera; si con las cuentas la decisión puede cambiar
-  según qué filas caen en la muestra (una proporción de números cerca del
-  80 %, unos pocos `sí`/`no` en una bandera 0/1, una letra suelta que sólo es
-  un literal lógico si su par cae en la muestra, la proporción de valores
-  distintos de un código cerca de la de un identificador), las magnitudes se
-  declaran `no_disponible` con esa causa. Cada condición se decide con la
-  probabilidad del muestreo sin reposición, exacta o acotada, y no con una
-  aproximación; las dos de un identificador (estructura y distintos) se
-  acotan juntas. Con `muestra = Inf`, la lectura por omisión, la tabla
-  entera ya está en el perfil de la muestra: las magnitudes de un texto
-  numérico con `cadenas_ausencia` declaradas salen de ese perfil, como en la
-  muestra del motor, en lugar de quedar en el `no_aplica` del controlador. Con
-  `bloque_filas` salen de los valores distintos que la lectura ya reúne; si pasan
-  de los que guarda, del perfil de la muestra cuando lee la tabla entera, y si no,
-  quedan `no_disponible` y la cobertura lo dice. El signo de un cero (`-0` frente a `0`) en el mínimo, el
-  máximo o la mediana puede diferir del de `perfilar()`, que conserva el del
-  primer cero en el orden de las filas; el valor es el mismo. La decisión supone que la muestra de `perfilar()` no depende
-  de los valores de la columna: `perfilar()` la elige por la huella de la
-  tabla entera, y una tabla construida para inclinar esa huella (con otra
-  columna cuyos valores eligen qué filas entran) puede llevar a que el motor
-  publique cifras —las correctas de la tabla entera— donde `perfilar()` sobre
-  la tabla leída clasifica distinto. Con más de 100.000 valores distintos se
-  leen los más frecuentes —el `NULL` primero—, los mismos en todos los
-  motores, y sólo se decide lo que vale para cualquier resto; si la consulta
-  leyó todas las filas, se decide con todas. Una columna categórica, toda
-  `NULL` o de una tabla vacía sigue en `no_aplica`, y un byte que no es UTF-8
-  válido ya no interrumpe el perfil.
-  `n_valores_excluidos_resumen` es la cifra de la memoria: el texto lee todos
-  sus valores, así que la cuenta se publica con o sin `validos` y aunque las
-  magnitudes pedidas sean privadas (la columna numérica la deja en `NA` donde
-  el motor no la puede establecer). Las filas privadas no llevan sentencia ni
-  identificador de consulta.
+- **`perfilar_dbi()` da las magnitudes de una columna de texto que `perfilar()` lee como
+  número.** Antes quedaban en `NA` con `no_aplica`. Son las de la memoria, con su
+  convención decimal y sus guardas, y no mandan más consultas. Siguen sin cifra con
+  `bloque_muestra = "solo_agregados"` sobre la tabla completa, que no lee valores; con
+  más de 100.000 valores distintos y una muestra parcial; y cuando el tipo de la columna
+  puede cambiar según qué filas lea `perfilar()`, lo que se declara.
 - `perfilar()`: la guarda de los enteros escritos como texto que un doble no
   representa mira los valores que entran en las magnitudes, sin importar el
   tipo inferido ni lo que se excluyó. Una cadena de ausencia declarada
@@ -179,9 +136,10 @@
   `analizar(muestra = )` se toma de esa tabla. Una columna de
   `columnas_opcionales` sigue aplicando donde la celda está guardada: su celda
   declarada es un faltante disfrazado.
-- Un centinela declarado como `integer64` se compara por sus cifras exactas,
-  también por encima de 2^53: declarar `9007199254740993` contaba además como
-  ausente a su vecino `9007199254740992`, que el doble confunde con él.
+- Un centinela declarado como `integer64`, o escrito con más de 15 cifras, se compara
+  por su valor exacto en el perfil, el plan, `aplicar()`, `perfilar_por()` y
+  `perfilar_dbi()`. Declarar `9007199254740993` contaba también a su vecino
+  `9007199254740992`, y `aplicar()` lo borraba.
 - `perfilar_dbi()` lee la ausencia declarada como `NULL` en la regla de
   `aplicabilidad`, en la cuenta de filas duplicadas, en `orden_muestra`, en la
   muestra por `clave` y en las lecturas por bloques. En la 0.1.2 una regla
@@ -255,63 +213,12 @@
   `-9.899999618530273`), como en la muestra que lee R, también con `muestra`
   finita; y una columna lógica sin agregados cuantitativos lo dice con su
   motivo.
-- `perfilar_dbi()` y `medir_dbi()` reservan el presupuesto antes de las
-  consultas medibles y de sus sondas, sin convertir un saldo bajo en un
-  aborto: las columnas visibles se conservan y la lectura por bloques cuenta
-  su costo real aunque las métricas restantes queden sin medir. La estabilidad
-  exige las dos cuentas (también cuando la muestra no coincide: con una de las
-  dos ausente queda `no_verificada`), y la conciliación compara el plan
-  anunciado antes de correr con lo emitido, así que una corrida que el tope
-  recorta queda `desfasado` en lugar de conciliarse contra sí misma. Una tabla
-  que no existe vuelve a dar el error de tabla inexistente aunque el tope sea
-  bajo.
-- Con un tope bajo, `perfilar_dbi()` gasta el saldo en leer la tabla. En
-  PostgreSQL, MySQL, MariaDB y SQL Server el esquema completo son cuatro viajes
-  (existencia, nombres, catálogo y proyección): si `max_consultas` no alcanza
-  para eso, la consulta de cero filas comprueba la tabla y da sus nombres y sus
-  tipos en un solo viaje, y el perfil lo declara como presupuesto agotado. La
-  prueba del localizador de fila de la lectura por bloques (y la de
-  `ROW_NUMBER()`) sólo se manda si queda saldo para usarlo. Así, con
-  `max_consultas = 4`, una tabla de PostgreSQL se perfila por bloques dentro
-  del tope; antes la moda salía de dos consultas enviadas fuera de él. En
-  DuckDB, con un tope que deja un solo viaje después de su guarda, se publican
-  las columnas visibles. En SQLite el esquema se sigue leyendo entero: el tipo
-  declarado no dice si una columna guarda texto, y leer la tabla sin saberlo
-  publicaba con tope bajo una media que contaba ese texto como cero.
-- Con el presupuesto agotado, el perfil de `perfilar_dbi()` conserva todas sus
-  columnas y sus campos: lo que no se leyó sale en `NA` o declarado con el
-  motivo del presupuesto, en lugar de desaparecer. En la lectura por bloques,
-  `resumen_tabla$columnas` mantiene `n_nan`, `n_infinito_positivo`,
-  `n_infinito_negativo` y las longitudes; `meta$familias` publica cada familia
-  como no disponible, con los campos de su resultado; `meta$clave`,
-  `meta$catalogo`, `meta$fuente_bloques$clave` y las pruebas de capacidad de la
-  moda y la mediana salen declaradas (garantía `"desconocida"`); y un registro
-  `sql` sin columnas leídas conserva sus columnas.
-- Con un tope bajo, `perfilar_dbi()` no aborta por lo que no pudo comprobar. Un
-  `DBI::Id(...)` también lee el esquema en un viaje, como un nombre de texto, y
-  ya no gasta el último viaje en `dbExistsTable()`. Un nombre de texto con un
-  punto (`"base.tabla"`) va por la comprobación del literal y después de la
-  forma calificada; si el tope no deja terminarla, el perfil sale sin columnas
-  leídas en lugar de decir que la tabla no existe: eso sólo se dice cuando se
-  comprobó. Una credencial con permiso sobre algunas columnas, a la que el motor
-  le rechaza la consulta de cero filas, sigue con las columnas que el catálogo
-  dice que puede leer, con el saldo que quede. Si el catálogo no lista ninguna
-  (la credencial no tiene permiso sobre la tabla, o la tabla no existe o no se
-  ve), es el error del motor, como con un tope alto; si el saldo no dejó
-  consultarlo, el perfil lo declara.
-- Un perfil de `perfilar_dbi()` sin columnas porque el tope no dejó leer sus
-  nombres ya no lo calla: lo dice un aviso, una fila de `resumen_tabla$cobertura`
-  y `meta$nombres_columnas`. Una sola regla vale para todo argumento que nombra
-  columnas (`clave`, `orden_muestra`, `columnas_codigo`, `columnas_opcionales`,
-  `aplicabilidad`, `cadenas_ausencia` y `sentinelas_numericos` por columna,
-  `periodos`, `dominios`, `columnas_sin_ceros`, `columnas_no_negativas`,
-  `columnas_personales`), en la corrida y en `plan_perfilado_dbi()`: sin los
-  nombres leídos o confirmados, lo que nombra una columna desconocida no se
-  aplica y se declara, en lugar de abortar diciendo que una columna que existe
-  no existe; también por bloques. La forma de esos argumentos (también la de
-  `dominios`) se valida siempre, antes de leer, igual en el plan y en la
-  corrida, y los errores de argumentos de `plan_perfilado_dbi()` llevan la
-  clase `lupa_error_argumento_dbi`.
+- **Con un `max_consultas` bajo, `perfilar_dbi()` no aborta ni pasa el tope.** Gasta el
+  saldo en leer la tabla: en PostgreSQL, con 4 consultas la perfila por bloques. El
+  perfil conserva todas sus columnas y campos, con lo que no se leyó en `NA` o
+  declarado. Si ni los nombres se pudieron leer, lo dice un aviso y la cobertura, y lo
+  que nombra una columna no se aplica en vez de abortar. Con `muestra_motor`, un tope de
+  5 dejaba pasar diez consultas.
 - En MySQL y MariaDB, una columna es legible sólo si la credencial tiene
   `SELECT` sobre ella: `information_schema.columns` lista también las que sólo
   tienen `INSERT`, `UPDATE` o `REFERENCES`, y `PRIVILEGES` dice cuáles. Esas
@@ -332,26 +239,11 @@
   controlador no lee), el perfil sigue por la vía común con el saldo que quede
   y lo declara; ninguna salida pierde ese rechazo. Sin recorrido por bloques,
   `meta$filas` es `NA` y no 0.
-- En MySQL, una tabla temporal que tapa a una permanente sobre la que la
-  credencial tiene permiso por columnas ya no pierde columnas: `SHOW COLUMNS`
-  lista sólo las que ese permiso nombra, y las que la consulta de cero filas
-  sobre la temporal ve se suman. Las columnas `INVISIBLE`, que `SELECT *` no
-  trae, salen de `SHOW COLUMNS` y de `SHOW CREATE TABLE` (que las dice aunque
-  el permiso de la permanente las calle) y se nombran aparte en esa consulta.
-  `SHOW CREATE TABLE` se lee con identificadores entre tildes invertidas,
-  entre comillas dobles (`ANSI_QUOTES`) o sin citar
-  (`sql_quote_show_create = OFF`), y `INVISIBLE` cuenta sólo como atributo
-  de la columna, no dentro de una expresión, un texto o un nombre; lo que no
-  se reconoce no confirma nombres. Si el tope no deja saber qué columnas
-  `INVISIBLE` tiene la tabla, o si el esquema se leyó en un viaje con
-  `SELECT *` (en MySQL y MariaDB), el perfil declara que puede haber columnas
-  que no se publican, también con más saldo que el que las calla. `medir_dbi()`
-  mide también una columna `INVISIBLE` que la credencial puede leer, en lugar
-  de avisar que no existe; la que no tiene `SELECT`, o cuya lectura falla, se
-  declara como no medida sin dejar de medir las demás. En MariaDB desde la
-  11.2 el catálogo lista las temporales de la sesión, y su marca decide si un
-  nombre es de una temporal sin `SHOW CREATE TABLE`: un viaje menos por tabla
-  permanente.
+- **Tablas temporales y columnas `INVISIBLE` de MySQL y MariaDB.** Una temporal que tapa
+  a una permanente del mismo nombre se perfila con sus propias columnas, tipos y clave.
+  Antes se publicaban la clave y los distintos de la permanente, y cero duplicados sin
+  contarlos. Las columnas `INVISIBLE` se leen también en una temporal y con
+  `NO_BACKSLASH_ESCAPES` en la sesión.
 - El error de una tabla que la credencial no puede ver ya no afirma que la
   tabla existe cuando el motor no lo dijo: MySQL y MariaDB contestan «command
   denied» también para una tabla que no existe, y PostgreSQL rechaza el
@@ -361,18 +253,6 @@
   texto del motor, y un perfil sin nombres no afirma que la tabla tenga
   columnas. `meta$corroboracion_bloques` declarada sin
   muestra trae `no_corroboradas` y el motivo de la tabla.
-- Con `universo = "muestra_motor"` y un `max_consultas` finito, `perfilar_dbi()`
-  ya no pasa el tope. El plan que la corrida publica en `meta$plan` se arma
-  preparando la tabla otra vez, y esas consultas se contaban después, por
-  encima del tope (con `max_consultas = 5` viajaban diez). Ahora esa
-  preparación sólo usa el saldo que la corrida dejó.
-- Si `dbListFields()` falla (PostgreSQL 9.3, o `RMySQL` con una comilla
-  invertida en el nombre), un tope bajo conserva las columnas que da la
-  consulta de cero filas, y en MariaDB una temporal con su propia
-  `PRIMARY KEY` publica esa clave. `medir_dbi()` ya no pierde una regla que no
-  pudo medir: sale `no_medible` con su motivo y su vía; y cuando el saldo no
-  alcanza para la consulta de datos y las dos lecturas de un contador de
-  estabilidad optativo, gana la consulta de datos.
 - Una cadena declarada en `cadenas_ausencia` que se lee como número (`"-1"`,
   `"0"`) cuenta como faltante disfrazado y ya no entra en las magnitudes de la
   columna. Antes se contaba como faltante y, a la vez, como un valor más para el
@@ -381,91 +261,22 @@
   Los hallazgos de negativos, ceros y valores atípicos la dejan afuera de la
   cuenta y de la traza por igual, y lo mismo vale para enteros de más de 2^53
   escritos como texto.
-- En SQLite, una columna declarada con un tipo de afinidad numérica
-  (`INTEGER`, `NUMERIC`, `REAL`, `BOOLEAN`, `DATE`, `JSON`, `STRING`…) guarda
-  como texto lo que no puede convertir. Antes `perfilar_dbi()` contaba 0
-  faltantes disfrazados donde `perfilar()` contaba los marcadores, `medir_dbi()`
-  dejaba `NoNulo` como `no_medible`, y las demás reglas leían la columna como
-  número: cada texto pasaba a `0` y se publicaban cifras falsas (cinco
-  duplicados donde había dos, una clave foránea sin ninguna coincidencia donde
-  había tres). Ahora esa columna se lee como texto con la conversión del propio
-  SQLite (`CAST(x AS TEXT)`: `1.0e+20`, `-9.0`, `1.0`), que no depende del orden
-  de las filas, y cada cifra es la que dan `perfilar()` y `medir()` sobre esa
-  lectura: los faltantes disfrazados, `NoNulo` con marcadores de texto, los
-  duplicados, los dominios de texto y la clave foránea entre dos columnas que
-  se comparan como texto. Lo que necesita números sobre esa columna —un rango,
-  un dominio de números, `NoNulo` con centinelas numéricos, una regla que la
-  compara con un número— se declara `no_medible` con ese motivo, también con
-  `estrategia_no_sql = "bloques"`; y también una regla que compara una columna
-  que guarda texto con otra que sólo guarda números, salvo la clave contra
-  otra tabla, que se mide si los dos lados se escriben igual (texto contra
-  entero) y se declara contra un doble. Un orden entre fechas ISO
-  guardadas como texto en una columna `DATE` se mide por bytes, y se declara si
-  alguna fila guarda otro texto.
-- Donde la columna no guarda texto nada cambia: ni el estado, ni las cifras, ni
-  las sentencias que miden, ni la vía del plan. Para saberlo, `medir_dbi()`
-  manda una sentencia por tabla (con `typeof()`), sólo si alguna regla mira el
-  valor de una columna de afinidad numérica; entra en `max_consultas`, y si el
-  presupuesto la corta la regla queda `no_medible` con ese motivo. Lo que dijo
-  queda en `attr(x, "ejecucion_dbi")$texto_guardado`. `plan_medicion_dbi()` no
-  lee la tabla: anuncia esa sentencia (`tipos_mezclados`) y, en
-  `attr(plan, "condicional")`, lo que hará cada regla si la columna guarda
-  texto, con las consultas de esa rama en `attr(plan, "consultas_si_texto")`.
-  En `plan_perfilado_dbi()` la consulta que cuenta los faltantes de esa columna
-  como texto queda en el techo de los conteos de faltantes disfrazados. Una
-  columna que guarda sólo texto no se declara como mezcla en la cobertura ni en
-  los pares de `relaciones_coleccion()`, y se compara como texto aunque su
-  primera fila sea nula. Las columnas sin tipo, `BLOB` y `ANY` siguen como
-  antes, y también una columna que el controlador entrega como fecha, hora o
-  instante (`DATE`, `DATETIME`, `TIME` con `extended_types = TRUE`). La
-  sentencia con que la lectura por bloques mide la mezcla de las columnas que
-  lee también se anuncia en el plan y se cuenta en sus consultas. Una regla
-  que lee varias de esas columnas tiene, en `attr(plan, "ramas_parciales")`,
-  una fila por cada combinación de columnas que guardan texto, con su vía y
-  las consultas de la corrida en ese caso; una clave contra otra tabla se
-  decide par por par. Si el saldo de `max_consultas` no alcanza para leer una
-  columna como texto (sus valores crudos y la consulta que mide), la corrida no
-  empieza esa lectura y deja la regla `no_medible` con ese motivo, como lo
-  anuncia el plan.
-- `perfilar_dbi()` en MySQL y MariaDB ya no avisa una falla del desvío cuando el
-  motor aceptó `STDDEV_SAMP`, que es la única forma que se prueba en esos motores.
-- En MySQL y MariaDB, `perfilar_dbi()` reconoce una tabla temporal que tapa a una
-  permanente del mismo nombre y publica las columnas de la temporal, no las de
-  la permanente. El plan anuncia la consulta de más que hace falta para saberlo
-  (`SHOW CREATE TABLE`, salvo que el catálogo marque la tabla como temporal) y
-  la corrida la emite. Si `max_consultas` no alcanza para esa consulta, no se
-  publican columnas ni tipos tomados de la permanente: las métricas quedan sin
-  medir, con ese motivo.
-- La misma decisión vale para todo lo que `perfilar_dbi()` lee del catálogo de esa
-  tabla. Una temporal que tapa a una permanente con `PRIMARY KEY` o `UNIQUE` ya
-  no hereda su clave: antes se publicaba la clave como garantizada, los
-  distintos de la permanente y cero duplicados exactos sin contarlos. Ahora la
-  garantía queda desconocida y los duplicados se cuentan. En MariaDB, si la
-  versión no marca las temporales en el catálogo, se pregunta con
-  `SHOW CREATE TABLE`; los nombres de tabla con comilla invertida o con un punto
-  se leen enteros; y cuando `max_consultas` corta esa pregunta, se declara el
-  presupuesto agotado en lugar de leer la tabla como permanente.
-- La tabla que se pide se identifica una sola vez —base, esquema y nombre, con
-  `DBI::Id(catalog = ...)` o un nombre con un punto literal— y esa misma
-  identificación sirve para las columnas, las garantías, las estadísticas, la
-  lectura por bloques, los contadores de estabilidad y `medir_dbi()`. Antes un
-  `Id` con otra base o un nombre con un punto podían mezclar las columnas de una
-  tabla con la clave y los distintos de otra, también con `RMySQL`. Los
-  contadores de estabilidad de una temporal no se toman de la permanente: si la
-  temporal no tiene los suyos, la estabilidad se declara. Que una tabla es
-  temporal se acepta sólo cuando el catálogo lo marca; si no lo marca, se
-  pregunta con `SHOW CREATE TABLE`, contado en el plan. `lupa` no escribe en la
-  sesión para averiguarlo, no guarda la conexión entre llamadas y no toca el
-  generador de números aleatorios. Toda consulta de catálogo reserva su lugar en
-  `max_consultas` antes de enviarse: con un tope de 1 o 2, MySQL y MariaDB
-  devuelven el perfil con las métricas sin medir, como los demás motores, en vez
-  de abortar. Un `DECIMAL ... UNSIGNED` conserva su precisión y su escala.
-- El desvío ya no se calcula con una función `STDEV` en MySQL, MariaDB, DuckDB
-  ni PostgreSQL: ahí ese nombre sólo puede ser una rutina del usuario, y una
-  rutina que devolvía otra cosa daba un desvío falso cuando `STDDEV_SAMP`
-  fallaba. Esos motores sondean sólo `STDDEV_SAMP` (una consulta menos por
-  perfil); SQL Server y SQLite, donde `STDEV` es del motor, siguen probando las
-  dos formas.
+- **SQLite: una columna que guarda valores de tipos distintos se lee de una sola
+  forma**, en cualquier orden de filas y por cualquier vía. RSQLite la tipaba por la
+  primera fila: un `'ND'` en una columna `INTEGER` se leía como `0`, y la cifra cambiaba
+  de una corrida a otra. Los números con texto se leen como texto, con la escritura de
+  SQLite si el tipo declarado es numérico (`1.0e+20`) y con la de R si la columna no
+  tiene tipo (`1e+20`); con algún BLOB, como BLOB; sólo números, como doble. Las
+  magnitudes salen si `perfilar()` lee la columna como número, y si no quedan
+  `no_disponible`: antes la media contaba cada texto y cada BLOB como 0. `cobertura`
+  declara cada columna y `meta$lectura_tipo_mixto`, cómo se leyó.
+  `relaciones_coleccion()` usa la misma lectura.
+- El desvío en MySQL, MariaDB, DuckDB y PostgreSQL se pide sólo con `STDDEV_SAMP`. Ahí
+  `STDEV` es una rutina del usuario, y una que devolvía otra cosa daba un desvío falso.
+  Ya no se avisa una falla si el motor aceptó esa forma.
+- La tabla que se pide se identifica una sola vez, con `DBI::Id(catalog = , schema = ,
+  table = )` o con un nombre que lleva un punto: las columnas, la clave y los distintos
+  son siempre de la misma. `meta$tabla` sale con su esquema.
 - `perfilar_dbi()` en DuckDB: el cliente de R entrega el entero `-2147483648` de
   una columna `INTEGER` como faltante. Cuando el mínimo de una columna
   `INTEGER` llega sin valor habiendo valores no nulos, la cobertura lo declara
@@ -516,21 +327,13 @@
   fechas con su valor exacto. Antes la muestra pasaba los decimales anchos a
   `double` y podía unir valores distintos. Donde el motor no puede reproducir
   la regla, la cifra queda `NA` con el motivo.
-- `perfilar_dbi()` con `muestra` cuenta en el motor, sobre la tabla entera, los
-  faltantes disfrazados (centinelas numéricos como `-99` y cadenas de ausencia
-  como `"N/D"`) y los publica en `resumen_tabla$columnas$n_faltantes_disfrazados`:
-  los de una columna numérica, dentro de la consulta que ya contaba los `NULL`, y los de
-  una de texto, en una por columna. Antes se contaban sólo en las
-  filas de la muestra: un `"N/D"` que aparecía fuera de ella no se veía y
-  `comparar_perfiles()` callaba el deterioro. La cuenta sigue las reglas de
-  `perfilar()` (la convención decimal, la guarda de la numeración densa, las
-  cadenas ambiguas con vocabulario grande), también en una columna de
-  `columnas_opcionales` o con una regla de `aplicabilidad` que entra en el SQL, y
-  una columna sin ningún centinela aplicable cuenta 0. Lo que el motor no puede
-  contar igual sale de `perfil_muestra` si la muestra alcanza a toda la tabla, y
-  si no queda `NA` con el motivo: nunca se publica un cero que no se contó. Con
-  `muestra = Inf`, el valor por omisión, el resumen no trae esa columna: la cifra está en
-  `perfil_muestra$columnas`, que lee la tabla entera salvo que un tope corte la lectura.
+- `perfilar_dbi()` cuenta en el motor, sobre la tabla entera, los faltantes disfrazados
+  de cada columna con una `muestra` finita, y los publica en
+  `resumen_tabla$columnas$n_faltantes_disfrazados`. Antes se contaban sólo en las filas
+  leídas, y `comparar_perfiles()` callaba un `"N/D"` que aparecía fuera de ellas. Usa la
+  regla de `perfilar()`; lo que el motor no puede contar igual sale de la muestra si
+  alcanza a toda la tabla, y si no queda `NA` con el motivo. Con `muestra = Inf`, el
+  valor por omisión, esa columna no está: la cifra es la de `perfil_muestra$columnas`.
 - `perfilar()` informa las horas y fechas escritas como texto que no existen
   (`hora_invalida`, `fecha_invalida`, sospechosos: `"12:61"`, `"2022-02-30"`,
   con los bisiestos; también con año de dos cifras, fechas parciales, fechas
@@ -1006,20 +809,6 @@
 - Los valores de afuera de un dominio que con cuatro cifras se escribirían como
   su borde sin serlo (100,004 contra un máximo de 100) se escriben con las
   cifras que hagan falta.
-- `perfilar_dbi()`: la cuenta de faltantes disfrazados de una columna de texto
-  agrupa en el motor por el valor crudo, con cotejamiento binario, y decide cada
-  valor distinto en R con la regla de `perfilar()`: la lista incorporada,
-  `cadenas_ausencia`, los centinelas escritos como texto con la convención
-  decimal de la columna, las marcas de fecha y la guarda de la numeración, que
-  dependen del tipo inferido de la columna (con las filas que `perfilar()` lee
-  enteras para inferirlo: 100.000 o menos si la tabla es ancha; por encima,
-  cuando esas partes pueden cambiar la cuenta, se declara). La cifra es la de la
-  memoria o queda declarada: SQLite ya no declara las columnas con texto no
-  ASCII, MySQL, MariaDB y SQL Server publican la cifra en vez de declararla, y
-  PostgreSQL, SQLite y DuckDB dejan de publicar cifras distintas de la memoria
-  con fechas centinela escritas como texto. `medir_dbi()`: `NoNulo` con
-  `valores_nulos` de texto compara el valor crudo contra los valores que R
-  decide; `plan_medicion_dbi()` anuncia esa consulta (`crudos`) sin mandarla.
 
 ## Medir la calidad
 
@@ -1270,48 +1059,16 @@
   - Dos hallazgos cambiaron de alcance y pueden salir sin que cambien los datos:
     `outliers` `aparecido` en una columna de texto con enteros de más de 2^53, y
     `casi_duplicados_vocabulario` `resuelto` entre dos valores de una sola letra.
-- `comparar_perfiles()` entre un objeto de `perfilar_dbi()` y un perfil en
-  memoria que muestreó aplica la regla de lo que una muestra no puede probar,
-  que hasta ahora sólo corría entre dos perfiles en memoria. Una tabla de DuckDB
-  leída entera contra la misma en memoria con `muestra = 100` publicaba
-  `tipo_inferido texto -> doble / error`, el rango y el alcance del resumen como
-  cambios y dos hallazgos `aparecido` que salían de la muestra en memoria, sin
-  la fila `muestra`. El objeto de la base entra con su perfil de muestra, que
-  leyó `meta$muestra_efectiva` de las `filas_totales_fuente` de su tabla: lo
-  que la muestra en memoria no prueba sale `no_comparable`, con la fila
-  `muestra`. Entre dos objetos de una base no cambia nada.
-- `comparar_perfiles()`, con dos perfiles en memoria de `perfilar()`, ya no
-  afirma lo que una muestra no prueba. Una muestra prueba que lo que leyó existe;
-  nunca que algo falta; y de una proporción, sólo lo que vale para todas las
-  tablas de las que pudo salir, al nivel 0,001. La 0.1.2 comparaba las filas
-  leídas como si fueran la tabla: con las mismas 2.000 filas en otro orden,
-  leídas de a 200, afirmaba un cambio de formato en 17 de 20 pares. Una tabla
-  de hasta 100.000 filas y un millón de celdas se lee entera por omisión, y en
-  ella nada de esto cambia.
-  - **Lo que está en un solo perfil.** Un hallazgo sale `resuelto` o `aparecido`
-    sólo si la otra lectura cubrió las filas sobre las que se calcula su
-    diagnóstico: leyó su tabla entera, o el diagnóstico lee la columna entera
-    aunque el perfil muestree (la mayoría: faltantes, atípicos, duplicados,
-    vocabulario). Un patrón, sólo si la otra lectura cubría su tabla.
-  - **Lo que sale de una proporción.** El cambio de la de un patrón, y el de la
-    severidad o la cuenta de un hallazgo que lee la muestra (un valor fuera de
-    dominio, una fecha futura), se afirman si no caben en lo que cambia una
-    muestra de las mismas filas a otra. Que un patrón sea raro también es una
-    proporción: uno que es el 4 % de la muestra puede ser el 6 % de la tabla.
-  - **El tipo de una columna de texto.** Sale de las filas leídas, con los
-    formatos de fecha, y condiciona el rango, el alcance del resumen, la deriva y
-    los diagnósticos de números y de fechas. No se afirman si los dos perfiles no
-    infirieron lo mismo, ni si las cuentas de la columna entera dicen que ese no
-    es su tipo: con el 79 % de una columna en números, dos muestras pueden
-    inferir `doble` y la tabla es de texto.
-
-  Lo que no se afirma no se quita: sale `no_comparable` con sus dos valores, su
-  severidad —el hallazgo que sólo estaba en el perfil anterior queda
-  `sospechoso`—, el motivo y de qué filas salió cada lado (`universo_anterior`,
-  `universo_actual`). Si las dos lecturas no leyeron la misma cantidad de filas,
-  la salida agrega la fila `muestra / no_comparable`, con las filas leídas y el
-  total de cada tabla.
-
+- `comparar_perfiles()` **no afirma lo que una muestra no prueba.** Una muestra prueba
+  que lo que leyó existe, nunca que algo falta, y de una proporción, sólo lo que vale
+  para todas las tablas de las que pudo salir. Con las mismas 2.000 filas en otro orden,
+  leídas de a 200, la 0.1.2 afirmaba un cambio de formato en 17 de 20 pares. Un
+  hallazgo, un patrón o un tipo inferido que sólo vio una lectura parcial sale
+  `no_comparable`, con sus dos valores y el motivo. `universo_anterior` y
+  `universo_actual` dicen de qué filas salió cada lado; `rbind()` une una deriva
+  guardada antes con ellas en `NA`. Una tabla de hasta 100.000 filas y un millón de
+  celdas se lee entera por omisión, y en ella nada de esto cambia. Vale también entre un
+  objeto de `perfilar_dbi()` y un perfil en memoria.
 - `comparar_perfiles()` compara por separado dos hallazgos del mismo tipo que
   cuentan filas en una columna (un `valor_fuera_dominio` por filas y otro de
   columna, o dos centinelas de fecha), cada uno con su par de la otra entrega, y
@@ -1394,11 +1151,6 @@
   el total de la fuente. Ninguna fila se rotula como de tabla entera si su
   cifra sale de la muestra, y `tipo_inferido` no se compara entre muestras. Un
   objeto de `perfilar_dbi()` sin muestra se rechaza nombrando `bloque_muestra`.
-- **Cambio de esquema:** toda deriva trae dos columnas nuevas,
-  `universo_anterior` y `universo_actual`, que dicen si la cifra de cada lado
-  describe la tabla entera (`"tabla_completa"`), sólo las filas leídas
-  (`"muestra"`) o la combinación de las dos (`"mixto"`); son `NA` en las filas
-  de configuración. `rbind()` une una deriva guardada antes con ellas en `NA`.
 - `comparar_perfiles()` compara el vocabulario de las columnas categóricas: una
   entrega que cambiaba todos sus valores por otros de la misma forma (`A` y `B`
   por `X` e `Y`) salía sin ninguna fila. `perfilar()` guarda en
@@ -1490,56 +1242,23 @@
   - con `proteger_datos_personales`, si un centinela es un valor protegido el plan
     no lo publica, y la acción que lo necesita para decidir sale `bloqueada`, salvo
     que se pueda demostrar que sin él toca las mismas celdas.
-- La reparación de texto ya no da por `reparado` lo que sólo existe en la
-  lectura que arma la propia reparación: una vocal acentuada, un espacio duro y
-  una ligadura OE ya no se convierten en un ideograma o en los puntos
-  suspensivos mongoles, sino que quedan como propuesta
-  (`reparado_parcialmente`). Una segunda pasada sostiene `reparado` si lo que
-  lee es mojibake que el detector reconoce o si arma texto que escriben las
-  tablas web, como una palabra rota dos veces o una tilde suelta, o marcas de
-  combinación (un signo árabe o hebreo) sin consumir un espacio duro ni un
-  guion blando. Un control
-  C1 que continúa una secuencia UTF-8 válida deja dos lecturas sólo si la
-  celda trae otra prueba de que el control es un dato; sin esa prueba, la
-  lectura que lo consume es la única, así que `Ångström`, `ąžuolas`,
-  `хорошо`, `محمد` o `Café™` rotos una vez con latin-1 o Windows-1252 se
-  siguen reparando. Tampoco se da por reparada una celda con MacRoman, cp437 o
-  KOI8-R como tabla del paso cuando una unidad de dos bytes que el detector no
-  acusa sola empieza con un separador o una puntuación, ni cuando un símbolo
-  común desaparece de la salida y la escritura que se pierde está en la parte
-  legítima de la celda, fuera del mojibake; una palabra rota dos veces en
-  MacRoman y la K y la O mayúsculas cirílicas de KOI8-R se siguen reparando.
-  Una celda que se repara por partes no queda como propuesta sólo porque una
-  parte no terminó por el camino que decodifica lo acusado: esa parte se
-  juzga entera, así que el árabe, el georgiano o el vietnamita rotos con
-  MacRoman y con otra tabla se reparan. La celda sigue como propuesta si esa
-  lectura no es de una sola escritura, si consume un espacio duro o un guion
-  blando que el otro camino dejaba, o si otra parte de la celda consumió un
-  control C1 o todavía se lee con alguna tabla. Un control C1 que cierra una
-  secuencia lo decide la regla del C1 aunque el tramo traiga un espacio duro
-  en otra letra de la misma escritura (una palabra hebrea con puntos o un
-  agudo combinante rotos dos veces). El registro de `aplicar()` avisa, en la
-  justificación de la acción, cuántas celdas reparadas todavía tienen un
-  tramo que se lee como roto al menos dos veces —una tabla de las que usa la
-  reparación, también KOI8-R, cp437 o MacRoman, o una de cp866, cp850,
-  Windows-1256, ISO-8859-5 e ISO-8859-7, lo lee tal como está escrito, sin
-  tomar un espacio duro escrito en la salida como parte de un carácter roto,
-  y lo que lee se vuelve a leer sin armar un control C1—, como una palabra
-  rota dos veces con KOI8-R
-  pegada a una palabra hebrea que sí se reparó. El aviso no cambia el estado:
-  un diagrama con cuadros o una etiqueta cirílica con espacio duro se leen
-  igual, y la prosa rusa con espacio duro después de las palabras de una letra
-  no se avisa. Cuenta las celdas que la acción cambió, ya restringida a su
-  aplicabilidad, una vez por valor distinto, y un valor que no es UTF-8 en
-  otra fila no la hace fallar. Puede caer sobre texto que no está roto: un
-  diagrama con cuadros, caracteres de uso privado o una etiqueta con un
-  signo suelto de otra escritura.
-  No avisa lo roto una sola vez ni lo roto con otras tablas.
-  Un tramo de cuatro bytes empezado con `F4` que arma un carácter del plano 16
-  detrás del mojibake queda como propuesta. Ninguna de estas reglas sube una
-  celda a `reparado`: sólo la bajan, así que lo que antes salía como
-  propuesta sigue saliendo así. En los casos dudosos la celda no se aplica
-  sola.
+- **La reparación de texto sale `reparado` sólo si los bytes no admiten otra lectura.**
+  Si no, sale `reparado_parcialmente`: el plan no la aplica sola, y la reparación entera
+  queda como propuesta, que se aplica con `aplicar_parciales = TRUE`. No se pierde
+  ninguna reparación.
+  - Pasa cuando la celda tiene, junto al mojibake, texto bien escrito que leído como
+    bytes también es UTF-8 (`GÅ PÅ SKI` con espacios duros salía `GŠPŠSKI`); cuando
+    mezcla mojibake de dos tablas y una quedaba sin reparar; cuando otra tabla da otro
+    texto (la `č` lituana salía `Ĩ`); cuando una segunda pasada todavía cambia algo
+    (`Œuvre` rota dos veces); y cuando un control C1 suelto puede ser un dato.
+  - También cuando lo reparado sólo existe en la lectura que arma la reparación, como un
+    ideograma entre palabras latinas.
+  - El mojibake común de una sola tabla y las palabras rotas dos veces se siguen
+    reparando solas. Una letra pegada al mojibake sin nada en el medio se repara como
+    antes, aunque no se pueda decidir.
+  - El registro de `aplicar()` avisa cuántas celdas reparadas todavía tienen un tramo
+    que se lee como roto al menos dos veces. El aviso no cambia el estado y puede caer
+    sobre texto sano.
 - `planificar_limpieza()`: un número con ceros de relleno ya no se convierte por
   omisión ni se declara reversible cuando el relleno va después del signo
   (`-0012,50`, `+0021,75`), de la moneda (`$ 0012,50`) o con una unidad o el
@@ -1567,96 +1286,6 @@
   perfil guardado por una versión anterior, o hecho con `incluir_valores =
   FALSE` en `perfilar_dbi()`, que no traen esas listas, la acción lo declara y
   queda para activar a mano.
-- La reparación de texto ya no publica como `reparado` una celda cuyo texto
-  bien escrito está pegado al mojibake por un espacio duro, un guion blando, un
-  signo o un emoji. `cafÃ©`, un espacio duro y `PÅ` con otro espacio duro
-  salían `café` y `PŠ`: el detector miraba todo lo no ASCII seguido como un
-  solo tramo, y el mojibake de al lado alcanzaba para cambiar la `Å`. Ahora
-  cada parte se mira sola, y la celda sale `reparado_parcialmente` con la
-  reparación entera como propuesta. Lo mismo cuando una tabla como MacRoman
-  decodificaba la celda entera por la letra de al lado (`cafÃ©`, un espacio
-  duro y una `ñ` salían como una marca de combinación y una letra extendida), y
-  cuando el contexto de un tramo entraba en el de al lado a través de un solo
-  carácter. Con los mismos bytes, una `Š` rota de verdad también se declara:
-  no se pierde su reparación, pero deja de aplicarse sola.
-- Una celda que mezcla mojibake de dos tablas ya no sale `reparado` con una de
-  ellas sin reparar: en `cafÃ© Ĺ`, un espacio duro y `KOLA` se reparaba
-  `café` y la `Ĺ` quedaba como estaba, aunque en Windows-1250 la `Ĺ` y el
-  espacio duro son la `Š` de `ŠKOLA`. Las secuencias que quedan sin
-  decodificar se leen con todas las tablas de la reparación por subcadenas
-  (Windows-1250, 1251, 1253, 1254, 1257 e ISO-8859-2, además de latin-1 y
-  Windows-1252), también la primera letra griega o báltica rota después de un
-  espacio duro, que esa reparación dejaba como estaba. Y `normalizar_espacios_invisibles` y
-  `eliminar_controles_invisibles` ya no separan esos bytes: antes volvían
-  espacio común el espacio duro de la `Ĺ`, y la letra quedaba sin reparación
-  posible. Una secuencia leída así cuenta salvo que lo que lee no pueda ser
-  texto en ninguna versión de Unicode (un no carácter). Lo que lee puede ser
-  una letra de otro alfabeto, una marca de combinación, un dígito, una moneda,
-  un control o un carácter más nuevo que la versión de Unicode de PCRE, y con los
-  mismos bytes el texto bien escrito y el roto leen lo mismo: el acento del
-  vietnamita escrito descompuesto, roto en Windows-1251, es una `М` y una `Ѓ`,
-  y una palabra cirílica seguida de un espacio duro y una raya (`Москва`) lee
-  una marca samaritana. Las dos celdas se declaran, y el espacio duro de la
-  segunda queda sin limpiar. Y la decisión ya no depende del largo de la
-  celda: detrás de más de 256 caracteres no ASCII seguidos, la misma letra
-  griega sin decodificar salía `reparado`, porque la corrida era demasiado
-  larga para alinearla con la salida; ahora una corrida así se mira en la
-  salida.
-- Siguen sin poder decidirse dos casos, que se reparan como antes: una letra
-  pegada al mojibake sin nada en el medio (`cafÃ©ÉŽ`), o cuyo separador forma
-  con ella una secuencia (una `ß` y un espacio duro), y una segunda pasada que
-  lee junto lo que la reparación por subcadenas ya reparó y el signo que le
-  sigue (`Sí…` y un euro).
-- La reparación de texto ya no publica como `reparado` una celda cuyos bytes
-  tienen otra lectura que vale tanto como la reparada; la celda sale
-  `reparado_parcialmente`, con la reparación como propuesta. Son tres casos.
-  Otra tabla que lee la misma corrida y da otro texto: la `ą`, la `č` y la `ę`
-  lituanas rotas en Windows-1257 se leían en Windows-1252, que se prueba antes,
-  y la `č` salía `Ĩ`; un nombre hebreo roto en ISO-8859-2 junto a palabras
-  latinas salía como dos puntos sin asignar. Una pasada más que la salida
-  todavía admite: `Œuvre` y `Île` rotas dos veces quedaban, tras la primera
-  pasada, con la `Å’` o la `ÃŽ` que el detector no acusa solas, y `¿italiano?`,
-  `«café»` o `¡italiano!` rotos dos veces en Windows-1250, Windows-1253 o
-  ISO-8859-2 salían con `Âż` o `ÂŤ` en lugar del signo. Y un control C1 suelto junto
-  al mojibake, que puede ser el signo de Windows-1252 leído como latin-1 o un
-  control que estaba en el dato: `x`, un U+0082 y `Ã©` salía `x‚é`, y una
-  corrida larga de mojibake con un C1 delante de una letra china rota salía
-  con otra letra china. Una celda cuyo único arreglo son sus C1 (comillas o
-  apóstrofos de Windows-1252 leídos como latin-1) sigue saliendo `reparado`.
-  También se declara la celda con una letra de Windows-1250 seguida de un
-  espacio común (`cafÃ© Ĺ KOLA`, la `Š` rota con el espacio duro vuelto
-  común), y la que deja sin tocar una secuencia que el detector acusaba al
-  entrar mientras repara otra, y aquella en la que la reparación arma un punto
-  sin asignar que la celda no traía. Otra lectura cuenta salvo que traiga un
-  no carácter, un control o un punto sin asignar. Un signo de la escritura
-  común (la puntuación, los dígitos, las marcas que comparten todos los
-  sistemas) cuenta siempre; una letra, o un signo que Unicode ata a ciertos
-  sistemas en sus extensiones de escritura, cuenta si el resto de la celda
-  tiene letras de ese sistema, o si la lectura propia tampoco las tiene. Una
-  vocal acentuada, un espacio duro y una raya o unos puntos suspensivos entre
-  palabras latinas no cuentan como una letra china o como los cuatro puntos
-  mongoles rotos, y el mojibake común de una sola tabla se sigue reparando como
-  antes. El sistema y las extensiones de escritura de cada carácter salen de la
-  base de datos de Unicode 16.0.0, no de la versión de PCRE de la plataforma;
-  `inst/COPYRIGHTS` lleva el aviso de su licencia, también para las tablas de
-  `normalizacion()`, que salen de los datos de Unicode 14.0.
-- La reparación de texto ya no publica como `reparado` una celda en la que
-  cambió texto que el detector no acusa. Una celda con mojibake (`cafÃ©`) puede
-  tener al lado texto bien escrito que, leído como bytes, también es UTF-8
-  válido: `PÅ` y un espacio duro son los bytes de la `Š` de `MILOŠ`, y
-  `GÅ PÅ SKI` salía `GŠPŠSKI`. Con los mismos bytes el texto solo no dice cuál
-  de las dos lecturas vale. La celda se sigue reparando entera, pero sale
-  `reparado` sólo si esa reparación no cambió nada que el detector no acuse, no
-  dejó ninguna secuencia sin decodificar —tampoco cuando se repara por
-  subcadenas— y el detector ya no acusa nada en la celda. Si no, sale
-  `reparado_parcialmente`: el plan no la aplica sola y la reparación entera
-  queda como propuesta, que se aplica con `aplicar_parciales = TRUE`. Vale para
-  cualquier tabla y para secuencias de dos, tres y cuatro bytes. No se pierde
-  ninguna reparación, pero una celda de mojibake con un tramo que el detector
-  no acusa (una `Š` mayúscula, `Şanlıurfa`) deja de aplicarse sola: hay que
-  mirar la propuesta, que puede acertar o cambiar una letra bien escrita. Una
-  letra con un espacio duro o un signo detrás que daría una marca de
-  combinación (`SNÖ` y un espacio duro) se sigue conservando.
 - `clave_no_unica` tiene acción: `planificar_limpieza()` propone
   `marcar_claves_duplicadas`, que agrega `.clave_duplicada` y marca todas las
   filas que colisionan en la clave declarada, sin eliminar filas ni cambiar
@@ -1741,13 +1370,6 @@
   columna con infinitos, `NaN` o números que no entran en un doble, en toda columna cuyo
   tipo puede guardarlos. En una tabla con varias de esas columnas la corrida mandaba más
   que el máximo, y con `max_consultas` en ese número perdía métricas.
-- `resumen_tabla` da las magnitudes de una columna de texto que `perfilar()` lee como
-  número: mínimo, máximo, media, mediana, desvío, ceros, negativos y cuántos valores
-  quedaron afuera. Antes las dejaba en `NA` con `no_aplica`, aunque la memoria y
-  `universo = "muestra_motor"` las dieran. No manda más consultas. Dos casos siguen sin
-  cifra: `bloque_muestra = "solo_agregados"` con la tabla completa, que no lee valores, y
-  más de 100.000 valores distintos con una muestra parcial. Un perfil guardado con una
-  versión anterior trae esas cifras en `NA`.
 - En una muestra del motor, las magnitudes de una columna protegida como dato personal
   decían en `resumen_tabla$sql` que la consulta terminó sin un valor. Ahora son
   `omitido_por_privacidad`, como por la tabla entera. El valor no se publicaba.
@@ -1756,10 +1378,6 @@
   `resumen_tabla$cobertura` dice que fue eso. Y con una muestra parcial, un conteo
   mayor en la muestra que en la tabla, que es imposible, ya no se da por esperable del
   muestreo: se declara el cotejamiento, la pérdida al leer o la divergencia.
-- `perfilar_dbi()` con `incluir_valores = FALSE` ya no publica una media falsa de una
-  columna numérica de SQLite que guarda textos: el motor suma cada texto como 0, o por
-  las cifras con que empieza, y de 10, 20, 30, `S/D` y `1,5` salía 12,2. Queda
-  `no_disponible`, con el motivo, como ya quedaba al pedir los valores.
 - `perfilar_dbi()`: en un decimal que se llama `valor`, o una columna `frecuencia`, los
   empates de la moda los vuelve a decidir el menor valor: el nombre chocaba con el de la
   consulta en todos los motores salvo SQLite (salía 10 y no 9, con una divergencia
@@ -1791,11 +1409,6 @@
 - En MariaDB, con `NO_BACKSLASH_ESCAPES` en la sesión, `perfilar_dbi()` ya no deja
   fuera las columnas `INVISIBLE` sin avisar: en ese modo el controlador no cita los
   textos y la consulta al catálogo fallaba.
-- `perfilar_dbi()` ya no publica magnitudes de una columna numérica de SQLite que
-  guarda algún BLOB: el motor suma un BLOB como 0 y lo ordena después de todos los
-  números, y de 1 a 5 más tres BLOB salían un máximo de 255 y una media de 1,875.
-  Quedan `no_disponible` con el motivo, como en `perfilar()`, que no da ninguna.
-  Un BLOB vacío en esa columna ya no aborta el perfil.
 - Con `bloque_filas`, una columna sin valores publica `frecuencia_moda = 0`, como
   `perfilar()` y el resumen sin bloques, y no `NA`. Y con `metricas = "moda"` sola, una
   columna donde ningún valor se repite no tiene moda: se publicaba el primero.
@@ -1816,29 +1429,24 @@
   un texto más largo que `max_largo_valor_vocabulario` aunque el
   `max_largo_valor` de `duplicados_aproximados` lo admitiera, y lo comparaba como
   una celda vacía. Ahora compara ese texto.
-- **`perfilar_dbi()` publicaba como cifras de la columna las de otro valor**, sin
-  decirlo, con tipos que el controlador entrega cambiados:
-  - una columna `DATETIME` o `TIMESTAMP` de MariaDB se resumía como un número: su
-    media era `20240102433333`. Ahora no publica media ni desvío, como en los demás
-    motores;
-  - una fecha `infinity` de PostgreSQL («sin fecha de fin») se leía como otra
-    fecha, `63849-01-20`, que podía ser la moda. Ahora es infinita, y el hallazgo
-    `valores_no_finitos` la cuenta;
-  - un `BIT` de MySQL leído con RMySQL llegaba como 0 en todas las filas, y la
-    columna salía `constante`;
+- **`perfilar_dbi()` publicaba como cifras de la columna las de otro valor**, con tipos
+  que el controlador entrega cambiados:
+  - un `DATETIME` o `TIMESTAMP` de MariaDB se resumía como un número (`20240102433333`
+    de media) y ahora no publica media ni desvío;
+  - una fecha `infinity` de PostgreSQL se leía como otra fecha, que podía ser la moda;
+    ahora es infinita, y `valores_no_finitos` la cuenta;
+  - la fecha cero y la incompleta de MariaDB (`0000-00-00`, `2024-05-00`) se leían como
+    otra fecha; ahora la primera es una fecha centinela, como en `perfilar()`, y ninguna
+    es la moda de otra;
+  - un `BIT` de MySQL con RMySQL llegaba como 0 en todas las filas;
   - la moda de un `BIGINT UNSIGNED` de MariaDB por encima de 2^63 era `-1`;
-  - una fecha incompleta de MariaDB (`2024-05-00`) se publicaba como el último día
-    del mes anterior;
-  - un `NaN` en un `numeric` de PostgreSQL contaba como un valor más, también para
-    la moda. Ahora es un faltante, como en `perfilar()`.
+  - una columna compuesta de DuckDB (`INTEGER[]`, `STRUCT`) publicaba una moda que no
+    era ninguna celda.
 - Una regla de `aplicabilidad` sobre una columna con enteros que no entran en 64
   bits con signo (`BIGINT UNSIGNED`, `DECIMAL(20,0)`, `HUGEINT`) comparaba letras y
   no números: con `~ u > 50`, un 9 cumplía la regla y un 100 no.
 - Entre números empatados la moda es el menor por su valor, en memoria y en todos
   los motores. Entre `9.0` y `10.0` de un `DECIMAL` de DuckDB se publicaba `10`.
-- Una columna compuesta de DuckDB (`INTEGER[]`, `STRUCT`) no publica moda: salía
-  `1`, que no es ninguna celda. Y con `metricas = "basicos"`, una columna sin
-  ningún valor ya no publica `n_ceros = 0` ni `n_negativos = 0`.
 - **Los espacios que no son ASCII en el borde de una celda cuentan como los demás**:
   el espacio duro y los que traen las planillas. Un `s/d` con un espacio duro detrás
   es un faltante disfrazado, una celda que sólo tiene espacios duros es un blanco, y
@@ -1893,53 +1501,6 @@
   publicaba cortada en el primer `00`) y el motivo queda en la cobertura; el
   resumen SQL de `perfilar_dbi()` publica la `frecuencia_moda` que cuenta el
   motor. DuckDB declara el tipo `blob` como SQLite, también en una tabla vacía.
-- `perfilar_dbi()`: en SQLite, una columna que guarda valores de tipos
-  distintos se lee de una sola forma, la misma en cualquier orden de filas, con
-  cualquier historial de la conexión y por cualquier vía (`perfil_muestra`,
-  `universo = "muestra_motor"`, `bloque_filas` y
-  `medir_dbi(estrategia_no_sql = "bloques")`), tenga o no tipo declarado.
-  RSQLite la tipaba por la primera fila que llegaba: un `'ND'` en una columna sin
-  tipo, `INTEGER`, `NUMERIC` o `BOOLEAN`, o en una generada, se leía como `0`, un
-  real como entero, y la cifra publicada cambiaba de una corrida a otra. La
-  mezcla se mide en el motor con una sentencia por tabla: la afinidad del tipo
-  declarado se decide por las reglas de SQLite (`ANY`, desconocida) y solo cuenta
-  lo que ella no resuelve (números con texto, números con BLOB, texto con BLOB,
-  o un entero que no entra en 32 bits junto a un real, que el controlador leía
-  como `integer64` truncando el real, o un `-2147483648`, que R toma por
-  faltante). La de solo números se lee como doble (con un entero de más de 2^53
-  sus magnitudes no se publican, y `medir_dbi()` declara `no_medible` sobre esa
-  columna las reglas que comparan valores, porque el doble no representa el
-  entero), la de números y texto
-  como texto —con la escritura de SQLite si el tipo declarado es numérico (`1.0e+20`), con
-  la de R si la columna no tiene tipo (`1e+20`)—, y la que guarda
-  algún `BLOB` como BLOB, sin cortar bytes. `resumen_tabla$cobertura` declara cada
-  columna y su forma de lectura, y `resumen_tabla$meta$lectura_tipo_mixto` la
-  publica, con su `afinidad`. Las tablas de SQLite emiten una sentencia más (la
-  medición): quien fija `max_consultas` justo debe sumarla.
-  Con la cuenta de filas duplicadas y la de estabilidad, un perfil por omisión
-  manda tres consultas más que en la 0.1.2 en SQLite y en DuckDB: con un tope muy
-  justo (de 15 a 18 sobre una tabla chica), una mediana que antes entraba puede
-  quedar `no_disponible` por falta de saldo.
-- `plan_perfilado_dbi()` anuncia esa sentencia sin ejecutarla: el plan no lee
-  filas (antes recorría la tabla cuando había columnas sin tipo) y la corrida
-  concilia con él.
-- `relaciones_coleccion()`: en SQLite, una columna que guarda valores de tipos
-  distintos, tenga o no tipo declarado, se compara con la misma lectura única
-  que `perfilar_dbi()`: ningún texto se lee como `0` (un `'ND'` coincidía con el
-  `0` de otra tabla según la primera fila que llegara) y un `BLOB` solo aparea
-  con un `BLOB` de los mismos bytes. Se compara por valor, como entre columnas
-  con tipo (`2.0` y `'2'` son el mismo valor), y `cobertura_pares` lo declara,
-  porque en el motor un REAL y un TEXT de una columna sin afinidad no son
-  iguales. Sus extremos no entran en la poda por `rangos_disjuntos`. Solo la
-  columna de enteros y reales con un entero que un doble no representa queda en
-  `cobertura_podas`, con motivo `tipo_mixto`.
-- `perfilar_dbi()`: en MariaDB, la fecha cero (`0000-00-00`) de una columna
-  `DATE` o `DATETIME` se cuenta como fecha centinela, como en MySQL y en
-  `perfilar()`, en lugar de leerse como la fecha `-1-11-30`, publicarse como
-  moda y callar los faltantes; `resumen_tabla$cobertura` dice qué columnas
-  llegaron como texto por eso. Con `bloque_filas` y con
-  `medir_dbi(estrategia_no_sql = "bloques")` la fuente por bloques queda
-  `no_disponible`, con ese motivo.
 - En las dependencias, un centinela redondo declarado (`100000`, `1e6`) sobre una
   columna `integer64` se enmascara como sobre un doble: se comparaba con su escritura
   `1e+05` y no se reconocía.
@@ -1995,11 +1556,6 @@
 - `ReglaIntegridadInterEntidad(muestra = )` avisa que no tiene efecto: la
   cobertura se mide sobre la tabla entera.
 - `cobertura_metricas` lleva la `dimension` y el `factor` de cada métrica sin medir.
-- Un centinela declarado como entero de 64 bits, o escrito como texto con más
-  de 15 cifras significativas en cualquier notación, se compara con el valor
-  exacto en el perfil, el plan, `aplicar()`, `perfilar_por()` y
-  `perfilar_dbi()`: `9007199254740992` ya no arrastra a su vecino `…993`, y
-  `aplicar()` ya no lo borra.
 - Un desvío que no cabe en un doble (valores cercanos a ±1,7e308) se publica
   `NA` con su fila de cobertura, en memoria y en `perfil_muestra` de
   `perfilar_dbi()`, en vez de `Inf`.
@@ -2088,21 +1644,10 @@
   los valores protegidos le quitaba la marca UTF-8, y el paso siguiente lo leía
   como bytes inválidos: los motivos que publica `perfilar_coleccion()` quedaban
   en «[literal omitido]» y perdían el diagnóstico. En UTF-8 no cambia nada.
-- `perfilar_dbi()` cuenta `NaN` igual que `perfilar()`. En DuckDB y PostgreSQL,
-  que guardan `NaN` en una columna de punto flotante (y PostgreSQL también en
-  `numeric`), lo contaba como un valor presente y distinto: entraba en
-  `n_validos` y en `n_distintos`, y una columna toda `NaN` publicaba sus `NaN`
-  como válidos y la moda `no_disponible`, donde en memoria salía `sin_valores`.
-  En DuckDB, además, con un solo `NaN` el mínimo, el máximo, la media, la
-  mediana y el desvío salían `no_disponible`. Ahora cuenta como faltante, no
-  entra en los distintos ni en la moda, y esos agregados se calculan sobre los
-  demás valores, como en memoria; el hallazgo `valores_no_finitos` se conserva.
-  El filtro y el conteo de los `NaN` van dentro de las mismas consultas, también
-  con `universo = "muestra_motor"`, donde se cuentan sobre las filas de la
-  muestra: no se agrega ninguna consulta ni otra lectura de la tabla, y
-  `plan_perfilado_dbi()` anuncia las mismas que antes. SQLite ya lo entregaba
-  como `NULL`, y SQL Server, MySQL y MariaDB no lo guardan. Los infinitos no
-  cambian.
+- **`perfilar_dbi()` cuenta `NaN` como faltante**, igual que `perfilar()`, en DuckDB y
+  PostgreSQL (también en `numeric`). Entraba en `n_validos`, en los distintos y en la
+  moda, y en DuckDB uno solo dejaba sin mínimo, máximo, media, mediana y desvío. El
+  hallazgo `valores_no_finitos` se conserva.
 
 # lupa 0.1.2
 
