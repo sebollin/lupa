@@ -1918,7 +1918,8 @@
 - Las columnas BLOB (la clase `blob` de RSQLite, una lista de `raw` como la
   que entrega DuckDB, sin clase, con `I()` o con la clase `list`, o una
   `vctrs_list_of` de `raw`) se leen igual en todo el paquete. El `NULL` es un
-  faltante, también en una columna toda `NULL`; todas esas formas son la misma
+  faltante, también en una columna toda `NULL` de la clase `blob` o leída de una
+  base (una lista común toda `NULL` sigue siendo una lista); todas esas formas son la misma
   columna para el perfil, las columnas duplicadas y las claves; y un BLOB sólo
   es igual a otro BLOB de los mismos bytes, nunca a un texto o a un número,
   aunque el texto escriba sus bytes. `detectar_relaciones()`,

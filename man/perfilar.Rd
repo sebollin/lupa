@@ -1869,7 +1869,7 @@ interpretan la escritura de una persona —patrones, números escritos como
 texto, unidades, espacios—: un byte no es un texto escrito.
 Una columna BLOB —la clase \code{blob} que entrega RSQLite o una lista de \code{raw},
 como la de DuckDB— es una sola cosa con sus dos formas: el \code{NULL} es un
-faltante —también en una columna toda \code{NULL}—, \code{n_distintos} y las columnas
+faltante, \code{n_distintos} y las columnas
 duplicadas comparan sus bytes, y un BLOB nunca es igual a un texto aunque el
 texto escriba sus bytes. Su \code{moda} no se publica —son bytes, no un texto—,
 y \code{cobertura_diagnosticos} lo declara con una fila \code{moda}; \code{frecuencia_moda}

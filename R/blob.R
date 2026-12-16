@@ -27,8 +27,10 @@
 
 # Un BLOB: la clase `blob`, una `vctrs_list_of` de `raw`, o una lista -sin
 # clase, con la de `I()` o con la clase `list` escrita- cuyos elementos son todos
-# `raw` o faltantes (`NULL`, o el faltante de arriba). Una lista toda `NULL` es
-# BLOB: es lo que DuckDB entrega para una columna binaria sin ningun valor. Una
+# `raw` o faltantes (`NULL`, o el faltante de arriba). Una lista toda `NULL` no dice
+# de que es: es BLOB si la leyo una base -es lo que DuckDB entrega para una columna
+# binaria sin ningun valor-, que ya la trae con el faltante de arriba
+# (`.normalizar_blob_ausentes()`). La que arma el usuario es una lista. Una
 # lista vacia lo es solo si la lectura del motor la declaro binaria
 # (`.marcar_blob_vacio_dbi()`): sin filas, el contenido no decide nada. Otra
 # clase -una `vctrs_list_of` de otro tipo, un registro, una geometria- no es BLOB.
@@ -50,6 +52,9 @@
   if (!is.raw(primero) && !.es_faltante_blob(primero)) return(FALSE)
   crudos <- vapply(x, is.raw, logical(1L), USE.NAMES = FALSE)
   if (all(crudos)) return(TRUE)
+  if (!any(crudos) && all(vapply(x, is.null, logical(1L), USE.NAMES = FALSE))) {
+    return(FALSE)
+  }
   all(vapply(x[!crudos], .es_faltante_blob, logical(1L), USE.NAMES = FALSE))
 }
 
@@ -57,14 +62,16 @@
 
 # El `NULL` de las listas BLOB de una tabla, escrito como faltante. Solo copia
 # la columna que tiene un `NULL`; la clase `blob` y la `vctrs_list_of` ya lo
-# leen como faltante -y no admiten otro valor que bytes-.
-.normalizar_blob_ausentes <- function(tabla) {
+# leen como faltante -y no admiten otro valor que bytes-. `del_motor`: la tabla
+# la entrego un controlador, y una lista toda `NULL` es una columna BLOB.
+.normalizar_blob_ausentes <- function(tabla, del_motor = FALSE) {
   if (!is.data.frame(tabla) || !length(tabla)) return(tabla)
   for (i in seq_along(tabla)) {
     x <- .subset2(tabla, i)
-    if (!is.list(x) || inherits(x, c("blob", "vctrs_list_of")) ||
-        !.es_columna_blob(x)) next
+    if (!is.list(x) || inherits(x, c("blob", "vctrs_list_of"))) next
     nulos <- vapply(x, is.null, logical(1L), USE.NAMES = FALSE)
+    if (!.es_columna_blob(x) &&
+        !(isTRUE(del_motor) && is.null(oldClass(x)) && length(x) && all(nulos))) next
     if (!any(nulos)) next
     x[nulos] <- list(.BLOB_AUSENTE)
     tabla[[i]] <- x

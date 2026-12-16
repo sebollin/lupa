@@ -1246,7 +1246,7 @@
 #' texto, unidades, espacios—: un byte no es un texto escrito.
 #' Una columna BLOB —la clase `blob` que entrega RSQLite o una lista de `raw`,
 #' como la de DuckDB— es una sola cosa con sus dos formas: el `NULL` es un
-#' faltante —también en una columna toda `NULL`—, `n_distintos` y las columnas
+#' faltante, `n_distintos` y las columnas
 #' duplicadas comparan sus bytes, y un BLOB nunca es igual a un texto aunque el
 #' texto escriba sus bytes. Su `moda` no se publica —son bytes, no un texto—,
 #' y `cobertura_diagnosticos` lo declara con una fila `moda`; `frecuencia_moda`

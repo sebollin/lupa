@@ -1,7 +1,7 @@
 # Una columna BLOB se lee igual en todo el paquete. Las reglas:
 #
 #   1. es BLOB la clase `blob` o una lista cuyos elementos no `NULL` son `raw`
-#      -tambien toda `NULL`-, y en ella el `NULL` es faltante;
+#      -toda `NULL`, solo si la leyo una base-, y en ella el `NULL` es faltante;
 #   2. un BLOB nunca es igual a un texto o a un numero, aunque el texto escriba
 #      sus bytes como los escribe el paquete por dentro (`b:<hex>`); entre dos
 #      BLOB se comparan los bytes;
@@ -83,7 +83,7 @@ testthat::skip_on_cran()
 .bp_valores <- .bp_blob(c(1, 2), c(3, 4), integer(0), c(1, 2), NULL,
                         c(9, 0, 9), c(3, 4), c(1, 2))
 
-test_that("1. el NULL de una lista BLOB es faltante, tambien si la columna es toda NULL", {
+test_that("1. el NULL de una lista BLOB es faltante", {
   d <- data.frame(id = 1:8)
   d$k <- .bp_valores
   f <- .bp_col(.bp_perfil(d)$columnas, "k")
@@ -93,16 +93,31 @@ test_that("1. el NULL de una lista BLOB es faltante, tambien si la columna es to
   expect_equal(.bp_medir(d, "NoNulo"), c(1, 1, 1, 1, 0, 1, 1, 1))
 
   nulos <- data.frame(id = 1:3)
-  nulos$k <- list(NULL, NULL, NULL)
+  nulos$k <- .bp_blob(NULL, NULL, 2)
   f <- .bp_col(.bp_perfil(nulos)$columnas, "k")
   expect_identical(f$tipo_declarado, "blob")
-  expect_identical(f$n_faltantes, 3L)
-  expect_identical(f$n_distintos, 0L)
+  expect_identical(f$n_faltantes, 2L)
+  expect_identical(f$n_distintos, 1L)
   # Un dominio BLOB no hace presente a un faltante.
   expect_equal(
     .bp_medir(nulos, "NoNulo", config = list(valores_nulos = .bp_blob(1))),
-    c(0, 0, 0)
+    c(0, 0, 1)
   )
+})
+
+test_that("1. una lista toda NULL sin nada que la diga binaria es una lista", {
+  for (k in list(list(NULL, NULL, NULL), I(list(NULL, NULL, NULL)))) {
+    d <- data.frame(id = 1:3)
+    d$k <- k
+    r <- .bp_perfil(d)
+    f <- .bp_col(r$columnas, "k")
+    expect_identical(f$tipo_declarado, "lista")
+    expect_identical(f$n_faltantes, 0L)
+    expect_false(any(r$hallazgos$tipo_hallazgo %in% c("faltantes", "filas_vacias")))
+  }
+  # Con un solo `raw` la columna es BLOB y sus `NULL` son faltantes.
+  d$k <- list(NULL, as.raw(1), NULL)
+  expect_identical(.bp_col(.bp_perfil(d)$columnas, "k")$n_faltantes, 2L)
 })
 
 test_that("1. una lista de NA del usuario no es BLOB", {

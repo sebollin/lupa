@@ -1952,7 +1952,7 @@
           )
         ))
       )
-    )))
+    ), del_motor = TRUE))
   }
   resultado <- .enviar_consulta_dbi(conexion, sql)
   on.exit(.limpiar_consulta_dbi(resultado, conexion), add = TRUE)
@@ -2221,7 +2221,7 @@
         conexion, .armar_tipo_mixto_sqlite_dbi(conexion, datos)
       )
     ))
-  ))
+  ), del_motor = TRUE)
 }
 
 # ---- El texto que entrega el controlador ---------------------------------
