@@ -127,6 +127,8 @@ test_that("La lectura por bloques inicia el mapa para moda y mediana sin publica
     bloque_muestra = "solo_agregados", proteger_datos_personales = FALSE,
     instrumentar = FALSE
   )$resumen_tabla
+  # Sin un valor repetido no hay moda: ver `test-bloques-excluidos-y-moda.R`.
+  DBI::dbExecute(conexion, "INSERT INTO valores VALUES (7, 4)")
   moda <- lupa::perfilar_dbi(
     conexion, "valores", metricas = "moda", bloque_filas = 2L,
     bloque_muestra = "solo_agregados", proteger_datos_personales = FALSE,
@@ -142,7 +144,7 @@ test_that("La lectura por bloques inicia el mapa para moda y mediana sin publica
   ]
 
   expect_equal(fila_mediana$mediana, 3.5)
-  expect_equal(fila_moda$moda, "1")
+  expect_equal(fila_moda$moda, "4")
   expect_identical(distinto_mediana$estado, "no_solicitado")
   expect_identical(distinto_moda$estado, "no_solicitado")
   expect_identical(distinto_mediana$motivo, "La m\u00e9trica no fue solicitada.")

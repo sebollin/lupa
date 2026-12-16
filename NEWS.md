@@ -1861,7 +1861,8 @@
   Un BLOB vacío en esa columna ya no aborta el perfil.
 
 - Con `bloque_filas`, una columna sin valores publica `frecuencia_moda = 0`, como
-  `perfilar()` y el resumen sin bloques, y no `NA`.
+  `perfilar()` y el resumen sin bloques, y no `NA`. Y con `metricas = "moda"` sola, una
+  columna donde ningún valor se repite no tiene moda: se publicaba el primero.
 
 - `perfilar_dbi()` con `bloque_filas`, en PostgreSQL, ya no publica cifras de
   otros valores en una columna `numeric` que guarda números que no entran en un

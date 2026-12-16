@@ -2231,12 +2231,14 @@
       )
     )
   }
-  if (is.list(politica_ausencia_spool) && !is.null(perfil_columnas)) {
+  # Los excluidos de las magnitudes, con o sin una politica declarada.
+  if (!is.null(perfil_columnas)) {
     posicion_ausencia <- .indice_nombre(
       as.character(columnas$columna), as.character(perfil_columnas$columna)
     )
     for (nombre in intersect(
-      politica_ausencia_spool$campos, names(perfil_columnas)
+      c("n_valores_excluidos_resumen", politica_ausencia_spool$campos),
+      names(perfil_columnas)
     )) {
       columnas[[nombre]] <- suppressWarnings(as.numeric(
         perfil_columnas[[nombre]][posicion_ausencia]

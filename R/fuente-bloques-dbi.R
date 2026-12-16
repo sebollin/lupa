@@ -1385,6 +1385,12 @@
     estado_valores <- "no_solicitado"
     motivo_valores <- "La m\u00e9trica no fue solicitada."
   }
+  # Si ningun valor se repite no hay moda. Cuantos hay lo dice el mapa: la cuenta de
+  # validos puede no haberse pedido, y salia como moda el primero.
+  if (isTRUE(fila$frecuencia_moda == 1) && is.data.frame(mapa) &&
+      isTRUE(sum(as.numeric(mapa$frecuencia)) > 1)) {
+    fila$moda <- NA_character_
+  }
   if ("moda" %in% metricas) {
     registros[[length(registros) + 1L]] <- .registro_sql_dbi(
       campo, "moda", estado_valores, motivo_valores, fuente$consulta,
@@ -1579,32 +1585,33 @@
     sql$estado[tapar] <- "no_disponible"
     sql$motivo[tapar] <- .MOTIVO_DESVIO_DECIMAL_DOBLE_DBI
   }
-  # Lo que la politica de ausencia agrega a la fila publicada: el universo de la
-  # columna y cuantas celdas presentes quedaron fuera de las magnitudes
-  # -centinelas declarados, `NaN` e infinitos-, con la cuenta de `perfilar()`.
+  # Cuantas celdas presentes quedaron fuera de las magnitudes -centinelas
+  # declarados, `NaN` e infinitos-, con la cuenta de `perfilar()`. Se publica con o
+  # sin una politica de ausencia; con ella va ademas el universo de la columna.
+  evaluados <- if (!is.null(sobre_cuantitativos) &&
+                   identical(sobre_cuantitativos$estado, "calculado")) {
+    suppressWarnings(as.numeric(
+      .numero_dbi(sobre_cuantitativos$resultado$n_evaluados)
+    ))
+  } else NA_real_
+  n_nan <- suppressWarnings(as.numeric(fila$n_nan))
+  if (length(n_nan) != 1L || is.na(n_nan)) n_nan <- 0
+  validos <- suppressWarnings(as.numeric(fila$n_validos))
+  excluidos <- if (length(evaluados) == 1L && is.finite(evaluados) &&
+                   length(validos) == 1L && is.finite(validos)) {
+    validos + n_nan - evaluados
+  } else NA_real_
   ausencia_columna <- NULL
   if (!is.null(ausencia)) {
-    evaluados <- if (!is.null(sobre_cuantitativos) &&
-                     identical(sobre_cuantitativos$estado, "calculado")) {
-      suppressWarnings(as.numeric(
-        .numero_dbi(sobre_cuantitativos$resultado$n_evaluados)
-      ))
-    } else NA_real_
-    n_nan <- suppressWarnings(as.numeric(fila$n_nan))
-    if (length(n_nan) != 1L || is.na(n_nan)) n_nan <- 0
-    validos <- suppressWarnings(as.numeric(fila$n_validos))
     ausencia_columna <- c(
       universo_columna %||% list(
         n_aplicables = NA_real_, n_no_aplica = NA_real_,
         n_aplicabilidad_indeterminada = NA_real_
       ),
-      list(n_valores_excluidos_resumen = if (
-        length(evaluados) == 1L && is.finite(evaluados) &&
-          length(validos) == 1L && is.finite(validos)
-      ) validos + n_nan - evaluados else NA_real_)
+      list(n_valores_excluidos_resumen = excluidos)
     )
   }
-  list(fila = fila, sql = sql, ausencia = ausencia_columna)
+  list(fila = fila, sql = sql, ausencia = ausencia_columna, excluidos = excluidos)
 }
 
 .plan_bloques_fuente_dbi <- function(fuente, bloque_filas, campos, metricas,
@@ -2797,6 +2804,7 @@
   names(filas) <- preparacion$campos
   sql <- list()
   universos_ausencia <- list()
+  excluidos <- list()
   sin_saldo_lectura <- isTRUE(fuente$disponible) && startsWith(
     as.character(recorrido$error %||% ""), "no_disponible:presupuesto:"
   )
@@ -2841,6 +2849,7 @@
     filas[[campo]] <- resultado$fila
     sql[[length(sql) + 1L]] <- resultado$sql
     universos_ausencia[[campo]] <- resultado$ausencia
+    excluidos[[campo]] <- resultado$excluidos
   }
   textos <- list(sin_pares = character())
   if (isTRUE(fuente$disponible) && is.null(recorrido$error) && length(filas)) {
@@ -2854,6 +2863,7 @@
     for (campo in names(textos$excluidos)) {
       universos_ausencia[[campo]]$n_valores_excluidos_resumen <-
         textos$excluidos[[campo]]
+      excluidos[[campo]] <- textos$excluidos[[campo]]
     }
   }
   # Las columnas que el esquema no pudo leer -el motor las rechazo, o la sesion
@@ -2899,6 +2909,12 @@
     }
     columnas[[nombre]] <- valor
   }
+  if (recorrida) columnas$n_valores_excluidos_resumen <- vapply(
+    as.character(columnas$columna), function(campo) {
+      valor <- suppressWarnings(as.numeric(excluidos[[campo]]))
+      if (length(valor) == 1L) valor else NA_real_
+    }, numeric(1L), USE.NAMES = FALSE
+  )
   # Con una politica de ausencia declarada, las columnas que dicen sobre que
   # se midio, como el resumen SQL.
   if (!is.null(ausencia) && recorrida) {
