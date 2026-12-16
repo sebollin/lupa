@@ -1069,7 +1069,9 @@
   if (is.data.frame(traer)) names(traer) <- .minusculas_ascii(names(traer))
   if (is.data.frame(traer) && "lupa_temporal" %in% names(traer)) {
     marca_mariadb <- any(!is.na(as.character(traer$lupa_temporal)))
-    es_mariadb <- isTRUE(es_mariadb) || marca_mariadb
+    # Con filas lo dice el servidor. Las senas nombran al controlador, y RMariaDB
+    # tambien lee MySQL: ahi una columna `INVISIBLE` sin permiso no se declaraba.
+    es_mariadb <- marca_mariadb || (isTRUE(es_mariadb) && !nrow(traer))
     # `si` es una prueba de solo lectura concluyente. `no` no lo es: una
     # temporal de la sesion puede tapar la permanente sin aparecer en
     # `information_schema.columns`, y `SHOW CREATE TABLE` es la via segura.

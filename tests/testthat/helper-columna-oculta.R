@@ -1,5 +1,7 @@
 # Lo que ve una credencial de MySQL o MariaDB con permiso sobre algunas columnas.
 .coc_probar <- function(motor) {
+  # Lo que se puede saber de una `INVISIBLE` depende del servidor, no del controlador.
+  es_mysql <- motor %in% c("mysql", "mysql_rmariadb")
   .mlo_con_tablas(motor, "lupa_coc", function(con) {
     usuario <- "lupa_coc_lector"
     clave <- paste0("Lp", paste(sample(c(letters, 0:9), 24L, TRUE), collapse = ""))
@@ -73,7 +75,7 @@
         info <- paste(motor, paste(permisos, collapse = " + "))
         expect_equal(as.numeric(r$meta$duplicados_exactos$filas_duplicadas), 0, info = info)
         # Salvo en MySQL con permiso por columnas, que no dice si hay una `INVISIBLE`.
-        if (motor == "mysql" && !"SELECT" %in% permisos) {
+        if (es_mysql && !"SELECT" %in% permisos) {
           expect_identical(r$meta$permisos_sin_consultar, "invisibles", info = info)
         } else {
           expect_null(r$meta$permisos_sin_consultar, info = info)
@@ -85,7 +87,7 @@
     con_permiso(c("SELECT (id, visible)", "INSERT (secreto)"), function(lector) {
       r <- perfil(lector)
       expect_identical(r$meta$permisos_sin_consultar,
-                       if (motor == "mysql") "invisibles", info = motor)
+                       if (es_mysql) "invisibles", info = motor)
       expect_true("secreto" %in% r$cobertura$elemento, info = motor)
       expect_identical(r$meta$duplicados_exactos$estado, "no_disponible", info = motor)
     })
@@ -103,7 +105,7 @@
         expect_identical(r$columnas$columna, c("id", "visible"), info = info)
         expect_identical(
           r$meta$permisos_sin_consultar,
-          if (motor == "mysql" && lugar == "") "invisibles" else "ocultas", info = info
+          if (es_mysql && lugar == "") "invisibles" else "ocultas", info = info
         )
         expect_identical(r$meta$duplicados_exactos$estado, "no_disponible", info = info)
         expect_true(is.na(r$meta$duplicados_exactos$filas_duplicadas), info = info)
@@ -119,7 +121,7 @@
     DBI::dbExecute(con, "ALTER TABLE lupa_coc DROP COLUMN secreto")
     DBI::dbExecute(con, "ALTER TABLE lupa_coc ADD COLUMN secreto INTEGER INVISIBLE")
     DBI::dbExecute(con, "DELETE FROM lupa_coc WHERE id = 1")
-    if (motor == "mysql") con_permiso("SELECT (id, visible)", function(lector) {
+    if (es_mysql) con_permiso("SELECT (id, visible)", function(lector) {
       r <- perfil(lector)$meta
       expect_identical(r$permisos_sin_consultar, "invisibles")
       expect_equal(as.numeric(r$duplicados_exactos$filas_duplicadas), 0)
