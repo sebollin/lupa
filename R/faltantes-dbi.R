@@ -3712,7 +3712,9 @@
     if (!length(formas)) {
       return(list(causa = "cadenas", motivo = motivo_cadenas))
     }
-    formas <- paste(vapply(formas, function(forma) {
+    # Se citan al escribir la condicion: quien solo pregunta que columnas la
+    # tienen no necesita que la conexion sepa citar.
+    citadas <- function() paste(vapply(formas, function(forma) {
       .citar_texto_centinela_dbi(conexion, .motor_faltantes_dbi(motor), forma)
     }, character(1L)), collapse = ", ")
     condicion <- function(ref) {
@@ -3720,7 +3722,7 @@
       # que nadie declaro, y la comprobacion no lo veria.
       escrita <- paste0(.sql_texto_binario_faltantes_dbi(
         recorte(ref, motor), .motor_faltantes_dbi(motor)
-      ), " IN (", formas, ")")
+      ), " IN (", citadas(), ")")
       guardada <- .condicion_centinelas_declarados_dbi(
         conexion, politica_numeros, ref
       )
