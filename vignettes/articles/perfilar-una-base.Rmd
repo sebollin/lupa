@@ -298,6 +298,49 @@ writeLines(strwrap(aviso, 88))
 cobertura(agregados)[, c("bloque", "elemento", "estado")]
 ```
 
+## Lo que el motor sabe de la tabla {#lo-que-el-motor-sabe}
+
+El catálogo del motor ya dice qué columnas no admiten nulos y qué claves no se repiten.
+`lupa` lo lee y no vuelve a contar lo que está garantizado. Queda en `meta$catalogo`:
+
+```{r catalogo}
+invisible(DBI::dbExecute(conexion, "CREATE TABLE clientes (
+  id INTEGER NOT NULL PRIMARY KEY, documento TEXT UNIQUE, nombre TEXT)"))
+invisible(DBI::dbExecute(conexion, "INSERT INTO clientes VALUES
+  (1, 'D1', 'Ana'), (2, 'D2', 'Luis'), (3, NULL, 'Luis')"))
+clientes <- perfilar_dbi(conexion, "clientes")
+controles <- clientes$resumen_tabla$meta
+controles$catalogo$claves_unicas[, c("columnas", "semantica_null", "grado")]
+garantizadas <- sql_perfil(clientes)
+table(garantizadas$columna[garantizadas$estado == "garantizado"])
+```
+
+```{r catalogo-control, include=FALSE}
+stopifnot(
+  identical(controles$catalogo$identificacion$grado, "total"),
+  identical(controles$duplicados_exactos$estado, "garantizado"),
+  identical(completo$resumen_tabla$meta$duplicados_exactos$estado, "calculado")
+)
+```
+
+Las métricas de `id` y los distintos de `documento` salen `garantizado`: no costaron una
+consulta. `grado` dice hasta dónde llega la garantía. La de `documento` es `parcial`
+porque admite más de un nulo.
+
+Donde no hay una clave, el motor cuenta las filas repetidas. `meta$duplicados_exactos`
+trae la cuenta y de dónde salió. `meta$estabilidad` dice si la tabla cambió mientras se
+leía. En `ventas`:
+
+```{r duplicados-y-estabilidad}
+str(completo$resumen_tabla$meta$duplicados_exactos[c("estado", "filas_duplicadas")])
+str(completo$resumen_tabla$meta$estabilidad[c("estado", "controles")])
+```
+
+SQLite no tiene un contador de modificaciones, así que `lupa` compara la cantidad de filas
+antes y después, y dice qué controló: no afirma que no cambió lo que no pudo ver. En
+PostgreSQL, MySQL, MariaDB y SQL Server usa el contador del motor, si la versión lo
+tiene y la credencial lo puede leer.
+
 ## 📅 Fechas centinela, períodos y actualidad {#fechas}
 
 Una fecha puede estar ahí para decir otra cosa: `1900-01-01` por «no se sabe»,

@@ -316,6 +316,50 @@ writeLines(strwrap(aviso, 88))
 cobertura(agregados)[, c("bloque", "elemento", "estado")]
 ```
 
+## What the engine knows about the table {#what-the-engine-knows}
+
+The catalog of the engine already says which columns do not admit nulls and which keys do
+not repeat. `lupa` reads it and does not count again what is guaranteed. It stays in
+`meta$catalogo` (*catalog*):
+
+```{r catalogo}
+invisible(DBI::dbExecute(conexion, "CREATE TABLE clientes (
+  id INTEGER NOT NULL PRIMARY KEY, documento TEXT UNIQUE, nombre TEXT)"))
+invisible(DBI::dbExecute(conexion, "INSERT INTO clientes VALUES
+  (1, 'D1', 'Ana'), (2, 'D2', 'Luis'), (3, NULL, 'Luis')"))
+clientes <- perfilar_dbi(conexion, "clientes")
+controles <- clientes$resumen_tabla$meta
+controles$catalogo$claves_unicas[, c("columnas", "semantica_null", "grado")]
+garantizadas <- sql_perfil(clientes)
+table(garantizadas$columna[garantizadas$estado == "garantizado"])
+```
+
+```{r catalogo-control, include=FALSE}
+stopifnot(
+  identical(controles$catalogo$identificacion$grado, "total"),
+  identical(controles$duplicados_exactos$estado, "garantizado"),
+  identical(completo$resumen_tabla$meta$duplicados_exactos$estado, "calculado")
+)
+```
+
+The metrics of `id` and the distinct values of `documento` come out `garantizado`
+(*guaranteed*): they did not cost a query. `grado` (*degree*) says how far the guarantee
+goes. That of `documento` is `parcial` (*partial*) because it admits more than one null.
+
+Where there is no key, the engine counts the repeated rows. `meta$duplicados_exactos`
+(*exact duplicates*) brings the count and where it came from. `meta$estabilidad`
+(*stability*) says whether the table changed while it was being read. In `ventas`:
+
+```{r duplicados-y-estabilidad}
+str(completo$resumen_tabla$meta$duplicados_exactos[c("estado", "filas_duplicadas")])
+str(completo$resumen_tabla$meta$estabilidad[c("estado", "controles")])
+```
+
+SQLite has no modification counter, so `lupa` compares the number of rows before and
+after, and says what it checked: it does not claim that what it could not see did not
+change. In PostgreSQL, MySQL, MariaDB and SQL Server it uses the counter of the engine,
+if the version has one and the credential can read it.
+
 ## 📅 Sentinel dates, periods and recency {#dates}
 
 A date can be there to say something else: `1900-01-01` for "unknown",
