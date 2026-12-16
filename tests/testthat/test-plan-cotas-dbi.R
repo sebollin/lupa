@@ -183,8 +183,39 @@ testthat::test_that(
     plan <- suppressWarnings(suppressMessages(plan_perfilado_dbi(
       con, "lupa_plan_cotas"
     )))
-    # La sentencia que mide los tipos guardados (SQLite), y las seis que repite
-    # `x` si guarda infinitos: ahi el tipo declarado no lo impide.
-    testthat::expect_equal(attr(plan, "total_maximo"), 37)
+    # Las 22 fijas, nueve si el motor rechaza los lotes y cinco de los faltantes
+    # disfrazados si un tope corta la muestra: dos de los numeros, la del texto y
+    # una guarda por numerica. Los infinitos de `x` repetirian ocho, menos que eso.
+    testthat::expect_equal(attr(plan, "total_maximo"), 36)
+  }
+)
+
+testthat::test_that(
+  "el maximo cubre la cuenta de los disfrazados en columnas con infinitos", {
+    testthat::skip_on_cran()
+    testthat::skip_if_not_installed("DBI")
+    testthat::skip_if_not_installed("RSQLite")
+    con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+    on.exit(DBI::dbDisconnect(con), add = TRUE)
+    # Cada columna repite sus consultas por los infinitos, y es una numeracion densa
+    # con repetidos: su guarda va aparte.
+    n <- 1500L
+    datos <- as.data.frame(stats::setNames(lapply(1:8, function(i) {
+      c(Inf, -Inf, 999, (seq_len(n - 3L) * (2L * i + 1L)) %% 1100L)
+    }), paste0("x", 1:8)))
+    DBI::dbWriteTable(con, "t", datos)
+    for (caso in list(list(max_celdas_muestra = 400), list(muestra = 50L))) {
+      argumentos <- c(list(con, "t", incluir_valores = FALSE), caso)
+      plan <- suppressWarnings(suppressMessages(
+        do.call(plan_perfilado_dbi, argumentos)
+      ))
+      perfil <- suppressWarnings(suppressMessages(
+        do.call(perfilar_dbi, c(argumentos, list(analizar_dependencias = FALSE)))
+      ))
+      testthat::expect_lte(
+        as.numeric(perfil$resumen_tabla$meta$consultas$emitidas),
+        attr(plan, "total_maximo"), label = names(caso)
+      )
+    }
   }
 )

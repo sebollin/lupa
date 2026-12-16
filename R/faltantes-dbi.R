@@ -5314,8 +5314,9 @@
   } else "nadie"
 }
 
-# Las consultas de mas si la muestra se corta: el lote de los numeros, y las de los
-# textos y las guardas, que son las de una `muestra` finita.
+# Las consultas de mas si la muestra se corta, a lo sumo: el lote que cuenta juntos los
+# numeros, el de los que van aparte, y las de los textos y las guardas, que son las de
+# una `muestra` finita.
 # Sin ningun tope no se corta.
 .faltantes_tarde_max_dbi <- function(preparacion, politicas, textos, guardas,
                                      topes) {
@@ -5325,7 +5326,7 @@
   }, logical(1L)))
   if (!planas && !textos && !guardas) return(0L)
   as.integer(
-    max(1, ceiling(planas / max(1, preparacion$tamano_lote_planos %||% 1))) +
+    2 * ceiling(planas / max(1, preparacion$tamano_lote_planos %||% 1)) +
       textos + guardas
   )
 }
@@ -5333,11 +5334,17 @@
 # Los faltantes disfrazados de la tabla cuando `muestra = Inf` no la leyo entera
 # -la corto `max_celdas_muestra` o `max_bytes_muestra`, o la lectura fallo-: los
 # cuenta el motor, como con una `muestra` finita, y con ellos las magnitudes de
-# los textos numericos, que salen de la misma lectura. `ejecutar` arma el resumen
-# de una preparacion; aca se le pide solo lo que hace falta para esa cuenta.
-# Devuelve el resumen y cuantas consultas mando.
+# los textos numericos, que salen de la misma lectura.
+#
+# Es una pasada mas por la tabla, y no puede costar lo que el resumen: las columnas
+# numericas se cuentan juntas, con lo que el resumen ya calculo de cada una
+# (`numericos`, `.faltantes_numericos_tarde_dbi()`). `ejecutar` arma el resumen de
+# las demas: los textos, las que tienen una regla de `aplicabilidad`, las que esas
+# reglas leen y las `cerradas`, que se leen por lo que guarda cada fila
+# (`.ausencia_sin_leer_sqlite_dbi()`). Devuelve el resumen y cuantas consultas mando.
 .faltantes_tras_muestra_dbi <- function(resumen, preparacion, presupuesto,
-                                        bloque, ejecutar) {
+                                        bloque, aplicabilidad, politicas,
+                                        cerradas, numericos, ejecutar) {
   nada <- list(resumen = resumen, emitidas = 0)
   if (!identical(.quien_cuenta_faltantes_dbi(preparacion), "muestra") ||
       !is.data.frame(resumen$columnas) || !nrow(resumen$columnas) ||
@@ -5367,17 +5374,31 @@
     presupuesto$reserva <- reserva
   }, add = TRUE)
   preparacion$muestra <- max(1, nrow(resumen$columnas))
-  # Los extremos viajan en el mismo lote y ahorran la guarda de un centinela que
-  # queda fuera de ellos.
-  preparacion$metricas_ejecucion <- preparacion$metricas_columna <- c(
-    "validos", intersect("basicos", preparacion$metricas_ejecucion)
-  )
   preparacion$plan_duplicados <- NULL
   preparacion$conteo <- list(
     ok = TRUE, valor = preparacion$n_total, motivo = NA_character_,
     sql = resumen$meta$sql_conteo_filas
   )
-  tarde <- ejecutar(preparacion)
+  politicas <- politicas()
+  campos <- names(politicas)
+  de_reglas <- if (is.list(aplicabilidad)) c(
+    names(aplicabilidad), unlist(lapply(aplicabilidad, function(f) {
+      if (inherits(f, "formula")) all.vars(f)
+    }), use.names = FALSE)
+  )
+  aparte <- .nombres_presentes(campos, c(de_reglas, cerradas)) |
+    vapply(politicas, function(x) identical(x$clase, "textual"), logical(1L))
+  juntas <- numericos(politicas[!aparte], preparacion)
+  aparte <- campos[aparte | campos %in% juntas$sin_contar]
+  # Un texto sale de la lista de sus valores; un numero, del lote que cuenta sus
+  # validos y cada centinela, y su guarda se manda solo si alguno aparece.
+  preparacion$metricas_ejecucion <- preparacion$metricas_columna <- if (!all(
+    vapply(politicas[aparte], function(x) identical(x$clase, "textual"), logical(1L))
+  )) "validos" else character()
+  tarde <- .juntar_faltantes_tarde_dbi(
+    campos, resumen, juntas,
+    if (length(aparte)) ejecutar(preparacion, aparte)
+  )
   nuevo <- presupuesto$cifras_por_confirmar
   for (nombre in anotado) presupuesto[[nombre]] <- previo[[nombre]]
   # Las de una regla sin confirmar esperan igual, con lo que ahora se conto. Si la
@@ -5403,6 +5424,281 @@
   list(
     resumen = .resumen_con_faltantes_tarde_dbi(resumen, tarde),
     emitidas = presupuesto$usadas - antes
+  )
+}
+
+# Si cada columna es numerica para la cuenta, como la decide el resumen.
+.numericas_faltantes_dbi <- function(campos, preparacion) {
+  salida <- vapply(seq_along(campos), function(i) {
+    tipo <- .atributo_columna_dbi(preparacion$tipos, campos[[i]], i) %||%
+      .atributo_columna_dbi(preparacion$esquema$tipos_motor, campos[[i]], i) %||%
+      NA_character_
+    .es_numerico_dbi(
+      .atributo_columna_dbi(preparacion$prototipo, campos[[i]], i) %||% NA, tipo
+    )
+  }, logical(1L))
+  stats::setNames(salida, campos)
+}
+
+# Cita los alias que arma el paquete, que son letras, cifras y guiones bajos: el motor
+# cita uno y los demas salen de ahi. Citar cada uno era la mitad del costo de la cuenta
+# en una tabla de 200 columnas.
+.citador_de_alias_dbi <- function(conexion) {
+  modelo <- .citar_identificador_dbi(conexion, "lupa_l1")
+  partes <- strsplit(paste0(modelo, " "), "lupa_l1", fixed = TRUE)[[1L]]
+  if (length(partes) != 2L) {
+    return(function(nombre) .citar_identificador_dbi(conexion, nombre))
+  }
+  cierre <- substr(partes[[2L]], 1L, nchar(partes[[2L]]) - 1L)
+  function(nombre) paste0(partes[[1L]], nombre, cierre)
+}
+
+# Los faltantes disfrazados de las columnas numericas cuando el resumen ya se
+# calculo: lo que falta es cuantas veces esta cada centinela, y solo de los que caen
+# entre el minimo y el maximo de su columna. Los demas valen 0 sin preguntar. Se
+# piden todos juntos, de a `por_lote` columnas, con sumas de una sola pasada.
+#
+# La decision es la de siempre (`.faltantes_dbi_mapa()`), con las cifras del resumen:
+# los distintos, los extremos y la frecuencia de la moda. Los vecinos de cada
+# centinela van en la misma pasada. Las frecuencias que siguen a la moda las mira solo
+# una numeracion densa, y si ningun valor se repite son todas 1. Una densa con
+# repetidos, o una columna de la que el resumen no trae lo que hace falta, va en
+# `sin_contar`: la cuenta sale por la via de siempre.
+.faltantes_numericos_tarde_dbi <- function(
+    conexion, tabla_sql, politicas, resumen, columnas_sql, originales,
+    dobles_originales, presupuesto, por_lote, n_total) {
+  columnas <- resumen$columnas
+  nombres <- as.character(columnas$columna)
+  sql <- resumen$sql
+  alias <- .citador_de_alias_dbi(conexion)
+  sabida <- function(campo, metrica) {
+    k <- which(as.character(sql$columna) == campo &
+                 as.character(sql$metrica) == metrica)
+    # Una columna sin repetidos no tiene moda, y su frecuencia es 1.
+    if (!length(k) || !as.character(sql$estado[[k[[1L]]]]) %in%
+        c("calculado", "garantizado", "no_aplica")) return(NA_real_)
+    i <- .indice_nombre(campo, nombres)
+    if (is.na(i) || !metrica %in% names(columnas)) return(NA_real_)
+    valor <- suppressWarnings(as.numeric(columnas[[metrica]][[i]]))
+    if (length(valor) == 1L && is.finite(valor)) valor else NA_real_
+  }
+  sin_contar <- character()
+  leidos <- resultados <- pedidos <- list()
+  for (campo in names(politicas)) {
+    policy <- politicas[[campo]]
+    i <- .indice_nombre(campo, nombres)
+    if (is.na(i)) next
+    resultados[[campo]] <- list(fila = as.list(columnas[i, , drop = FALSE]))
+    if (!isTRUE(policy$exacta)) next
+    columna <- columnas_sql[campo]
+    if (length(columna) != 1L || is.na(columna)) {
+      sin_contar <- c(sin_contar, campo)
+      next
+    }
+    pedido <- list(presentes = integer(), guardas = character())
+    if (!isTRUE(policy$declarados)) {
+      cifras <- vapply(
+        c("n_validos", "n_distintos", "minimo", "maximo", "frecuencia_moda"),
+        sabida, numeric(1L), campo = campo
+      )
+      candidatos <- as.numeric(policy$candidatos)
+      extremos <- cifras[c("minimo", "maximo")]
+      if (anyNA(extremos) || is.na(cifras[["n_validos"]])) {
+        sin_contar <- c(sin_contar, campo)
+        next
+      }
+      # Con holgura: un `REAL` guarda el centinela redondeado.
+      holgura <- 1e-6 * pmax(1, abs(candidatos))
+      pedido$presentes <- which(candidatos >= extremos[[1L]] - holgura &
+                                  candidatos <= extremos[[2L]] + holgura)
+      if (!length(pedido$presentes)) next
+      densidad <- cifras[["n_distintos"]] / (extremos[[2L]] - extremos[[1L]] + 1)
+      puede_ser_densa <- if (is.na(densidad)) {
+        cifras[["n_validos"]] / (extremos[[2L]] - extremos[[1L]] + 1) >=
+          .UMBRAL_DENSIDAD_SECUENCIA_ENTERA
+      } else {
+        # Y casi sin repetir: 120 valores en un millon de filas no son una numeracion.
+        densidad >= .UMBRAL_DENSIDAD_SECUENCIA_ENTERA &&
+          cifras[["n_distintos"]] >= .MIN_DISTINTOS_SECUENCIA_ENTERA &&
+          (is.na(cifras[["frecuencia_moda"]]) || .numeracion_sin_repetir_conteos(
+            cifras[["n_distintos"]], cifras[["n_validos"]],
+            cifras[["frecuencia_moda"]]
+          ))
+      }
+      if (puede_ser_densa && !identical(unname(cifras[["frecuencia_moda"]]), 1)) {
+        sin_contar <- c(sin_contar, campo)
+        next
+      }
+      es_candidato <- function(x) any(abs(candidatos - x) <= holgura)
+      pedido$guardas <- c(
+        if (es_candidato(extremos[[1L]])) "minimo_sin",
+        if (es_candidato(extremos[[2L]])) "maximo_sin",
+        if (puede_ser_densa) "n_valores",
+        "n_no_enteras", .nombres_vecinos_dbi(pedido$presentes)
+      )
+      pedido$cifras <- cifras
+    }
+    pedido$aliases <- aliases <- .aliases_faltantes_dbi(
+      policy, alias, 9998L, match(campo, names(politicas)), conexion,
+      incluir_guardas = length(pedido$guardas) > 0L, incluir_distintos = FALSE
+    )
+    todas <- .expresiones_faltantes_dbi(
+      conexion, policy, columna, aliases[setdiff(names(aliases), "minimo")],
+      tabla_sql, columna_original = originales[[campo]],
+      comparar_double_original = campo %in% dobles_originales
+    )
+    quiere <- c(
+      unlist(aliases$candidatos[as.character(pedido$presentes)]),
+      if (isTRUE(policy$declarados)) aliases$total
+    )
+    expresiones <- todas[vapply(todas, function(x) {
+      any(endsWith(x, paste0(" AS ", quiere)))
+    }, logical(1L))]
+    if (length(pedido$guardas)) {
+      guardas <- aliases
+      attr(guardas, "guardas_pedidas") <- pedido$guardas
+      expresiones <- c(expresiones, .expresiones_faltantes_dbi(
+        conexion, policy, columna, guardas, tabla_sql, solo_guardas = TRUE,
+        columna_original = originales[[campo]],
+        comparar_double_original = campo %in% dobles_originales
+      ))
+    }
+    if (length(expresiones) != length(quiere) + length(pedido$guardas)) {
+      sin_contar <- c(sin_contar, campo)
+      next
+    }
+    pedido$expresiones <- unname(expresiones)
+    pedidos[[campo]] <- pedido
+  }
+  for (lote in .lotes_columnas_dbi(names(pedidos), max(1, por_lote %||% 1))) {
+    sentencia <- paste0(
+      "SELECT ", paste(unlist(lapply(pedidos[lote], `[[`, "expresiones"),
+                              use.names = FALSE), collapse = ", "),
+      " FROM ", tabla_sql
+    )
+    consulta <- .consultar_dbi(
+      conexion, sentencia, presupuesto, etapa = "faltantes_disfrazados"
+    )
+    for (campo in lote) {
+      leida <- .lectura_faltantes_tarde_dbi(
+        consulta, sentencia, politicas[[campo]], pedidos[[campo]]
+      )
+      # Si la sentencia fallo, quizas por otra columna, esta va aparte.
+      if (is.null(leida)) sin_contar <- c(sin_contar, campo) else
+        leidos[[campo]] <- leida
+    }
+  }
+  propios <- setdiff(names(politicas), sin_contar)
+  mapa <- .faltantes_dbi_mapa(
+    list(faltantes = leidos, conteos = list(), basicos = list(),
+         n_total = n_total),
+    resultados, politicas[propios], "tabla_completa"
+  )
+  list(
+    mapa = mapa, sin_contar = sin_contar,
+    sql = .registros_faltantes_dbi(
+      mapa, leidos, politicas[propios], "tabla_completa", n_total
+    )
+  )
+}
+
+# Lo que la consulta junta trajo de una columna, con la forma que lee
+# `.faltantes_dbi_mapa()`: lo que no se pregunto es lo que ya se sabia. `NULL` si
+# falta algo.
+.lectura_faltantes_tarde_dbi <- function(consulta, sentencia, policy, pedido) {
+  aliases <- pedido$aliases
+  leer <- function(nombre) .resultado_lote_dbi(consulta, sentencia, nombre, list())
+  primero <- if (isTRUE(policy$declarados)) aliases$total else
+    aliases$candidatos[[as.character(pedido$presentes[[1L]])]]
+  medido <- leer(primero)
+  if (!isTRUE(medido$ok)) return(NULL)
+  con_valor <- function(valor) {
+    medido$valor <- valor
+    medido
+  }
+  if (isTRUE(policy$declarados)) {
+    return(list(ok = TRUE, total = medido, candidatos = list(), sql = sentencia,
+                validos = medido, metadatos = list()))
+  }
+  indices <- as.character(seq_along(policy$candidatos))
+  candidatos <- stats::setNames(lapply(indices, function(k) {
+    if (as.integer(k) %in% pedido$presentes) leer(aliases$candidatos[[k]]) else
+      con_valor(0)
+  }), indices)
+  guardas <- stats::setNames(lapply(pedido$guardas, function(k) {
+    leer(aliases$vecinos[[k]] %||% aliases[[k]])
+  }), pedido$guardas)
+  if (!all(vapply(c(candidatos, guardas), function(x) isTRUE(x$ok), logical(1L)))) {
+    return(NULL)
+  }
+  # Un centinela que no aparece no cambia los extremos, y uno que es el unico valor
+  # los deja sin cifra.
+  vacio <- function(x) is.na(.numero_faltante_dbi(x))
+  if (any(vapply(guardas, vacio, logical(1L)))) return(NULL)
+  cifras <- pedido$cifras
+  n <- function(nombre, si_no) guardas[[nombre]] %||% con_valor(si_no)
+  moda <- if (is.na(cifras[["frecuencia_moda"]])) 1 else cifras[["frecuencia_moda"]]
+  distintos <- if (is.na(cifras[["n_distintos"]])) 1 else cifras[["n_distintos"]]
+  c(guardas[names(guardas) %in% names(aliases$vecinos)], list(
+    ok = TRUE, candidatos = candidatos, sql = sentencia, metadatos = list(),
+    total = con_valor(sum(vapply(candidatos, .numero_faltante_dbi, numeric(1L)))),
+    validos = con_valor(cifras[["n_validos"]]), distintos = con_valor(distintos),
+    minimo = con_valor(cifras[["minimo"]]), maximo = con_valor(cifras[["maximo"]]),
+    minimo_sin = n("minimo_sin", cifras[["minimo"]]),
+    maximo_sin = n("maximo_sin", cifras[["maximo"]]),
+    n_valores = n("n_valores", cifras[["n_validos"]]),
+    n_no_enteras = guardas$n_no_enteras, frecuencia_moda = con_valor(moda),
+    top = rep(list(con_valor(moda)), .TOPE_SALTO_FRECUENCIAS + 1L)
+  ))
+}
+
+# Las dos partes de la cuenta tardia, en el orden de las columnas y con la forma de un
+# resumen: las que se contaron juntas y las que arma `ejecutar` (`otras`, o `NULL`).
+.juntar_faltantes_tarde_dbi <- function(campos, resumen, juntas, otras) {
+  cuenta <- "n_faltantes_disfrazados"
+  mapa <- c(juntas$mapa, otras$faltantes_disfrazados)
+  mapa <- mapa[campos[campos %in% names(mapa)]]
+  contadas <- vapply(mapa, function(x) {
+    if (isTRUE(x$exacta) && !isTRUE(x$parcial)) as.numeric(x$n) else NA_real_
+  }, numeric(1L))
+  # El orden de las columnas del resumen, con la cuenta donde va: antes de las de la
+  # politica declarada.
+  nombres <- names(resumen$columnas)
+  despues <- intersect(c(
+    "n_valores_excluidos_resumen", "n_aplicables", "n_no_aplica",
+    "n_aplicabilidad_indeterminada"
+  ), nombres)
+  antes <- setdiff(nombres, c(despues, cuenta))
+  columnas <- resumen$columnas[
+    match(names(mapa), as.character(resumen$columnas$columna)), , drop = FALSE
+  ]
+  columnas[[cuenta]] <- unname(contadas)
+  columnas <- columnas[c(antes, cuenta, despues)]
+  for (campo in as.character(otras$columnas$columna)) {
+    i <- match(campo, as.character(columnas$columna))
+    j <- match(campo, as.character(otras$columnas$columna))
+    for (k in intersect(
+      c(.MAGNITUDES_CENTINELA_DBI, "n_valores_excluidos_resumen"),
+      intersect(names(columnas), names(otras$columnas))
+    )) columnas[[k]][i] <- otras$columnas[[k]][j]
+  }
+  propias <- otras$sql
+  if (is.data.frame(propias)) {
+    propias <- propias[as.character(propias$metrica) != cuenta, , drop = FALSE]
+  }
+  registros <- rbind(
+    .marcar_nivel_sql_dbi(juntas$sql),
+    if (is.data.frame(otras$sql)) {
+      otras$sql[as.character(otras$sql$metrica) == cuenta, , drop = FALSE]
+    }
+  )
+  registros <- registros[
+    match(names(mapa), as.character(registros$columna)), , drop = FALSE
+  ]
+  list(
+    columnas = columnas, sql = rbind(propias, registros),
+    faltantes_disfrazados = mapa, hechos_columnas = otras$hechos_columnas,
+    ausencia_sin_leer = otras$ausencia_sin_leer
   )
 }
 
@@ -5459,6 +5755,9 @@
   rownames(resumen$sql) <- NULL
   resumen$ausencia_sin_leer <- tarde$ausencia_sin_leer
   resumen$faltantes_disfrazados <- tarde$faltantes_disfrazados
+  resumen$meta["centinelas_con_vecinos"] <- list(.tabla_centinelas_con_vecinos(
+    lapply(tarde$faltantes_disfrazados, `[[`, "con_vecinos")
+  ))
   resumen
 }
 

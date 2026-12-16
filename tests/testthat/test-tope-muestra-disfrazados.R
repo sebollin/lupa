@@ -185,3 +185,59 @@ test_that("perfilar_coleccion() cuenta igual la tabla que un tope corta", {
   expect_equal(nrow(columnas[[which(con_cuenta)]]), 5L)
   expect_false(anyNA(columnas[[which(con_cuenta)]]$n_faltantes_disfrazados))
 })
+
+test_that("la cuenta de las columnas numericas no va de a una", {
+  skip_on_cran()
+  skip_if_not_installed("DBI")
+  skip_if(!length(.tmd_motores()), "Sin SQLite ni DuckDB.")
+  n <- 400L
+  ancha <- function(valor) {
+    as.data.frame(stats::setNames(lapply(1:45, valor), sprintf("c%02d", 1:45)))
+  }
+  casos <- list(
+    # El 999 esta entre el minimo y el maximo: hay que contarlo.
+    con_centinela = ancha(function(i) c(999, 999, (seq_len(n - 2L) * 37L * i) %% 5003L)),
+    # Ningun centinela cae entre el minimo y el maximo: no se pregunta nada.
+    sin_candidatos = ancha(function(i) 200 + (seq_len(n) * i) %% 101L)
+  )
+  for (motor in .tmd_motores()) for (caso in names(casos)) {
+    con <- .tmd_con(motor)
+    DBI::dbWriteTable(con, "t", casos[[caso]])
+    emitidas <- function(...) {
+      .tmd_perfil(con, "t", ...)$resumen_tabla$meta$consultas$emitidas
+    }
+    de_mas <- emitidas(max_celdas_muestra = 2000) - emitidas()
+    # Tres lotes de hasta 20 columnas.
+    expect_equal(de_mas, if (caso == "con_centinela") 3 else 0,
+                 info = paste(motor, caso))
+    DBI::dbDisconnect(con)
+  }
+})
+
+test_that("una columna de SQLite que se lee por lo que guarda cada fila no se cuenta de mas", {
+  skip_on_cran()
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("RSQLite")
+  n <- 300L
+  for (tipo in c("", "BLOB", "ANY")) {
+    con <- .tmd_con("sqlite")
+    DBI::dbExecute(con, paste0("CREATE TABLE t (id INTEGER, num ", tipo, ", mixta ",
+                               tipo, ")"))
+    num <- ifelse(seq_len(n) %% 7L == 0L, 999L, seq_len(n) * 13L)
+    mixta <- ifelse(seq_len(n) %% 3L == 0L, "'nada'", num)
+    DBI::dbExecute(con, paste0("INSERT INTO t VALUES ", paste0(
+      "(", seq_len(n), ", ", num, ", ", mixta, ")", collapse = ", "
+    )))
+    finito <- .tmd_perfil(con, "t", muestra = 50, sentinelas_numericos = 999,
+                          cadenas_ausencia = "nada")$resumen_tabla
+    cortado <- .tmd_perfil(con, "t", max_celdas_muestra = 150,
+                           sentinelas_numericos = 999,
+                           cadenas_ausencia = "nada")$resumen_tabla
+    expect_identical(cortado$columnas, finito$columnas, info = tipo)
+    de <- function(r) {
+      r$sql[r$sql$metrica == "n_faltantes_disfrazados", c("columna", "estado", "motivo")]
+    }
+    expect_equal(de(cortado), de(finito), ignore_attr = TRUE, info = tipo)
+    DBI::dbDisconnect(con)
+  }
+})

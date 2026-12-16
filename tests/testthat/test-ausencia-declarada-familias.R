@@ -1890,6 +1890,10 @@ test_that("todo el que decide sobre la ausencia declarada en SQL usa la lectura 
     .ejecutar_resumen_perfilar_dbi = "pasa la lectura al resumen",
     plan_perfilado_dbi = "cuenta consultas",
     .plan_corrida_perfilar_dbi = "cuenta consultas",
+    perfilar_dbi = paste(
+      "la cuenta de una muestra cortada: el texto guardado llega aparte, y lo que",
+      "`.ausencia_sin_leer_sqlite_dbi()` nombra lo decide el resumen"
+    ),
     .faltantes_texto_guardado_max_dbi = "cuenta consultas",
     .perfilar_dbi_bloques = "lo declarado se decide en R sobre lo leido",
     .texto_numerico_bloques_dbi =

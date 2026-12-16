@@ -22900,6 +22900,77 @@
   agregados
 }
 
+# Las filas de `resumen_tabla$sql` de los faltantes disfrazados: una por columna de
+# `mapa` (`.faltantes_dbi_mapa()`), con lo que se leyo para contarla (`leidos`).
+.registros_faltantes_dbi <- function(mapa, leidos, politicas, universo, n_total,
+                                     tamano_muestra = NA_real_,
+                                     fraccion_muestra = NA_real_) {
+  do.call(rbind, lapply(names(mapa), function(campo) {
+    item <- mapa[[campo]]
+    base <- leidos[[campo]]
+    exacta <- isTRUE(item$exacta) && !isTRUE(item$parcial) &&
+      ((!is.null(base) && isTRUE(base$ok)) ||
+       isTRUE(item$inferida))
+    motivo <- if (exacta) {
+      NA_character_
+    } else {
+      item$motivo %||% "No se pudo reproducir la politica en SQL."
+    }
+    estado <- if (exacta) "calculado" else "no_disponible"
+    policy <- politicas[[campo]]
+    if (!exacta && is.list(policy) &&
+        identical(policy$clase, "textual") &&
+        !isTRUE(policy$exacta) && !isTRUE(policy$parcial)) {
+      estado <- "no_aplica"
+    }
+    motivo_texto <- if (length(item$motivo)) {
+      as.character(item$motivo[[1L]])
+    } else ""
+    if (!exacta && grepl(
+      "normalizacion textual de", motivo_texto, fixed = TRUE,
+      useBytes = TRUE
+    )) {
+      estado <- "no_aplica"
+    }
+    medicion_faltantes <- if (isTRUE(item$inferida)) {
+      item$medicion
+    } else if (is.null(base)) {
+      NULL
+    } else {
+      base$total
+    }
+    metadatos <- .metadatos_sql_dbi(
+      alcance = if (identical(universo, "muestra_motor")) {
+        "muestra"
+      } else "tabla_completa",
+      universo = n_total,
+      tamano_muestra = if (identical(universo, "muestra_motor")) {
+        tamano_muestra
+      } else NA_real_,
+      fraccion = if (identical(universo, "muestra_motor")) {
+        fraccion_muestra
+      } else 1,
+      metodo = if (identical(universo, "muestra_motor")) {
+        "muestra_motor"
+      } else "tabla_completa",
+      error_esperado = if (identical(universo, "muestra_motor")) {
+        "muestra"
+      } else "no_aplica"
+    )
+    if (!is.null(base$metadatos)) {
+      metadatos <- .mezclar_metadatos_dbi(metadatos, base$metadatos)
+    }
+    .registro_sql_dbi(
+      campo, "n_faltantes_disfrazados", estado, motivo,
+      if (is.null(medicion_faltantes)) NA_character_ else
+        medicion_faltantes$sql,
+      metadatos = metadatos,
+      medicion = medicion_faltantes,
+      etapa = "faltantes_disfrazados"
+    )
+  }))
+}
+
 .resumen_tabla_dbi <- function(conexion, tabla, tabla_sql, campos, prototipo,
                                n_total, sql_conteo, info_conexion,
                                dialecto = NULL, metricas = .METRICAS_DBI,
@@ -23718,71 +23789,10 @@
       ),
       do.call(rbind, lapply(resultados, `[[`, "sql"))
     )
-    filas_faltantes <- lapply(names(faltantes_disfrazados), function(campo) {
-      item <- faltantes_disfrazados[[campo]]
-      base <- agregados$faltantes[[campo]]
-      exacta <- isTRUE(item$exacta) && !isTRUE(item$parcial) &&
-        ((!is.null(base) && isTRUE(base$ok)) ||
-         isTRUE(item$inferida))
-      motivo <- if (exacta) {
-        NA_character_
-      } else {
-        item$motivo %||% "No se pudo reproducir la politica en SQL."
-      }
-      estado <- if (exacta) "calculado" else "no_disponible"
-      policy <- politicas_faltantes[[campo]]
-      if (!exacta && is.list(policy) &&
-          identical(policy$clase, "textual") &&
-          !isTRUE(policy$exacta) && !isTRUE(policy$parcial)) {
-        estado <- "no_aplica"
-      }
-      motivo_texto <- if (length(item$motivo)) {
-        as.character(item$motivo[[1L]])
-      } else ""
-      if (!exacta && grepl(
-        "normalizacion textual de", motivo_texto, fixed = TRUE,
-        useBytes = TRUE
-      )) {
-        estado <- "no_aplica"
-      }
-      medicion_faltantes <- if (isTRUE(item$inferida)) {
-        item$medicion
-      } else if (is.null(base)) {
-        NULL
-      } else {
-        base$total
-      }
-      metadatos <- .metadatos_sql_dbi(
-        alcance = if (identical(universo, "muestra_motor")) {
-          "muestra"
-        } else "tabla_completa",
-        universo = n_total,
-        tamano_muestra = if (identical(universo, "muestra_motor")) {
-          tamano_muestra
-        } else NA_real_,
-        fraccion = if (identical(universo, "muestra_motor")) {
-          fraccion_muestra
-        } else 1,
-        metodo = if (identical(universo, "muestra_motor")) {
-          "muestra_motor"
-        } else "tabla_completa",
-        error_esperado = if (identical(universo, "muestra_motor")) {
-          "muestra"
-        } else "no_aplica"
-      )
-      if (!is.null(base$metadatos)) {
-        metadatos <- .mezclar_metadatos_dbi(metadatos, base$metadatos)
-      }
-      .registro_sql_dbi(
-        campo, "n_faltantes_disfrazados", estado, motivo,
-        if (is.null(medicion_faltantes)) NA_character_ else
-          medicion_faltantes$sql,
-        metadatos = metadatos,
-        medicion = medicion_faltantes,
-        etapa = "faltantes_disfrazados"
-      )
-    })
-    rbind(salida_sql, do.call(rbind, filas_faltantes))
+    rbind(salida_sql, .registros_faltantes_dbi(
+      faltantes_disfrazados, agregados$faltantes, politicas_faltantes, universo,
+      n_total, tamano_muestra, fraccion_muestra
+    ))
   } else {
     .registro_sql_dbi(character(), character(), character(), character(), character())
   }
@@ -28093,7 +28103,8 @@ plan_perfilado_dbi <- function(conexion, tabla,
   )
   attr(plan, "total_maximo") <- max(
     totales$maximo + if (cotas_datos$con_rechazo) cotas_datos$no_finitos else 0,
-    totales$total + cotas_datos$adicionales + cotas_datos$no_finitos
+    # Con las que solo se mandan segun los datos: las de los faltantes disfrazados.
+    sum(plan$n_consultas_max) + cotas_datos$adicionales + cotas_datos$no_finitos
   )
   attr(plan, "total_lotes_rechazados") <- attr(plan, "total_maximo")
   attr(plan, "extra_si_se_rechazan_lotes") <- NULL
@@ -37339,21 +37350,49 @@ perfilar_dbi <- function(conexion, tabla,
   lectura_perfil <- NULL
   # Antes del cierre de estabilidad, que mira lo que leyo toda la corrida.
   faltantes_tarde <- .faltantes_tras_muestra_dbi(
-    resumen, preparacion, presupuesto, bloque,
-    ejecutar = function(preparacion) {
+    resumen, preparacion, presupuesto, bloque, aplicabilidad,
+    politicas = function() .politicas_faltantes_dbi(
+      conexion, campos_todos, preparacion$prototipo, preparacion$tipos,
+      preparacion$esquema$tipos_motor, .numericas_faltantes_dbi(
+        campos_todos, preparacion
+      ), sentinelas_numericos, argumentos_muestra[["cadenas_ausencia"]],
+      texto_guardado = .columnas_texto_guardado_perfil_dbi(
+        preparacion$tipo_mixto
+      )
+    ),
+    cerradas = names(.ausencia_sin_leer_sqlite_dbi(
+      campos_todos, preparacion$lectura_ausencia$almacenamiento,
+      preparacion$lectura_ausencia$tipo_mixto, sentinelas_numericos,
+      argumentos_muestra[["cadenas_ausencia"]]
+    )),
+    numericos = function(politicas, preparacion) {
       fuente <- .fuente_lectura_dbi(conexion, preparacion)
+      .faltantes_numericos_tarde_dbi(
+        conexion, fuente$tabla_metricas_sql, politicas, resumen,
+        stats::setNames(campos_sql_consolidados, campos_consolidados),
+        stats::setNames(
+          fuente$columnas_sql_originales_de(campos_consolidados),
+          campos_consolidados
+        ), fuente$dobles_originales, presupuesto,
+        preparacion$tamano_lote_planos, .numero_dbi(preparacion$n_total)
+      )
+    },
+    ejecutar = function(preparacion, campos) {
+      fuente <- .fuente_lectura_dbi(conexion, preparacion)
+      propios <- campos_consolidados %in% campos
       .ejecutar_resumen_perfilar_dbi(
         tabla_metricas_sql = fuente$tabla_metricas_sql,
         fuente_muestreada = NULL, muestreo_publico = NULL,
         conexion = conexion, tabla = tabla, preparacion = preparacion,
-        campos_todos = campos_todos, info_conexion = info_conexion,
+        campos_todos = campos_todos[campos_todos %in% campos],
+        info_conexion = info_conexion,
         presupuesto = presupuesto, incluir_valores = incluir_valores,
         motivos_resumen = motivos_resumen,
-        campos_consolidados = campos_consolidados,
-        campos_sql_consolidados = campos_sql_consolidados,
+        campos_consolidados = campos_consolidados[propios],
+        campos_sql_consolidados = campos_sql_consolidados[propios],
         columnas_sql_originales_de = fuente$columnas_sql_originales_de,
         dobles_originales = fuente$dobles_originales,
-        es_numerico_consolidados = es_numerico_consolidados,
+        es_numerico_consolidados = es_numerico_consolidados[propios],
         sentinelas_numericos = sentinelas_numericos,
         argumentos_muestra = argumentos_muestra,
         columnas_opcionales = columnas_opcionales,
