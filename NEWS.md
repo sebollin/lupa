@@ -588,10 +588,11 @@
   filas de la muestra: un `"N/D"` que aparecía fuera de ella no se veía y
   `comparar_perfiles()` callaba el deterioro. La cuenta sigue las reglas de
   `perfilar()` (la convención decimal, la guarda de la numeración densa, las
-  cadenas ambiguas con vocabulario grande); donde un motor no puede
-  reproducirlas con exactitud —el texto en MySQL, MariaDB y SQL Server, las
-  cadenas no ASCII en SQLite, los números con separador de miles— la cifra
-  queda `NA` con el motivo, y nunca se publica un cero que no se contó. Sin
+  cadenas ambiguas con vocabulario grande), también en una columna de
+  `columnas_opcionales` o con una regla de `aplicabilidad` que entra en el SQL, y
+  una columna sin ningún centinela aplicable cuenta 0. Lo que el motor no puede
+  contar igual sale de `perfil_muestra` si la muestra alcanza a toda la tabla, y
+  si no queda `NA` con el motivo: nunca se publica un cero que no se contó. Sin
   muestra no cambia nada: la tabla ya se lee entera.
 - `perfilar()` informa las horas y fechas escritas como texto que no existen
   (`hora_invalida`, `fecha_invalida`, sospechosos: `"12:61"`, `"2022-02-30"`,

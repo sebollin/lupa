@@ -1754,6 +1754,11 @@ test_that("una regla lee la columna sin tipo o de numeros con su ausencia declar
 test_that("los faltantes disfrazados de la muestra se llevan a la tabla sobre el universo de la columna", {
   skip_if_not_installed("DBI")
   skip_if_not_installed("RSQLite")
+  # Con mas valores distintos que la cota el motor no los cuenta, aunque la regla
+  # haya entrado en el SQL: los cuenta la muestra.
+  testthat::local_mocked_bindings(
+    .COTA_CARDINALIDAD_AUSENCIA_DBI = 3L, .package = "lupa"
+  )
   # `k` se aplica en 12 de las 60 filas y 2 de esas 12 son declaradas.
   d <- data.frame(
     id = 1:60, k = c("qq", "qq", paste0("a", 3:60)), v = rep(1:0, c(12, 48))

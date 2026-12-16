@@ -104,6 +104,13 @@
         info = paste(caso, campo)
       )
     }
+    # Los disfrazados los cuenta el motor dentro de la regla, tambien si lee un
+    # texto con ausencia declarada.
+    testthat::expect_equal(
+      as.numeric(fila$n_faltantes_disfrazados),
+      as.numeric(espera$n_faltantes_disfrazados),
+      info = paste(caso, "disfrazados")
+    )
   }
 }
 

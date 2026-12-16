@@ -495,9 +495,7 @@
     )
     # La cifra la puede dar la muestra de la misma corrida, que se lee despues:
     # la completa, o dice por que no, `.completar_desde_perfil_dbi()`.
-    if (plan_dup$modo %in% c(
-      "perfil_muestra", "lista_muestra", "lista_opcional"
-    )) {
+    if (plan_dup$modo %in% c("perfil_muestra", "lista_muestra")) {
       salida$pendiente <- TRUE
       salida$motivo_motor <- plan_dup$motivo_motor
     }

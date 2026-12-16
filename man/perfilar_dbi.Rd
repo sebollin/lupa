@@ -1062,9 +1062,10 @@ fila homonima de \code{resumen_tabla$sql} describen el universo que figura en
 \code{alcance} y \code{universo}. \code{perfil_muestra} conserva sus propios conteos,
 hallazgos y severidades, y no se reemplaza con esta cifra. La cuenta SQL se
 publica como \code{calculado} solo cuando reproduce las guardas de \code{\link[=perfilar]{perfilar()}};
-si no, queda \code{NA} y \code{resumen_tabla$cobertura} explica la degradacion.
-Con una ausencia declarada que el resumen no puede contar en una columna, la
-cifra sale de \code{perfil_muestra}: \code{calculado} si la muestra lee todas las filas
+si no, queda \code{NA} y \code{resumen_tabla$cobertura} explica la degradacion. Una
+columna sin ningún centinela aplicable, o lógica, cuenta 0.
+Si el resumen no puede contar los de una columna, la cifra sale de
+\code{perfil_muestra}: \code{calculado} si la muestra lee todas las filas
 donde la columna se aplica, \code{estimado} si la eligió la huella de la clave
 (llevada a esas filas de la tabla) y \code{no_disponible}, con lo que contó la
 muestra, si son las primeras filas, si no se sabe en cuántas se aplica la

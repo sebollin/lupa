@@ -2286,7 +2286,7 @@
 .politicas_faltantes_dbi <- function(
     conexion, campos, prototipo, tipos_declarados, tipos_motor,
     es_numerico, sentinelas_numericos, cadenas_ausencia,
-    columnas_opcionales = character(), aplicabilidad = NULL,
+    sin_universo = character(), con_regla = character(),
     para_exclusion = FALSE, texto_guardado = character()) {
   senas <- .senas_conexion_dbi(conexion)
   # `texto_guardado`: las columnas de SQLite de afinidad numerica que guardan
@@ -2296,9 +2296,9 @@
   # `.expresion_texto_guardado_dbi()`.
   # `para_exclusion`: la politica que saca los centinelas declarados de las
   # magnitudes del resumen (ver `.condicion_centinelas_declarados_dbi()`). Es la
-  # misma regla que la cuenta, con dos diferencias: el universo declarado
-  # -opcionales, aplicabilidad- no la declina, porque la exclusion vale dentro
-  # de el; y un entero de 64 bits con centinelas declarados se compara exacto,
+  # misma regla que la cuenta, con dos diferencias: una regla de
+  # `aplicabilidad` que el motor no cuenta (`sin_universo`) no la declina, porque
+  # la exclusion vale dentro de ella; y un entero de 64 bits con centinelas declarados se compara exacto,
   # entero contra entero, en vez de quedar estimado.
   # La forma por columna se selecciona dentro del bucle: cada campo con la suya.
   declaracion_sentinelas <- sentinelas_numericos
@@ -2318,7 +2318,6 @@
     fija <- politica_de(NA_character_)
     politica_de <- function(campo) fija
   }
-  aplicar <- if (is.list(aplicabilidad)) names(aplicabilidad) else character()
   nombres <- stats::setNames(seq_along(campos), campos)
   salida <- stats::setNames(vector("list", length(campos)), campos)
   for (campo in campos) {
@@ -2340,8 +2339,7 @@
     } else {
       NA_character_
     }
-    if (!isTRUE(para_exclusion) &&
-        (campo %in% columnas_opcionales || campo %in% aplicar)) {
+    if (!isTRUE(para_exclusion) && campo %in% sin_universo) {
       salida[[campo]] <- list(
         exacta = FALSE, parcial = FALSE, clase = NA_character_,
         candidatos = numeric(), textuales = character(), numericos = numeric(),
@@ -2461,6 +2459,19 @@
         exacta = FALSE, parcial = FALSE,
         clase = if (es_texto) "textual" else "numerica",
         candidatos = numeric(), textuales = character(), numericos = numeric(),
+        # Nada que contar, y no algo que no se pudo: una columna numerica sin
+        # ningun centinela aplicable, o una logica, que no tiene centinelas.
+        # SQLite no tiene tipo logico: un prototipo logico sin filas es una
+        # columna sin tipo.
+        sin_candidatas = !es_fecha && (
+          (es_numero && !length(sentinelas)) ||
+            (is.logical(prototipo_campo) &&
+               !grepl("sqlite", senas, fixed = TRUE, useBytes = TRUE) &&
+               length(tipo) == 1L && !is.na(tipo) &&
+               grepl("^(bool|bit|logical|-7$)", .minusculas_ascii(
+                 trimws(as.character(tipo))
+               ), perl = TRUE))
+        ),
         motivo = motivo
       )
       next
@@ -2505,13 +2516,14 @@
       ),
       sentinelas_numericos = .sentinelas_de_columna(
         declaracion_sentinelas, campo
-      ),
-      columnas_opcionales = columnas_opcionales,
-      aplicabilidad = if (is.list(aplicabilidad)) {
-        aplicabilidad[[campo]]
-      } else NULL
+      )
     )
     policy$regla <- regla
+    # `con_regla`: las columnas cuya expresion lleva adentro una regla de
+    # `aplicabilidad`. La consulta que agrupa sus valores ve solo las filas donde
+    # se cumple: alcanza para contar, pero no dice como esta escrita la ausencia
+    # en las demas, que es lo que necesitan los duplicados.
+    policy$parte_de_la_columna <- campo %in% con_regla
     salida[[campo]] <- policy
   }
   salida
@@ -3323,7 +3335,8 @@
     )
     inferir_cero <- function() {
       if (!identical(policy$clase, "numerica") ||
-          isTRUE(policy$declarados) || !length(policy$numericos)) {
+          isTRUE(policy$declarados) ||
+          !(length(policy$numericos) || isTRUE(policy$sin_candidatas))) {
         return(NULL)
       }
       resultado <- resultados[[campo]]
@@ -3349,7 +3362,12 @@
       if (!is.finite(validos) && is.list(fila)) {
         validos <- suppressWarnings(as.numeric(fila$n_validos))
       }
-      probado <- length(validos) == 1L && isTRUE(validos == 0) ||
+      # En una tabla sin filas no se afirma ninguna cuenta, tampoco esta.
+      probado <- isTRUE(policy$sin_candidatas) &&
+        isTRUE(.conteo_dbi(agregados$n_total) > 0) ||
+        length(policy$numericos) &&
+        length(validos) == 1L && isTRUE(validos == 0) ||
+        length(policy$numericos) &&
         length(minimo) == 1L && length(maximo) == 1L &&
         is.finite(minimo) && is.finite(maximo) &&
         all(policy$numericos < minimo | policy$numericos > maximo)
@@ -3821,8 +3839,7 @@
     conexion, plan, campos, columna_sql, lectura, tipos_declarados,
     tipos_motor, sentinelas_numericos, cadenas_ausencia, con_muestra,
     con_lista = character(), tras_muestra = FALSE, muestra_entera = FALSE,
-    sin_celdas = FALSE,
-    con_opcionales = character()) {
+    sin_celdas = FALSE) {
   if (!is.list(plan) || !identical(plan$modo, "consulta") ||
       length(plan$expresiones) != length(campos)) {
     return(plan)
@@ -3899,25 +3916,6 @@
       plan$motivo <- paste(
         plan$motivo_motor, "Se cuentan si los agregados dicen que ninguna celda",
         "escribe esa ausencia de otra forma."
-      )
-    }
-    # Solo faltan textos de `columnas_opcionales`, que la corrida no lee: sus
-    # valores se piden aparte (`.confirmar_textos_dbi()`).
-    por_leer <- intersect(ausencia$texto, con_opcionales)
-    if (isTRUE(con_muestra) && length(por_leer) &&
-        all(sin_leer %in% por_leer)) {
-      plan$modo <- "lista_opcional"
-      plan$expresiones <- envuelto$expresiones
-      plan$criterio <- envuelto$criterio
-      plan$por_lista <- union(por_lista, por_leer)
-      plan$por_leer <- por_leer
-      plan$depende_lectura <- plan$por_lista
-      plan$n_consultas <- plan$n_consultas_max <- 1L + length(por_leer)
-      plan$motivo <- paste0(
-        plan$motivo_motor, " Se cuentan en el motor despu\u00e9s de la muestra, ",
-        "con las escrituras que guarda cada texto: las trae ella si lee la tabla ",
-        "entera; si es una parte, se leen los valores distintos de ",
-        paste0("`", por_leer, "`", collapse = ", "), "."
       )
     }
     return(plan)
@@ -4872,16 +4870,19 @@
 # Lo que el resumen publicaria de cada columna de `cuales`, cuya regla entro en el
 # SQL con las escrituras corrientes de un texto y la corrida todavia no confirmo:
 # su fila de `columnas`, sus estados y sus hechos, armados con la regla dada por
-# aplicada. `leidas`, los textos que cada regla lee (`ausencia$por_comprobar`).
+# aplicada. `leidas`, los textos que cada regla lee (`ausencia$por_comprobar`);
+# `disfrazados`, la cuenta de cada una (`.faltantes_dbi_mapa()`).
 .cifras_por_confirmar_dbi <- function(cuales, campos, resultados, columnas,
-                                      hechos, por_comprobar) {
+                                      hechos, por_comprobar,
+                                      disfrazados = list()) {
   salida <- list()
   for (campo in cuales) {
     i <- .indice_nombre(campo, campos)
     if (is.na(i) || i > length(resultados) || i > nrow(columnas)) next
     salida[[campo]] <- list(
       fila = columnas[i, , drop = FALSE], sql = resultados[[i]]$sql,
-      hechos = hechos[[campo]], leidas = por_comprobar[[campo]]
+      hechos = hechos[[campo]], leidas = por_comprobar[[campo]],
+      disfrazados = disfrazados[[campo]]
     )
   }
   salida
@@ -4968,6 +4969,17 @@
     m <- m[!is.na(m)]
     resumen$sql$estado[filas] <- motor$sql$estado[m]
     resumen$sql$motivo[filas] <- motor$sql$motivo[m]
+    cuenta <- motor$disfrazados
+    if (is.list(cuenta) && isTRUE(cuenta$exacta) && !isTRUE(cuenta$parcial) &&
+        "n_faltantes_disfrazados" %in% names(resumen$columnas)) {
+      resumen$columnas$n_faltantes_disfrazados[[j]] <- as.numeric(cuenta$n)
+      filas <- .filas_disfrazados_sql_dbi(resumen$sql, campo)
+      resumen$sql$estado[filas] <- "calculado"
+      resumen$sql$motivo[filas] <- NA_character_
+      resumen$ausencia_sin_leer <- resumen$ausencia_sin_leer[
+        setdiff(names(resumen$ausencia_sin_leer), campo)
+      ]
+    }
     resumen$hechos_columnas[[campo]] <- motor$hechos
     resumen <- .con_regla_aplicada_dbi(resumen, campo)
   }
@@ -5028,9 +5040,10 @@
   # (`.dudosas_ausencia_dbi()`).
   if (!.solicita_muestra_dbi(preparacion$bloque_muestra)) return(salida)
   plan <- preparacion$plan_duplicados
-  de_duplicados <- if (is.list(plan) && isTRUE(
-    plan$modo %in% c("lista_opcional", "lista_muestra")
-  )) plan$por_lista else character()
+  de_duplicados <- if (is.list(plan) &&
+                       identical(plan$modo, "lista_muestra")) {
+    plan$por_lista
+  } else character()
   de_reglas <- unique(as.character(unlist(
     lapply(presupuesto$cifras_por_confirmar, `[[`, "leidas"), use.names = FALSE
   )))
@@ -5084,10 +5097,7 @@
   antes <- presupuesto$usadas
   if (length(faltan)) {
     salida$causa <- "sin_lista"
-    if (identical(plan$modo, "lista_opcional") &&
-        !all(faltan %in% plan$por_leer)) {
-      # Un texto que el resumen si leyo, y no entero.
-    } else if (.saldo_dbi(presupuesto) < length(faltan) + 2) {
+    if (.saldo_dbi(presupuesto) < length(faltan) + 2) {
       salida$causa <- "sin_tope"
       salida$motivo <- paste0(
         "`max_consultas` no alcanza para leer los valores de ",
@@ -5117,7 +5127,7 @@
   salida
 }
 
-# Las filas duplicadas en los modos `"lista_muestra"` y `"lista_opcional"`: la
+# Las filas duplicadas en el modo `"lista_muestra"`: la
 # consulta que el resumen no podia escribir, mandada cuando ya se sabe como esta
 # escrita la ausencia de cada texto (`.confirmar_textos_dbi()`). Si la muestra leyo
 # la tabla entera, su perfil lleva la misma cifra, como cuando el motor la dio antes
@@ -5132,10 +5142,7 @@
     causa = textos$causa
   )
   plan <- preparacion$plan_duplicados
-  if (!is.list(plan) ||
-      !isTRUE(plan$modo %in% c("lista_muestra", "lista_opcional"))) {
-    return(salida)
-  }
+  if (!is.list(plan) || !identical(plan$modo, "lista_muestra")) return(salida)
   if (length(textos$motivo)) {
     salida$resumen$meta$duplicados_exactos$motivo_motor <- paste(
       "No se cuentan filas duplicadas exactas en el motor:", textos$motivo
@@ -6071,6 +6078,40 @@
   salida <- traducir()
   if (!is.null(esq)) attr(salida, "retraducir") <- traducir
   salida
+}
+
+# Las columnas con una regla de `aplicabilidad` cuyos faltantes disfrazados no
+# cuenta el motor, sino la muestra: las de una regla que no entro en el SQL. Los
+# de las demas si: la expresion de la columna ya tiene la regla adentro
+# (`.columnas_con_regla_dbi()`), y una columna opcional cuenta lo que hay entre
+# sus celdas presentes, como cualquiera. Si la regla lee un texto con ausencia
+# declarada, la cuenta vale cuando queda confirmada, como las demas cifras de la
+# columna (`.reglas_comprobadas_dbi()`).
+.reglas_sin_contar_dbi <- function(aplicabilidad, aplicabilidad_sql, campos) {
+  if (!is.list(aplicabilidad) || is.null(names(aplicabilidad))) {
+    return(character())
+  }
+  con_regla <- campos[.nombres_presentes(campos, names(aplicabilidad))]
+  con_regla[!vapply(con_regla, function(campo) {
+    regla <- aplicabilidad_sql[[campo]]
+    is.list(regla) && length(regla$sql) == 1L && !is.na(regla$sql)
+  }, logical(1L))]
+}
+
+# Lo mismo para el plan, que traduce las reglas como la corrida.
+.reglas_sin_contar_plan_dbi <- function(conexion, preparacion, aplicabilidad,
+                                        sentinelas_numericos,
+                                        cadenas_ausencia) {
+  campos <- preparacion$campos
+  .reglas_sin_contar_dbi(
+    aplicabilidad,
+    .reglas_sin_ausencia_declarada_dbi(
+      conexion,
+      .aplicabilidad_sql_resumen_dbi(conexion, preparacion, aplicabilidad),
+      aplicabilidad, campos, preparacion$lectura_ausencia, preparacion$tipos,
+      preparacion$esquema$tipos_motor, sentinelas_numericos, cadenas_ausencia
+    ), campos
+  )
 }
 
 # Lo que el resumen publica de la politica de ausencia que aplico

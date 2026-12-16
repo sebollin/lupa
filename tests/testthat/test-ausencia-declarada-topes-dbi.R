@@ -167,8 +167,11 @@ test_that("el plan cierra cuando una muestra finita lee la tabla entera", {
 
 test_that("si la tabla cambia, lo que se leyo despues no confirma ni cuenta nada", {
   testthat::skip_if_not_installed("RSQLite")
-  for (recorte in list(list(), list(max_celdas_muestra = 12),
-                       list(muestra = 4, columnas_opcionales = "t"))) {
+  # El ultimo: de un texto con su propia regla, la cuenta de disfrazados lee solo
+  # esas filas, y sus escrituras se leen despues de la muestra.
+  for (recorte in list(list(), list(max_celdas_muestra = 12), list(
+    muestra = 4, aplicabilidad = list(y = ~ !is.na(t), t = ~ y > 0)
+  ))) {
     con <- conexion_topes("sqlite")
     DBI::dbWriteTable(con, "t", data.frame(
       t = c("s/d", NA, letters[1:10]), y = c(1, 1, 3:12)
@@ -177,7 +180,7 @@ test_that("si la tabla cambia, lo que se leyo despues no confirma ni cuenta nada
     cambio <- FALSE
     original <- .leer_muestra_perfilar_dbi
     r <- testthat::with_mocked_bindings(
-      do.call(perfil_topes, c(list(
+      do.call(perfil_topes, utils::modifyList(list(
         con, cadenas_ausencia = "s/d", aplicabilidad = list(y = ~ !is.na(t))
       ), recorte)),
       .leer_muestra_perfilar_dbi = function(...) {

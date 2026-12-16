@@ -1,6 +1,8 @@
 # Las filas duplicadas de una tabla con textos opcionales y cadenas declaradas,
-# con una muestra que es una parte: la corrida no lee los valores de una columna
-# opcional, y sin ellos no sabe cuales celdas son ausencia. Se leen aparte.
+# con una muestra que es una parte: sin los valores de la columna la corrida no
+# sabe cuales celdas son ausencia. Los de una opcional los lee para contar sus
+# faltantes disfrazados, como los de cualquier otra; los de una columna con una
+# regla de `aplicabilidad`, aparte, porque la cuenta lee solo sus filas.
 
 conexion_opcionales <- function(motor = "sqlite") {
   if (identical(motor, "duckdb")) {
@@ -74,7 +76,7 @@ test_that("los duplicados con un texto opcional declarado son los de la memoria"
   }
 })
 
-test_that("los textos opcionales se leen aparte solo cuando hacen falta", {
+test_that("los valores de un texto opcional se leen una sola vez", {
   con <- conexion_opcionales()
   on.exit(DBI::dbDisconnect(con), add = TRUE)
   DBI::dbWriteTable(con, "t", pares(rep(c("N/A", NA), each = 12)))
@@ -94,13 +96,12 @@ test_that("los textos opcionales se leen aparte solo cuando hacen falta", {
   plan <- function(...) attr(suppressWarnings(suppressMessages(
     plan_perfilado_dbi(con, "t", ...)
   )), "duplicados_exactos")
-  expect_equal(leidas(p <- perfil_opcionales(con)), 1)
+  expect_equal(leidas(p <- perfil_opcionales(con)), 0)
   expect_equal(as.numeric(duplicados_opcionales(p)$filas_duplicadas), 12)
   anunciado <- plan(muestra = 5, cadenas_ausencia = "N/A",
                     columnas_opcionales = "s")
-  expect_equal(anunciado$n_consultas, 2)
-  # La muestra lee la tabla entera, no se pide muestra, no hay opcional, o no hay
-  # cadenas declaradas para ella.
+  expect_identical(anunciado$modo, "lista")
+  expect_equal(anunciado$n_consultas, 1)
   expect_equal(leidas(perfil_opcionales(con, muestra = Inf)), 0)
   expect_equal(leidas(p <- perfil_opcionales(con, muestra = 1000)), 0)
   expect_identical(p$resumen_tabla$meta$consultas$conciliacion$estado,
@@ -115,61 +116,89 @@ test_that("los textos opcionales se leen aparte solo cuando hacen falta", {
   )))), 0)
 })
 
-test_that("sin lugar, sin la lista entera o sin leerla no hay cifra ni se pierde otra", {
+test_that("sin lugar, sin la lista entera o sin leerla, una opcional es como otra", {
   con <- conexion_opcionales()
   on.exit(DBI::dbDisconnect(con), add = TRUE)
-  DBI::dbWriteTable(con, "t", pares(
-    rep(c("N/A", "a", "b", NA), 6), v = as.numeric(1:24)
-  ))
-  cifras <- function(p) {
-    s <- p$resumen_tabla$sql
-    s <- s[s$estado %in% c("calculado", "garantizado"), c("columna", "metrica")]
-    list(resumen = s, columnas = p$resumen_tabla$columnas,
-         estabilidad = p$resumen_tabla$meta$estabilidad$estado,
-         muestra = p$perfil_muestra$columnas$media)
+  datos <- pares(rep(c("N/A", "a", "b", NA), 6), v = as.numeric(1:24))
+  DBI::dbWriteTable(con, "t", datos)
+  hechos <- function(...) {
+    p <- perfil_opcionales(con, ...)
+    m <- p$resumen_tabla$meta
+    list(estado = m$duplicados_exactos$estado,
+         filas = as.numeric(m$duplicados_exactos$filas_duplicadas),
+         estabilidad = m$estabilidad$estado,
+         emitidas = as.numeric(m$consultas$emitidas),
+         plan = m$consultas$conciliacion$estado)
   }
-  completo <- perfil_opcionales(con)
-  expect_identical(duplicados_opcionales(completo)$estado, "calculado")
-  emitidas <- as.numeric(completo$resumen_tabla$meta$consultas$emitidas)
-  sin_cifra <- function(p, motivo) {
-    x <- duplicados_opcionales(p)
-    expect_identical(x$estado, "no_disponible", info = motivo)
-    expect_true(is.na(x$filas_duplicadas), info = motivo)
-    expect_match(x$motivo, motivo)
-    expect_equal(cifras(p), cifras(completo), info = motivo)
-    expect_identical(p$resumen_tabla$meta$consultas$conciliacion$estado,
-                     "conciliado", info = motivo)
+  completo <- hechos()
+  expect_identical(completo$estado, "calculado")
+  # Declararla opcional no cuesta una consulta ni cambia lo que entra en un tope.
+  for (menos in 0:4) {
+    tope <- completo$emitidas - menos
+    expect_equal(hechos(max_consultas = tope),
+                 hechos(max_consultas = tope, opcionales = character()),
+                 info = as.character(menos))
   }
-  # El tope justo alcanza; con una menos no se manda ninguna de las dos.
-  justo <- perfil_opcionales(con, max_consultas = emitidas)
-  expect_identical(duplicados_opcionales(justo)$estado, "calculado")
-  corto <- perfil_opcionales(con, max_consultas = emitidas - 1)
-  sin_cifra(corto, "max_consultas")
-  expect_equal(as.numeric(corto$resumen_tabla$meta$consultas$emitidas),
-               emitidas - 2)
-  # Mas valores distintos que la cota de los textos, o una lectura que falla.
-  local({
-    testthat::local_mocked_bindings(.COTA_CARDINALIDAD_AUSENCIA_DBI = 12L)
-    expect_identical(duplicados_opcionales(perfil_opcionales(con))$estado,
-                     "calculado")
-    muchos <- pares(c("N/A", paste0("v", 1:22), NA), v = as.numeric(1:24))
-    DBI::dbWriteTable(con, "t", muchos, overwrite = TRUE)
+  # Mas valores distintos que la cota de los textos, o una lectura que falla: los
+  # duplicados no se publican y lo dicen.
+  sin_cifra <- function() {
     x <- duplicados_opcionales(perfil_opcionales(con))
     expect_identical(x$estado, "no_disponible")
-    expect_match(x$motivo, "no se pudieron leer enteros")
+    expect_true(is.na(x$filas_duplicadas))
+    expect_match(x$motivo, "no se leyeron enteros sus valores distintos")
+  }
+  local({
+    testthat::local_mocked_bindings(.COTA_CARDINALIDAD_AUSENCIA_DBI = 12L)
+    expect_identical(hechos()$estado, "calculado")
+    muchos <- pares(c("N/A", paste0("v", 1:22), NA), v = as.numeric(1:24))
+    DBI::dbWriteTable(con, "t", muchos, overwrite = TRUE)
+    sin_cifra()
   })
-  DBI::dbWriteTable(con, "t", pares(
-    rep(c("N/A", "a", "b", NA), 6), v = as.numeric(1:24)
-  ), overwrite = TRUE)
+  DBI::dbWriteTable(con, "t", datos, overwrite = TRUE)
   original <- .faltantes_dbi_texto_crudos
   local({
     testthat::local_mocked_bindings(.faltantes_dbi_texto_crudos = function(...) {
       r <- original(...)
-      if (identical(list(...)$etapa, "duplicados_exactos")) {
-        r <- list(ok = FALSE, decision = list(exacta = FALSE), sql = NA)
-      }
+      r$ok <- FALSE
+      r$crudos <- NULL
+      r$decision <- list(exacta = FALSE, n = NA_real_, motivo = "falla")
       r
     })
-    sin_cifra(perfil_opcionales(con), "no se pudieron leer enteros")
+    sin_cifra()
   })
+})
+
+test_that("lo que se leyo dentro de una regla no alcanza para los duplicados", {
+  # La ausencia esta escrita de una forma en las filas de la regla y de otra en
+  # las demas. La cuenta de disfrazados lee las primeras; los duplicados miran
+  # la tabla entera, y sin la otra escritura contaban 6 donde `perfilar()`
+  # cuenta 12.
+  datos <- data.frame(
+    g = rep(c("si", "no"), each = 12),
+    t = c(rep(c("N/A", NA), each = 6), rep(c(" n/a ", NA), each = 6)),
+    n = rep(rep(1:6, 2), 2), stringsAsFactors = FALSE
+  )
+  argumentos <- list(
+    aplicabilidad = list(t = ~ g == "si"), cadenas_ausencia = list(t = "N/A"),
+    analizar_dependencias = FALSE
+  )
+  memoria <- suppressWarnings(do.call(perfilar, c(list(datos), argumentos)))
+  expect_equal(as.numeric(memoria$general$filas_duplicadas), 12)
+  for (motor in c("sqlite", "duckdb")) {
+    con <- conexion_opcionales(motor)
+    DBI::dbWriteTable(con, "t", datos)
+    p <- suppressWarnings(suppressMessages(do.call(perfilar_dbi, c(
+      list(con, "t", muestra = 5), argumentos
+    ))))
+    DBI::dbDisconnect(con)
+    x <- duplicados_opcionales(p)
+    expect_identical(x$estado, "calculado", info = motor)
+    expect_equal(as.numeric(x$filas_duplicadas), 12, info = motor)
+    expect_equal(
+      as.numeric(p$resumen_tabla$columnas$n_faltantes_disfrazados[[2L]]),
+      as.numeric(memoria$columnas$n_faltantes_disfrazados[[2L]]), info = motor
+    )
+    expect_identical(p$resumen_tabla$meta$consultas$conciliacion$estado,
+                     "conciliado", info = motor)
+  }
 })
