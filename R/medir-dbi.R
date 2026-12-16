@@ -2057,9 +2057,13 @@
 # controlador no entrega su valor. `money` de PostgreSQL, por `NUMERIC`: el motor no
 # lo convierte a doble -la sentencia fallaba entera- y en RPostgres `1.10` llega
 # `0`. Un `BIT` de varios bits de MySQL o MariaDB, por el numero que guarda:
-# RMariaDB entrega sus bytes, y comparados con un 5 no coincidia ninguno.
+# RMariaDB entrega sus bytes, y comparados con un 5 no coincidia ninguno. Un `oid` de
+# PostgreSQL, como un doble (ver `.entero_sin_signo_32_dbi()`).
 .lectura_convertida_medicion_dbi <- function(ref, esq, columna, motor) {
   tipo_base <- if (!is.null(esq$tipos_base)) esq$tipos_base[[columna]] else NA_character_
+  if (identical(motor, "postgresql") && identical(tipo_base, "oid")) {
+    return(paste0("CAST(CAST(", ref, " AS BIGINT) AS DOUBLE PRECISION)"))
+  }
   if (identical(motor, "postgresql") && identical(tipo_base, "money")) {
     return(paste0("CAST(", ref, " AS NUMERIC)"))
   }
@@ -5265,6 +5269,16 @@
     esq$tipos_base %||% esq$tipos
   for (k in seq_along(cols)) {
     leida <- .lectura_convertida_medicion_dbi(cols_sql[[k]], esq, cols[[k]], motor)
+    # Un `INT UNSIGNED` de MariaDB se convierte solo al traerlo: dentro del motor se
+    # compara bien, y convertido no usaria sus indices.
+    if (motor %in% c("mysql", "mariadb") && identical(leida, cols_sql[[k]])) {
+      tipo <- .minusculas_ascii(trimws(as.character(esq$tipos[[cols[[k]]]])))
+      if (.entero_sin_signo_32_dbi(conexion, paste0(
+        sub("[ (].*$", "", tipo), if (grepl("\\bunsigned\\b", tipo, perl = TRUE)) " unsigned"
+      ), esq$prototipo[[cols[[k]]]])) {
+        leida <- .lectura_sin_signo_dbi(conexion, leida)
+      }
+    }
     if (!identical(leida, cols_sql[[k]])) {
       cols_sql[[k]] <- paste0(leida, " AS ", cols_sql[[k]])
       # Un `BIT` leido como numero es un `BIGINT UNSIGNED`: desde 2^63 llega con

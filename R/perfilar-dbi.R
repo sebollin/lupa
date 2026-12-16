@@ -1028,7 +1028,7 @@
     .SQL_LEGIBLE_MYSQL_DBI, " AS legible, ",
     "CASE WHEN LOWER(DATA_TYPE) IN ",
     "('decimal', 'numeric') THEN LOWER(COLUMN_TYPE) WHEN ",
-    "LOWER(COLUMN_TYPE) LIKE '% unsigned' THEN CONCAT(LOWER(DATA_TYPE), ",
+    "LOWER(COLUMN_TYPE) LIKE '% unsigned%' THEN CONCAT(LOWER(DATA_TYPE), ",
     "' unsigned') ELSE LOWER(DATA_TYPE) END ",
     "AS tipo_motor, ",
     "CAST(NULL AS CHAR) AS tipo_objeto, ",
@@ -24255,12 +24255,16 @@
 # Que columnas son `BIT`, por el tipo que informa el controlador (RMySQL, ver
 # `.tipos_bit_rmysql_dbi()`) o por el del catalogo: `"uno"` las de un bit,
 # `"varios"` las demas, `NA` el resto. RMariaDB entrega como logico solo `BIT(1)`.
+# Y `"sin_signo"`, los enteros de 32 bits sin signo que el controlador da vuelta: ver
+# `.entero_sin_signo_32_dbi()`.
 .columnas_bit_dbi <- function(conexion, campos, prototipo, tipos = NULL,
                               tipos_motor = NULL) {
   salida <- stats::setNames(
     rep(NA_character_, length(campos)), as.character(campos)
   )
-  if (!length(campos) || !.es_mysql_dbi(.senas_conexion_dbi(conexion))) {
+  es_mysql <- .es_mysql_dbi(.senas_conexion_dbi(conexion))
+  if (!length(campos) ||
+      !(es_mysql || identical(.controlador_dbi(conexion), "RPostgres"))) {
     return(salida)
   }
   for (i in seq_along(campos)) {
@@ -24268,6 +24272,14 @@
       tipo <- .atributo_columna_dbi(x, campos[[i]], i) %||% NA_character_
       .minusculas_ascii(trimws(as.character(tipo)[1L]))
     }
+    if (.entero_sin_signo_32_dbi(
+      conexion, leer(tipos_motor),
+      .atributo_columna_dbi(prototipo, campos[[i]], i)
+    )) {
+      salida[[i]] <- "sin_signo"
+      next
+    }
+    if (!es_mysql) next
     declarado <- leer(tipos)
     if (!grepl("^bit", declarado) %in% TRUE && !leer(tipos_motor) %in% "bit") next
     es_uno <- declarado %in% "bit(1)" ||
@@ -24277,13 +24289,41 @@
   salida
 }
 
+# Un entero de 32 bits sin signo que el controlador guarda en uno con signo: desde
+# 2^31 llega negativo, y 2^31 mismo como faltante. Son el `INT UNSIGNED` con RMariaDB
+# (RMySQL lo entrega como doble) y el `oid` con RPostgres. Se leen como un doble, que
+# los guarda exactos. Con RMariaDB, un entero del que no se sabe el tipo -el catalogo
+# no contesto- tambien: en un entero con signo el valor es el mismo.
+.TIPOS_ENTERO_32_MARIADB_DBI <- c(
+  "tinyint", "smallint", "mediumint", "int", "integer", "year",
+  "tinyint unsigned", "smallint unsigned", "mediumint unsigned"
+)
+
+.entero_sin_signo_32_dbi <- function(conexion, tipo_motor, prototipo = NULL) {
+  controlador <- .controlador_dbi(conexion)
+  if (identical(controlador, "RPostgres")) return(tipo_motor %in% "oid")
+  identical(controlador, "RMariaDB") && (
+    tipo_motor %in% c("int unsigned", "integer unsigned") ||
+      (is.integer(prototipo) && !is.factor(prototipo) &&
+         !tipo_motor %in% .TIPOS_ENTERO_32_MARIADB_DBI)
+  )
+}
+
+.lectura_sin_signo_dbi <- function(conexion, expresion) {
+  if (identical(.controlador_dbi(conexion), "RPostgres")) {
+    return(paste0("CAST(CAST(", expresion, " AS BIGINT) AS DOUBLE PRECISION)"))
+  }
+  # `CAST(x AS DOUBLE)` no existe en MySQL antes de la 8.0.17.
+  paste0("(", expresion, " + 0e0)")
+}
+
 # El prototipo y los tipos con que se resumen las columnas `BIT`: lo que se lee
 # de ellas, y no lo que da el controlador.
 .esquema_bit_dbi <- function(bits, prototipo, tipos, tipos_motor) {
   uno <- which(bits %in% "uno")
   varios <- which(bits %in% "varios")
   for (i in uno) prototipo[[i]] <- logical()
-  for (i in varios) prototipo[[i]] <- numeric()
+  for (i in which(bits %in% c("varios", "sin_signo"))) prototipo[[i]] <- numeric()
   if (length(tipos) == length(bits)) {
     tipos[uno] <- "BIT(1)"
     tipos[varios] <- "BIGINT UNSIGNED"
@@ -24869,9 +24909,14 @@
   bit <- bits %in% "varios" |
     (bits %in% "uno" & identical(.controlador_dbi(conexion), "RMySQL"))
   if (length(bit) != length(campos_sql)) bit <- rep(FALSE, length(campos_sql))
-  fijo <- fijo & !bit
-  if (!any(fijo | money | real | doble | bit)) return(salida)
+  sin_signo <- bits %in% "sin_signo"
+  if (length(sin_signo) != length(campos_sql)) {
+    sin_signo <- rep(FALSE, length(campos_sql))
+  }
+  fijo <- fijo & !bit & !sin_signo
+  if (!any(fijo | money | real | doble | bit | sin_signo)) return(salida)
   expresiones <- campos_sql
+  expresiones[sin_signo] <- .lectura_sin_signo_dbi(conexion, campos_sql[sin_signo])
   expresiones[bit] <- paste0("CAST(", campos_sql[bit], " AS UNSIGNED)")
   expresiones[fijo] <- paste0("RTRIM(", campos_sql[fijo], ")")
   cambia <- money | real | doble
@@ -24912,7 +24957,7 @@
   # Lleva alias la expresion que PostgreSQL o SQL Server no nombran como la
   # columna: el `RTRIM()` de un `char(n)` y el doble reconstruido (un `CASE`).
   proyeccion <- expresiones
-  con_alias <- fijo | doble_convertido | bit
+  con_alias <- fijo | doble_convertido | bit | sin_signo
   if (any(con_alias)) {
     alias_dobles <- vapply(campos[con_alias], function(campo) {
       tryCatch(
@@ -24927,12 +24972,14 @@
       expresiones[con_alias], " AS ", alias_dobles
     )
   }
-  cambia <- money | real | doble_convertido | bit
+  cambia <- money | real | doble_convertido | bit | sin_signo
   salida$campos_sql <- lecturas
   salida$proyeccion_sql <- proyeccion
   salida$convertidas <- data.frame(
     columna = as.character(campos[fijo | cambia]),
-    tipo_motor = ifelse(bit, "bit", tipo)[fijo | cambia],
+    tipo_motor = ifelse(
+      bit, "bit", ifelse(sin_signo, "entero_sin_signo", tipo)
+    )[fijo | cambia],
     lectura = lecturas[fijo | cambia], stringsAsFactors = FALSE
   )
   salida
@@ -35193,6 +35240,11 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #'   nombra las columnas). Sin eso RMySQL entrega `0` en todo `BIT(1)` y los bytes
 #'   como texto en los demás, y RMariaDB un BLOB. Más de 53 bits siguen las reglas
 #'   de un `BIGINT UNSIGNED`.
+#' * **`INT UNSIGNED` con RMariaDB, y `oid` en PostgreSQL.** El controlador los
+#'   guarda en un entero con signo: desde 2^31 llegan negativos, y 2^31 justo,
+#'   ausente. Se leen como un doble, que los guarda exactos, y
+#'   `resumen_tabla$meta$lectura_convertida` nombra las columnas
+#'   (`entero_sin_signo`).
 #' * **`BIGINT UNSIGNED` desde 2^63 con RMariaDB.** El controlador lo entrega en un
 #'   entero con signo, que da la vuelta: `18446744073709551615` llega `-1`, y 2^63
 #'   justo, ausente. La moda es la celda que guarda el motor; las magnitudes, que

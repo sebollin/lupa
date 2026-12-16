@@ -132,6 +132,9 @@ que siguen.
   hallazgo `valores_no_finitos` se conserva.
 - **`perfilar_dbi()` publicaba como cifras de la columna las de otro valor**, con tipos
   que el controlador entrega cambiados:
+  - un `INT UNSIGNED` leído con RMariaDB, de MariaDB o de MySQL, y un `oid` de
+    PostgreSQL llegaban negativos desde 2^31: la dirección IP `3232235777` era
+    `-1062731519` en el mínimo, la moda, la muestra y los bloques;
   - un `DATETIME` o `TIMESTAMP` de MariaDB se resumía como un número (`20240102433333`
     de media) y ahora no publica media ni desvío;
   - una fecha `infinity` de PostgreSQL se leía como otra fecha, que podía ser la moda;

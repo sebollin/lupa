@@ -82,3 +82,38 @@ test_that("la moda 1 de una columna que no es BIT se escribe 1", {
   r <- suppressWarnings(suppressMessages(perfilar_dbi(con, "t", fecha = "2026-01-15")))
   expect_identical(r$resumen_tabla$columnas$moda[[2L]], "1")
 })
+
+test_that("un entero sin signo se convierte por el controlador y el tipo", {
+  testthat::local_mocked_bindings(
+    .controlador_dbi = function(conexion) conexion,
+    .senas_conexion_dbi = function(conexion) {
+      if (conexion == "RPostgres") "pqconnection" else "mysqlconnection mysql 8.4"
+    },
+    .package = "lupa"
+  )
+  campos <- c("id", "ip", "media", "sin_tipo", "larga")
+  citados <- paste0("`", campos, "`")
+  motor <- c("int", "int unsigned", "mediumint unsigned", NA, "bigint unsigned")
+  # RMariaDB los entrega en un entero con signo; sin el tipo a la vista, tambien se
+  # convierte: en uno con signo el valor es el mismo.
+  entrega <- data.frame(id = integer(), ip = integer(), media = integer(),
+                        sin_tipo = integer(), larga = numeric())
+  bits <- .columnas_bit_dbi("RMariaDB", campos, entrega, NULL, motor)
+  expect_identical(unname(bits), c(NA, "sin_signo", NA, "sin_signo", NA))
+  lectura <- .lectura_convertida_dbi("RMariaDB", campos, citados, motor, bits = bits)
+  expect_identical(lectura$campos_sql, c(
+    "`id`", "(`ip` + 0e0)", "`media`", "(`sin_tipo` + 0e0)", "`larga`"
+  ))
+  expect_identical(
+    vapply(.esquema_bit_dbi(bits, entrega, NULL, motor)$prototipo, typeof, "")[["ip"]],
+    "double"
+  )
+  # RMySQL entrega un doble: no se toca.
+  expect_true(all(is.na(.columnas_bit_dbi("RMySQL", campos, entrega, NULL, motor))))
+  # Y RPostgres, solo un `oid`.
+  expect_identical(
+    unname(.columnas_bit_dbi("RPostgres", c("a", "b"), data.frame(a = 1L, b = 1L),
+                             NULL, c("oid", "int4"))),
+    c("sin_signo", NA)
+  )
+})

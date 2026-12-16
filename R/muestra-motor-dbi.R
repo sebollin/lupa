@@ -1466,7 +1466,9 @@
           isTRUE(.tipo_sqlserver_sin_agregados_dbi(tm))) &&
         !(is.data.frame(preparacion$lectura_convertida) &&
           nrow(preparacion$lectura_convertida) &&
-          col %in% as.character(preparacion$lectura_convertida$columna)) &&
+          col %in% as.character(preparacion$lectura_convertida$columna)[
+            !preparacion$lectura_convertida$tipo_motor %in% "entero_sin_signo"
+          ]) &&
         !(col %in% columnas_nan)
 
       max_antes <- NULL

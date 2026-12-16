@@ -39,3 +39,7 @@ test_that("un BIT se mide por su numero, con RMariaDB sobre MySQL", {
 test_that("una columna que la credencial no ve se declara, con RMariaDB sobre MySQL", {
   .coc_probar("mysql_rmariadb")
 })
+
+test_that("un entero de 32 bits sin signo se lee por lo que guarda", {
+  .iss_probar("mysql_rmariadb", c("INT UNSIGNED", "INT UNSIGNED ZEROFILL"))
+})
