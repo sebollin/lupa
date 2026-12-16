@@ -178,16 +178,26 @@ stopifnot(
 ```
 
 Con 150 valores la diferencia puede ser de la muestra, y la fila lo dice en lugar de
-afirmarla. Leída entera, es un cambio. Lo mismo vale para un hallazgo que sólo vio una de
-las 2 lecturas: sale `no_comparable`, y no `aparecido` ni `resuelto`.
+afirmarla. Leída entera, es un cambio. Si la muestra prueba un cambio, la severidad es la
+del cambio que prueba: puede ser menor que la de `delta`.
+
+Un hallazgo que se busca en la muestra y que sólo vio una de las 2 lecturas sale
+`no_comparable`, y no `aparecido` ni `resuelto`, salvo que la otra haya leído su tabla
+entera. Los que se buscan en la columna entera, como los faltantes, se afirman aunque el
+perfil haya leído una muestra.
 
 `universo_anterior` y `universo_actual` dicen de qué filas salió la cifra de cada lado:
 `tabla_completa`, `muestra` o `mixto`. En memoria, los faltantes, los distintos, el
 rango y los atípicos salen siempre de la columna entera.
 
-Un objeto de `perfilar_dbi()` se compara igual. Con una `muestra` finita, los faltantes,
-el rango y la cardinalidad salen de lo que el motor contó sobre la tabla entera. Los
-patrones y los hallazgos, de las filas leídas.
+También se comparan 2 objetos de `perfilar_dbi()`. Con una `muestra` finita:
+
+- los faltantes, el rango de los números y la cardinalidad salen de lo que el motor
+  contó sobre la tabla entera, en las filas donde la columna se aplica;
+- si el motor no pudo contar los faltantes disfrazados de una columna, se estiman en las
+  filas leídas (`mixto`);
+- los patrones y los hallazgos salen sólo de las filas leídas, y no se comparan: lo dice
+  una fila `muestra`.
 
 ## Un cambio real o una diferencia de redondeo
 

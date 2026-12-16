@@ -408,8 +408,9 @@ que siguen.
   para todas las tablas de las que pudo salir. Con las mismas 2.000 filas en otro orden,
   leídas de a 200, la 0.1.2 afirmaba un cambio de formato en 17 de 20 pares. Un
   hallazgo, un patrón o un tipo inferido que sólo vio una lectura parcial sale
-  `no_comparable`, con sus dos valores y el motivo. `universo_anterior` y
-  `universo_actual` dicen de qué filas salió cada lado; `rbind()` une una deriva
+  `no_comparable`, con sus dos valores y el motivo. La severidad de un cambio es la del
+  que la muestra prueba, no la del que midió. `universo_anterior` y `universo_actual`
+  dicen de qué filas salió cada lado; `rbind()` une una deriva
   guardada antes con ellas en `NA`. Una tabla de hasta 100.000 filas y un millón de
   celdas se lee entera por omisión, y en ella nada de esto cambia. Vale también entre un
   objeto de `perfilar_dbi()` y un perfil en memoria.
@@ -440,12 +441,14 @@ que siguen.
   `perfilar()` guarda esos valores en `general$vocabulario`, salvo los de columnas
   protegidas.
 - `comparar_perfiles()` publica `conteo_hallazgo` cuando un hallazgo sigue con la misma
-  severidad y afecta a otra proporción de filas, también los pares de
-  `duplicados_aproximados`. Un tipo de par que no entró en los que el perfil muestra ya
-  no sale `resuelto`.
+  severidad y afecta a otra proporción de filas. Los pares de `duplicados_aproximados`,
+  si cambian más de lo que explican el tamaño de la tabla y sus grupos
+  (`pares_con_fila_comun`, nuevo en `detectar_duplicados_aproximados()`). Un tipo de par
+  que no entró en los que el perfil muestra ya no sale `resuelto`.
 - `comparar_perfiles()` acepta objetos de `perfilar_dbi()` y de `analizar()`. Con una
-  muestra parcial, el rango, la cardinalidad y los faltantes, con los disfrazados, salen
-  de lo que el motor contó sobre la tabla entera. Antes había que pasar
+  muestra parcial, el rango, la cardinalidad y los faltantes, con los disfrazados y la
+  `aplicabilidad` declarada, salen de lo que el motor contó sobre la tabla entera. Antes
+  había que pasar
   `$perfil_muestra`, y lo que la muestra no leía no se comparaba.
 - Los patrones cuentan los textos que superan `max_largo_valor_vocabulario`: 10 de 100
   valores cortos con 400 largos del mismo patrón daban una suba donde había una baja. Y
@@ -544,6 +547,10 @@ que siguen.
   la distribución, y explica el sello de definición y sus avisos;
   «Leer un perfil», cómo decidir sobre los hallazgos, y «Colecciones», el informe de la
   colección.
+- La ayuda de `detectar_duplicados_aproximados()` dice qué pierde LSH según el largo del
+  texto y cómo pedir la comparación de todos los pares. La pérdida que publicaba el
+  artículo de evidencia, 68,7 %, era con cuatro filas por banda; con las tres que usa el
+  paquete es 40,6 %.
 
 ## Correcciones
 
