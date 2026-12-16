@@ -246,7 +246,7 @@ The usual combinations:
 | configuration | SQL aggregates (`resumen_tabla`) | rows brought into R (`perfil_muestra`) |
 | --- | --- | --- |
 | default | the whole table | all the ones `max_celdas_muestra` and `max_bytes_muestra` allow |
-| `muestra = n` | the whole table | up to `n`: the first ones the engine returns, or the first ones by `orden_muestra` |
+| `muestra = n` | the whole table | up to `n`: the first ones by `orden_muestra`; without it, the ones a hash of the key chooses; without a key, the first ones the engine returns |
 | `universo = "muestra_motor"`, `muestra_motor = n` | up to `n` rows selected by the engine | the rows actually materialized, cut by `muestra` and the caps |
 | `bloque_muestra = "solo_agregados"` | whatever `universo` says | none: `perfil_muestra` is `NULL` and the coverage says `no_solicitado` (*not requested*) |
 
@@ -397,11 +397,13 @@ The cardinality of a sample is published with status `observado_muestra`
 next to it. It does not estimate the one of the universe without a declared
 estimator.
 
-Without `orden_muestra`, the rows brought are the first ones the engine
-returns, in an order that SQL does not guarantee. `reproducible` says so. With
-`orden_muestra`, the read is declared reproducible only if the combination of
+With `orden_muestra`, the read is declared reproducible only if the combination of
 columns is unique in the whole table. The package checks it
-(`orden_unico_verificado`).
+(`orden_unico_verificado`). Without `orden_muestra`, if the catalog guarantees a
+unique key or one is declared with `clave =`, the engine chooses the rows by a hash of
+that key, and 2 runs on the same table read the same ones. Without a key, they are the
+first ones the engine returns, in an order that SQL does not guarantee. `metodo` and
+`reproducible` say which of the 3 cases it was.
 
 ## Sampling forms in the engine {#sampling-forms}
 
@@ -725,12 +727,12 @@ ids_conservados(invertidos, dos_invertidos)
 
 ## ⚠️ What the SQL aggregates do not translate {#not-translated}
 
-`sentinelas_numericos`, `aplicabilidad` and `columnas_opcionales` (*numeric
-sentinels*, *applicability*, *optional columns*) change what `perfil_muestra`
-summarizes. The SQL aggregates are computed without them: `AVG()` knows nothing
-of sentinels. When any of them is declared, `resumen_tabla$cobertura` receives
-a `degradado` (*degraded*) row that says so. With 30 ages `-999` declared as a
-sentinel, the 2 blocks publish 2 different means on the same rows:
+`sentinelas_numericos`, `cadenas_ausencia`, `columnas_opcionales` and
+`aplicabilidad` (*numeric sentinels*, *absence strings*, *optional columns*,
+*applicability*) say which values and which rows do not count. The SQL summary
+applies them with the rule of `perfilar()`, and declares by column what it cannot
+apply. With 30 ages `-999` declared as a sentinel, the 2 blocks publish the same
+mean:
 
 ```{r centinelas}
 centinelas <- tramites
@@ -743,18 +745,67 @@ c(
   resumen_sql = media_edad(columnas(declarado)),
   perfil_muestra = media_edad(columnas(declarado$perfil_muestra))
 )
-cobertura(declarado)[, c("bloque", "elemento", "estado")]
+```
+
+```{r comprobar-centinelas, echo = FALSE}
+stopifnot(isTRUE(all.equal(
+  media_edad(columnas(declarado)), media_edad(columnas(declarado$perfil_muestra))
+)))
 ```
 
 On a `perfil_dbi`, `columnas()` returns those of the SQL summary. Those of the
 sample profile are requested on `perfil_muestra`.
 
+An `aplicabilidad` rule is translated to the SQL of the engine if it is made of
+comparisons, `%in%`, `is.na()`, `&`, `|` and `!` on columns and values. Every figure
+of its column then describes the rows where the rule holds, and `n_aplicables`
+(*applicable rows*) says how many they are. A rule that calls another function is not
+translated, and the summary does not publish figures of the whole table in its place:
+
+```{r reglas-de-aplicabilidad}
+con_regla <- function(regla, ...) {
+  perfilar_dbi(con, "tramites", aplicabilidad = list(monto = regla),
+               orden_muestra = "id_tramite", ...)
+}
+parcial <- con_regla(~ startsWith(categoria, "A"), muestra = 500)
+corridas <- list(
+  se_traduce = con_regla(~ categoria == "A", muestra = 500),
+  no_se_traduce = parcial,
+  no_se_traduce_muestra_entera = con_regla(~ startsWith(categoria, "A")),
+  no_se_traduce_por_bloques = con_regla(
+    ~ startsWith(categoria, "A"), muestra = 500, bloque_filas = 500
+  )
+)
+do.call(rbind, lapply(corridas, function(x) {
+  columnas(x)[columnas(x)$columna == "monto", c("n_aplicables", "media", "maximo")]
+}))
+```
+
+```{r comprobar-reglas, echo = FALSE}
+medias <- vapply(corridas, function(x) {
+  columnas(x)$media[columnas(x)$columna == "monto"]
+}, numeric(1))
+stopifnot(
+  is.na(medias[["no_se_traduce"]]),
+  isTRUE(all.equal(unname(medias[-2]), rep(mean(tramites$monto[tramites$categoria == "A"]), 3)))
+)
+```
+
+With a rule that is not translated:
+
+- if `perfil_muestra` reads the whole table, as by default, the figures come from it;
+- if it reads a part, they stay `NA` and `no_disponible` (*not available*). A
+  `degradado` (*degraded*) row of `resumen_tabla$cobertura` (`monto::aplicabilidad`)
+  says what was not translated and how to solve it;
+- `bloque_filas` and `universo = "muestra_motor"` apply any rule, because they
+  evaluate it in R.
+
 When the 2 blocks exist, `perfilar_dbi()` crosses them. It compares only what
-both measure with the same semantics. What a declaration changes on purpose
-stays in `meta$corroboracion_bloques$no_comparadas`, with its cause:
+both measure with the same semantics. What the summary could not apply stays in
+`meta$corroboracion_bloques$no_comparadas`, with its cause:
 
 ```{r no-comparadas}
-head(declarado$resumen_tabla$meta$corroboracion_bloques$no_comparadas, 4)
+head(parcial$resumen_tabla$meta$corroboracion_bloques$no_comparadas, 4)
 ```
 
 If 2 comparable values differ beyond the tolerance, the coverage receives a
@@ -768,7 +819,7 @@ The tolerance is in `meta$corroboracion_bloques$tolerancia`:
 - for the mean and the standard deviation, which each side accumulates in its
   own way, `1e-10` relative.
 
-`columnas_codigo` (*code columns*), which arrives through `...`, does apply to
+`columnas_codigo` (*code columns*), which arrives through `...`, also applies to
 the summary. The mean, the median and the standard deviation of a declared
 column stay `NA`, and the coverage marks them `no_aplica` (*does not apply*).
 
@@ -1474,8 +1525,9 @@ snapshot of the engine.
 
 For a consistent read, the path can run inside a transaction opened by the
 user. That user sets the isolation level the engine needs. The package never
-sends `BEGIN`, `COMMIT` or `ROLLBACK`. Outside a transaction, it does not add
-statements of that kind. The same holds for `plan_perfilado_dbi()`,
+sends `BEGIN`, `COMMIT` or `ROLLBACK` on it. Outside a transaction it does not add
+statements of that kind, except when compiling a plan in PostgreSQL
+(`compilar = TRUE`), which opens its own and rolls it back. The same holds for `plan_perfilado_dbi()`,
 `perfilar_coleccion()` (*profile a collection*) and `relaciones_coleccion()`
 (*collection relationships*).
 
@@ -1564,8 +1616,8 @@ package publishes:
 | engine | what happens | what `lupa` publishes |
 | --- | --- | --- |
 | SQLite | it has no date type: a `Date` is stored as days since 1970 | without more information it describes it as a number; with `extended_types = TRUE` when connecting, the column is temporal and receives no quantitative aggregates |
-| SQLite | a column of numeric affinity admits text, and RSQLite reads it as `0` | it counts with `typeof()` the values stored as text or blob and declares the divergence with that cause |
-| DuckDB | `NaN` is a value: it counts as present and distinct, and `MAX` or `AVG` answer `NaN` | a metric answered with `NaN` stays `no_disponible` with its reason |
+| SQLite | a column of numeric affinity admits text, and RSQLite reads it as `0` | it counts with `typeof()` what the column stores and, if there are numbers and text, reads it whole as text: without magnitudes, with its disguised missing values. The coverage declares it |
+| DuckDB, PostgreSQL | `NaN` is a value: it counts as present and distinct, and `MAX` or `AVG` answer `NaN` | it counts as missing, as in `perfilar()`: it enters neither the distinct values nor the mode, and the magnitudes describe the other values |
 | SQLite, PostgreSQL, DuckDB | `Inf` and `-Inf` enter `MIN`, `MAX`, `AVG` and the median | the magnitude statistics are requested again on the finite values, as in `perfilar()` |
 | PostgreSQL | RPostgres reads `0` in every `money` cell, and a `real` through its text | both are read converted in the engine; the conversion stays in `meta$lectura_convertida` |
 | PostgreSQL 9.3 to 11, or `extra_float_digits <= 0` | the text of a `double precision` has fewer digits | the read decodes the 8 bytes of the value with `float8send()` |
@@ -2083,7 +2135,9 @@ No block discards the other:
 - A column that the credential cannot read, because of a per-column permission,
   is recognized in the catalog before reading. `has_column_privilege()` does it
   in PostgreSQL and `HAS_PERMS_BY_NAME()` in SQL Server. That column shows up
-  with its metrics in `no_disponible` and is not named in any query.
+  with its metrics in `no_disponible` and is not named in any query. The catalog of
+  MySQL and MariaDB does not list a column without any permission: the coverage says
+  that one is missing, without naming it, and exact duplicate rows are not counted.
 - With dynamic masking of SQL Server and a credential without `UNMASK`,
   completeness is published. What depends on the value stays `no_disponible`.
 - If a view fails on a row under `muestra_motor` or `bloque_filas`, the path
