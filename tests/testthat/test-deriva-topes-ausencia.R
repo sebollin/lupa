@@ -256,3 +256,61 @@ test_that("un tope de cero deja todo afuera y no nada", {
     }
   }
 })
+
+test_that("una columna omitida que cambia de estado frena solo lo que depende de ella", {
+  skip_on_cran()
+  # 42 columnas con faltantes, sin cambiar ningun tope: `c41` y `c42` faltan en
+  # las mismas filas y quedan afuera de los faltantes conjuntos. El bloque que
+  # forman no se ve, y con eso se frenaba la ausencia de toda la tabla.
+  n <- 700L
+  set.seed(11)
+  g <- sample(c("a", "b", "c"), n, TRUE)
+  azar <- stats::runif(n)
+  d <- data.frame(g = g, stringsAsFactors = FALSE)
+  for (k in 1:40) {
+    d[[sprintf("c%02d", k)]] <- ifelse(stats::runif(n) < 0.1, NA, 1)
+  }
+  bloque <- seq_len(n) %in% sample(n, 100L)
+  d$c41 <- ifelse(bloque, NA, 1)
+  d$c42 <- d$c41
+  depende <- d
+  depende$c03 <- ifelse(azar < ifelse(g == "a", 0.7, 0.1), NA, 1)
+  estructural <- d
+  estructural$c05 <- ifelse(g == "a", NA, 1)
+  antes <- .ta_perfil(d)
+  expect_true("max_columnas_conjuntos" %in% antes$cobertura_diagnosticos$dependencia)
+  expect_false("c41,c42" %in% antes$hallazgos$columna)
+  con_dependencia <- .ta_perfil(depende)
+  con_regla <- .ta_perfil(estructural)
+  expect_identical(.ta_cambios(antes, con_dependencia)[["c03 ausencia_dependiente"]],
+                   "aparecido")
+  expect_identical(.ta_cambios(con_dependencia, antes)[["c03 ausencia_dependiente"]],
+                   "resuelto")
+  expect_identical(
+    .ta_cambios(antes, con_regla)[["c05 posible_ausencia_estructural"]], "aparecido"
+  )
+  # Lo de la columna omitida no se afirma: sin el tope un bloque la cubre, y su
+  # ausencia no se busca en otra.
+  la_omitida <- d
+  la_omitida$c41 <- la_omitida$c42 <-
+    ifelse(seq_len(n) %in% which(g == "a")[1:150], NA, 1)
+  con_omitida <- .ta_perfil(la_omitida)
+  for (par in list(list(antes, con_omitida), list(con_omitida, antes))) {
+    cambios <- .ta_cambios(par[[1L]], par[[2L]])
+    de_ella <- cambios[grepl("c41|c42", names(cambios))]
+    expect_false(any(de_ella %in% c("aparecido", "resuelto")))
+  }
+  # Y la misma tabla con los topes y sin ellos no tiene diferencias.
+  libre <- stats::setNames(as.list(rep(1000L, 6L)), c(
+    ".max_columnas_ausencia_estructural", ".max_determinantes_ausencia",
+    ".max_columnas_conjuntos", ".max_columnas_dependiente",
+    ".max_determinantes_dependiente", ".max_pares_interaccion_ausencia"
+  ))
+  for (x in list(la_omitida, depende)) {
+    entera <- .ta_perfil(x, libre)
+    cortada <- .ta_perfil(x)
+    for (cambios in list(.ta_cambios(cortada, entera), .ta_cambios(entera, cortada))) {
+      expect_false(any(cambios %in% c("aparecido", "resuelto")))
+    }
+  }
+})

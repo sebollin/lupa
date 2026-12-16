@@ -4356,7 +4356,8 @@ perfilar <- function(datos,
       .diagnosticar_ausencia_estructural(
         datos, nombres, resultados, aplicabilidad_resuelta,
         umbral_faltantes_error, nombres_texto = nombres_texto,
-        marcas = marcas_reconocidas, excluidas = conjuntos$conjuntas_cubiertas
+        marcas = marcas_reconocidas, excluidas = conjuntos$conjuntas_cubiertas,
+        excluidas_sin_tope = conjuntos$cubiertas_sin_tope
       )
     )
     if (nrow(estructural$cobertura)) {
@@ -4398,8 +4399,26 @@ perfilar <- function(datos,
         )),
         explicadas_determinante = explicadas_estructural,
         nombres_texto = nombres_texto, marcas = marcas_reconocidas,
-        fase = "dependencia"
+        fase = "dependencia",
+        sin_topes = if (is.null(estructural$explicadas_sin_tope)) NA else {
+          list(
+            explicadas = c(
+              estructural$explicadas_sin_tope, conjuntos$cubiertas_sin_tope
+            ),
+            determinante = estructural$explicadas_sin_tope
+          )
+        }
       )
+    )
+    # Lo que cambia en un diagnostico por el tope de uno anterior lo lleva la fila
+    # de ese tope.
+    cobertura_diagnosticos <- .sumar_corte_ausencia(
+      cobertura_diagnosticos, estructural$corte_previo, "max_columnas_conjuntos"
+    )
+    cobertura_diagnosticos <- .sumar_corte_ausencia(
+      cobertura_diagnosticos, dependencia$corte_previo,
+      c("max_columnas_ausencia_estructural", "max_determinantes_ausencia",
+        "max_columnas_conjuntos")
     )
     if (nrow(dependencia$cobertura)) {
       cobertura_diagnosticos <- rbind(

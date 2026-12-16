@@ -5121,8 +5121,10 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' correr lo que quedó afuera sin su p-valor, que es lo que cuesta: un par de
 #' columnas que no alcanza el efecto mínimo no puede dar el hallazgo, ni una
 #' columna sin ausencias suficientes, ni cambia un bloque de faltantes conjuntos
-#' una que no falta en sus filas; en una tabla muy grande no se prueba y no se
-#' afirma. Si a los dos perfiles les faltó el mismo paquete opcional, se compara
+#' una que no falta en sus filas. Si una columna que quedó afuera cambia lo que
+#' un diagnóstico le deja al siguiente —la cubre un bloque, o la explica otra—,
+#' se frenan las columnas donde eso cambia el hallazgo y no toda la tabla. En una
+#' tabla muy grande no se prueba y no se afirma. Si a los dos perfiles les faltó el mismo paquete opcional, se compara
 #' lo que los dos buscaron.
 #' Un corte frena sólo lo que pudo esconder, inventar o contar mal. El
 #' presupuesto de geometrías decide las inválidas y las que caen fuera del

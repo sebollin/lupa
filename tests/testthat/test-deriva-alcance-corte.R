@@ -309,9 +309,14 @@ test_that("lo que registra un corte son hallazgos del paquete", {
   ausencias <- as.data.frame(matrix(stats::rnorm(900L), ncol = 3L))
   ausencias[1:90, ] <- NA
   ausencias$k <- seq_len(300L)
+  # `y` falta mas con `g2`, que queda afuera de los determinantes.
+  depende <- data.frame(g1 = sample(c("a", "b"), 300L, TRUE),
+                        g2 = rep(c("a", "b"), each = 150L), y = seq_len(300L))
+  depende$y[stats::runif(300L) < ifelse(depende$g2 == "a", 0.7, 0.1)] <- NA
   perfiles <- list(
     .ac_perfil(d),
-    .ac_con_tope(".max_columnas_conjuntos", 2L, .ac_perfil(ausencias))
+    .ac_con_tope(".max_columnas_conjuntos", 2L, .ac_perfil(ausencias)),
+    .ac_con_tope(".max_determinantes_dependiente", 1L, .ac_perfil(depende))
   )
   decide <- unlist(lapply(perfiles, function(p) {
     lapply(p$cobertura_diagnosticos$columnas, function(x) {
