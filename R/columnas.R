@@ -1114,17 +1114,29 @@
   )
 }
 
-# Los vecinos de un candidato: los valores distintos de la columna a
-# `.VENTANA_VECINOS_CENTINELA` o menos, del mismo signo. Con ellos se decide si un
-# `999` repetido es un valor mas -el cliente 999 en una tabla de pedidos- o un
-# codigo de ausencia (`.es_un_valor_mas_conteos()`).
+# Un candidato de la lista por omision que se repite como sus vecinos es un valor mas
+# de la columna: el cliente 999 de una tabla de pedidos. Sus vecinos son los valores
+# distintos a `.VENTANA_VECINOS_CENTINELA` o menos y del mismo signo. Con al menos
+# `.MIN_VECINOS_CENTINELA`, no se acusa al que aparece hasta
+# `.FACTOR_FRECUENCIA_VECINOS` veces lo que aparece uno de ellos en promedio
+# (`.es_un_valor_mas_conteos()`). La misma regla corre en SQL
+# (`.vecinos_centinelas_sql_dbi()`).
 #
-# No cuentan los multiplos de 5 ni los otros centinelas de la lista. Los sueldos
-# y los importes se cargan redondeados: con 990 y 1000 de vecinos, un `999` de
-# verdad entre sueldos terminados en cero no se veia nunca, ni al 2 %.
+# No cuentan como vecinos los multiplos de `.REDONDEO_VECINOS_CENTINELA` ni los otros
+# centinelas de la lista. Los sueldos y los importes se cargan redondeados: con 990 y
+# 1000 de vecinos, un `999` de verdad entre sueldos terminados en cero no se veia
+# nunca, ni al 2 %. Y se compara con el promedio y no con el vecino mas frecuente
+# porque un solo `1001` muy repetido tapaba al 999.
+#
+# Medido con `benchmark/medir_vecinos_centinela.R`, que usa estas constantes. En 4.640
+# claves sanas con un 999 legitimo, de 1.000 a 100.000 filas y con entre el 10 y el
+# 100 % de los numeros presentes, se acusaba el 85 % y queda el 3,1 %. De los
+# centinelas de verdad, en 18 clases de columna, se ven todos al 2 y al 10 %, y al
+# 0,5 % el 83,7 % en 1.000 filas y el 99,7 % en 10.000.
 .VENTANA_VECINOS_CENTINELA <- 200
 .MIN_VECINOS_CENTINELA <- 10L
 .FACTOR_FRECUENCIA_VECINOS <- 4
+.REDONDEO_VECINOS_CENTINELA <- 5
 
 .ventana_vecinos_centinela <- function(candidato) {
   desde <- candidato - .VENTANA_VECINOS_CENTINELA
@@ -1139,7 +1151,7 @@
   cuentas <- vapply(candidatos, function(candidato) {
     ventana <- .ventana_vecinos_centinela(candidato)
     cerca <- valores >= ventana[[1L]] & valores <= ventana[[2L]] &
-      valores != 5 * floor(valores / 5) & !(valores %in% lista)
+      valores %% .REDONDEO_VECINOS_CENTINELA != 0 & !(valores %in% lista)
     if (is.null(frecuencias)) {
       c(length(unique(valores[cerca])), sum(cerca))
     } else {
@@ -1168,15 +1180,8 @@
   )
 }
 
-# Un candidato con vecinos de sobra y que no se repite mucho mas que ellos es un
-# valor mas de la columna. Los dos lados se comparan en enteros, sin dividir, para
-# que la memoria y SQL contesten igual en el borde.
-#
-# Medido en 4.640 claves sanas con un 999 legitimo, de 1.000 a 100.000 filas, con
-# entre el 10 y el 100 % de los numeros presentes: se acusaba el 85 % y queda el
-# 3,1 %. De los centinelas de verdad se ven todos al 2 y al 10 %, y al 0,5 % el
-# 84 % en 1.000 filas y el 99,7 % en 10.000. Se compara con el promedio y no con
-# el vecino mas frecuente porque un solo `1001` muy repetido tapaba al 999.
+# La regla, con las cuentas de `.vecinos_de_centinelas()` o del motor. Los dos lados
+# se comparan en enteros, sin dividir, para que contesten igual en el borde.
 .es_un_valor_mas_conteos <- function(frecuencias_candidatos, vecinos) {
   if (is.null(vecinos)) return(rep(FALSE, length(frecuencias_candidatos)))
   vecinos$distintos >= .MIN_VECINOS_CENTINELA &

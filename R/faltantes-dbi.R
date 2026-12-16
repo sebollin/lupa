@@ -3136,19 +3136,20 @@
 }
 
 # `.vecinos_de_centinelas()` en SQL: los mismos vecinos -la misma ventana, sin los
-# multiplos de 5 ni los otros centinelas-, contados con dos agregados por candidato
-# en la consulta de la guarda. La ventana va en un `CASE` de afuera porque un
+# redondos ni los otros centinelas-, contados con dos agregados por candidato en la
+# consulta de la guarda, que ya se emitia. La ventana va en un `CASE` de afuera porque un
 # `DECIMAL(38, 0)` de SQL Server desborda al dividir un valor grande.
 .vecinos_centinelas_sql_dbi <- function(candidatos, columna, sin_candidatos,
                                         senas, aliases) {
+  redondeo <- .entero_sql_dbi(.REDONDEO_VECINOS_CENTINELA)
   partes <- lapply(seq_along(candidatos), function(i) {
     ventana <- vapply(
       .ventana_vecinos_centinela(candidatos[[i]]), .entero_sql_dbi, character(1L)
     )
     vecino <- function(valor) paste0(
       "CASE WHEN ", columna, " >= ", ventana[[1L]], " AND ", columna, " <= ",
-      ventana[[2L]], " THEN CASE WHEN ", columna, " <> 5 * FLOOR(", columna,
-      " / 5) AND ", sin_candidatos, " THEN ", valor, " END END"
+      ventana[[2L]], " THEN CASE WHEN ", columna, " <> ", redondeo, " * FLOOR(",
+      columna, " / ", redondeo, ") AND ", sin_candidatos, " THEN ", valor, " END END"
     )
     c(
       .conteo_sql_dbi(paste0("COUNT(DISTINCT ", vecino(columna), ")"), senas),
