@@ -341,18 +341,18 @@
   }
 }
 
-# En una coleccion `columnas_opcionales` y `aplicabilidad` llegan iguales a
-# todas las tablas, y no todas tienen las columnas que nombran. Una tabla que
-# no tiene la columna no es un error: ahi la declaracion no se aplica y se
-# dice. Si ninguna tabla la tiene, es un nombre mal escrito, y se rechaza antes
+# En una coleccion `columnas_opcionales`, `aplicabilidad`, `clave`, `dominios` y
+# `periodos` llegan iguales a todas las tablas, y no todas tienen las columnas
+# que nombran. Una tabla que no tiene la columna no es un error: ahi la
+# declaracion no se aplica y se dice. Si ninguna tabla la tiene, es un nombre mal escrito, y se rechaza antes
 # de leer. Devuelve `NULL` si no hay nada declarado -la coleccion sigue como
 # siempre-, o una lista:
-# * `argumentos(identificador, base)`: los argumentos de una tabla, con las dos
+# * `argumentos(identificador, base)`: los argumentos de una tabla, con las
 #   declaraciones reducidas a lo que esa tabla tiene.
 # * `omitidas(identificador)`: lo que no se aplico en esa tabla y por que.
 # * `avisos`: un aviso por declaracion que no vale en todas las tablas.
 # Las columnas de cada tabla se leen por metadatos, una vez por tabla y solo
-# con alguna de las dos declaraciones.
+# con alguna de esas declaraciones.
 .universo_por_tabla_coleccion <- function(extras, coleccion) {
   if (!length(extras) || is.null(names(extras))) return(NULL)
   formales <- c("columnas_opcionales", "aplicabilidad")
@@ -366,7 +366,20 @@
   }
   opcionales <- de("columnas_opcionales")
   aplicabilidad <- de("aplicabilidad")
-  if (!length(opcionales) && !length(aplicabilidad)) return(NULL)
+  # Las demas se reparten con la regla de una columna ilegible
+  # (`.depurar_argumento_columnas_dbi()`): de `dominios` y `periodos` quedan las
+  # entradas de columnas de la tabla; una clave a la que le falta una no sirve.
+  otras <- Filter(function(valor) length(valor) && (
+    is.character(valor) || (is.list(valor) && !is.data.frame(valor))
+  ), extras[names(extras) %in% c("clave", "dominios", "periodos")])
+  nombradas_en <- Filter(
+    function(x) length(x) && !anyNA(x) && all(nzchar(x)),
+    Map(.columnas_nombradas_dbi, names(otras), otras)
+  )
+  otras <- otras[names(nombradas_en)]
+  if (!length(opcionales) && !length(aplicabilidad) && !length(otras)) {
+    return(NULL)
+  }
   # Una declaracion mal formada la rechaza cada `perfilar_dbi()`, como siempre.
   if ((length(opcionales) && !is.character(opcionales)) ||
       (length(aplicabilidad) && (!is.list(aplicabilidad) ||
@@ -380,7 +393,7 @@
     seq_along(aplicabilidad), function(j) .columnas_regla_aplicabilidad_dbi(
       names(aplicabilidad)[[j]], aplicabilidad[[j]]
     )
-  ), use.names = FALSE)))
+  ), use.names = FALSE), unlist(nombradas_en, use.names = FALSE)))
   # El listado no trae una columna sin permiso en PostgreSQL, ni nada en 9.3; el
   # catalogo si, y se le pregunta solo por las tablas a las que les falta un
   # nombre declarado. Una columna que existe y no se lee es de la tabla:
@@ -417,6 +430,13 @@
     })
   })
   vale_regla <- function(j, k) identical(regla_en[[j]][[k]], "")
+  # Por tabla, lo que queda de cada una de las demas.
+  otras_en <- lapply(campos_de, function(campos) {
+    if (!length(campos)) return(otras)
+    Map(function(argumento, valor) {
+      .depurar_argumento_columnas_dbi(argumento, valor, campos)$valor
+    }, names(otras), otras)
+  })
   .argumento_dbi({
     en_ninguna <- opcionales[!vapply(opcional_en, any, logical(1L))]
     if (length(en_ninguna)) {
@@ -435,6 +455,26 @@
         "de la colecci\u00f3n: ", paste(sin_tabla, collapse = ", "), ".",
         call. = FALSE
       )
+    }
+    for (argumento in names(otras)) {
+      nombradas <- nombradas_en[[argumento]]
+      ajenas <- unique(nombradas[!.nombres_presentes(nombradas, todas)])
+      if (length(ajenas)) {
+        .detener(
+          "`", argumento, "` nombra columnas que no est\u00e1n en ninguna tabla ",
+          "de la colecci\u00f3n: ", paste(ajenas, collapse = ", "), ".",
+          call. = FALSE
+        )
+      }
+      if (all(vapply(otras_en[leidas], function(x) {
+        is.null(x[[argumento]])
+      }, logical(1L)))) {
+        .detener(
+          "Ninguna tabla de la colecci\u00f3n tiene juntas las columnas que ",
+          "`", argumento, "` nombra: ", paste(unique(nombradas), collapse = ", "),
+          ".", call. = FALSE
+        )
+      }
     }
     # Lo que no depende de la tabla -las dos declaraciones sobre la misma
     # columna, una regla que no es una formula- vale para la coleccion entera.
@@ -456,6 +496,14 @@
       if (opcional_en[[i]][[k]]) next
       filas[[length(filas) + 1L]] <- data.frame(
         politica = "columnas_opcionales", columna = opcionales[[i]],
+        motivo = "la tabla no tiene esa columna", stringsAsFactors = FALSE
+      )
+    }
+    for (argumento in names(otras)) {
+      faltan <- unique(nombradas_en[[argumento]])
+      faltan <- faltan[!.nombres_presentes(faltan, campos_de[[k]])]
+      if (length(faltan)) filas[[length(filas) + 1L]] <- data.frame(
+        politica = argumento, columna = faltan,
         motivo = "la tabla no tiene esa columna", stringsAsFactors = FALSE
       )
     }
@@ -487,7 +535,11 @@
                columna = opcionales, stringsAsFactors = FALSE),
     data.frame(politica = rep("aplicabilidad", length(aplicabilidad)),
                columna = as.character(names(aplicabilidad)),
-               stringsAsFactors = FALSE)
+               stringsAsFactors = FALSE),
+    do.call(rbind, lapply(names(otras), function(argumento) data.frame(
+      politica = argumento, columna = unique(nombradas_en[[argumento]]),
+      stringsAsFactors = FALSE
+    )))
   )
   avisos <- list()
   for (i in seq_len(nrow(declaradas))) {
@@ -518,6 +570,9 @@
           seq_along(aplicabilidad), function(j) vale_regla(j, k), logical(1L)
         )]
         base[posicion] <- list(if (length(quedan)) quedan else NULL)
+      }
+      for (argumento in intersect(names(otras), names(base))) {
+        base[argumento] <- list(otras_en[[k]][[argumento]])
       }
       base
     },

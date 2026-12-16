@@ -938,10 +938,10 @@ print.coleccion_lupa <- function(x, ...) {
 #' como una tabla unica; los perfiles completos siguen disponibles por tabla
 #' cuando se pidio conservarlos.
 #'
-#' **Limitación conocida: las declaraciones por columna valen para todas las
-#' tablas.** `columnas_codigo`, `columnas_personales` y las demás llegan por
-#' `...` iguales a cada [perfilar_dbi()], y [coleccion()] no tiene declaraciones
-#' por tabla. Una tabla que no tiene una columna declarada en `columnas_codigo`
+#' **Limitación conocida: hay declaraciones por columna que valen para todas las
+#' tablas.** `columnas_codigo`, `columnas_personales` y las que no se nombran más
+#' abajo llegan por `...` iguales a cada [perfilar_dbi()], y [coleccion()] no
+#' tiene declaraciones por tabla. Una tabla que no tiene una columna declarada en `columnas_codigo`
 #' no se perfila —sale de `resumen_coleccion` y `cobertura_coleccion` nombra la
 #' causa, «`columnas_codigo` nombra columnas inexistentes», aunque
 #' `como_resolverlo` hable de permisos—; con `columnas_personales` la tabla
@@ -949,15 +949,16 @@ print.coleccion_lupa <- function(x, ...) {
 #' `columnas_no_negativas` no la afectan. Para declarar columnas que no están
 #' en todas las tablas, perfilar esas tablas por separado o partir la colección.
 #'
-#' **`columnas_opcionales` y `aplicabilidad` se reparten por tabla.** Cada tabla
-#' recibe las que nombran columnas suyas. Donde una no corresponde —la tabla no
+#' **`columnas_opcionales`, `aplicabilidad`, `clave`, `dominios` y `periodos` se
+#' reparten por tabla.** Cada tabla recibe las que nombran columnas suyas; una
+#' `clave` compuesta, sólo la que las tiene todas. Donde una no corresponde —la tabla no
 #' tiene la columna declarada, o alguna de las que su regla nombra— no se
 #' aplica: la tabla se perfila completa, con resumen y con muestra,
 #' `cobertura_coleccion` lo dice con el alcance `declaracion_no_aplicada` y la
 #' colección avisa una vez por declaración. Una columna que no está en ninguna
 #' tabla es un nombre mal escrito y se rechaza antes de leer. Para saberlo, la
 #' colección pregunta las columnas de cada tabla por metadatos, sólo cuando se
-#' usa alguno de esos dos argumentos.
+#' usa alguno de esos argumentos.
 #'
 #' **La declaración de ausencias, por tabla.** `sentinelas_numericos` y
 #' `cadenas_ausencia` aceptan, además del vector que vale para todas las tablas,
@@ -1219,9 +1220,10 @@ perfilar_coleccion <- function(coleccion, muestra = Inf,
   # recibe su elemento -un vector o una lista por columna- y las que la lista
   # no nombra, el valor por omision de `perfilar()`.
   ausencias_de_lista <- .ausencias_por_tabla_coleccion(extras, coleccion)
-  # `columnas_opcionales` y `aplicabilidad` nombran columnas que no todas las
-  # tablas tienen: cada tabla recibe lo que le corresponde, y donde no se
-  # aplican se declara (ver `.universo_por_tabla_coleccion()`).
+  # `columnas_opcionales`, `aplicabilidad`, `clave`, `dominios` y `periodos`
+  # nombran columnas que no todas las tablas tienen: cada tabla recibe lo que le
+  # corresponde, y donde no se aplican se declara (ver
+  # `.universo_por_tabla_coleccion()`).
   universo_por_tabla <- .universo_por_tabla_coleccion(extras, coleccion)
   # Los argumentos de una tabla, a partir de los que la coleccion le pasaria a
   # todas (`base`): los de `...` o los de la reanudacion. Una sola funcion para
