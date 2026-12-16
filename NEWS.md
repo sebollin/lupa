@@ -371,7 +371,7 @@ que siguen.
   tablas de códigos de una colección y proponen, sin aplicar nada, qué códigos declarar
   como ausencia en cada columna que los usa.
 - `perfilar_dbi()` con `bloque_filas` es más rápido: en SQLite, 2.000.000 de filas en
-  bloques de 10.000 pasan de 31 a 11 segundos de procesador. En PostgreSQL 9.3, 50.000
+  bloques de 10.000 pasan de 33 a 13 segundos de procesador. En PostgreSQL 9.3, 50.000
   filas por 20 columnas de punto flotante pasan de 207 a 100 segundos.
 
 ## Medir la calidad
