@@ -204,8 +204,9 @@
   }
   bytes <- writeBin(valores, raw(), size = 8L, endian = "little")
   palabras <- .palabras32_huella(bytes, n)
-  h1 <- .mezclar32_lsh(.xor32_lsh(palabras$lo, palabras$hi))
-  h2 <- .mezclar32_lsh(.xor32_lsh(palabras$hi, palabras$lo))
+  mezcla <- .mezclar32_lsh(.xor32_lsh(palabras$lo, palabras$hi))
+  h1 <- mezcla
+  h2 <- mezcla
   h1[ausentes & !nan] <- .mezclar32_lsh(.SEMILLA_HUELLA_NA_1)
   h2[ausentes & !nan] <- .mezclar32_lsh(.SEMILLA_HUELLA_NA_2)
   h1[nan] <- .mezclar32_lsh(.SEMILLA_HUELLA_NAN_1)
@@ -245,6 +246,12 @@
 .hash_columna_huella_unicos <- function(x) {
   if (is.list(x) || !is.null(dim(x)) || !is.atomic(x)) return(NULL)
   if (is.factor(x) || is.character(x)) return(.hash_texto_huella_unicos(x))
+  if (is.logical(x) && is.null(attributes(x))) {
+    niveles <- c(NA, TRUE, FALSE)
+    valores <- .hash_logico_huella(niveles)
+    return(list(h1 = valores$h1, h2 = valores$h2,
+                indice = base::match(x, niveles)))
+  }
   numeros <- if (inherits(x, "integer64")) {
     NULL
   } else if (inherits(x, "Date") || inherits(x, "POSIXct")) {

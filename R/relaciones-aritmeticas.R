@@ -314,7 +314,15 @@
     }
     enteros <- abs(entero[dentro])
     enteros <- enteros[enteros > 0]
-    comun <- if (length(enteros)) Reduce(.maximo_comun_divisor, enteros) else 1
+    comun <- 1
+    if (length(enteros)) {
+      comun <- enteros[[1L]]
+      for (valor in enteros[-1L]) {
+        # Los enteros positivos restantes no pueden reducir el MCD de 1.
+        if (comun == 1) break
+        comun <- .maximo_comun_divisor(comun, valor)
+      }
+    }
     veces <- 1
     for (candidato in unique(c(comun, .multiplos_resolucion))) {
       if (candidato <= veces) next

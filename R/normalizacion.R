@@ -868,6 +868,15 @@ print.normalizacion_lupa <- function(x, ...) {
     if (!.normalizacion_tiene_pasos(perfil)) return(NULL)
     x <- datos[[i]]
     if (is.list(x) || .es_columna_compuesta(x)) return(NULL)
+    if (is.null(attributes(x)) &&
+        (is.logical(x) || is.integer(x) || is.double(x))) {
+      # En vectores simples la escritura de cada valor es independiente de
+      # las otras celdas. Se escribe el vocabulario y se quitan sus ausentes.
+      valores <- unique(as.character(unique(x)))
+      return(.normalizacion_fusiones_vocabulario(
+        valores[!is.na(valores)], perfil
+      ))
+    }
     if (is.character(x) || is.factor(x)) x <- unique(as.character(x))
     # Lo que no se puede leer queda afuera -se informa como codificacion
     # invalida-, y eso se decide sobre el valor tal como llego: la clave de un

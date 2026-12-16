@@ -594,6 +594,20 @@
   # Ver `.integer64_como_texto()`.
   datos_base <- .integer64_como_texto(datos_base)
 
+  if (identical(class(datos_base), "data.frame") && ncol(datos_base) > 1L &&
+      nrow(datos_base) > 0L && all(vapply(datos_base, function(x) {
+        is.atomic(x) && is.null(attributes(x)) && length(x) == nrow(datos_base)
+      }, logical(1L)))) {
+    # La misma lista de filas que arma duplicated.data.frame(). Con columnas
+    # simples se puede recorrer al reves sin volver a armarla.
+    duplicadas <- tryCatch({
+      filas <- do.call(Map, unname(c(list(list), datos_base)))
+      list(adelante = duplicated(filas),
+           atras = duplicated(filas, fromLast = TRUE))
+    }, error = function(e) NULL)
+    if (!is.null(duplicadas)) return(duplicadas)
+  }
+
   duplicadas_adelante <- tryCatch(
     base::duplicated.data.frame(datos_base),
     error = function(e) NULL
