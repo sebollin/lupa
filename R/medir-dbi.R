@@ -1685,10 +1685,17 @@
   structure(columnas, class = "data.frame", row.names = integer())
 }
 
-.motivo_tabla_no_medible_dbi <- function(ref_tabla) {
+.motivo_tabla_no_medible_dbi <- function(ref_tabla, error = NULL) {
   nombre <- .nombre_tabla_catalogo_dbi(ref_tabla)
   if (!length(nombre) || is.na(nombre) || !nzchar(nombre)) {
     nombre <- "desconocida"
+  }
+  # Con alguna columna legible se habrian medido esas (`.prototipo_legible_medicion_dbi()`).
+  if (inherits(error, "condition") && .motivo_de_permiso_dbi(.mensaje_motor(error))) {
+    return(paste0(
+      "la credencial no tiene permiso para leer ninguna columna de la tabla `", nombre,
+      "`: el motor rechaz\u00f3 la consulta"
+    ))
   }
   paste0(
     "la tabla `", nombre,
@@ -3008,10 +3015,10 @@
 # `.esquema_medicion_dbi()`): no es una columna inexistente. Se dice por que no
 # se mide, sin mandarla a otra via (`final`: la lectura por bloques tampoco la
 # lee). `NULL` si no es el caso.
-.columna_no_leida_medicion_dbi <- function(spec, instancia, esquemas) {
-  ent_esq <- if (identical(spec$nodo, "cobertura_referencial")) {
-    spec$entidad_dep
-  } else spec$entidad
+.columna_no_leida_medicion_dbi <- function(spec, instancia, esquemas,
+                                           aplicabilidad = NULL) {
+  referencial <- identical(spec$nodo, "cobertura_referencial")
+  ent_esq <- if (referencial) spec$entidad_dep else spec$entidad
   esq <- esquemas[[ent_esq]]
   if (is.null(esq)) return(NULL)
   columnas <- switch(
@@ -3021,14 +3028,46 @@
     cobertura_referencial = spec$fk,
     spec$columna
   )
+  salida <- .motivo_columna_no_leida_dbi(ent_esq, columnas, esq)
+  if (!is.null(salida)) return(salida)
+  # La clave de la tabla referida.
+  if (referencial && !is.null(esquemas[[spec$entidad_ref]])) {
+    salida <- .motivo_columna_no_leida_dbi(
+      spec$entidad_ref, spec$pk, esquemas[[spec$entidad_ref]]
+    )
+    if (!is.null(salida)) return(salida)
+  }
+  # Y las que lee la regla de `aplicabilidad`. Un nombre que la formula trae de su
+  # entorno es un valor y no una columna.
+  reglas <- aplicabilidad[names(aplicabilidad) %in% intersect(columnas, esq$campos)]
+  for (campo in names(reglas)) {
+    regla <- reglas[[campo]]
+    lee <- all.vars(regla[[2L]])
+    lee <- lee[lee %in% names(esq$no_leidas) | !vapply(
+      lee, exists, logical(1L), envir = environment(regla) %||% baseenv()
+    )]
+    salida <- .motivo_columna_no_leida_dbi(
+      ent_esq, lee, esq, paste0("la regla de `aplicabilidad` de `", campo, "` lee ")
+    )
+    if (!is.null(salida)) return(salida)
+  }
+  NULL
+}
+
+# Por que no se mide una regla que necesita la primera de `columnas` que no esta en
+# `esq$campos`, o `NULL` si estan todas o la que falta no existe.
+.motivo_columna_no_leida_dbi <- function(entidad, columnas, esq, quien = "") {
   faltan <- setdiff(columnas, esq$campos)
   if (!length(faltan)) return(NULL)
   no_leidas <- esq$no_leidas
   no_leida <- faltan[faltan %in% names(no_leidas)]
+  nombrar <- function(columna) paste0(
+    if (nzchar(quien)) paste0("No se midi\u00f3: ", quien) else "No se midi\u00f3 ",
+    entidad, "$", columna, ": "
+  )
   if (length(no_leida)) {
     return(list(via = "no_medible", final = TRUE, motivo = paste0(
-      "No se midi\u00f3 ", ent_esq, "$", no_leida[[1L]], ": ",
-      no_leidas[[no_leida[[1L]]]]
+      nombrar(no_leida[[1L]]), no_leidas[[no_leida[[1L]]]]
     ), como_resolverlo = paste(
       "Para medirla, la credencial tiene que poder leer la columna (`GRANT",
       "SELECT` sobre ella); las dem\u00e1s reglas se midieron. Una m\u00e9trica que",
@@ -3037,7 +3076,7 @@
   }
   if (isTRUE(esq$columnas_ocultas)) {
     return(list(via = "no_medible", final = TRUE, motivo = paste0(
-      "No se midi\u00f3 ", ent_esq, "$", faltan[[1L]], ": la credencial no tiene ",
+      nombrar(faltan[[1L]]), "la credencial no tiene ",
       "permiso sobre la tabla entera, y la columna no est\u00e1 entre las que el motor ",
       "le muestra. Puede ser una sin permiso, o no existir."
     ), como_resolverlo = paste(
@@ -3048,7 +3087,8 @@
   }
   if (isTRUE(esq$invisibles_sin_saber)) {
     return(list(via = "no_medible", final = TRUE, motivo = paste0(
-      "La columna ", ent_esq, "$", faltan[[1L]], " no est\u00e1 entre las que trae ",
+      if (nzchar(quien)) paste0(quien, "una columna que no se conoce. "),
+      "La columna ", entidad, "$", faltan[[1L]], " no est\u00e1 entre las que trae ",
       "`SELECT *`, y la tabla es una temporal de MySQL o MariaDB de la que no ",
       "se pudo saber si tiene columnas `INVISIBLE` (que `SELECT *` no trae): ",
       "puede ser una de ellas."
@@ -3964,7 +4004,7 @@
         ) {
           conditionMessage(err)
         } else {
-          .motivo_tabla_no_medible_dbi(fisicas[[e]])
+          .motivo_tabla_no_medible_dbi(fisicas[[e]], err)
         }
         NULL
       }
@@ -4219,7 +4259,9 @@
         }
         return(a_bloques(motivo))
       }
-      no_leida <- .columna_no_leida_medicion_dbi(spec, instancia, esquemas)
+      no_leida <- .columna_no_leida_medicion_dbi(
+        spec, instancia, esquemas, aplicabilidad
+      )
       if (!is.null(no_leida)) return(c(base, no_leida))
       verif <- .verificar_esquema_dbi(spec, instancia, prototipos)
       if (!is.null(verif$error) && identical(spec$nodo, "predicado_fila") &&

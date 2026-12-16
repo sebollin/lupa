@@ -176,3 +176,53 @@ test_that("con todas las columnas legibles no hay consultas nuevas", {
     })
   }
 })
+
+test_that("la regla que lee una columna sin permiso lo dice, la nombre como la nombre", {
+  nucleo <- metricas_nucleo()
+  b <- instanciar(especializar(nucleo$NoNulo, "N_b"), "E", "b")
+  clave <- instanciar(especializar(nucleo$ReglaIntegridadInterEntidad, "R_clave"),
+                      c("T", "E"), c("oculto", "b"))
+  for (motor in c("pg", "mariadb", "mysql", "mssql")) .msp_probar(motor, function(con) {
+    dicho <- if (motor %in% c("mariadb", "mysql")) {
+      "no tiene permiso"
+    } else "no tiene permiso SELECT"
+    de <- function(...) attr(.msp_medir(con, ...), "cobertura_metricas")$motivo
+    motivo <- de(b, opciones = list(aplicabilidad = list(b = ~ !is.na(secreto))))
+    expect_match(motivo, "`aplicabilidad` de `b` lee E$secreto", fixed = TRUE, info = motor)
+    expect_match(motivo, dicho, fixed = TRUE, info = motor)
+    motivo <- de(clave, tablas = list(E = "lupa_msp", T = "lupa_msp_r"))
+    expect_match(motivo, "T$oculto", fixed = TRUE, info = motor)
+    expect_match(motivo, dicho, fixed = TRUE, info = motor)
+    # Un objeto del entorno de la formula no es una columna, y tiene su motivo.
+    limite <- 0
+    motivo <- de(b, opciones = list(aplicabilidad = list(b = ~ id > limite)))
+    expect_match(motivo, "`limite` no es un atributo ligado", fixed = TRUE, info = motor)
+  })
+})
+
+test_that("sin permiso sobre ninguna columna se dice eso, y no que la tabla no esta", {
+  .mlo_con_tablas("pg", "lupa_msp_nada", function(con) {
+    rol <- "lupa_msp_nadie"
+    sacar <- function() try(.mlo_callar(
+      DBI::dbExecute(con, paste("DROP ROLE IF EXISTS", rol))
+    ), silent = TRUE)
+    sacar()
+    creado <- tryCatch({
+      DBI::dbExecute(con, paste("CREATE ROLE", rol))
+      TRUE
+    }, error = function(e) FALSE)
+    skip_if(!creado, "la credencial no puede crear un rol")
+    on.exit({
+      DBI::dbExecute(con, "RESET ROLE")
+      sacar()
+    })
+    DBI::dbExecute(con, "CREATE TABLE lupa_msp_nada (id INT, b INT)")
+    DBI::dbExecute(con, paste("SET ROLE", rol))
+    motivo <- function(tabla) attr(.msp_medir(
+      con, .msp_reglas()$b, tablas = list(E = tabla)
+    ), "cobertura_metricas")$motivo
+    expect_match(motivo("lupa_msp_nada"), "no tiene permiso para leer ninguna columna",
+                 fixed = TRUE)
+    expect_match(motivo("lupa_msp_no_esta"), "no est. disponible")
+  })
+})
