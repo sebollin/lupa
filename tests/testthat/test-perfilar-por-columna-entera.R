@@ -287,6 +287,8 @@ test_that("la conjetura de centinela de texto y factor es de la columna entera",
 test_that("la numeracion densa de texto y factor no inventa faltantes por grupo", {
   base <- as.character(1:2000)
   grupos <- rep(c("A", "B", "C"), length.out = length(base))
+  # Al grupo A casi no le quedan vecinos del 999: con ellos veria que es uno mas.
+  grupos[grupos == "A" & abs(1:2000 - 999) <= 200 & 1:2000 %% 50 != 1] <- "C"
   base[which(grupos == "A")[1:2]] <- "999"
   base[which(grupos == "B")[1]] <- "999"
   for (x in list(

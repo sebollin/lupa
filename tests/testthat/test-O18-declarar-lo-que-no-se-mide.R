@@ -69,7 +69,10 @@ test_that("perfilar_por mueve centinelas de integer64 a cobertura", {
     id = bit64::as.integer64(c(seq_len(n - 2L), 999L, 999L)),
     stringsAsFactors = FALSE
   )
-  datos$grupo <- ifelse(as.numeric(datos$id) %% 2 == 1, "A", "B")
+  # Al grupo A casi no le quedan vecinos del 999: con ellos veria que es uno mas.
+  numero <- as.numeric(datos$id)
+  vecino <- numero != 999 & abs(numero - 999) <= 200 & numero %% 50 != 1
+  datos$grupo <- ifelse(numero %% 2 == 1 & !vecino, "A", "B")
   datos$id[[n - 1L]] <- bit64::as.integer64(998L)
 
   resultado <- perfilar_por(datos, por = "grupo", min_filas = 30L)
