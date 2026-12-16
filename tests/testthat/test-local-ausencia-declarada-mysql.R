@@ -138,3 +138,15 @@ test_that("MySQL y MariaDB: los duplicados con ausencia declarada los cuenta el 
     DBI::dbDisconnect(con)
   }
 })
+
+test_that("sin leer celdas, duda de lo que lee R y no de lo corriente", {
+  for (maria in c(FALSE, TRUE)) {
+    con <- .adl_conectar(maria)
+    probar_candidatas_ausencia(con, "lupa_aus_solo", c(
+      "VARCHAR(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci",
+      "VARCHAR(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin",
+      "CHAR(20) CHARACTER SET utf8mb4", "TEXT CHARACTER SET utf8mb4"
+    ), if (maria) "mariadb" else "mysql")
+    DBI::dbDisconnect(con)
+  }
+})

@@ -1611,12 +1611,15 @@
 # los conteos de faltantes disfrazados: una por columna de afinidad numerica
 # que, si guarda texto, se cuenta como texto -con cadenas de ausencia que
 # contar- y que su politica numerica no deja ya en el techo. El plan no lee la
-# tabla; la corrida emite esa consulta solo si la columna guarda texto.
+# tabla; la corrida emite esa consulta solo si la columna guarda texto. Y una por
+# texto con ausencia declarada que lee una regla y que nadie mas lee
+# (`textos_de_reglas`): la corrida la emite si la muestra no lee la tabla entera.
 .faltantes_texto_guardado_max_dbi <- function(conexion, politicas, preparacion,
                                               cadenas_ausencia) {
+  de_reglas <- length(preparacion$textos_de_reglas)
   if (!length(politicas) || !.es_sqlite_tipo_mixto_dbi(conexion) ||
       !.faltantes_dbi_motor_texto(.senas_conexion_dbi(conexion))) {
-    return(0L)
+    return(de_reglas)
   }
   campos <- as.character(preparacion$campos)
   afinidad <- .afinidades_sqlite_dbi(
@@ -1626,7 +1629,7 @@
     afinidad,
     campos %in% .columnas_temporales_dbi(preparacion$prototipo, campos)
   )]
-  sum(vapply(candidatas, function(campo) {
+  de_reglas + sum(vapply(candidatas, function(campo) {
     policy <- politicas[[campo]]
     is.list(policy) && identical(policy$clase, "numerica") &&
       !(isTRUE(policy$exacta) && !isTRUE(policy$declarados)) &&

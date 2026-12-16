@@ -255,7 +255,8 @@
   regla. Con `bloque_muestra = "solo_agregados"` no se lee ninguna celda: el motor
   cuenta, en un agregado que ya se manda, las que podrían ser la ausencia
   declarada escrita de una forma que el SQL no reconoce, y si no hay ninguna se
-  publican los duplicados y las cifras de la regla. Tampoco completa nada una
+  publican los duplicados y, donde el resumen traduce reglas (DuckDB y SQLite),
+  las cifras de la regla. Tampoco completa nada una
   muestra leída después de un cambio de la tabla (`meta$estabilidad`), aunque
   tenga la misma cantidad de filas. Los topes de precisión (el desvío de un decimal,
   los enteros de 2^53 en adelante) se deciden sobre los valores que la columna
@@ -1553,15 +1554,23 @@
 
 - Con ausencia declarada (`cadenas_ausencia`, `sentinelas_numericos`), el plan
   trata esas celdas como las contó el perfil:
-  - las acciones que vuelven a comparar celdas (filas, claves y columnas
-    duplicadas, columna constante, atípicos) las leen como `NA`, aunque ninguna
-    otra acción las convierta, y llevan la declaración en `parametros`. Marcar
+  - todo lo que una acción lee para decidir (la regla de `aplicabilidad`, qué
+    filas, claves o columnas son iguales, los límites de los atípicos, qué celda
+    está ausente) lo lee con esas celdas en `NA`, y sólo escribe en la tabla
+    guardada. La declaración viaja en `parametros$ausencia_declarada`. Marcar
     sigue siendo lo que se recomienda; quitar filas o columnas hay que elegirlo;
-  - `marcar_outliers` y `winsorizar_outliers` ya no tocan un centinela declarado:
-    un `-999` se recortaba al límite y pasaba a parecer un valor;
+  - una acción que no trata de la ausencia no toca una celda declarada:
+    `winsorizar_outliers` recortaba un `-999` al límite, que pasaba a parecer un
+    valor;
+  - `marcar_filas_ausentes` y `eliminar_filas_ausentes` cuentan también las filas
+    con una celda declarada;
+  - con `proteger_datos_personales`, si un centinela es un valor protegido el plan
+    no lo publica, y la acción que lo necesita para decidir sale `bloqueada`,
+    salvo que se pueda demostrar que sin él toca las mismas celdas;
   - las conversiones a fecha, a número o de tipo se comprueban sin las cadenas
     declaradas, que `convertir_ausencias_textuales` quita antes: un
-    `"01/01/1900"` declarado ya no impide convertir una columna de fechas ISO. La
+    `"01/01/1900"` declarado ya no impide convertir una columna de fechas ISO. Las
+    que la regla de la columna deja fuera no se quitan, y la bloquean. La
     justificación dice que necesita esa acción, `n_afectadas` no cuenta esas
     celdas, y si la acción queda para activar a mano, la conversión la espera;
   - un centinela numérico sí cuenta, porque convertirlo lo decide el usuario:

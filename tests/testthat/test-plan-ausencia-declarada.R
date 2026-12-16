@@ -326,6 +326,17 @@ test_that("una conversion no cuenta con celdas que la regla deja fuera", {
   accion <- plan[plan$estrategia == "convertir_numero_regional", ]
   expect_identical(as.character(accion$estado), "bloqueada")
   expect_false(accion$aplicar)
+  # Tampoco si la regla alcanza a otra, que si se convierte antes.
+  datos <- rbind(datos, data.frame(tipo = "venta", m = "s/d"))
+  plan <- plan_declarado(datos, cadenas_ausencia = "S/D",
+                         aplicabilidad = list(m = ~ tipo == "venta"))
+  de <- function(e) plan[plan$estrategia == e, ]
+  expect_true(de("convertir_ausencias_textuales")$aplicar)
+  expect_identical(as.character(de("convertir_numero_regional")$estado),
+                   "bloqueada")
+  r <- aplicar_declarado(plan, datos)
+  expect_false("fallida" %in% as.data.frame(r$registro)$estado)
+  expect_identical(r$datos$m[7:8], c("S/D", NA))
 })
 
 test_that("los ejemplos son de las celdas que la accion mira", {
@@ -341,6 +352,17 @@ test_that("los ejemplos son de las celdas que la accion mira", {
   expect_equal(acciones$n_afectadas[[1L]], 2)
   ejemplos <- .ejemplos_grupo_crudos(acciones, datos)
   expect_identical(as.character(ejemplos), c("\"500\"", "\"600\""))
+  # Los de texto, sin la celda declarada ni la que la regla deja fuera.
+  datos <- data.frame(
+    estado = c("alta", "alta", "alta", "alta", "baja", "S/D"),
+    t = c("a ", " S/D ", "c", "d", " e", " f")
+  )
+  plan <- plan_declarado(datos, cadenas_ausencia = "s/d",
+                         aplicabilidad = list(t = ~ estado != "baja"))
+  acciones <- plan[plan$estrategia == "recortar_espacios", ]
+  expect_equal(acciones$n_afectadas, 1)
+  expect_identical(as.character(.ejemplos_grupo_crudos(acciones, datos)),
+                   c("\"a \"", "\"c\"", "\"d\""))
 })
 
 test_that("el perfil reconoce la marca de grupo con la misma declaracion", {

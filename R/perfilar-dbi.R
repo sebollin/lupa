@@ -31154,7 +31154,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
          conexion, columnas_escrituras, datos_crudos_muestra, datos_muestra,
          tipos_motor, argumentos
        ),
-       reglas_confirmadas = .reglas_confirmadas_muestra_dbi(
+       canonicos = .textos_canonicos_muestra_dbi(
          presupuesto$cifras_por_confirmar, datos_crudos_muestra, datos_muestra,
          argumentos, .columnas_texto_guardado_perfil_dbi(tipo_mixto)
        ),
@@ -33653,6 +33653,32 @@ print.plan_perfilado_dbi <- function(x, ...) {
         !isTRUE(ausencia_declarada$en_bloques)
     )
   }
+  # Los textos con ausencia declarada que lee una regla y que no lee ni el resumen
+  # ni la cuenta de duplicados: ver `.confirmar_textos_dbi()`.
+  textos_de_reglas <- if (is.list(ausencia_declarada) &&
+                          is.list(reglas_aplicabilidad) &&
+                          length(reglas_aplicabilidad) &&
+                          identical(universo, "tabla_completa") &&
+                          .solicita_muestra_dbi(bloque_muestra) &&
+                          !isTRUE(ausencia_declarada$en_bloques) &&
+                          .faltantes_dbi_motor_texto(
+                            .senas_conexion_dbi(conexion)
+                          )) {
+    leidos <- unique(as.character(unlist(lapply(reglas_aplicabilidad, function(f) {
+      if (inherits(f, "formula")) all.vars(f) else character()
+    }))))
+    leidos <- campos[.nombres_presentes(campos, leidos)]
+    de_texto <- if (length(leidos)) {
+      .envolturas_ausencia_declarada_columnas_dbi(
+        conexion, leidos, campos, lectura_ausencia, tipos_declarados,
+        esquema$tipos_motor, ausencia_declarada$sentinelas_numericos,
+        ausencia_declarada$cadenas_ausencia
+      )$texto
+    }
+    setdiff(de_texto, c(con_lista, if (isTRUE(plan_duplicados$modo %in% c(
+      "lista_muestra", "lista_opcional"
+    ))) plan_duplicados$por_lista))
+  } else character()
   # Sin nombres leidos no hay columnas que comparar, pero no porque la tabla no
   # las tenga: el motivo lo dice.
   if (nombres_sin_leer && !length(campos) && is.list(plan_duplicados) &&
@@ -33728,7 +33754,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
     orden_garantizado_unico = orden_garantizado_unico,
     clave_declarada = clave_declarada,
     clave_muestra_motor = clave_muestra_motor,
-    plan_duplicados = plan_duplicados,
+    plan_duplicados = plan_duplicados, textos_de_reglas = textos_de_reglas,
     columnas_distintos_ejecucion = columnas_distintos_ejecucion,
     estimacion_derrame = presupuesto$estimacion_derrame,
     estimacion_derrame_moda = presupuesto$estimacion_derrame_moda,
@@ -36467,40 +36493,49 @@ perfilar_dbi <- function(conexion, tabla,
   bloque <- lectura_perfil$bloque
   lectura_perfil <- NULL
   # Antes del cierre de estabilidad, que mira lo que leyo toda la corrida.
-  tardios <- .duplicados_con_lista_de_muestra_dbi(
-    conexion, preparacion, presupuesto, resumen, bloque, tabla_metricas_sql
-  )
-  resumen <- tardios$resumen
-  bloque <- tardios$bloque
-  bloque$escrituras <- NULL
-  opcionales <- .duplicados_con_textos_tarde_dbi(
-    conexion, preparacion, presupuesto, resumen, bloque, tabla_metricas_sql,
+  textos <- .confirmar_textos_dbi(
+    conexion, preparacion, presupuesto, bloque, tabla_metricas_sql,
     declaracion = list(
       sentinelas_numericos = argumentos_muestra[["sentinelas_numericos"]],
       cadenas_ausencia = argumentos_muestra[["cadenas_ausencia"]]
     )
   )
-  resumen <- opcionales$resumen
-  emitidas_tarde <- opcionales$emitidas + isTRUE(tardios$emitida)
-  canonicos_tarde <- opcionales$canonicos
-  if (isTRUE(preparacion$plan_duplicados$modo %in% c(
-    "lista_muestra", "lista_opcional"
-  )) && is.data.frame(plan_ejecutado)) {
-    clase_tardia <- as.character(plan_ejecutado$clase_consulta) %in%
-      .clase_consulta_por_etapa_dbi(
-        "duplicados_exactos", as.character(plan_ejecutado$clase_consulta)
-      )
-    plan_ejecutado$n_consultas[clase_tardia] <- emitidas_tarde
+  bloque$escrituras <- bloque$canonicos <- NULL
+  tardios <- .duplicados_tras_muestra_dbi(
+    conexion, preparacion, presupuesto, resumen, bloque, tabla_metricas_sql,
+    textos
+  )
+  resumen <- tardios$resumen
+  bloque <- tardios$bloque
+  # Si la tabla cambia despues, una cuenta hecha con lo que se leyo tarde no vale.
+  duplicados_tarde <- tardios$emitidas > 0
+  for (uso in list(
+    if (isTRUE(preparacion$plan_duplicados$modo %in% c(
+      "lista_muestra", "lista_opcional"
+    ))) list("duplicados_exactos", tardios$emitidas, tardios$causa,
+             preparacion$plan_duplicados$n_consultas),
+    if (textos$reglas > 0) list(
+      "faltantes_disfrazados", textos$reglas, "muestra_parcial", NULL
+    )
+  )) {
+    if (is.null(uso) || !is.data.frame(plan_ejecutado)) next
+    clases <- as.character(plan_ejecutado$clase_consulta)
+    clase_tardia <- clases %in% .clase_consulta_por_etapa_dbi(uso[[1L]], clases)
+    previas <- if (is.null(uso[[4L]]) && any(clase_tardia)) {
+      as.numeric(plan_ejecutado$n_consultas[clase_tardia][[1L]])
+    } else 0
+    if (is.na(previas)) previas <- 0
+    plan_ejecutado$n_consultas[clase_tardia] <- previas + uso[[2L]]
+    ajustado <- .plan_con_tardias_dbi(
+      plan_publicado, preparacion, uso[[1L]],
+      previstas = uso[[4L]] %||% previas, emitidas = previas + uso[[2L]],
+      causa = uso[[3L]]
+    )
+    plan_publicado <- ajustado$plan
+    preparacion <- ajustado$preparacion
   }
-  con_escrituras_de_muestra <- isTRUE(tardios$emitida)
-  ajustado <- .plan_sin_tardias_dbi(plan_publicado, preparacion, list(
-    emitidas = emitidas_tarde, causa = opcionales$causa %||% tardios$causa
-  ))
-  tardios <- NULL
-  plan_publicado <- ajustado$plan
-  preparacion <- ajustado$preparacion
   if (is.data.frame(resumen$meta$plan)) resumen$meta$plan <- plan_publicado
-  opcionales <- ajustado <- NULL
+  tardios <- textos <- ajustado <- NULL
   cierre_perfil <- .cierre_lectura_perfilar_dbi(
     conexion = conexion, tabla = tabla, preparacion = preparacion,
     presupuesto = presupuesto, resumen = resumen, plan = plan, bloque = bloque,
@@ -36519,14 +36554,14 @@ perfilar_dbi <- function(conexion, tabla,
   preparacion$tabla_cambio <- identical(
     resumen$meta$estabilidad$estado, "cambio_detectado"
   )
-  if (preparacion$tabla_cambio && con_escrituras_de_muestra) {
+  if (preparacion$tabla_cambio && duplicados_tarde) {
     resumen$meta$duplicados_exactos <- .duplicados_sin_confirmar_dbi(
       resumen$meta$duplicados_exactos, preparacion$plan_duplicados
     )
   }
   # Antes de proteger los datos personales, que tapa las cifras del resumen.
   resumen <- .resumen_con_reglas_confirmadas_dbi(
-    resumen, bloque, preparacion, presupuesto, canonicos_tarde
+    resumen, preparacion, presupuesto
   )
   conciliacion_perfil <- .conciliacion_perfilar_dbi(
     resumen = resumen, tabla = tabla, preparacion = preparacion,

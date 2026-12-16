@@ -183,3 +183,25 @@ test_that("PostgreSQL: los duplicados con ausencia declarada los cuenta el motor
     INTEGER = c("1", "2", "3")
   ), texto = "CHAR(10)")
 })
+
+test_that("PostgreSQL: sin leer celdas, duda de lo que lee R y no de lo corriente", {
+  for (puerto in c("16", "9.3")) {
+    con <- if (puerto == "16") .dlot_pg() else .nf_pg(55493L)
+    if (is.null(con)) next
+    probar_candidatas_ausencia(
+      con, "lupa_aus_solo", c("TEXT", "CHAR(20)", "VARCHAR(30)"), puerto
+    )
+    DBI::dbDisconnect(con)
+  }
+})
+
+test_that("SQL Server: sin leer celdas, duda de lo que lee R y no de lo corriente", {
+  con <- .dlot_mssql()
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  # La intercalacion de la columna iguala mayusculas y acentos: la cuenta no.
+  probar_candidatas_ausencia(con, "lupa_aus_solo", c(
+    "NVARCHAR(30)", "VARCHAR(30)", "CHAR(20)",
+    "NVARCHAR(30) COLLATE Latin1_General_CI_AI",
+    "VARCHAR(30) COLLATE Modern_Spanish_CI_AI"
+  ), "mssql", nacional = TRUE)
+})

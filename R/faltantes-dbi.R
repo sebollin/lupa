@@ -568,6 +568,84 @@
   unique(formas)
 }
 
+# Lo poco que el predicado de abajo necesita de cada motor, sobre el texto leido
+# caracter por caracter -sin la intercalacion de la columna, que puede igualar
+# mayusculas y acentos- y en minusculas:
+#
+#   - `texto`. `lower()` de DuckDB, MySQL y MariaDB baja el signo Kelvin (U+212A) a
+#     una `k`, y R no: sale antes, como cualquier caracter que no es ASCII. Un
+#     `varchar` de SQL Server se compara como `nvarchar`, que es como se lee;
+#   - `largo`, en caracteres. `LEN()` de SQL Server no cuenta los espacios del
+#     final, y `DATALENGTH()` si;
+#   - `tiene`: si hay un caracter de `clase`, una expresion entre corchetes o varias
+#     seguidas, que todas las sintaxis leen igual;
+#   - `como`: `LIKE` con `!` de escape. En SQL Server un `[` abre una clase;
+#   - `sin_ceros`, a un lado. SQL Server no recorta otra cosa que espacios: los
+#     ceros pasan por uno;
+#   - `cortado`: si guarda un byte nulo. Algun controlador entrega el texto hasta
+#     ahi, y lo que sigue no dice nada de lo que se leyo.
+.primitivas_texto_dbi <- function(conexion, motor, ref) {
+  cita <- function(x) as.character(DBI::dbQuoteString(conexion, x))
+  binario <- function(x) .sql_texto_binario_faltantes_dbi(x, motor)
+  es_mysql <- motor %in% c("mysql", "mariadb")
+  texto <- switch(
+    motor,
+    duckdb = paste0("lower(replace(CAST(", ref, " AS VARCHAR), chr(8490), ''))"),
+    sqlite = paste0("lower(CAST(", ref, " AS TEXT))"),
+    postgresql = paste0("lower(CAST(", ref, " AS TEXT) COLLATE \"C\")"),
+    mysql = ,
+    mariadb = paste0(
+      "LOWER(REPLACE(", binario(ref), ", CONVERT(0xE284AA USING utf8mb4), ''))"
+    ),
+    sqlserver = paste0("LOWER(", binario(ref), ")")
+  )
+  if (is.null(texto)) return(NULL)
+  recorta <- function(funcion) function(x) {
+    if (motor == "sqlserver") {
+      paste0("REPLACE(", funcion, "(REPLACE(", x, ", '0', ' ')), ' ', '0')")
+    } else if (es_mysql) {
+      paste0("TRIM(", if (funcion == "LTRIM") "LEADING" else "TRAILING",
+             " '0' FROM ", x, ")")
+    } else paste0(tolower(funcion), "(", x, ", '0')")
+  }
+  list(
+    texto = texto, cita = cita,
+    largo = function(x) {
+      if (motor == "sqlserver") paste0("(DATALENGTH(", x, ") / 2)") else
+        if (es_mysql) paste0("CHAR_LENGTH(", x, ")") else
+          paste0("length(", x, ")")
+    },
+    tiene = function(x, clase) switch(
+      motor,
+      duckdb = paste0("regexp_matches(", x, ", '", clase, "')"),
+      sqlite = paste0(x, " GLOB '*", clase, "*'"),
+      postgresql = paste0(x, " ~ '", clase, "'"),
+      sqlserver = paste0(x, " LIKE '%", clase, "%'"),
+      paste0(x, " REGEXP '", clase, "'")
+    ),
+    como = function(x, patron) {
+      if (motor == "sqlserver") patron <- gsub("[", "![", patron, fixed = TRUE)
+      paste0(x, " LIKE ", cita(patron), " ESCAPE '!'")
+    },
+    sin = function(x, caracteres) {
+      for (caracter in caracteres) {
+        x <- paste0("replace(", x, ", ", cita(caracter), ", '')")
+      }
+      x
+    },
+    recortado = function(x) paste0("LTRIM(RTRIM(", x, "))"),
+    sin_ceros_adelante = recorta("LTRIM"), sin_ceros_atras = recorta("RTRIM"),
+    # PostgreSQL no lo guarda, y DuckDB no lo entrega.
+    cortado = if (motor == "sqlite") paste0(
+      "instr(CAST(", ref, " AS BLOB), x'00') > 0"
+    ) else if (es_mysql) paste0(
+      "LOCATE(CHAR(0 USING utf8mb4), ", binario(ref), ") > 0"
+    ) else if (motor == "sqlserver") paste0(
+      "CHARINDEX(NCHAR(0), ", binario(ref), ") > 0"
+    )
+  )
+}
+
 # La condicion "puede ser una de estas declaradas" sobre la columna guardada
 # `ref`, o `NULL` en un motor donde no se escribe.
 #
@@ -580,95 +658,73 @@
 # tabulacion-, alcanza con que tenga las cifras seguidas.
 .candidata_ausencia_dbi <- function(conexion, ref, cadenas, declarados) {
   motor <- .motor_faltantes_dbi(.senas_conexion_dbi(conexion))
-  # En DuckDB `lower()` baja el signo Kelvin (U+212A) a una `k`, y R no: sale
-  # antes, como cualquier caracter que no es ASCII.
-  texto <- switch(
-    motor,
-    duckdb = paste0("lower(replace(CAST(", ref, " AS VARCHAR), chr(8490), ''))"),
-    sqlite = paste0("lower(CAST(", ref, " AS TEXT))"),
-    postgresql = paste0("lower(CAST(", ref, " AS TEXT) COLLATE \"C\")")
-  )
-  if (is.null(texto)) return(NULL)
-  cita <- function(x) as.character(DBI::dbQuoteString(conexion, x))
-  como <- function(x, patron) paste0(x, " LIKE ", cita(patron), " ESCAPE '!'")
-  # `clase`: una expresion entre corchetes, o varias seguidas, que las tres
-  # sintaxis leen igual.
-  tiene <- function(x, clase) switch(
-    motor,
-    duckdb = paste0("regexp_matches(", x, ", '", clase, "')"),
-    sqlite = paste0(x, " GLOB '*", clase, "*'"),
-    postgresql = paste0(x, " ~ '", clase, "'")
-  )
-  sin <- function(x, caracteres) {
-    for (caracter in caracteres) {
-      x <- paste0("replace(", x, ", ", cita(caracter), ", '')")
-    }
-    x
-  }
+  m <- if (!is.na(motor)) .primitivas_texto_dbi(conexion, motor, ref)
+  if (is.null(m)) return(NULL)
+  texto <- m$texto
   de_cadena <- function(cadena) {
     partes <- .partes_cadena_ausencia_dbi(cadena)
     if (is.null(partes)) return("1 = 1")
     paste0("(", paste(c(
-      como(texto, partes$patron),
+      m$como(texto, partes$patron),
       sprintf(
-        "length(%s) - length(%s) %s %d", texto,
-        vapply(partes$visibles, function(v) sin(texto, v), character(1L)),
+        "%s - %s %s %d", m$largo(texto),
+        vapply(partes$visibles, function(v) m$largo(m$sin(texto, v)),
+               character(1L)),
         ifelse(partes$opcional, "<=", "="), partes$veces
       )[seq_along(partes$visibles)],
-      paste("NOT", tiene(sin(texto, partes$visibles), "[!-~]"))
+      paste("NOT", m$tiene(m$sin(texto, partes$visibles), "[!-~]"))
     ), collapse = " AND "), ")")
   }
   partes <- vapply(unique(as.character(cadenas)), de_cadena, character(1L),
                    USE.NAMES = FALSE)
   if (length(declarados)) {
     partes <- c(partes, if (!all(is.finite(as.numeric(declarados)))) "1 = 1" else {
-      recortado <- paste0("trim(", texto, ", ' ')")
-      sin_signo <- paste0("ltrim(", recortado, ", '+-')")
-      sin_ceros <- paste0("ltrim(", recortado, ", '+-0')")
-      cifras <- sin(sin_signo, c(".", ","))
-      # SQLite guarda y entrega cortado un texto con un byte nulo: ahi el largo en
-      # bytes no es el de sus caracteres.
-      raro <- paste0("(", paste(c(
-        tiene(texto, "[^ -~]"), tiene(texto, "[e]"),
-        if (motor == "sqlite") paste0(
-          "length(CAST(", texto, " AS BLOB)) <> length(", texto, ")"
-        )
-      ), collapse = " OR "), ")")
+      recortado <- m$recortado(texto)
+      # Un signo va solo adelante: sacarlos todos no pierde ninguna escritura.
+      sin_signo <- m$sin(recortado, c("+", "-"))
+      cifras <- m$sin(sin_signo, c(".", ","))
+      con_punto <- m$sin_ceros_atras(m$sin_ceros_adelante(
+        paste0("replace(", sin_signo, ", ',', '.')")
+      ))
+      raro <- paste0("(", m$tiene(texto, "[^ -~]"), " OR ", m$tiene(texto, "[e]"),
+                     ")")
       de_forma <- function(forma) {
         signo <- if (forma$decimal == "") NULL else if (forma$negativo) {
-          como(texto, "%-%")
-        } else paste0("NOT ", como(recortado, "-%"))
-        llana <- if (!is.na(forma$entera)) {
-          paste0(sin_ceros, " = ", cita(forma$entera))
-        }
+          m$como(texto, "%-%")
+        } else paste0("NOT ", m$como(recortado, "-%"))
+        entera <- if (!is.na(forma$entera)) m$cita(forma$entera)
+        llana <- if (length(entera)) paste0(
+          m$sin_ceros_adelante(sin_signo), " = ", entera
+        )
         decimal <- paste0(
-          "(", tiene(texto, "[.,]"), " AND replace(rtrim(rtrim(", sin_ceros,
-          ", '0'), '.,'), ',', '.') = ", cita(forma$decimal), ")"
+          "(", m$tiene(texto, "[.,]"), " AND ", con_punto, " IN (",
+          m$cita(forma$decimal), if (length(entera)) {
+            paste0(", ", m$cita(paste0(forma$decimal, ".")))
+          }, "))"
         )
         miles <- paste0(
-          "(", tiene(texto, "[.,][0-9][0-9][0-9]"), " AND (",
-          if (!is.na(forma$entera)) {
-            paste0(cifras, " = ", cita(forma$entera), " OR ")
-          },
-          "(", como(texto, "%.%"), " AND ", como(texto, "%,%"), " AND trim(",
-          cifras, ", '0') = ", cita(forma$cifras), ")))"
+          "(", m$tiene(texto, "[.,][0-9][0-9][0-9]"), " AND (",
+          if (length(entera)) paste0(cifras, " = ", entera, " OR "),
+          "(", m$como(texto, "%.%"), " AND ", m$como(texto, "%,%"), " AND ",
+          m$sin_ceros_atras(m$sin_ceros_adelante(cifras)), " = ",
+          m$cita(forma$cifras), ")))"
         )
         paste0("(", paste(c(signo, paste0(
-          "((", raro, " AND ", como(sin(texto, c(".", ",")),
-                                    paste0("%", forma$cifras, "%")),
+          "((", raro, " AND ", m$como(m$sin(texto, c(".", ",")),
+                                      paste0("%", forma$cifras, "%")),
           ") OR (NOT ", raro, " AND (",
           paste(c(llana, decimal, miles), collapse = " OR "), ")))"
         )), collapse = " AND "), ")")
       }
       paste0(
-        "(", tiene(texto, "[0-9]"), " AND NOT ",
-        tiene(texto, "[!-*/:-df-~]"), " AND (", paste(vapply(
+        "(", m$tiene(texto, "[0-9]"), " AND NOT ",
+        m$tiene(texto, "[!-*/:-df-~]"), " AND (", paste(vapply(
           .formas_numero_centinela_dbi(declarados), de_forma, character(1L)
         ), collapse = " OR "), "))"
       )
     })
   }
-  if (length(partes)) paste(partes, collapse = " OR ")
+  if (length(partes)) paste(c(partes, m$cortado), collapse = " OR ")
 }
 
 # Las cuentas de celdas dudosas (`n_dudosas`) de los textos `columnas`: lo que
@@ -3636,19 +3692,20 @@
       "la regla lee `", nombre, "`, que tiene cadenas de ausencia ",
       "declaradas, y el resumen no las lee como NA dentro de la regla"
     )
-    if (sin_recorte && length(cadenas)) {
-      return(list(causa = "cadenas", motivo = motivo_cadenas))
-    }
-    if (sin_recorte) {
-      return(list(causa = "centinelas_texto", motivo = paste0(
-        "la columna `", nombre, "` tiene centinelas declarados escritos como ",
-        "texto, y este motor no recorta los blancos como R"
-      )))
-    }
     formas <- c(
       if (length(declarados)) .formas_centinelas_texto(declarados),
       .formas_cadenas_texto(cadenas)
     )
+    if (sin_recorte) {
+      return(list(
+        causa = if (length(cadenas)) "cadenas" else "centinelas_texto",
+        motivo = if (length(cadenas)) motivo_cadenas else paste0(
+          "la columna `", nombre, "` tiene centinelas declarados escritos como ",
+          "texto, y este motor no recorta los blancos como R"
+        ),
+        condicion_sin_celdas = .condicion_formas_sin_celdas_dbi(conexion, formas)
+      ))
+    }
     if (!length(formas)) {
       return(list(causa = "cadenas", motivo = motivo_cadenas))
     }
@@ -3702,6 +3759,25 @@
   )
 }
 
+# Las formas corrientes de un texto en un motor que solo recorta espacios. No dice
+# de una tabulacion o de un espacio duro lo que dice R, asi que no sirve para
+# afirmar nada sola: la usa `bloque_muestra = "solo_agregados"`, que cuenta aparte
+# las celdas que podrian ser la ausencia y que esta condicion no reconoce
+# (`.dudosas_ausencia_dbi()`). `NULL` en un motor donde no se escribe.
+.condicion_formas_sin_celdas_dbi <- function(conexion, formas) {
+  motor <- .motor_faltantes_dbi(.senas_conexion_dbi(conexion))
+  if (!length(formas) || !motor %in% c("sqlserver", "mysql", "mariadb")) {
+    return(NULL)
+  }
+  function(ref) {
+    lista <- paste(vapply(formas, function(forma) {
+      .citar_texto_centinela_dbi(conexion, motor, forma)
+    }, character(1L), USE.NAMES = FALSE), collapse = ", ")
+    paste0("LTRIM(RTRIM(", .sql_texto_binario_faltantes_dbi(ref, motor),
+           ")) IN (", lista, ")")
+  }
+}
+
 # El agrupamiento de filas duplicadas del motor con la ausencia declarada en
 # `NULL`, como las cuenta `perfilar()`: la expresion de cada columna con celdas
 # declaradas pasa a `CASE WHEN <es declarada> THEN NULL ELSE <expresion> END`,
@@ -3720,12 +3796,12 @@
 # `tras_muestra`: la corrida lee una muestra en R y puede mandar una consulta
 # despues. Entonces, si solo faltan textos, el modo es `"lista_muestra"`: la
 # cuenta la hace el motor, con las escrituras que trae la muestra si lee la tabla
-# entera (`.duplicados_con_lista_de_muestra_dbi()`). La muestra dice que celdas
+# entera (`.duplicados_tras_muestra_dbi()`). La muestra dice que celdas
 # son ausencia y no cuenta las filas: el controlador puede entregar un valor
 # recortado -`TIME(3)` al segundo, un `FLOAT` con seis cifras- y dos filas
 # distintas se leen iguales. Si la muestra queda en una parte, por el argumento
 # que sea -`muestra`, `max_celdas_muestra`, `max_bytes_muestra`-, los valores
-# distintos de esos textos se leen aparte (`.duplicados_con_textos_tarde_dbi()`).
+# distintos de esos textos se leen aparte (`.confirmar_textos_dbi()`).
 # `muestra_entera`: se pidio sin cota, y el plan espera que los traiga ella.
 #
 # El plan no lee la tabla (`lectura$medida = FALSE`). Si lo que decide es lo que
@@ -3818,7 +3894,7 @@
       )
     }
     # Solo faltan textos de `columnas_opcionales`, que la corrida no lee: sus
-    # valores se piden aparte (`.duplicados_con_textos_tarde_dbi()`).
+    # valores se piden aparte (`.confirmar_textos_dbi()`).
     por_leer <- intersect(ausencia$texto, con_opcionales)
     if (isTRUE(con_muestra) && length(por_leer) &&
         all(sin_leer %in% por_leer)) {
@@ -3967,7 +4043,9 @@
 #   cada cadena (`.formas_cadenas_texto()`).
 #   No alcanza para afirmar una cifra: la usa la regla de `aplicabilidad`, que
 #   entra en el SQL antes de leer los valores, y los duplicados cuando no hay
-#   muestra; `condiciones_canonicas`, la condicion de cada una;
+#   muestra; `condiciones_canonicas`, la condicion de cada una, y la de un motor
+#   que no recorta como R, que solo vale con la cuenta de dudosas
+#   (`.condicion_formas_sin_celdas_dbi()`);
 # * el motivo de la que el motor no puede leer asi (`motivos`), su causa sin el
 #   nombre de la columna (`causas`) y el de una regla que la lee
 #   (`motivos_regla`). Entran las de la lista cerrada de
@@ -4048,6 +4126,9 @@
           )
         }
         next
+      }
+      if (is.function(resultado$condicion_sin_celdas)) {
+        salida$condiciones_canonicas[[nombre]] <- resultado$condicion_sin_celdas
       }
       if (is.function(resultado$envoltura)) {
         salida$canonicas[[nombre]] <- resultado$envoltura
@@ -4727,18 +4808,19 @@
   salida
 }
 
-# De ellas, las columnas cuya regla confirma la muestra: en cada texto que lee,
-# las escrituras corrientes son todas las celdas declaradas, y solo ellas
-# (`.centinelas_canonicos_dbi()`).
-.reglas_confirmadas_muestra_dbi <- function(cifras, crudos, datos, argumentos,
-                                            texto_guardado = character()) {
-  if (!length(cifras)) return(character())
-  confirma <- function(campo) {
+# De cada texto que leen esas reglas, si en la muestra las escrituras corrientes
+# son todas las celdas declaradas, y solo ellas (`.centinelas_canonicos_dbi()`).
+# Vale si la muestra leyo la tabla entera.
+.textos_canonicos_muestra_dbi <- function(cifras, crudos, datos, argumentos,
+                                          texto_guardado = character()) {
+  leidas <- unique(unlist(lapply(cifras, `[[`, "leidas"), use.names = FALSE))
+  salida <- list()
+  for (campo in leidas) {
     j <- .indice_nombre(campo, names(crudos))
     i <- .indice_nombre(campo, names(datos))
-    if (is.na(i) || is.na(j)) return(FALSE)
+    if (is.na(i) || is.na(j)) next
     textos <- .texto_analizable(as.character(datos[[i]]))$valores
-    isTRUE(.centinelas_canonicos_dbi(
+    salida[[campo]] <- .centinelas_canonicos_dbi(
       list(crudos = list(
         valores = unique(as.character(crudos[[j]])),
         convencion = .analizar_numeros_texto(textos)$convencion
@@ -4750,35 +4832,30 @@
         cadenas = .cadenas_de_columna(argumentos[["cadenas_ausencia"]], campo),
         texto_guardado = campo %in% texto_guardado
       )
-    ))
+    )
   }
-  leidas <- unique(unlist(lapply(cifras, `[[`, "leidas"), use.names = FALSE))
-  confirmadas <- leidas[vapply(leidas, confirma, logical(1L))]
-  names(Filter(function(x) all(x$leidas %in% confirmadas), cifras))
+  salida
 }
 
-# El resumen con lo que el motor midio de las columnas cuya regla confirmo la
-# muestra, si lee la tabla entera: la misma fila, los mismos estados y los mismos
-# hechos que si la corrida hubiera comprobado la regla antes. La muestra confirma
-# y no reemplaza ninguna cifra. Si es una parte, confirman los textos leidos
-# aparte (`canonicos`, de `.duplicados_con_textos_tarde_dbi()`).
-.resumen_con_reglas_confirmadas_dbi <- function(resumen, bloque, preparacion,
-                                                presupuesto,
-                                                canonicos = list()) {
+# El resumen con lo que el motor midio de las columnas cuya regla quedo confirmada:
+# todos los textos que lee escriben su ausencia solo de las formas corrientes. Es la
+# misma fila, los mismos estados y los mismos hechos que si la corrida lo hubiera
+# comprobado antes; confirma y no reemplaza ninguna cifra. Quien lo dijo -la lectura
+# de los distintos, la muestra entera o una lectura aparte- no importa: ver
+# `.confirmar_textos_dbi()`.
+.resumen_con_reglas_confirmadas_dbi <- function(resumen, preparacion,
+                                                presupuesto) {
   cifras <- presupuesto$cifras_por_confirmar
   presupuesto$cifras_por_confirmar <- NULL
   if (!length(cifras) || !is.data.frame(resumen$columnas) ||
       !is.data.frame(resumen$sql) || isTRUE(preparacion$tabla_cambio)) {
     return(resumen)
   }
-  confirmadas <- if (.perfil_cubre_tabla_dbi(bloque$perfil, preparacion)) {
-    bloque$reglas_confirmadas
-  } else {
-    corrientes <- names(Filter(isTRUE, canonicos))
-    names(Filter(function(x) {
-      length(x$leidas) > 0L && all(x$leidas %in% corrientes)
-    }, cifras))
-  }
+  canonicos <- presupuesto$centinelas_canonicos
+  corrientes <- names(Filter(isTRUE, canonicos))
+  confirmadas <- names(Filter(function(x) {
+    length(x$leidas) > 0L && all(x$leidas %in% corrientes)
+  }, cifras))
   # La que se leyo y no se confirma deja de decir que no se leyo.
   for (leida in names(Filter(isFALSE, canonicos))) {
     corregir <- function(x) {
@@ -4798,7 +4875,7 @@
       resumen$meta$politica_ausencia$sin_aplicar <- corregir(sin_aplicar)
     }
   }
-  for (campo in intersect(names(cifras), confirmadas)) {
+  for (campo in confirmadas) {
     motor <- cifras[[campo]]
     j <- .indice_nombre(campo, as.character(resumen$columnas$columna))
     if (is.na(j)) next
@@ -4848,36 +4925,161 @@
   salida
 }
 
-# Las filas duplicadas en modo `"lista_muestra"`: la consulta que el resumen no
-# podia escribir, mandada despues de leer la tabla entera en la muestra, con las
-# escrituras de cada texto que son ausencia. El perfil de la muestra lleva la
-# misma cifra, como cuando el motor la dio antes
-# (`.reconciliar_duplicados_muestra_dbi()`). Si la muestra es una parte, si las
-# escrituras son demasiadas para mandarlas o si el tope no alcanza para ella y
-# para el cierre de estabilidad, no se manda: la primera la resuelve
-# `.duplicados_con_textos_tarde_dbi()`, y en las otras la cifra queda pendiente
-# para `.completar_desde_perfil_dbi()`.
-.duplicados_con_lista_de_muestra_dbi <- function(conexion, preparacion,
-                                                 presupuesto, resumen, bloque,
-                                                 tabla_sql) {
-  salida <- list(resumen = resumen, bloque = bloque, emitida = FALSE)
+# Que escrituras son la ausencia declarada de un texto se sabe en un solo lugar:
+# `presupuesto$escrituras_ausencia` (las que hay que leer como `NULL`) y
+# `presupuesto$centinelas_canonicos` (si son solo las corrientes). Lo llenan tres
+# lecturas, en este orden: la de los valores distintos del resumen, la muestra si
+# leyo la tabla entera, y la de aca, que lee aparte los que falten. Lo consultan los
+# dos que lo necesitan: la cuenta de filas duplicadas y las cifras de una regla que
+# lee ese texto. Con dos lugares, una regla dependia de que hubiera duplicados por
+# contar, y una que lee dos textos, de quien habia leido cada uno.
+#
+# Se decide por lo que la muestra leyo y no por el argumento que la acoto
+# (`muestra`, `max_celdas_muestra`, `max_bytes_muestra`). La lectura aparte es una
+# consulta por texto, con la cota de los demas, despues de la muestra y solo si el
+# tope alcanza para todas las de su uso y para el cierre de estabilidad: no
+# desplazan ninguna. Devuelve las consultas de cada uso y, si los duplicados no se
+# van a poder contar, la causa y el motivo.
+.confirmar_textos_dbi <- function(conexion, preparacion, presupuesto, bloque,
+                                  tabla_sql, declaracion) {
+  salida <- list(
+    duplicados = 0, reglas = 0, causa = NULL, motivo = NULL, muestra = FALSE
+  )
+  # Sin muestra no se lee ninguna celda: lo confirma, o no, un agregado
+  # (`.dudosas_ausencia_dbi()`).
+  if (!.solicita_muestra_dbi(preparacion$bloque_muestra)) return(salida)
+  plan <- preparacion$plan_duplicados
+  de_duplicados <- if (is.list(plan) && isTRUE(
+    plan$modo %in% c("lista_opcional", "lista_muestra")
+  )) plan$por_lista else character()
+  de_reglas <- unique(as.character(unlist(
+    lapply(presupuesto$cifras_por_confirmar, `[[`, "leidas"), use.names = FALSE
+  )))
+  if (.perfil_cubre_tabla_dbi(bloque$perfil, preparacion)) {
+    salida$muestra <- TRUE
+    for (campo in names(bloque$escrituras)) {
+      presupuesto$escrituras_ausencia[[campo]] <- bloque$escrituras[[campo]]
+    }
+    for (campo in names(bloque$canonicos)) {
+      presupuesto$centinelas_canonicos[[campo]] <- bloque$canonicos[[campo]]
+    }
+    return(salida)
+  }
+  campos <- preparacion$campos
+  tipos_motor <- preparacion$esquema$tipos_motor
+  alias <- function(nombre) .citar_identificador_dbi(conexion, nombre)
+  politicas <- if (length(de_duplicados) || length(de_reglas)) {
+    .politicas_faltantes_dbi(
+      conexion, campos, preparacion$prototipo, preparacion$tipos, tipos_motor,
+      rep(FALSE, length(campos)), declaracion$sentinelas_numericos,
+      declaracion$cadenas_ausencia,
+      texto_guardado = .columnas_texto_guardado_perfil_dbi(
+        preparacion$tipo_mixto
+      )
+    )
+  }
+  leer <- function(campo, etapa) {
+    i <- .indice_nombre(campo, campos)
+    politica <- politicas[[campo]]
+    if (is.na(i) || !is.list(politica) || !isTRUE(politica$exacta)) return(FALSE)
+    leida <- preparacion$campos_sql[[i]]
+    crudos <- .faltantes_dbi_texto_crudos(
+      conexion, tabla_sql, if (isTRUE(politica$texto_guardado)) {
+        .expresion_texto_guardado_dbi(preparacion$esquema$campos_sql[[i]])
+      } else leida, politica, presupuesto, etapa = etapa,
+      universo = preparacion$universo, alias = alias
+    )
+    if (!is.list(crudos)) return(FALSE)
+    presupuesto$centinelas_canonicos[[campo]] <-
+      .centinelas_canonicos_dbi(crudos, politica)
+    presupuesto$escrituras_ausencia[[campo]] <- .escrituras_ausencia_dbi(
+      conexion, .escrituras_de_crudos_dbi(crudos, politica),
+      .expresion_crudos_dbi(conexion, campo, leida, politica)
+    )
+    is.list(presupuesto$escrituras_ausencia[[campo]])
+  }
+  en_codigo <- function(x) paste0("`", x, "`", collapse = ", ")
+  faltan <- de_duplicados[!vapply(de_duplicados, function(campo) {
+    is.list(presupuesto$escrituras_ausencia[[campo]])
+  }, logical(1L))]
+  antes <- presupuesto$usadas
+  if (length(faltan)) {
+    salida$causa <- "sin_lista"
+    if (identical(plan$modo, "lista_opcional") &&
+        !all(faltan %in% plan$por_leer)) {
+      # Un texto que el resumen si leyo, y no entero.
+    } else if (.saldo_dbi(presupuesto) < length(faltan) + 2) {
+      salida$causa <- "sin_tope"
+      salida$motivo <- paste0(
+        "`max_consultas` no alcanza para leer los valores de ",
+        en_codigo(faltan), "."
+      )
+    } else {
+      for (campo in faltan) if (!leer(campo, "duplicados_exactos")) {
+        salida$motivo <- paste0(
+          "no se pudieron leer enteros los valores distintos de ",
+          en_codigo(campo), "."
+        )
+        break
+      }
+    }
+  }
+  salida$duplicados <- presupuesto$usadas - antes
+  faltan <- de_reglas[vapply(de_reglas, function(campo) {
+    is.null(presupuesto$centinelas_canonicos[[campo]])
+  }, logical(1L))]
+  antes <- presupuesto$usadas
+  # Los duplicados van despues: su consulta tambien tiene que caber.
+  if (length(faltan) && .saldo_dbi(presupuesto) >= length(faltan) + 1 +
+      (length(de_duplicados) > 0L)) {
+    for (campo in faltan) leer(campo, "faltantes_disfrazados")
+  }
+  salida$reglas <- presupuesto$usadas - antes
+  salida
+}
+
+# Las filas duplicadas en los modos `"lista_muestra"` y `"lista_opcional"`: la
+# consulta que el resumen no podia escribir, mandada cuando ya se sabe como esta
+# escrita la ausencia de cada texto (`.confirmar_textos_dbi()`). Si la muestra leyo
+# la tabla entera, su perfil lleva la misma cifra, como cuando el motor la dio antes
+# (`.reconciliar_duplicados_muestra_dbi()`). Si falta un texto, si las escrituras
+# son demasiadas para mandarlas o si el tope no alcanza para ella y para el cierre de
+# estabilidad, no se manda, y la cifra queda pendiente para
+# `.completar_desde_perfil_dbi()`.
+.duplicados_tras_muestra_dbi <- function(conexion, preparacion, presupuesto,
+                                         resumen, bloque, tabla_sql, textos) {
+  salida <- list(
+    resumen = resumen, bloque = bloque, emitidas = textos$duplicados,
+    causa = textos$causa
+  )
   plan <- preparacion$plan_duplicados
   if (!is.list(plan) ||
       !isTRUE(plan$modo %in% c("lista_muestra", "lista_opcional"))) {
     return(salida)
   }
-  cubre <- .perfil_cubre_tabla_dbi(bloque$perfil, preparacion)
-  salida$causa <- if (!cubre) "muestra_parcial" else if (
-    !all(plan$por_lista %in% names(bloque$escrituras))
-  ) "sin_escrituras" else if (.saldo_dbi(presupuesto) < 2) "sin_tope"
-  if (length(salida$causa)) return(salida)
+  if (length(textos$motivo)) {
+    salida$resumen$meta$duplicados_exactos$motivo_motor <- paste(
+      "No se cuentan filas duplicadas exactas en el motor:", textos$motivo
+    )
+  }
+  escrituras <- presupuesto$escrituras_ausencia
+  if (!all(vapply(plan$por_lista, function(campo) is.list(escrituras[[campo]]),
+                  logical(1L)))) {
+    salida$causa <- textos$causa %||% "sin_escrituras"
+    return(salida)
+  }
+  if (.saldo_dbi(presupuesto) < 2) {
+    salida$causa <- "sin_tope"
+    return(salida)
+  }
   antes <- presupuesto$usadas
   duplicados <- .calcular_duplicados_exactos_dbi(
     conexion, tabla_sql, .duplicados_con_escrituras_dbi(
-      conexion, plan, preparacion$campos, bloque$escrituras
+      conexion, plan, preparacion$campos, escrituras
     ), preparacion$dialecto, preparacion$universo, presupuesto = presupuesto
   )
-  salida$emitida <- presupuesto$usadas > antes
+  salida$emitidas <- textos$duplicados + presupuesto$usadas - antes
+  salida$causa <- if (isTRUE(textos$muestra)) "muestra_entera" else "sin_lista"
   if (!identical(duplicados$estado, "calculado")) {
     duplicados$pendiente <- TRUE
     duplicados$motivo_motor <- duplicados$motivo
@@ -4885,6 +5087,7 @@
     return(salida)
   }
   salida$resumen$meta$duplicados_exactos <- duplicados
+  if (!isTRUE(textos$muestra)) return(salida)
   perfil <- .actualizar_duplicados_perfil_muestra(
     bloque$perfil, as.integer(duplicados$filas_duplicadas),
     as.integer(duplicados$filas_en_grupos_duplicados),
@@ -4903,133 +5106,28 @@
   salida
 }
 
-# Las filas duplicadas cuando la muestra quedo en una parte de la tabla y hay
-# textos cuyos valores distintos la corrida no leyo: los de
-# `columnas_opcionales` (`"lista_opcional"`), cuyos faltantes disfrazados cuenta
-# la muestra, o todos, si se esperaba que los trajera ella (`"lista_muestra"`) y
-# la recorto un tope. No hay de donde saber cuales son ausencia declarada: se
-# leen aca, una consulta por columna con la cota de los demas textos, y despues
-# se cuentan los duplicados. Se decide por lo que la muestra leyo y no por el
-# argumento que la acoto. Van despues de la muestra y solo si el tope alcanza
-# para todas y para el cierre de estabilidad: no desplazan ninguna. Si la
-# muestra lee la tabla entera ya trae las escrituras
-# (`.duplicados_con_lista_de_muestra_dbi()`); si una lectura falla o no entra en
-# la cota, no se publica una cuenta parcial. `canonicos` dice de cada texto leido
-# si su ausencia esta escrita solo de las formas corrientes: si todos los que lee
-# una regla lo estan, sus cifras se confirman
-# (`.resumen_con_reglas_confirmadas_dbi()`).
-.duplicados_con_textos_tarde_dbi <- function(conexion, preparacion, presupuesto,
-                                             resumen, bloque, tabla_sql,
-                                             declaracion) {
-  salida <- list(
-    resumen = resumen, emitidas = 0, causa = NULL, canonicos = list()
-  )
-  plan <- preparacion$plan_duplicados
-  if (!is.list(plan) ||
-      !isTRUE(plan$modo %in% c("lista_opcional", "lista_muestra"))) {
-    return(salida)
-  }
-  opcional <- identical(plan$modo, "lista_opcional")
-  if (.perfil_cubre_tabla_dbi(bloque$perfil, preparacion)) {
-    # En `"lista_muestra"` ya se contaron, o la causa la dijo quien lo intento.
-    if (opcional) salida$causa <- "muestra_entera"
-    return(salida)
-  }
-  if (!opcional) plan$por_leer <- plan$por_lista
-  salida$causa <- "sin_lista"
-  sin_cuenta <- function(motivo) {
-    salida$resumen$meta$duplicados_exactos$motivo_motor <- paste(
-      "No se cuentan filas duplicadas exactas en el motor:", motivo
-    )
-    salida
-  }
-  escrituras <- presupuesto$escrituras_ausencia
-  leidas <- setdiff(plan$por_lista, plan$por_leer)
-  if (!all(vapply(leidas, function(campo) is.list(escrituras[[campo]]),
-                  logical(1L)))) return(salida)
-  if (.saldo_dbi(presupuesto) < length(plan$por_leer) + 2) {
-    salida$causa <- "sin_tope"
-    return(sin_cuenta(paste0(
-      "`max_consultas` no alcanza para leer los valores de ",
-      paste0("`", plan$por_leer, "`", collapse = ", "), "."
-    )))
-  }
-  antes <- presupuesto$usadas
-  campos <- preparacion$campos
-  tipos_motor <- preparacion$esquema$tipos_motor
-  alias <- function(nombre) .citar_identificador_dbi(conexion, nombre)
-  for (campo in plan$por_leer) {
-    i <- .indice_nombre(campo, campos)
-    policy <- .politicas_faltantes_dbi(
-      conexion, campos, preparacion$prototipo, preparacion$tipos, tipos_motor,
-      rep(FALSE, length(campos)), declaracion$sentinelas_numericos,
-      declaracion$cadenas_ausencia,
-      texto_guardado = .columnas_texto_guardado_perfil_dbi(
-        preparacion$tipo_mixto
-      )
-    )[[campo]]
-    leida <- preparacion$campos_sql[[i]]
-    agrupada <- if (isTRUE(policy$texto_guardado)) {
-      .expresion_texto_guardado_dbi(preparacion$esquema$campos_sql[[i]])
-    } else leida
-    crudos <- if (is.list(policy) && isTRUE(policy$exacta)) {
-      .faltantes_dbi_texto_crudos(
-        conexion, tabla_sql, agrupada, policy, presupuesto,
-        etapa = "duplicados_exactos", universo = preparacion$universo,
-        alias = alias
-      )
-    }
-    if (is.list(crudos)) {
-      salida$canonicos[[campo]] <- .centinelas_canonicos_dbi(crudos, policy)
-    }
-    escritas <- if (is.list(crudos)) .escrituras_ausencia_dbi(
-      conexion, .escrituras_de_crudos_dbi(crudos, policy),
-      .expresion_crudos_dbi(conexion, campo, leida, policy)
-    )
-    if (!is.list(escritas)) {
-      salida$emitidas <- presupuesto$usadas - antes
-      return(sin_cuenta(paste0(
-        "no se pudieron leer enteros los valores distintos de `", campo, "`."
-      )))
-    }
-    escrituras[[campo]] <- escritas
-  }
-  duplicados <- .calcular_duplicados_exactos_dbi(
-    conexion, tabla_sql, .duplicados_con_escrituras_dbi(
-      conexion, plan, campos, escrituras
-    ), preparacion$dialecto, preparacion$universo, presupuesto = presupuesto
-  )
-  salida$emitidas <- presupuesto$usadas - antes
-  if (!identical(duplicados$estado, "calculado")) {
-    duplicados$pendiente <- TRUE
-    duplicados$motivo_motor <- duplicados$motivo
-  }
-  salida$resumen$meta$duplicados_exactos <- duplicados
-  salida
-}
-
-# El plan de la corrida cuando las consultas de duplicados que van despues de la
-# muestra no fueron las anunciadas, con su causa para la conciliacion: menos, o
-# mas si un tope recorto la muestra y hubo que leer los textos aparte.
-.plan_sin_tardias_dbi <- function(plan, preparacion, opcionales) {
+# El plan de la corrida cuando las consultas que van despues de la muestra no fueron
+# las anunciadas en su clase, con su causa para la conciliacion: menos, o mas si un
+# tope recorto la muestra y hubo que leer los textos aparte.
+.plan_con_tardias_dbi <- function(plan, preparacion, etapa, previstas, emitidas,
+                                  causa) {
   salida <- list(plan = plan, preparacion = preparacion)
-  previstas <- preparacion$plan_duplicados$n_consultas
   clases <- as.character(plan$clase_consulta)
-  clase <- .clase_consulta_por_etapa_dbi("duplicados_exactos", clases)
-  if (is.null(opcionales$causa) || !is.data.frame(plan) || is.na(clase) ||
-      !isTRUE(opcionales$emitidas != previstas)) return(salida)
+  clase <- .clase_consulta_por_etapa_dbi(etapa, clases)
+  if (is.null(causa) || !is.data.frame(plan) || is.na(clase) ||
+      !isTRUE(emitidas != previstas)) return(salida)
   ajustes <- preparacion$ajustes_por_datos %||% numeric()
-  de_mas <- opcionales$emitidas > previstas
+  de_mas <- emitidas > previstas
   atributo <- if (de_mas) "causas" else "causas_de_menos"
   causas <- attr(ajustes, atributo, exact = TRUE) %||% list()
   causas[[clase]] <- if (de_mas) "muestra_recortada" else stats::setNames(
-    previstas - opcionales$emitidas, opcionales$causa
+    previstas - emitidas, causa
   )
-  ajustes[[clase]] <- opcionales$emitidas - previstas
+  ajustes[[clase]] <- emitidas - previstas
   attr(ajustes, atributo) <- causas
   salida$preparacion$ajustes_por_datos <- ajustes
   salida$preparacion$plan_rehecho <- TRUE
-  salida$plan$n_consultas[clases %in% clase] <- opcionales$emitidas
+  salida$plan$n_consultas[clases %in% clase] <- emitidas
   attr(salida$plan, "total") <- sum(
     as.numeric(salida$plan$n_consultas), na.rm = TRUE
   )

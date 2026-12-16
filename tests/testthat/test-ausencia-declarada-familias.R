@@ -1876,7 +1876,7 @@ test_that("todo el que decide sobre la ausencia declarada en SQL usa la lectura 
     .fecha_que_puede_ser_texto_dbi = "una fecha de MariaDB, para la puerta",
     .preparar_dbi = "arma la lectura",
     .bloque_muestra_dbi = "arma la lectura: orden y huella de la muestra",
-    .duplicados_con_textos_tarde_dbi = "lo declarado se decide en R sobre lo leido",
+    .confirmar_textos_dbi = "lo declarado se decide en R sobre lo leido",
     .resumen_tabla_dbi = "recibe la lectura",
     .disfrazados_sin_contar_resumen_dbi = "recibe la lectura",
     .politicas_faltantes_dbi = "la cuenta: el texto guardado llega aparte",

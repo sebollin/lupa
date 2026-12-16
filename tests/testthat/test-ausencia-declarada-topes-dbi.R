@@ -74,3 +74,124 @@ test_that("ningun tope de la muestra cambia los duplicados ni las cifras de una 
       DBI::dbDisconnect(con, shutdown = TRUE)
   }
 })
+
+conexion_topes <- function(motor) {
+  testthat::skip_if_not_installed("DBI")
+  testthat::skip_if_not_installed(if (motor == "sqlite") "RSQLite" else motor)
+  if (motor == "sqlite") DBI::dbConnect(RSQLite::SQLite(), ":memory:") else
+    DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), ":memory:")
+}
+
+cerrar_topes <- function(con, motor) {
+  if (motor == "sqlite") DBI::dbDisconnect(con) else
+    DBI::dbDisconnect(con, shutdown = TRUE)
+}
+
+perfil_topes <- function(con, ...) {
+  suppressWarnings(suppressMessages(perfilar_dbi(
+    con, "t", fecha = "2026-01-15", analizar_dependencias = FALSE, ...
+  )))$resumen_tabla
+}
+
+media_topes <- function(r, columna = "x") {
+  list(
+    valor = r$columnas$media[r$columnas$columna == columna],
+    estado = r$sql$estado[r$sql$columna == columna & r$sql$metrica == "media"],
+    conciliacion = r$meta$consultas$conciliacion$estado
+  )
+}
+
+test_that("que textos estan confirmados no depende de que haya duplicados por contar", {
+  for (motor in c("sqlite", "duckdb")) {
+    con <- conexion_topes(motor)
+    d <- tabla_topes()
+    # `a` lo lee el resumen; `b`, opcional, la lectura aparte.
+    d$a <- d$g
+    d$b <- rep(c("x", "y", "s/d", "z"), 60)
+    if (motor == "sqlite") {
+      # Con una columna binaria las filas duplicadas no se cuentan en el motor.
+      d$bin <- I(lapply(seq_len(nrow(d)), function(i) as.raw(i %% 3)))
+    }
+    DBI::dbWriteTable(con, "t", d)
+    sin_binaria <- d[setdiff(names(d), "bin")]
+    casos <- list(
+      sin_duplicados = list(metricas = c("validos", "basicos"),
+                            aplicabilidad = list(x = ~ !is.na(g))),
+      por_omision = list(aplicabilidad = list(x = ~ !is.na(g))),
+      dos_textos = list(aplicabilidad = list(x = ~ !is.na(a) & !is.na(b)),
+                        columnas_opcionales = "b")
+    )
+    for (caso in names(casos)) {
+      memoria <- suppressWarnings(perfilar(
+        sin_binaria, cadenas_ausencia = "s/d", analizar_dependencias = FALSE,
+        aplicabilidad = casos[[caso]]$aplicabilidad
+      ))$columnas
+      for (recorte in list(
+        list(), list(muestra = 30), list(max_celdas_muestra = 70),
+        list(max_bytes_muestra = 6000), list(muestra = 1000)
+      )) {
+        info <- paste(motor, caso, paste(names(recorte), unlist(recorte)))
+        m <- media_topes(do.call(perfil_topes, c(
+          list(con, cadenas_ausencia = "s/d"), casos[[caso]], recorte
+        )))
+        expect_identical(m$estado, "calculado", info = info)
+        expect_equal(m$valor, memoria$media[memoria$columna == "x"], info = info)
+        expect_identical(m$conciliacion, "conciliado", info = info)
+      }
+    }
+    cerrar_topes(con, motor)
+  }
+})
+
+test_that("el plan cierra cuando una muestra finita lee la tabla entera", {
+  for (motor in c("sqlite", "duckdb")) {
+    con <- conexion_topes(motor)
+    DBI::dbWriteTable(con, "t", data.frame(
+      t = c("s/d", "a", NA, "b", "c"), g = c("u", "u", "u", "v", "v"),
+      y = c(1, 2, 1, 4, 5)
+    ))
+    # Ningun lector temprano: el texto tiene su regla, o es opcional.
+    for (args in list(
+      list(cadenas_ausencia = "s/d", aplicabilidad = list(t = ~ !is.na(g))),
+      list(cadenas_ausencia = "s/d", columnas_opcionales = "t"),
+      list(sentinelas_numericos = -999, columnas_opcionales = "t")
+    )) {
+      r <- do.call(perfil_topes, c(list(con, muestra = 10), args))
+      expect_identical(r$meta$consultas$conciliacion$estado, "conciliado",
+                       info = motor)
+      expect_identical(r$meta$duplicados_exactos$estado, "calculado")
+    }
+    cerrar_topes(con, motor)
+  }
+})
+
+test_that("si la tabla cambia, lo que se leyo despues no confirma ni cuenta nada", {
+  testthat::skip_if_not_installed("RSQLite")
+  for (recorte in list(list(), list(max_celdas_muestra = 12),
+                       list(muestra = 4, columnas_opcionales = "t"))) {
+    con <- conexion_topes("sqlite")
+    DBI::dbWriteTable(con, "t", data.frame(
+      t = c("s/d", NA, letters[1:10]), y = c(1, 1, 3:12)
+    ))
+    # Tres filas nuevas cuando la corrida ya empezo a leer la muestra.
+    cambio <- FALSE
+    original <- .leer_muestra_perfilar_dbi
+    r <- testthat::with_mocked_bindings(
+      do.call(perfil_topes, c(list(
+        con, cadenas_ausencia = "s/d", aplicabilidad = list(y = ~ !is.na(t))
+      ), recorte)),
+      .leer_muestra_perfilar_dbi = function(...) {
+        salida <- original(...)
+        DBI::dbExecute(con, "INSERT INTO t VALUES (' s/d ', 1), (NULL, 1), ('s/d', 1)")
+        cambio <<- TRUE
+        salida
+      }, .package = "lupa"
+    )
+    expect_true(cambio)
+    expect_identical(r$meta$estabilidad$estado, "cambio_detectado")
+    expect_identical(r$meta$duplicados_exactos$estado, "no_disponible",
+                     info = paste(names(recorte)))
+    expect_identical(media_topes(r, "y")$estado, "no_disponible")
+    cerrar_topes(con, "sqlite")
+  }
+})
