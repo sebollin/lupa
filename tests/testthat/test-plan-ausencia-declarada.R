@@ -96,50 +96,108 @@ test_that("una conversion que junta dos escrituras del centinela no es reversibl
   expect_identical(unique(as.data.frame(r$registro)$estado), "ejecutada")
 })
 
-test_that("con una columna protegida, los duplicados se marcan sin publicar el centinela", {
+test_that("con un centinela tapado, una accion sale lista solo si toca lo mismo", {
   publica <- function(x, valor) {
     any(grepl(valor, unlist(lapply(x, function(v) {
       if (is.list(v)) vapply(v, function(w) paste(deparse(w), collapse = ""), "")
       else as.character(v)
     })), ignore.case = TRUE))
   }
-  documentos <- c("12345672", "23456785", "34567898", "45678909", "56789012")
-  # Repetido cinco veces, como un relleno: se resuelve sobre los datos.
+  documentos <- c(12345672, 23456785, 34567898, 45678909, 56789012, 41234567)
+  n <- 24L
+  fondo <- function(valor) {
+    data.frame(
+      dni = c(valor, NA, rep(documentos, length.out = n - 2L) + seq_len(n - 2L)),
+      cuenta = c(555, 555, rep(888888, 5), seq_len(n - 7L) * 11),
+      nombre = c("a", "a", "x", "y", letters[seq_len(n - 4L)])
+    )
+  }
+  casos <- list(
+    # Las dos primeras filas son iguales solo por el centinela.
+    cambia = list(datos = fondo(12345678), valor = 12345678),
+    # Repetido como un relleno, y con otro relleno que nadie declaro.
+    relleno = list(datos = {
+      d <- fondo(99999999)
+      d$dni[c(8:12)] <- 99999999
+      d$cuenta[3:7] <- 777777
+      d
+    }, valor = 99999999),
+    # El centinela esta, y ninguna fila se vuelve igual por leerlo.
+    no_cambia = list(datos = {
+      d <- fondo(12345678)
+      d$nombre[2] <- "otra"
+      d[5, ] <- d[4, ]
+      d
+    }, valor = 12345678),
+    # El mismo numero, en una columna que no es personal.
+    en_otra = list(datos = {
+      d <- fondo(12345678)
+      d$cuenta[3] <- 12345678
+      d$cuenta[20:24] <- c(9000, 9001, 9002, 12345678, 12345678)
+      d
+    }, valor = 12345678)
+  )
+  listas <- character()
+  for (caso in names(casos)) for (regla in c(FALSE, TRUE)) {
+    datos <- casos[[caso]]$datos
+    valor <- casos[[caso]]$valor
+    args <- c(
+      list(sentinelas_numericos = valor, columnas_personales = "dni"),
+      if (regla) list(aplicabilidad = list(cuenta = ~ !is.na(dni)))
+    )
+    plan <- do.call(plan_declarado, c(
+      list(datos, proteger_datos_personales = TRUE), args
+    ))
+    verdad <- do.call(plan_declarado, c(
+      list(datos, proteger_datos_personales = FALSE), args
+    ))
+    expect_false(publica(plan, as.character(valor)), info = caso)
+    tratan <- c("convertir_sentinelas_numericos", "convertir_ausencias_textuales")
+    for (i in which(as.character(plan$estado) == "lista" &
+                      !plan$estrategia %in% tratan)) {
+      donde <- paste(caso, regla, plan$estrategia[[i]], plan$columna[[i]])
+      j <- which(verdad$estrategia == plan$estrategia[[i]] &
+                   verdad$columna %in% plan$columna[[i]])
+      expect_length(j, 1L)
+      a <- aplicar_una(plan, i, datos)
+      b <- aplicar_una(verdad, j, datos)
+      expect_equal(a$datos, b$datos, ignore_attr = TRUE, info = donde)
+      listas <- c(listas, donde)
+    }
+    estado <- function(e) as.character(plan$estado[plan$estrategia == e])
+    if (caso %in% c("cambia", "relleno")) {
+      expect_identical(estado("marcar_filas_duplicadas"), "bloqueada", info = caso)
+      expect_identical(estado("conservar_primera_duplicada"), "bloqueada")
+    }
+  }
+  # Lo que se demuestra sigue disponible.
+  expect_true("no_cambia FALSE marcar_filas_duplicadas NA" %in% listas)
+  expect_true("no_cambia FALSE conservar_primera_duplicada NA" %in% listas)
+  # Escrito el valor, la accion bloqueada se ejecuta.
+  datos <- casos$cambia$datos
+  plan <- plan_declarado(
+    datos, sentinelas_numericos = 12345678, columnas_personales = "dni",
+    proteger_datos_personales = TRUE
+  )
+  i <- which(plan$estrategia == "marcar_filas_duplicadas")
+  expect_match(plan$justificacion[[i]], "ausencia_declarada", fixed = TRUE)
+  plan$parametros[[i]]$ausencia_declarada$sentinelas_numericos <- 12345678
+  plan$estado[[i]] <- "lista"
+  expect_identical(which(aplicar_una(plan, i, datos)$datos$.grupo_duplicado == 1),
+                   c(1L, 2L))
+  # La cadena declarada es vocabulario del usuario: guarda su valor.
   datos <- data.frame(
-    cedula = c(documentos, "99999999", NA, rep("99999999", 4)),
+    cedula = c("12345672", "23456785", "34567898", "45678909", "56789012",
+               "SIN-DOC-77", NA, rep("sin-doc-77", 4)),
     v = c(1:5, 2, 2, 2, 7:9)
   )
-  plan <- plan_declarado(
-    datos, sentinelas_numericos = 99999999, proteger_datos_personales = TRUE,
-    columnas_personales = "cedula"
-  )
-  accion <- plan[plan$estrategia == "marcar_filas_duplicadas", ]
-  expect_true(accion$aplicar)
-  expect_true(accion$parametros[[1L]]$valores_enmascarados)
-  expect_false(publica(plan, "99999999"))
-  r <- aplicar_declarado(plan, datos)
-  expect_equal(as.numeric(r$datos$.grupo_duplicado), c(rep(NA, 5), 1, 1, 1, NA, NA, NA))
-  expect_false(publica(as.data.frame(r$registro), "99999999"))
-  # Un documento cualquiera declarado centinela no se puede reconstruir.
-  datos$cedula[6:11] <- c("67890124", NA, rep("67890124", 4))
-  plan <- plan_declarado(
-    datos, sentinelas_numericos = 67890124, proteger_datos_personales = TRUE,
-    columnas_personales = "cedula"
-  )
-  accion <- plan[plan$estrategia %in% c(
-    "marcar_filas_duplicadas", "conservar_primera_duplicada"
-  ), ]
-  expect_identical(as.character(accion$estado), rep("bloqueada", 2L))
-  expect_false(any(accion$aplicar))
-  expect_false(publica(plan, "67890124"))
-  # La cadena declarada es vocabulario del usuario: guarda su valor.
-  datos$cedula[6:11] <- c("SIN-DOC-77", NA, rep("sin-doc-77", 4))
   plan <- plan_declarado(
     datos, cadenas_ausencia = "SIN-DOC-77", proteger_datos_personales = TRUE,
     columnas_personales = "cedula"
   )
   r <- aplicar_declarado(plan, datos)
-  expect_equal(as.numeric(r$datos$.grupo_duplicado), c(rep(NA, 5), 1, 1, 1, NA, NA, NA))
+  expect_equal(as.numeric(r$datos$.grupo_duplicado),
+               c(rep(NA, 5), 1, 1, 1, NA, NA, NA))
 })
 
 test_that("una conversion espera a la cadena declarada que el plan no convierte solo", {
@@ -186,66 +244,103 @@ test_that("una conversion espera a la cadena declarada que el plan no convierte 
   }
 })
 
-test_that("cada accion que compara celdas encuentra lo que conto el perfil", {
-  v <- c("a", "b", "a", "c", "b", "d", "e", "f")
-  n <- c(1, 2, 1, 4, 2, 6, 7, 8)
-  casos <- list(
-    filas = data.frame(k = c("S/D", NA, "b", "S/D"), x = c(1, 1, 3, 1)),
-    columnas = data.frame(a = c("S/D", v), b = c(NA, v), i = 1:9),
-    columnas_num = data.frame(a = c(-999, n), b = c(NA, n), i = 1:9),
-    columnas_ambas = data.frame(a = c("S/D", v), b = c("s/d", v), i = 1:9),
-    clave = data.frame(id = c("S/D", "a", "a", "b", "S/D", "c"), x = 1:6),
-    clave_num = data.frame(id = c(-999, 1, 1, 2, -999, 3), x = 1:6),
-    constante = data.frame(a = c(rep("x", 8), "S/D", "S/D"), b = 1:10),
-    constante_num = data.frame(a = c(rep(5, 8), -999, -999), b = 1:10),
-    atipicos = data.frame(
-      x = c(-999, -999, seq(10, 60, length.out = 60), 900)
-    )
-  )
-  gemela <- function(d) {
-    d[] <- lapply(d, function(x) {
-      x[tolower(as.character(x)) %in% c("s/d", "-999")] <- NA
-      x
-    })
-    d
-  }
-  una <- function(plan, i, datos) {
-    plan$aplicar <- seq_len(nrow(plan)) == i
-    aplicar_declarado(plan, datos, permitir_eliminacion = TRUE)
-  }
+test_that("cada accion del catalogo toca lo mismo que en la gemela con NA", {
+  # Una conversion de tipo cambia la columna entera: encuentra guardado lo que
+  # nadie convirtio antes.
+  de_tipo <- .estrategias_cambio_de_tipo
   vistas <- character()
-  for (caso in names(casos)) {
-    datos <- casos[[caso]]
-    clave <- if (startsWith(caso, "clave")) list(clave = "id")
-    plan <- do.call(plan_declarado, c(list(datos), clave, list(
-      cadenas_ausencia = "s/d", sentinelas_numericos = -999
-    )))
-    par <- gemela(datos)
-    plan_par <- do.call(plan_declarado, c(list(par), clave))
-    for (i in which(plan$estrategia %in% .ACCIONES_QUE_COMPARAN &
-                      plan$estado == "lista")) {
-      donde <- paste(caso, plan$estrategia[[i]])
-      j <- which(plan_par$estrategia == plan$estrategia[[i]] &
-                   plan_par$columna %in% plan$columna[[i]])
+  tablas <- tablas_plan()
+  for (tabla in names(tablas)) for (regla in c(FALSE, TRUE)) {
+    g <- planes_gemelos(tablas[[tabla]], regla,
+                        clave = if (tabla == "clave") "x")
+    for (i in which(as.character(g$declarada$estado) == "lista")) {
+      estrategia <- g$declarada$estrategia[[i]]
+      donde <- paste(tabla, if (regla) "con regla", estrategia,
+                     g$declarada$columna[[i]])
+      vistas <- union(vistas, sub("__.*$", "__", estrategia))
+      a <- aplicar_una(g$declarada, i, g$datos)
+      j <- which(g$gemela$estrategia == estrategia &
+                   g$gemela$columna %in% g$declarada$columna[[i]])
+      if (estrategia %in% .estrategias_de_la_ausencia) {
+        expect_equal(a$registro$n_cambiadas, g$declarada$n_afectadas[[i]],
+                     info = donde)
+        next
+      }
       expect_length(j, 1L)
-      r <- una(plan, i, datos)
-      rp <- una(plan_par, j, par)
-      registro <- as.data.frame(r$registro)
-      expect_identical(registro$estado, "ejecutada", info = donde)
-      expect_equal(registro$n_cambiadas, plan$n_afectadas[[i]], info = donde)
-      expect_equal(plan$n_afectadas[[i]], plan_par$n_afectadas[[j]], info = donde)
-      # Las mismas filas, columnas y marcas que con `NA` en esas celdas.
-      expect_equal(gemela(r$datos), rp$datos, ignore_attr = TRUE, info = donde)
-      vistas <- union(vistas, plan$estrategia[[i]])
+      b <- aplicar_una(g$gemela, j, gemela_plan(g$datos))
+      if (estrategia %in% de_tipo && a$registro$estado == "fallida") {
+        # Sola no puede: le falta la conversion que la justificacion nombra.
+        expect_match(g$declarada$justificacion[[i]],
+                     "necesita que se aplique tambi\u00e9n", fixed = TRUE)
+        expect_equal(a$datos, g$datos, ignore_attr = TRUE, info = donde)
+        next
+      }
+      expect_identical(a$registro$estado, b$registro$estado, info = donde)
+      # Las mismas filas, columnas, marcas y valores.
+      expect_equal(gemela_plan(a$datos), gemela_plan(b$datos),
+                   ignore_attr = TRUE, info = donde)
+      if (estrategia %in% de_tipo) next
+      expect_equal(g$declarada$n_afectadas[[i]], g$gemela$n_afectadas[[j]],
+                   info = donde)
+      expect_equal(a$registro$n_cambiadas, b$registro$n_cambiadas, info = donde)
+      # Y una celda declarada queda como estaba.
+      if (estrategia %in% .estrategias_por_celda) {
+        declaradas <- is.na(gemela_plan(g$datos)$x) & !is.na(g$datos$x)
+        expect_identical(a$datos$x[declaradas], g$datos$x[declaradas],
+                         info = donde)
+      }
     }
+    # El plan entero, como sale por omision.
+    r <- aplicar_declarado(g$declarada, g$datos)
+    expect_false("fallida" %in% as.data.frame(r$registro)$estado, info = tabla)
   }
-  # `conservar_mas_completa` necesita una clave que pone el usuario.
-  expect_setequal(vistas, setdiff(.ACCIONES_QUE_COMPARAN, "conservar_mas_completa"))
+  # El recorrido llega a todo el catalogo, salvo lo que pide una decision antes.
+  catalogo <- c(
+    .estrategias_por_celda, .estrategias_por_fila, .estrategias_outliers,
+    .estrategias_cambio_de_tipo, "imputar_dependencia_funcional__",
+    "marcar_filas_duplicadas", "conservar_primera_duplicada",
+    "marcar_claves_duplicadas", "marcar_columnas_duplicadas",
+    "eliminar_columna_duplicada", "eliminar_columna_constante"
+  )
+  expect_identical(
+    setdiff(catalogo, vistas),
+    c("reemplazar_separadores", "convertir_segun_diccionario",
+      "convertir_fecha_confirmada")
+  )
   datos <- data.frame(id = c("a", "a", "S/D", "S/D"), x = c("S/D", "v", "p", "q"))
-  mantener <- .conservar_mas_completa(.datos_con_ausencia_del_plan(
+  mantener <- .conservar_mas_completa(.tabla_leida_por_el_plan(
     datos, list(cadenas_ausencia = "s/d")
   ), "id")
   expect_identical(mantener, c(FALSE, TRUE, TRUE, TRUE))
+})
+
+test_that("una conversion no cuenta con celdas que la regla deja fuera", {
+  # La conversion de cadenas respeta la regla, y la de tipo cambia la columna
+  # entera: el "S/D" de fuera sigue ahi y no se puede leer.
+  datos <- data.frame(
+    tipo = c(rep("venta", 6), "regalo"),
+    m = c("1,50", "2,50", "3,50", "4,50", "5,50", "6,50", "S/D")
+  )
+  plan <- plan_declarado(datos, cadenas_ausencia = "S/D",
+                         aplicabilidad = list(m = ~ tipo == "venta"))
+  accion <- plan[plan$estrategia == "convertir_numero_regional", ]
+  expect_identical(as.character(accion$estado), "bloqueada")
+  expect_false(accion$aplicar)
+})
+
+test_that("los ejemplos son de las celdas que la accion mira", {
+  datos <- data.frame(
+    estado = c(rep("alta", 25), "S/D", "S/D", "baja", "baja"),
+    monto = c(seq(10, 20, length.out = 22), 500, 600, -999, 900, 950, 980, 990)
+  )
+  plan <- plan_declarado(
+    datos, cadenas_ausencia = "s/d", sentinelas_numericos = -999,
+    aplicabilidad = list(monto = ~ estado != "baja")
+  )
+  acciones <- plan[plan$hallazgo == "outliers", ]
+  expect_equal(acciones$n_afectadas[[1L]], 2)
+  ejemplos <- .ejemplos_grupo_crudos(acciones, datos)
+  expect_identical(as.character(ejemplos), c("\"500\"", "\"600\""))
 })
 
 test_that("el perfil reconoce la marca de grupo con la misma declaracion", {
@@ -269,4 +364,37 @@ test_that("el perfil reconoce la marca de grupo con la misma declaracion", {
     c("fila 1 [grupo 1]: k=\"a\", x=\"-999\"",
       "fila 2 [grupo 1]: k=\"a\", x=<NA>")
   )
+})
+
+test_that("guardar con proteccion tapa el centinela tambien en la declaracion del plan", {
+  documentos <- c(12345672, 23456785, 34567898, 45678909, 56789012, 41234567)
+  datos <- data.frame(
+    dni = c(12345678, NA, documentos + 1, documentos + 2, 12345678),
+    v = c(1, 1, 3:14, 99)
+  )
+  analisis <- suppressWarnings(suppressMessages(analizar(
+    datos, argumentos_perfil = list(
+      sentinelas_numericos = 12345678, columnas_personales = "dni"
+    )
+  )))
+  marcar <- function(a) {
+    a$plan_limpieza[a$plan_limpieza$estrategia == "marcar_filas_duplicadas", ]
+  }
+  expect_identical(
+    marcar(analisis)$parametros[[1L]]$ausencia_declarada$sentinelas_numericos,
+    12345678
+  )
+  archivo <- tempfile(fileext = ".rds")
+  on.exit(unlink(archivo), add = TRUE)
+  suppressWarnings(suppressMessages(guardar_analisis(
+    analisis, archivo, proteger_datos_personales = TRUE
+  )))
+  leido <- leer_analisis(archivo)
+  expect_false(any(grepl(
+    "12345678", utils::capture.output(dput(unclass(leido$plan_limpieza))),
+    fixed = TRUE
+  )))
+  # Sin el, las dos filas iguales no se encuentran: no queda lista.
+  expect_identical(as.character(marcar(leido)$estado), "bloqueada")
+  expect_false(marcar(leido)$aplicar)
 })

@@ -1415,7 +1415,7 @@ print.analisis <- function(x, ...) {
       if (!is.null(parametros_originales)) {
         x[[parte]] <- .ejecutables_tras_barrido(
           x[[parte]], parametros_originales, datos = datos,
-          declarados = x$perfil$meta$cadenas_ausencia
+          declarados = x$perfil$meta$cadenas_ausencia, perfil = x$perfil
         )
       }
     }

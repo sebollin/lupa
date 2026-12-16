@@ -94,9 +94,12 @@ test_that("T1 GUARDA: ningun parametro ejecutable ni nombre de aplicar() se tapa
         d, argumentos_perfil = argumentos, proteger_datos_personales = TRUE
       )))
     }
-    activar <- pl$recomendada |
-      startsWith(as.character(pl$estrategia), "imputar_dependencia_funcional__")
-    pl$aplicar <- activar
+    # Las imputaciones de una columna son alternativas: se activa la primera.
+    imputa <- startsWith(
+      as.character(pl$estrategia), "imputar_dependencia_funcional__"
+    )
+    imputa[imputa] <- !duplicated(pl$grupo[imputa])
+    pl$aplicar <- pl$recomendada | imputa
     ap <- suppressWarnings(aplicar(pl, d))
     reg <- as.data.frame(ap$registro)
     list(p = p, pl = pl, an = an, ap = ap,

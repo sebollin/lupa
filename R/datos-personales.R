@@ -4488,7 +4488,8 @@
       }
     }))
     plan <- .ejecutables_tras_barrido(
-      plan, parametros_originales, antes, datos, perfil$meta$cadenas_ausencia
+      plan, parametros_originales, antes, datos, perfil$meta$cadenas_ausencia,
+      perfil = perfil
     )
     plan <- .proteger_fechas_acciones_plan(plan, sensibles)
     plan <- .proteger_lados_mapa_plan(plan, sensibles)
@@ -4567,12 +4568,40 @@
 # los parametros ejecutables. `originales`: los parametros antes
 # del barrido; `antes`: antes del barrido por columna, si lo hubo.
 .ejecutables_tras_barrido <- function(plan, originales, antes = originales,
-                                      datos = NULL, declarados = NULL) {
+                                      datos = NULL, declarados = NULL,
+                                      perfil = NULL) {
   plan <- .marcadores_ausencia_ejecutables(plan, originales, declarados)
+  plan <- .declaracion_protegida_en_plan(plan, originales, perfil, datos)
   plan <- .guarda_sentinelas_ejecutable(plan, originales)
   plan <- .centinelas_tapados_en_plan(plan, antes, datos)
-  plan <- .declaracion_tapada_en_plan(plan, datos)
   .marcar_mapas_tapados(plan, originales)
+}
+
+# La declaracion con que lee cada accion (`ausencia_declarada`) es la que publica
+# `meta` del perfil protegido, y ninguna otra: el centinela que es un valor
+# protegido falta en las dos. El barrido la rompia de mas -el de una columna
+# protegida lleva todos sus valores-, y reponer la que traia el plan volvia a
+# publicar ese centinela en un analisis hecho sin proteccion y guardado con ella.
+# Si al proteger se tapo alguno, las acciones que decidian con el pasan por la
+# misma demostracion que al planificar.
+.declaracion_protegida_en_plan <- function(plan, originales, perfil, datos) {
+  con <- which(vapply(originales, function(parametros) {
+    is.list(parametros) && !is.null(parametros$ausencia_declarada)
+  }, logical(1L)))
+  if (!length(con)) return(plan)
+  declaradas <- .declaracion_ausencia_plan(perfil$meta)
+  tapadas <- function(x) anyNA(unlist(x$sentinelas_numericos))
+  habia <- any(vapply(originales[con], function(parametros) {
+    tapadas(parametros$ausencia_declarada)
+  }, logical(1L)))
+  for (i in con) {
+    parametros <- plan$parametros[[i]]
+    if (!is.list(parametros)) next
+    parametros$ausencia_declarada <- declaradas
+    plan$parametros[[i]] <- parametros
+  }
+  if (habia || !tapadas(declaradas)) return(plan)
+  .bloquear_ausencia_tapada(plan, perfil, datos, declaradas)
 }
 
 # La guarda de `convertir_sentinelas_numericos` es lo que la accion EJECUTA para
@@ -4651,11 +4680,9 @@
   # `convertir_sentinelas_numericos` tambien lleva la declaracion
   # `cadenas_ausencia`, para no tocar las celdas que son marca textual: es la
   # misma declaracion y guarda su valor por la misma razon. Su lista `valores`
-  # es numerica y no entra en lo de abajo. Las acciones que comparan celdas la
-  # llevan para leerlas como el perfil.
+  # es numerica y no entra en lo de abajo.
   indices <- which(as.character(plan$estrategia) %in% c(
-    "convertir_ausencias_textuales", "convertir_sentinelas_numericos",
-    .ACCIONES_QUE_COMPARAN
+    "convertir_ausencias_textuales", "convertir_sentinelas_numericos"
   ))
   for (i in indices) {
     parametros <- plan$parametros[[i]]
@@ -4758,38 +4785,6 @@
       }
     }
     plan$parametros[[i]] <- parametros
-  }
-  plan
-}
-
-# Lo mismo para las acciones que comparan celdas (`.ACCIONES_QUE_COMPARAN`), que
-# llevan los centinelas declarados de toda la tabla. El declarado que es un valor
-# protegido ya falta en `meta`, con un `NA` en su lugar: se ofrece resolverlo con
-# los rellenos solo si asi, sobre los datos del plan, la accion cambia lo que el
-# plan estima. Se lo pregunta al ejecutor.
-.declaracion_tapada_en_plan <- function(plan, datos) {
-  for (i in which(as.character(plan$estrategia) %in% .ACCIONES_QUE_COMPARAN)) {
-    parametros <- plan$parametros[[i]]
-    if (isTRUE(parametros$valores_enmascarados) ||
-        !anyNA(unlist(parametros$sentinelas_numericos))) next
-    parametros$valores_enmascarados <- TRUE
-    plan$parametros[[i]] <- parametros
-    if (!identical(as.character(plan$estado[[i]]), "lista")) next
-    n <- if (inherits(datos, "data.frame")) tryCatch(
-      .ejecutar_accion(datos, plan[i, , drop = FALSE])$n,
-      error = function(e) NULL
-    )
-    if (isTRUE(n == plan$n_afectadas[[i]])) next
-    plan$estado[[i]] <- "bloqueada"
-    plan$aplicar[[i]] <- FALSE
-    plan$recomendada[[i]] <- FALSE
-    plan$justificacion[[i]] <- paste0(
-      plan$justificacion[[i]], " Un centinela declarado es un valor protegido: ",
-      "el plan no lo publica y no puede reconstruirlo sobre los datos, as\u00ed ",
-      "que la acci\u00f3n no encontrar\u00eda lo mismo que el perfil. Para ",
-      "ejecutarla, escribir el valor en `sentinelas_numericos` y pasar `estado` a ",
-      "`lista`, o planificar con `proteger_datos_personales = FALSE`."
-    )
   }
   plan
 }
