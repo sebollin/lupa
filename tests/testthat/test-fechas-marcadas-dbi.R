@@ -38,7 +38,10 @@ test_that("solo llevan auxiliar las columnas de fecha de los motores que hacen f
     expect_identical(m$solo_dia, c(TRUE, FALSE), info = motor)
   }
   expect_null(marcadas("sqlite"))
-  expect_null(.fechas_marcadas_dbi(.fma_conexion("postgresql"), "id", prototipo["id"]))
+  # Una tabla sin fechas no lleva la de las fechas; la de los enteros va aparte.
+  sin_fechas <- .fechas_marcadas_dbi(.fma_conexion("postgresql"), "id", prototipo["id"])
+  expect_identical(NROW(sin_fechas), 0L)
+  expect_false(is.null(attr(sin_fechas, "minimos")))
   # Un instante con huso ya es absoluto; el nombre no choca con ninguna columna.
   tipos <- c("int4", "date", "float8", "timestamptz", "text")
   expect_identical(marcadas("postgresql", tipos_motor = tipos)$sin_zona, c(TRUE, FALSE))
@@ -59,15 +62,23 @@ test_that("Redshift por RPostgres no recibe un `infinity`, y PostgreSQL si", {
     informa <<- list(dbname = "dw", ...)
     .fechas_marcadas_dbi(con, names(prototipo), prototipo, c("date", "timestamp"))
   }
-  # Lo que informa libpq ante un Redshift, entero o escrito.
-  expect_null(marcadas(db.version = 80002L))
-  expect_null(marcadas(server.version = 80002L, db.version = 80002L))
-  expect_null(marcadas(db.version = "8.0.2"))
-  expect_null(marcadas(db.version = 80323L))
-  expect_null(marcadas(server.version = "", db.version = "8.0.2"))
-  expect_null(marcadas(server.version = "   ", db.version = "8.0.2"))
-  expect_null(marcadas(server.version = "Amazon Redshift 8.0.2"))
-  expect_null(marcadas(db.version = "PostgreSQL 8.0.2 on i686-pc-linux-gnu, Redshift 1.0"))
+  # Lo que informa libpq ante un Redshift, entero o escrito: ninguna columna de
+  # fecha lleva auxiliar, y nada de lo que se manda escribe el literal.
+  for (informado in list(
+    list(db.version = 80002L),
+    list(server.version = 80002L, db.version = 80002L),
+    list(db.version = "8.0.2"),
+    list(db.version = 80323L),
+    list(server.version = "", db.version = "8.0.2"),
+    list(server.version = "   ", db.version = "8.0.2"),
+    list(server.version = "Amazon Redshift 8.0.2"),
+    list(db.version = "PostgreSQL 8.0.2 on i686-pc-linux-gnu, Redshift 1.0")
+  )) {
+    m <- do.call(marcadas, informado)
+    expect_identical(NROW(m), 0L)
+    proyeccion <- .proyeccion_fechas_marcadas_dbi(con, names(prototipo), c("f", "t"), m)
+    expect_false(any(grepl("infinity", proyeccion, ignore.case = TRUE)))
+  }
   # Sin auxiliar, la proyeccion es la de siempre.
   expect_identical(
     .proyeccion_fechas_marcadas_dbi(con, names(prototipo), c("f", "t"), NULL),

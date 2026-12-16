@@ -112,14 +112,10 @@ testthat::test_that("Date no se cuenta como numerico en SQLite", {
   estado <- p$resumen_tabla$sql$estado[
     p$resumen_tabla$sql$columna == "fecha" &
       p$resumen_tabla$sql$metrica == "n_faltantes_disfrazados"]
-  # No la cuenta el motor sino la muestra, que lee la tabla entera: 0, como
+  # Una fecha no cuenta centinelas numericos: es 0 sin mirar las filas, como en
   # `perfilar()`.
   expect_equal(as.numeric(valor), 0)
   expect_identical(as.character(estado), "calculado")
-  expect_match(p$resumen_tabla$sql$motivo[
-    p$resumen_tabla$sql$columna == "fecha" &
-      p$resumen_tabla$sql$metrica == "n_faltantes_disfrazados"
-  ], "perfil_muestra", fixed = TRUE)
 })
 
 testthat::test_that("la conversion textual usa el tipo de cada dialecto", {
