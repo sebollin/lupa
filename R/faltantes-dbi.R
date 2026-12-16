@@ -4461,7 +4461,8 @@
 #
 #   - un texto, un entero de R, un `integer64` o una fecha llegan exactos;
 #   - un instante, con `.doble_distingue_instante_dbi()` y la rejilla de su tipo;
-#     con mas precision que el microsegundo, solo el infinito;
+#     con mas precision que el microsegundo, solo el infinito. Una duracion, de a
+#     cien nanosegundos (`TIME(7)`), salvo un `INTERVAL`, que guarda microsegundos;
 #   - un decimal, si sus cifras no pasan de quince: hasta ahi cada uno tiene su
 #     doble, y ese doble se escribe como el. Sin escala declarada no se sabe por
 #     debajo de 2^53;
@@ -4493,7 +4494,10 @@
       )
     }
   } else if (inherits(x, "difftime")) {
-    .doble_distingue_instante_dbi(as.numeric(x, units = "secs"), 1e-7)
+    .doble_distingue_instante_dbi(
+      as.numeric(x, units = "secs"),
+      if (startsWith(limpio, "interval")) 1e-6 else 1e-7
+    )
   } else if (flotante) {
     return(todas)
   } else if (sqlite || .tipo_declarado_entero_ancho_dbi(tipo)) {

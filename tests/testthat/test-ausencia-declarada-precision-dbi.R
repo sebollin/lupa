@@ -435,3 +435,31 @@ test_that("la muestra cuenta duplicados solo con un controlador comprobado", {
     expect_equal(length(unique(x)), 2L, info = tipo)
   }
 })
+
+test_that("un intervalo largo no pierde sus distintos en la muestra del motor", {
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), ":memory:")
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  distintos <- function(dias) {
+    DBI::dbWriteTable(con, "t", data.frame(
+      v = as.difftime(dias, units = "days")
+    ), overwrite = TRUE)
+    p <- suppressWarnings(suppressMessages(perfilar_dbi(
+      con, "t", universo = "muestra_motor", muestra_motor = 5000L
+    )))
+    sql <- p$resumen_tabla$sql
+    list(
+      n = as.numeric(p$resumen_tabla$columnas$n_distintos),
+      estado = sql$estado[sql$metrica == "n_distintos"],
+      motor = as.numeric(DBI::dbGetQuery(
+        con, "SELECT count(DISTINCT v) AS n FROM t"
+      )$n)
+    )
+  }
+  # Treinta y ocho anos caben en un doble al microsegundo.
+  r <- distintos(c(-9999, 1:100, 13999.5))
+  expect_equal(r$n, r$motor)
+  expect_equal(r$n, 102)
+  # Mas de quinientos, ya no.
+  expect_identical(distintos(c(200000, 1:100))$estado, "no_disponible")
+})
