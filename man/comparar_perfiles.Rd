@@ -273,8 +273,9 @@ entrega, ni el de una con valores de más de 64 caracteres, que es texto.
 un lado tiene más de 20, la fila dice \code{no_comparable} con severidad \code{ok}; si
 los dos tienen más de 20 no hay fila de vocabulario, así que una columna de
 21 valores que reemplaza uno solo de ellos, o todos por otros de la misma
-forma, puede no dar ninguna fila. Un perfil sin \code{general$vocabulario} —de una versión
-anterior— se declara con la fila de campos ausentes, y el de una columna
+forma, puede no dar ninguna fila. Un perfil sin \code{general$vocabulario} se
+declara con la fila de campos ausentes: \code{sospechoso} si es de la 0.1.2 o
+anterior, que no lo guardaban, y \code{error} si su versión sí. El de una columna
 protegida o sin valores publicados (\code{incluir_valores = FALSE}) no se guarda y
 se declara en \code{campos_protegidos}.
 \subsection{Deriva de la distribución}{

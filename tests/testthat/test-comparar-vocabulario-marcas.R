@@ -138,6 +138,39 @@ test_that("un perfil sin vocabulario se declara no comparable", {
   expect_equal(nrow(fila), 1L)
   expect_identical(fila$cambio, "no_comparable")
   expect_true(is.na(fila$columna))
+  # El de esta version deberia traerlo. El de una que no lo guardaba, no: sale en
+  # la primera comparacion de cada tabla despues de actualizar, con los mismos
+  # datos, y no es un `error`.
+  expect_identical(as.character(fila$severidad), "error")
+  severidad <- function(version) {
+    viejo$meta$version <- version
+    r <- .cvm_comparar(viejo, .cvm_perfil(.cvm_categorias(c("A", "B"), 200L, semilla = 107L),
+                                          .cvm_febrero))
+    r <- r[r$aspecto == "vocabulario", , drop = FALSE]
+    list(as.character(r$severidad), grepl("no es de los datos", r$descripcion, fixed = TRUE))
+  }
+  for (version in c("0.1.0", "0.1.2")) {
+    expect_identical(severidad(version), list("sospechoso", TRUE))
+  }
+  for (version in list("0.1.2.9000", "0.2.0", "otra", NULL)) {
+    expect_identical(severidad(version), list("error", FALSE))
+  }
+})
+
+test_that("otra regla de muestreo por la version del perfil no es un error", {
+  datos <- .cvm_categorias(c("A", "B"), 200L, semilla = 107L)
+  antes <- .cvm_perfil(datos, muestra = 50)
+  ahora <- .cvm_perfil(datos, .cvm_febrero, muestra = 50)
+  fila <- function(viejo) {
+    r <- .cvm_comparar(viejo, ahora)
+    r[r$aspecto == "configuracion_patrones", , drop = FALSE]
+  }
+  expect_identical(nrow(fila(antes)), 0L)
+  antes$meta$muestra_huella <- NULL
+  expect_identical(as.character(fila(antes)$severidad), "error")
+  antes$meta$version <- "0.1.2"
+  expect_identical(as.character(fila(antes)$severidad), "sospechoso")
+  expect_identical(fila(antes)$cambio, "no_comparable")
 })
 
 test_that("el vocabulario de una columna protegida no se guarda ni se compara", {

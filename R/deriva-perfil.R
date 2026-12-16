@@ -2016,6 +2016,25 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
   )
 }
 
+# Los campos que las primeras versiones no guardaban, con la primera que los
+# guarda. Que falten en un perfil de una anterior es de la version y no del
+# perfil: le pasa a todo el que actualiza, en la primera comparacion de cada
+# tabla y con los mismos datos.
+.CAMPOS_DESDE_VERSION_DERIVA <- c(
+  "general$vocabulario" = "0.1.2.9000", "meta$muestra_huella" = "0.1.2.9000"
+)
+
+# Si la version que guardo el perfil explica que falten todos esos campos. Sin
+# una version legible no se sabe, y no.
+.version_sin_campos_deriva <- function(perfil, campos) {
+  if (!length(campos)) return(TRUE)
+  version <- as.character(perfil$meta[["version", exact = TRUE]])
+  if (length(version) != 1L) return(FALSE)
+  version <- numeric_version(version, strict = FALSE)
+  desde <- .CAMPOS_DESDE_VERSION_DERIVA[campos]
+  !is.na(version) && !anyNA(desde) && all(version < numeric_version(desde))
+}
+
 # Un perfil de muestra DBI no representa todas las filas aunque conserve el
 # nombre de la tabla. La comparacion necesita distinguirlo de un perfil en
 # memoria: las cifras de la muestra sirven para describir esa muestra, no para
@@ -4766,8 +4785,9 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' un lado tiene más de 20, la fila dice `no_comparable` con severidad `ok`; si
 #' los dos tienen más de 20 no hay fila de vocabulario, así que una columna de
 #' 21 valores que reemplaza uno solo de ellos, o todos por otros de la misma
-#' forma, puede no dar ninguna fila. Un perfil sin `general$vocabulario` —de una versión
-#' anterior— se declara con la fila de campos ausentes, y el de una columna
+#' forma, puede no dar ninguna fila. Un perfil sin `general$vocabulario` se
+#' declara con la fila de campos ausentes: `sospechoso` si es de la 0.1.2 o
+#' anterior, que no lo guardaban, y `error` si su versión sí. El de una columna
 #' protegida o sin valores publicados (`incluir_valores = FALSE`) no se guarda y
 #' se declara en `campos_protegidos`.
 #'
@@ -5672,14 +5692,22 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     texto_lado <- function(x) {
       if (!length(x)) "los trae todos" else paste(x, collapse = ", ")
     }
+    # Un perfil que deberia traer el campo y no lo trae es un `error`; si su
+    # version no lo guardaba, falta en todos los de esa version.
+    de_la_version <- .version_sin_campos_deriva(anterior, lados$anterior) &&
+      .version_sin_campos_deriva(actual, lados$actual)
     agregar(
-      NA_character_, aspecto, "no_comparable", "error",
+      NA_character_, aspecto, "no_comparable",
+      if (de_la_version) "sospechoso" else "error",
       texto_lado(lados$anterior), texto_lado(lados$actual),
       universo = c(NA_character_, NA_character_),
       descripcion = paste0(
         "Uno de los dos perfiles no trae los campos que esta versi\u00f3n necesita ",
         "para comparar ", gsub("_", " ", aspecto, fixed = TRUE),
-        "; esa parte no se compara."
+        "; esa parte no se compara.",
+        if (de_la_version) {
+          " Lo guard\u00f3 una versi\u00f3n que no los registraba: no es de los datos."
+        }
       ),
       evidencia = paste0(
         "Campos ausentes en el perfil anterior: ", texto_lado(lados$anterior),
@@ -6675,13 +6703,21 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
                         efectiva(config_b, lado_b, actual),
                         check.attributes = FALSE, tolerance = 0)))
   if (!patrones_comparables && seleccion_distinta) {
+    # La 0.1.2 elegia las filas de otro modo: contra un perfil suyo la fila sale
+    # con los mismos datos y los mismos argumentos.
+    de_la_version <- any(vapply(list(anterior, actual), function(perfil) {
+      is.null(perfil$meta$muestra_huella) &&
+        .version_sin_campos_deriva(perfil, "meta$muestra_huella")
+    }, logical(1L)))
     agregar(
-      NA_character_, "configuracion_patrones", "no_comparable", "error",
+      NA_character_, "configuracion_patrones", "no_comparable",
+      if (de_la_version) "sospechoso" else "error",
       paste(unlist(config_a), collapse = "; "),
       paste(unlist(config_b), collapse = "; "),
       descripcion = paste0(
         "Las dos muestras eligieron sus filas con otra regla; ",
-        "sus patrones no se comparan."
+        "sus patrones no se comparan.",
+        if (de_la_version) " Una es de una versi\u00f3n que las eleg\u00eda por posici\u00f3n."
       ),
       evidencia = paste0(
         "Muestra del perfil anterior: ", seleccion_a, "; del actual: ",
