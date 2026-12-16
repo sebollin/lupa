@@ -218,3 +218,27 @@ test_that("DuckDB cuenta lo mismo que la memoria", {
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
   .cv_contra_la_memoria(con, c("BIGINT", "DECIMAL(38,0)", "DOUBLE"))
 })
+
+test_that("entre dos perfiles de hoy, que crezcan los vecinos no es un cambio", {
+  skip_on_cran()
+  # Con nueve vecinos los ocho 999 se cuentan; con diez, no.
+  x <- function(vecinos) {
+    v <- c(rep(vecinos, 2), 1, 5000, rep(999, 8))
+    c(v, rep(3000, 400 - length(v)))
+  }
+  nueve <- .cv_perfil(x(c(902:904, 906:909, 1001, 1002)))
+  diez <- .cv_perfil(x(c(901:904, 906:909, 1001, 1002)), "2026-02-15")
+  expect_equal(c(nueve$columnas$n_faltantes_disfrazados,
+                 diez$columnas$n_faltantes_disfrazados), c(8, 0))
+  afirma <- function(a, b) {
+    r <- as.data.frame(suppressMessages(comparar_perfiles(a, b)))
+    r[r$cambio %in% c("modificado", "aparecido", "resuelto") &
+        (r$aspecto == "faltantes" |
+           grepl("faltantes", paste(r$valor_anterior, r$valor_actual))), ]
+  }
+  expect_identical(nrow(afirma(nueve, diez)), 0L)
+  diez <- .cv_perfil(x(c(901:904, 906:909, 1001, 1002)))
+  expect_identical(nrow(afirma(diez, .cv_perfil(
+    x(c(902:904, 906:909, 1001, 1002)), "2026-02-15"
+  ))), 0L)
+})
