@@ -89,7 +89,7 @@ enable specific capabilities:
 
 The API, the help pages, the guides and the printed output are in Spanish, and
 the public names are part of the contract: the outputs below appear exactly as
-`lupa` writes them. The website also has an English version of 4 guides,
+`lupa` writes them. The website also has an English version of 5 guides,
 under [Guides in English](https://sebollin.github.io/lupa/articles/index.html).
 
 ## ⏱ In 30 s
@@ -285,9 +285,9 @@ names(en_la_base)
 | `universo = "muestra_motor"`, `muestra_motor = n`       | up to `n` rows sampled by the engine | Yes, the rows effectively materialized after the caps  |
 | `bloque_muestra = "solo_agregados"`                     | whatever `universo` says             | No: aggregates only, no row-level findings             |
 
-Without `orden_muestra`, a `muestra = n` read gets the first rows the engine
-returns, in an order SQL does not guarantee; with `orden_muestra` the read can be
-reproduced. What was read into R is described in `perfil_muestra$meta$origen_dbi$muestreo`;
+With `orden_muestra`, a `muestra = n` read can be reproduced; without it too, if the
+catalog guarantees a key or one is declared with `clave =`. Otherwise it gets the first
+rows the engine returns, in an order SQL does not guarantee. What was read into R is described in `perfil_muestra$meta$origen_dbi$muestreo`;
 `resumen_tabla$meta$muestreo` exists only with `universo = "muestra_motor"`. There
 is no snapshot: `resumen_tabla$meta$snapshot` is `FALSE`, because each aggregate
 is measured in its own query and the table can change from one query to the next.
@@ -372,9 +372,9 @@ receives (not its values, types, names or attributes), not even a
 
 ## 🧭 The learning path
 
-The guides are meant to be read in this order, and all 12 are on the website.
+The guides are meant to be read in this order, and all 13 are on the website.
 Guides 1 to 6 also ship with the package (`vignette("lupa")` opens the first
-one); 7 to 12 are on the website only.
+one); 7 to 13 are on the website only.
 
 1.  [Empezar en diez minutos](https://sebollin.github.io/lupa/articles/lupa.html) (*Getting started in ten minutes*): profile a table, start with the errors, go from a finding to its rows with `clave`, read the coverage, save a report and clean a column in a copy.
 2.  [Leer un perfil](https://sebollin.github.io/lupa/articles/leer-un-perfil.html) (*Reading a profile*): the severities, what each finding carries, the accessors, keys, contradictions between columns, how to decide on findings so the decision holds in the next delivery, and the glossary.
@@ -439,5 +439,6 @@ Bugs, proposals and documentation fixes go to the
 [issue tracker](https://github.com/sebollin/lupa/issues), and
 [CONTRIBUTING.md](https://github.com/sebollin/lupa/blob/main/CONTRIBUTING.md) explains how to contribute. `lupa` is released
 under the [GPL-3](https://www.gnu.org/licenses/gpl-3.0.html); [`inst/COPYRIGHTS`](https://github.com/sebollin/lupa/blob/main/inst/COPYRIGHTS)
-details the Apache-2.0 material translated from [`ftfy`](https://github.com/rspeer/python-ftfy)
-and the MIT data taken from [`naniar`](https://github.com/njtierney/naniar).
+details the Apache-2.0 material translated from [`ftfy`](https://github.com/rspeer/python-ftfy),
+the MIT data taken from [`naniar`](https://github.com/njtierney/naniar) and the data derived
+from the [Unicode Character Database](https://www.unicode.org/ucd/).

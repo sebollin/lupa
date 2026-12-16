@@ -88,7 +88,7 @@ habilitan capacidades acotadas:
   - [`sf`](https://CRAN.R-project.org/package=sf) para geometrías.
 
 La API, la ayuda y las guías están en castellano; los nombres públicos son parte
-del contrato. El sitio tiene además una versión en inglés de 4 guías, en
+del contrato. El sitio tiene además una versión en inglés de 5 guías, en
 [Guides in English](https://sebollin.github.io/lupa/articles/index.html).
 
 ## ⏱ En 30 s
@@ -283,9 +283,9 @@ names(en_la_base)
 | `universo = "muestra_motor"`, `muestra_motor = n`           | hasta `n` filas muestreadas por el motor | Sí, las que se materializan después de los topes           |
 | `bloque_muestra = "solo_agregados"`                         | lo que diga `universo`                   | No: sólo agregados, sin hallazgos por fila                 |
 
-Sin `orden_muestra`, la lectura de `muestra = n` son las primeras filas que
-entrega el motor, en un orden que SQL no garantiza; con `orden_muestra` se puede
-rehacer. Lo leído a R se describe en `perfil_muestra$meta$origen_dbi$muestreo`;
+Con `orden_muestra`, la lectura de `muestra = n` se puede rehacer; sin él también, si
+el catálogo garantiza una clave o se la declara con `clave =`. Si no, son las primeras
+filas que entrega el motor, en un orden que SQL no garantiza. Lo leído a R se describe en `perfil_muestra$meta$origen_dbi$muestreo`;
 `resumen_tabla$meta$muestreo` existe sólo con `universo = "muestra_motor"`. No
 hay lectura instantánea: `resumen_tabla$meta$snapshot` es `FALSE`, porque cada
 agregado se mide en su propia consulta y la tabla puede cambiar entre una y otra.
@@ -369,9 +369,9 @@ Y no modifica la entrada: ninguna función de análisis altera la tabla que reci
 
 ## 🧭 El camino de aprendizaje
 
-Las guías se leen en este orden, y las 12 están en el sitio. Las guías 1 a 6
+Las guías se leen en este orden, y las 13 están en el sitio. Las guías 1 a 6
 viajan además con el paquete (`vignette("lupa")` abre la primera); de la 7 a la
-12 están sólo en el sitio.
+13 están sólo en el sitio.
 
 1.  [Empezar en diez minutos](https://sebollin.github.io/lupa/articles/lupa.html): perfilar una tabla, empezar por los errores, ir de un hallazgo a sus filas con `clave`, leer la cobertura, guardar un informe y limpiar una columna en una copia.
 2.  [Leer un perfil](https://sebollin.github.io/lupa/articles/leer-un-perfil.html): las severidades, qué trae cada hallazgo, los accesores, las claves, las contradicciones entre columnas, cómo decidir sobre los hallazgos para que valga en la entrega siguiente y el glosario.
@@ -435,5 +435,6 @@ Los errores, las propuestas y las correcciones de documentación van al
 [registro de issues](https://github.com/sebollin/lupa/issues), y
 [CONTRIBUTING.md](https://github.com/sebollin/lupa/blob/main/CONTRIBUTING.md) explica cómo contribuir. `lupa` se distribuye
 bajo la [GPL-3](https://www.gnu.org/licenses/gpl-3.0.html); [`inst/COPYRIGHTS`](https://github.com/sebollin/lupa/blob/main/inst/COPYRIGHTS)
-detalla el material Apache-2.0 traducido de [`ftfy`](https://github.com/rspeer/python-ftfy)
-y los datos MIT tomados de [`naniar`](https://github.com/njtierney/naniar).
+detalla el material Apache-2.0 traducido de [`ftfy`](https://github.com/rspeer/python-ftfy),
+los datos MIT tomados de [`naniar`](https://github.com/njtierney/naniar) y los derivados
+de la [base de datos de Unicode](https://www.unicode.org/ucd/).
