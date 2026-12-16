@@ -12373,6 +12373,20 @@
     )
     # Una fecha tampoco es una magnitud numerica: sus cifras van en los campos
     # de fecha, y el codigo no la toca.
+    # Lo que la proteccion tapa no se explica por lo que guarda la columna: el motivo
+    # citaba el valor protegido como si el motor lo hubiera devuelto.
+    if (!con_valor && e == "no_disponible" && m %in% .MAGNITUDES_CON_VALOR_DBI &&
+        !is.na(m_motivo) && (
+          grepl("[valor protegido]", m_motivo, fixed = TRUE, useBytes = TRUE) ||
+            (protegida[[j]] && (
+              startsWith(m_motivo, "La columna es num\u00e9rica y guarda") ||
+                grepl("^(valores_[a-z_]*no_numericos|familia_sin_acumulador)",
+                      m_motivo, perl = TRUE)
+            ))
+        )) {
+      poner(k, "omitido_por_privacidad", .MOTIVO_COLUMNA_PROTEGIDA_DBI)
+      next
+    }
     if (clase[[j]] %in% c("no_numerica", "fecha")) {
       if (e %in% afirman && !con_valor) {
         poner(k, "no_aplica", .MOTIVO_NO_NUMERICA_DBI)

@@ -628,8 +628,9 @@ que siguen.
   `metricas = "moda"` sola, una donde nada se repite no tiene moda.
 - PostgreSQL 9.3, o con `extra_float_digits <= 0`: la lectura exacta de un `double` no
   lo era, y una comparación con un valor exacto daba falso.
-- En una muestra del motor, las magnitudes de una columna protegida salen
-  `omitido_por_privacidad` en `resumen_tabla$sql`. El valor no se publicaba.
+- Las magnitudes de una columna protegida salen `omitido_por_privacidad` en
+  `resumen_tabla$sql` por todas las vías, también si guarda textos en SQLite. El valor no
+  se publicaba.
 - La corroboración entre el resumen y la muestra ya no da divergencias por un decimal de
   más de quince cifras, ni por una métrica que la muestra no pudo calcular. Y un conteo
   mayor en una muestra parcial que en la tabla, que es imposible, ya no se da por

@@ -41,3 +41,27 @@ test_that("lo que tapa la proteccion lo dice, en cada via y en cada tipo", {
     expect_false(is.na(r$otra), label = etiqueta)
   }
 })
+
+test_that("una numerica protegida que guarda textos no habla de lo que guarda", {
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbExecute(con, "CREATE TABLE t (id INTEGER PRIMARY KEY, v NUMERIC)")
+  DBI::dbExecute(con, paste("INSERT INTO t VALUES", paste0(
+    "(", 1:60, ", '", c("1,5", "2,5", "S/D"), "')", collapse = ", "
+  )))
+  for (via in list(
+    list(), list(bloque_muestra = "solo_agregados"), list(bloque_filas = 9), list(muestra = 20),
+    list(universo = "muestra_motor", muestra_motor = 100),
+    list(universo = "muestra_motor", muestra_motor = 100, bloque_muestra = "solo_agregados")
+  )) {
+    sql <- suppressWarnings(suppressMessages(do.call(perfilar_dbi, c(list(
+      con, "t", cadenas_ausencia = "S/D", proteger_datos_personales = TRUE,
+      columnas_personales = "v"
+    ), via))))$resumen_tabla$sql
+    sql <- sql[sql$columna == "v" & sql$metrica %in%
+                 c("minimo", "maximo", "media", "mediana", "desvio"), ]
+    info <- paste(names(via), collapse = " ")
+    expect_identical(unique(sql$estado), "omitido_por_privacidad", info = info)
+    expect_match(sql$motivo, "dato personal", fixed = TRUE, info = info)
+  }
+})
