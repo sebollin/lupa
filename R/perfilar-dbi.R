@@ -20894,11 +20894,17 @@
         moda_compuesta <- !moda_blob && .valor_compuesto_dbi(
           moda$datos[[.campo_resultado_dbi(moda$datos, "valor")]]
         )
-        # Un instante con nanosegundos de DuckDB llega a R con microsegundos:
-        # la moda publicada no seria la celda (ni se sabe si la celda tiene
-        # mas cifras), asi que no se publica, como la de un compuesto.
+        # La celda, escrita por el motor en la misma consulta.
+        texto_motor <- if ("valor_texto" %in% names(moda$datos)) {
+          .valor_campo_dbi(moda$datos, "valor_texto")
+        } else list(ok = FALSE)
+        # Un instante con nanosegundos de DuckDB llega a R con microsegundos: la
+        # moda publicada no seria la celda, asi que no se publica, como la de un
+        # compuesto. Salvo que el motor escriba que la celda no tiene mas cifras.
         moda_nanosegundos <- !moda_blob && !moda_compuesta &&
-          .tipo_instante_nanosegundos_dbi(tipo_operacion)
+          .tipo_instante_nanosegundos_dbi(tipo_operacion) &&
+          !(isTRUE(texto_motor$ok) &&
+              .instante_sin_nanosegundos_dbi(texto_motor$valor[[1L]]))
         # Un instante se escribe como la celda: la fraccion redondeada a la
         # rejilla del tipo -microsegundos, salvo los tipos mas gruesos-, y solo
         # si el doble que leyo R la distingue. Escrita con todas las cifras del
@@ -20909,9 +20915,6 @@
         # ese texto es la celda, tambien donde el doble no distingue la
         # fraccion -el `0001-01-01` o el `9999-12-31` de una fecha centinela-.
         # Sin esa escritura, la del doble redondeado.
-        texto_motor <- if ("valor_texto" %in% names(moda$datos)) {
-          .valor_campo_dbi(moda$datos, "valor_texto")
-        } else list(ok = FALSE)
         moda_instante <- !moda_blob && !moda_compuesta && !moda_nanosegundos &&
           (inherits(celda$valor, "POSIXt") ||
              (inherits(celda$valor, "Date") && isTRUE(texto_motor$ok)))
@@ -31870,6 +31873,14 @@ print.plan_perfilado_dbi <- function(x, ...) {
   length(tipo) == 1L && !is.na(tipo) &&
     grepl("^timestamp_ns", .minusculas_ascii(trimws(as.character(tipo))),
           useBytes = TRUE)
+}
+
+# Si el texto con que el motor escribio un instante no pasa de los microsegundos.
+.instante_sin_nanosegundos_dbi <- function(texto) {
+  if (length(texto) != 1L || is.na(texto)) return(FALSE)
+  leido <- .leer_instante_motor_dbi(trimws(as.character(texto)))
+  is.finite(leido$segundos) && isTRUE(leido$con_hora) &&
+    nchar(sub("0+$", "", leido$fraccion), type = "bytes") <= 6L
 }
 
 # Si la columna que el motor devolvio para la moda es compuesta: una lista -una

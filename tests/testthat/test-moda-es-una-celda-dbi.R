@@ -3,7 +3,7 @@
 # - un instante con fraccion de segundo se escribe con su fraccion, como en todo
 #   el paquete (`.texto_instante_utc()`); al segundo solo, la moda no era la
 #   celda. Uno con nanosegundos (`TIMESTAMP_NS`), que R lee con microsegundos,
-#   no se publica;
+#   no se publica, salvo que el motor escriba que la celda no los tiene;
 # - un arreglo de largo fijo leido como matriz (`array = "matrix"`) publicaba su
 #   primer elemento; es un compuesto;
 # - la frecuencia de la moda de un compuesto o de un BLOB tiene un solo estado
@@ -46,6 +46,44 @@ test_that("la moda de un instante con fraccion de segundo conserva la fraccion",
   perfil <- suppressWarnings(perfilar(data.frame(i = instantes),
                                       fecha = "2026-01-15"))
   expect_true(startsWith(perfil$columnas$moda, "2024-02-29 10:13:00.5"))
+})
+
+test_that("un `TIMESTAMP_NS` sin nanosegundos en la celda publica su moda", {
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(duckdb::duckdb(), ":memory:")
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  moda <- function(...) {
+    celdas <- c(...)
+    DBI::dbExecute(con, "CREATE OR REPLACE TABLE t (x TIMESTAMP_NS)")
+    DBI::dbExecute(con, paste0("INSERT INTO t VALUES ", paste0(
+      "(TIMESTAMP_NS '", celdas, "')", collapse = ", "
+    )))
+    r <- .mec_perfil(con)$resumen_tabla
+    expect_equal(as.numeric(r$columnas$frecuencia_moda), max(table(celdas)))
+    c(r$columnas$moda, r$sql$estado[r$sql$metrica == "moda"])
+  }
+  # Un segundo justo, tambien en una tabla de una fila, y hasta el microsegundo.
+  expect_identical(moda("2024-01-01 00:00:00"),
+                   c("2024-01-01 00:00:00 UTC", "calculado"))
+  expect_identical(
+    moda(rep("2024-01-01 00:00:00.123456", 2), "2024-01-02 00:00:00"),
+    c("2024-01-01 00:00:00.123456 UTC", "calculado")
+  )
+  # Otra celda de la columna con nanosegundos no cambia cual es la mas frecuente.
+  expect_identical(
+    moda(rep("2024-01-01 00:00:00", 2), "2024-01-01 00:00:00.000000001"),
+    c("2024-01-01 00:00:00 UTC", "calculado")
+  )
+  expect_identical(
+    moda(rep("2024-01-01 00:00:00.000000001", 2), "2024-01-01 00:00:00"),
+    c(NA, "no_disponible")
+  )
+  expect_true(.instante_sin_nanosegundos_dbi("2024-01-01 00:00:00.123456000"))
+  expect_false(.instante_sin_nanosegundos_dbi("2024-01-01 00:00:00.123456001"))
+  for (texto in list(NA, "", "infinity", "2024-01-01", character())) {
+    expect_false(.instante_sin_nanosegundos_dbi(texto))
+  }
 })
 
 test_that("un arreglo leido como matriz no publica su primer elemento", {
