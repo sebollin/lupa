@@ -499,64 +499,174 @@
 # motor cuenta, en el lote de agregados que ya se manda, las celdas que PODRIAN
 # serlo y no reconocio. Si son cero, las formas corrientes son todas.
 #
-# El predicado es ancho a proposito y tiene que contener todo lo que pliega R
-# (`.minusculas_para_comparar()`: recorta los bordes y pasa a minusculas): que
-# sobre una celda deja la cifra sin publicar, que falte una publica una falsa.
-# Una cadena declarada se busca con sus caracteres ASCII en orden, sin distinguir
-# mayusculas, con cualquier cosa delante, detras y en lugar de cada caracter que
-# no es ASCII visible. Tambien en lugar de `i` y `k`: hay caracteres que no son
-# ASCII cuya minuscula si lo es (U+0130, el signo Kelvin), y una celda escrita
-# con ellos no tiene la letra. `!` escapa a `%`, `_` y a si mismo.
-.patron_ancho_cadena_dbi <- function(cadena) {
+# El predicado tiene que contener todo lo que R lee como la ausencia declarada:
+# que sobre una celda deja la cifra sin publicar, que falte una publica una falsa.
+# Y tiene que dejar afuera lo corriente: con `"NA"` declarado, `Mariana` no puede
+# callar la columna. Se apoya en lo que el pliegue y la lectura no pueden hacer.
+#
+# Una cadena: `.minusculas_para_comparar()` recorta los blancos del borde y baja la
+# caja. Ningun caracter ASCII visible desaparece ni pasa a otro que no sea su
+# minuscula, y de los que no son ASCII solo uno da uno visible (U+0130, que da
+# `i`). Entonces los ASCII visibles de la celda, en minusculas, son los de la
+# cadena: en el mismo orden, la misma cantidad de cada uno -de menos, solo `i`- y
+# ninguno de mas.
+#
+# Devuelve el patron de `LIKE` (los fijos en orden; `!` escapa a `%`, `_` y a si
+# mismo), los visibles distintos y cuantas veces va cada uno.
+.partes_cadena_ausencia_dbi <- function(cadena) {
   plegada <- .minusculas_para_comparar(
     .texto_analizable(as.character(cadena))$valores
   )
-  if (length(plegada) != 1L || is.na(plegada)) return("%")
+  if (length(plegada) != 1L || is.na(plegada)) return(NULL)
   letras <- strsplit(plegada, "", fixed = TRUE)[[1L]]
-  fijas <- grepl("^[ -~]$", letras, perl = TRUE) & !letras %in% c("i", "k")
-  letras <- ifelse(letras %in% c("%", "_", "!"), paste0("!", letras), letras)
-  letras[!fijas] <- "%"
-  # Los comodines seguidos son uno; los escapados no son comodines.
-  comodin <- !fijas
-  letras <- letras[!(comodin & c(FALSE, comodin[-length(comodin)]))]
-  if (!length(letras)) return("%")
-  paste0(
-    if (!identical(letras[[1L]], "%")) "%", paste(letras, collapse = ""),
-    if (!identical(letras[[length(letras)]], "%")) "%"
+  fijas <- grepl("^[ -~]$", letras, perl = TRUE) & letras != "i"
+  visibles <- letras[grepl("^[!-~]$", letras, perl = TRUE)]
+  escapadas <- ifelse(
+    letras %in% c("%", "_", "!"), paste0("!", letras), letras
+  )[fijas]
+  distintas <- unique(visibles)
+  list(
+    patron = paste0("%", paste0(escapadas, rep("%", length(escapadas)),
+                                collapse = "")),
+    visibles = distintas, veces = tabulate(match(visibles, distintas)),
+    opcional = distintas == "i"
   )
 }
 
+# Las formas decimales exactas de un centinela que un texto puede escribir: la de
+# hasta quince cifras que se lee como ese doble, y la de su valor exacto (o la de
+# un `integer64`). Es lo que acepta `.identidades_sentinelas_texto()`. Cada una
+# con sus cifras sin ceros al borde (`cifras`) y su valor absoluto sin ceros
+# adelante (`entera`, y `decimal` con su fraccion).
+.formas_numero_centinela_dbi <- function(declarados) {
+  exactos <- .exactos_sentinelas(declarados)$exactos
+  formas <- list()
+  for (k in seq_along(declarados)) {
+    valor <- as.numeric(declarados[[k]])
+    corta <- sprintf("%.15g", valor)
+    piezas <- list(
+      if (!is.na(exactos[[k]])) .piezas_decimal_texto(exactos[[k]]) else
+        .piezas_decimal_doble(valor),
+      if (identical(as.numeric(corta), valor)) .piezas_decimal_texto(corta)
+    )
+    for (pieza in piezas) {
+      if (is.null(pieza)) next
+      escala <- as.integer(pieza$escala)
+      digitos <- paste0(pieza$digitos, strrep("0", max(0L, -escala)))
+      escala <- max(0L, escala)
+      digitos <- paste0(strrep("0", max(0L, escala - nchar(digitos))), digitos)
+      corte <- nchar(digitos) - escala
+      entera <- sub("^0+", "", substr(digitos, 1L, corte))
+      fraccion <- sub("0+$", "", substring(digitos, corte + 1L))
+      formas[[length(formas) + 1L]] <- list(
+        negativo = valor < 0, entera = if (nzchar(fraccion)) NA else entera,
+        decimal = paste0(entera, if (nzchar(fraccion)) paste0(".", fraccion)),
+        cifras = gsub("^0+|0+$", "", paste0(entera, fraccion))
+      )
+    }
+  }
+  unique(formas)
+}
+
 # La condicion "puede ser una de estas declaradas" sobre la columna guardada
-# `ref`, o `NULL` en un motor donde no se escribe. Un centinela numerico escrito
-# como texto tiene alguna cifra y ninguna letra fuera de las de un exponente, un
-# hexadecimal o un `inf`: las unicas formas que leen `as.numeric()` y
-# `.formas_numero_texto()`.
+# `ref`, o `NULL` en un motor donde no se escribe.
+#
+# Un numero: un texto que R lee como el centinela solo tiene cifras, signo, coma,
+# punto y exponente (`.piezas_decimal_texto()`), con blancos al borde, y sus cifras
+# significativas son las del centinela. Escrito con cifras y signo solos, su valor
+# no depende de nada: es igual o no es. Con un separador se lee como decimal, o
+# como miles si agrupa de a tres, segun la columna: cuentan las dos lecturas. Con
+# exponente, o con un caracter que no es ASCII imprimible -un espacio duro, una
+# tabulacion-, alcanza con que tenga las cifras seguidas.
 .candidata_ausencia_dbi <- function(conexion, ref, cadenas, declarados) {
   motor <- .motor_faltantes_dbi(.senas_conexion_dbi(conexion))
+  # En DuckDB `lower()` baja el signo Kelvin (U+212A) a una `k`, y R no: sale
+  # antes, como cualquier caracter que no es ASCII.
   texto <- switch(
     motor,
-    duckdb = paste0("lower(CAST(", ref, " AS VARCHAR))"),
+    duckdb = paste0("lower(replace(CAST(", ref, " AS VARCHAR), chr(8490), ''))"),
     sqlite = paste0("lower(CAST(", ref, " AS TEXT))"),
     postgresql = paste0("lower(CAST(", ref, " AS TEXT) COLLATE \"C\")")
   )
   if (is.null(texto)) return(NULL)
-  patrones <- unique(vapply(
-    as.character(cadenas), .patron_ancho_cadena_dbi, character(1L),
-    USE.NAMES = FALSE
-  ))
-  partes <- paste0(texto, " LIKE ", vapply(patrones, function(patron) {
-    as.character(DBI::dbQuoteString(conexion, patron))
-  }, character(1L)), " ESCAPE '!'")[seq_along(patrones)]
+  cita <- function(x) as.character(DBI::dbQuoteString(conexion, x))
+  como <- function(x, patron) paste0(x, " LIKE ", cita(patron), " ESCAPE '!'")
+  # `clase`: una expresion entre corchetes, o varias seguidas, que las tres
+  # sintaxis leen igual.
+  tiene <- function(x, clase) switch(
+    motor,
+    duckdb = paste0("regexp_matches(", x, ", '", clase, "')"),
+    sqlite = paste0(x, " GLOB '*", clase, "*'"),
+    postgresql = paste0(x, " ~ '", clase, "'")
+  )
+  sin <- function(x, caracteres) {
+    for (caracter in caracteres) {
+      x <- paste0("replace(", x, ", ", cita(caracter), ", '')")
+    }
+    x
+  }
+  de_cadena <- function(cadena) {
+    partes <- .partes_cadena_ausencia_dbi(cadena)
+    if (is.null(partes)) return("1 = 1")
+    paste0("(", paste(c(
+      como(texto, partes$patron),
+      sprintf(
+        "length(%s) - length(%s) %s %d", texto,
+        vapply(partes$visibles, function(v) sin(texto, v), character(1L)),
+        ifelse(partes$opcional, "<=", "="), partes$veces
+      )[seq_along(partes$visibles)],
+      paste("NOT", tiene(sin(texto, partes$visibles), "[!-~]"))
+    ), collapse = " AND "), ")")
+  }
+  partes <- vapply(unique(as.character(cadenas)), de_cadena, character(1L),
+                   USE.NAMES = FALSE)
   if (length(declarados)) {
-    tiene <- function(clase) switch(
-      motor,
-      duckdb = paste0("regexp_matches(", texto, ", '[", clase, "]')"),
-      sqlite = paste0(texto, " GLOB '*[", clase, "]*'"),
-      postgresql = paste0(texto, " ~ '[", clase, "]'")
-    )
-    partes <- c(partes, if (!all(is.finite(as.numeric(declarados)))) "1 = 1" else
-      paste0("(", tiene("0123456789"), " AND NOT ",
-             tiene("ghjlmoqrsuvwz"), ")"))
+    partes <- c(partes, if (!all(is.finite(as.numeric(declarados)))) "1 = 1" else {
+      recortado <- paste0("trim(", texto, ", ' ')")
+      sin_signo <- paste0("ltrim(", recortado, ", '+-')")
+      sin_ceros <- paste0("ltrim(", recortado, ", '+-0')")
+      cifras <- sin(sin_signo, c(".", ","))
+      # SQLite guarda y entrega cortado un texto con un byte nulo: ahi el largo en
+      # bytes no es el de sus caracteres.
+      raro <- paste0("(", paste(c(
+        tiene(texto, "[^ -~]"), tiene(texto, "[e]"),
+        if (motor == "sqlite") paste0(
+          "length(CAST(", texto, " AS BLOB)) <> length(", texto, ")"
+        )
+      ), collapse = " OR "), ")")
+      de_forma <- function(forma) {
+        signo <- if (forma$decimal == "") NULL else if (forma$negativo) {
+          como(texto, "%-%")
+        } else paste0("NOT ", como(recortado, "-%"))
+        llana <- if (!is.na(forma$entera)) {
+          paste0(sin_ceros, " = ", cita(forma$entera))
+        }
+        decimal <- paste0(
+          "(", tiene(texto, "[.,]"), " AND replace(rtrim(rtrim(", sin_ceros,
+          ", '0'), '.,'), ',', '.') = ", cita(forma$decimal), ")"
+        )
+        miles <- paste0(
+          "(", tiene(texto, "[.,][0-9][0-9][0-9]"), " AND (",
+          if (!is.na(forma$entera)) {
+            paste0(cifras, " = ", cita(forma$entera), " OR ")
+          },
+          "(", como(texto, "%.%"), " AND ", como(texto, "%,%"), " AND trim(",
+          cifras, ", '0') = ", cita(forma$cifras), ")))"
+        )
+        paste0("(", paste(c(signo, paste0(
+          "((", raro, " AND ", como(sin(texto, c(".", ",")),
+                                    paste0("%", forma$cifras, "%")),
+          ") OR (NOT ", raro, " AND (",
+          paste(c(llana, decimal, miles), collapse = " OR "), ")))"
+        )), collapse = " AND "), ")")
+      }
+      paste0(
+        "(", tiene(texto, "[0-9]"), " AND NOT ",
+        tiene(texto, "[!-*/:-df-~]"), " AND (", paste(vapply(
+          .formas_numero_centinela_dbi(declarados), de_forma, character(1L)
+        ), collapse = " OR "), "))"
+      )
+    })
   }
   if (length(partes)) paste(partes, collapse = " OR ")
 }

@@ -75,6 +75,17 @@ test_that("el predicado ancho contiene todo lo que pliega R", {
     if (motor == "sqlite") {
       DBI::dbExecute(con, "PRAGMA case_sensitive_like = ON")
       expect_true(all(candidatas_solo(con, c("S/D", "s/D", "S/d "), "s/d")))
+      # Un texto con un byte nulo se entrega cortado: lo que sigue no se lee.
+      DBI::dbExecute(con, paste(
+        "CREATE TABLE cortadas AS SELECT 's/d' || char(0) || 'z' AS c,",
+        "'-999' || char(0) || 'z' AS n"
+      ))
+      cortadas <- DBI::dbGetQuery(con, paste(
+        "SELECT c, n,", .candidata_ausencia_dbi(con, "c", "s/d", NULL), "AS uno,",
+        .candidata_ausencia_dbi(con, "n", NULL, -999), "AS otro FROM cortadas"
+      ))
+      expect_identical(unlist(cortadas, use.names = FALSE),
+                       c("s/d", "-999", "1", "1"))
     }
     # El caso tiene que existir: la mayoria de las variantes se pliega.
     expect_gt(plegadas, 2000)
@@ -82,48 +93,118 @@ test_that("el predicado ancho contiene todo lo que pliega R", {
   }
 })
 
-test_that("ninguna letra que se pliega a otra queda fija en el patron", {
-  # Los caracteres que no son ASCII y cuya minuscula si lo es.
-  codigos <- setdiff(0x80:0x2fff, 0xd800:0xdfff)
+test_that("el pliegue no quita ni cambia ningun caracter ASCII visible", {
+  # Es en lo que se apoya el predicado: cada caracter de Unicode, en el medio de
+  # un texto. U+FFFE y U+FFFF no son caracteres.
+  codigos <- setdiff(seq_len(0x10ffff), c(0xd800:0xdfff, 0xfffe, 0xffff))
+  if (!identical(Sys.getenv("NOT_CRAN"), "true")) {
+    codigos <- codigos[codigos < 0x3000]
+  }
+  centro <- u(0x4e2d)
   medio <- .minusculas_para_comparar(
-    paste0("a", intToUtf8(codigos, multiple = TRUE), "b")
+    paste0(centro, intToUtf8(codigos, multiple = TRUE), centro)
   )
   medio <- substr(medio, 2L, nchar(medio) - 1L)
-  ascii <- unique(medio[grepl("[ -~]", medio, perl = TRUE)])
-  expect_true(length(ascii) > 0L)
-  for (letra in unique(unlist(strsplit(ascii, "")))) {
-    if (grepl("[ -~]", letra, perl = TRUE)) {
-      expect_identical(.patron_ancho_cadena_dbi(letra), "%", info = letra)
-    }
-  }
-  expect_identical(.patron_ancho_cadena_dbi("S/D"), "%s/d%")
-  expect_identical(.patron_ancho_cadena_dbi(" 5%_! "), "%5!%!_!!%")
+  visible <- codigos > 0x20 & codigos < 0x7f
   expect_identical(
-    .patron_ancho_cadena_dbi(u(0x76, 0x61, 0x63, 0xed, 0x6f)), "%vac%o%"
+    medio[visible],
+    chartr("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz",
+           intToUtf8(codigos[visible], multiple = TRUE))
   )
-  # Sin nada fijo no se confirma nada.
-  expect_identical(.patron_ancho_cadena_dbi(u(0xed, 0xf1)), "%")
+  # Uno que no es ASCII solo puede dar una letra de las que el predicado no
+  # exige.
+  otras <- gsub("[^!-~]", "", medio[codigos > 0x7f], perl = TRUE)
+  expect_setequal(setdiff(unique(otras), ""), "i")
+  partes <- .partes_cadena_ausencia_dbi("Kiwi 5%")
+  expect_identical(partes$patron, "%k%w% %5%!%%")
+  expect_identical(partes$visibles, c("k", "i", "w", "5", "%"))
+  expect_identical(partes$veces, c(1L, 2L, 1L, 1L, 1L))
+  expect_identical(partes$opcional, c(FALSE, TRUE, FALSE, FALSE, FALSE))
 })
 
 test_that("un centinela numerico escrito de cualquier forma es candidato", {
-  formas <- c("999", " 999 ", "999.0", "9.99e2", "9.99E+2", "+999", "0999",
-              "999,0", "0x3E7", "0x3e7", "\v999", u(0xa0, 0x39, 0x39, 0x39),
-              "1.000,5", "1,000.5", ".5", "5.", "1e-3")
-  otras <- c("calle 18 de julio 999", "hola", "", "cod-ws-12", "Montevideo")
+  # Todas las escrituras de cada numero: ceros, separadores, miles, exponente,
+  # signo y blancos. Las que lee `perfilar()` con alguna convencion tienen que
+  # estar entre las candidatas.
+  escrituras <- function(valor) {
+    base <- format(abs(valor), scientific = FALSE, digits = 15L, trim = TRUE)
+    if (!grepl(".", base, fixed = TRUE)) base <- paste0(base, ".")
+    entera <- sub("[.].*$", "", base)
+    fraccion <- sub("^.*[.]", "", base)
+    cifras <- paste0(entera, fraccion)
+    miles <- function(x, marca) {
+      gsub("(?<=[0-9])(?=(?:[0-9]{3})+$)", marca, x, perl = TRUE)
+    }
+    enteras <- unique(c(entera, paste0("0", entera), paste0("00", entera),
+                        miles(entera, "."), miles(entera, ","),
+                        if (entera == "0") ""))
+    fracciones <- unique(paste0(fraccion, c("", "0", "00", "000")))
+    cuerpos <- as.vector(outer(enteras, fracciones, function(a, b) {
+      ifelse(nzchar(b), paste0(a, ".", b), a)
+    }))
+    cuerpos <- c(cuerpos, as.vector(outer(enteras, fracciones, function(a, b) {
+      ifelse(nzchar(b), paste0(a, ",", b), a)
+    })))
+    # El punto corrido, con su exponente.
+    largo <- nchar(entera)
+    corridos <- unlist(lapply(0:nchar(cifras), function(p) {
+      cuerpo <- paste0(substr(cifras, 1L, p), ".", substring(cifras, p + 1L))
+      exponente <- largo - p
+      c(paste0(cuerpo, "e", exponente), paste0(cuerpo, "E+0", exponente),
+        paste0(sub(".", ",", cuerpo, fixed = TRUE), "e", exponente))
+    }))
+    cuerpos <- unique(c(cuerpos, corridos, paste0(cifras, "e0")))
+    signos <- if (valor < 0) "-" else c("", "+")
+    textos <- as.vector(outer(signos, cuerpos, paste0))
+    unique(c(textos, paste0(" ", textos, " "), paste0("\t", textos),
+             paste0(u(0xa0), textos), paste0(textos, u(0x202f))))
+  }
+  valores <- c(999, -999, 99, -9, 0, 990, 1000, 1e6, -1234567, 99.5, -0.5, 0.1,
+               100200, 1e-3, 99.99, 123456789012345, 2^53, 1e20)
   for (motor in c("duckdb", "sqlite")) {
     con <- conexion_solo(motor)
-    candidatas <- candidatas_solo(con, c(formas, otras), declarados = 999)
-    expect_true(all(candidatas[seq_along(formas)]), info = motor)
-    expect_false(any(candidatas[-seq_along(formas)]), info = motor)
-    for (convencion in list(NULL, "decimal_coma", "decimal_punto")) {
-      en_r <- .mascara_ausencia_declarada_entrada(
-        c(formas, otras), 999, NULL, convencion = convencion
-      )
-      expect_true(any(en_r))
-      expect_true(all(candidatas[en_r]), info = motor)
+    for (valor in valores) {
+      textos <- escrituras(valor)
+      candidatas <- candidatas_solo(con, textos, declarados = valor)
+      for (convencion in list(NULL, "decimal_coma", "decimal_punto", "ambigua")) {
+        en_r <- .mascara_ausencia_declarada_entrada(
+          textos, valor, NULL, convencion = convencion
+        )
+        expect_true(any(en_r))
+        expect_identical(textos[en_r & !candidatas], character(),
+                         info = paste(motor, valor, convencion))
+      }
     }
     # Uno que no es finito no se puede buscar por sus cifras.
-    expect_true(all(candidatas_solo(con, otras, declarados = Inf)))
+    expect_true(all(candidatas_solo(con, "hola", declarados = Inf)))
+    DBI::dbDisconnect(con)
+  }
+})
+
+test_that("las columnas corrientes no tienen candidatas", {
+  nombres <- c("Ana", "Mariana", "Fernando", "Juana N.", "Andrea Nadal",
+               "Nandu", "Anna", "ana mar\u00eda")
+  codigos <- c("A-10", "A-999", "cod-ws-12", "999-A", "B999", "10/999", "#999",
+               "2026-01-15", "15/01/2026", "10:30", "2901 1234", "2901-1236",
+               "+598 2 901 12 34", "099 123 456", "1.234.567-8", "calle 999")
+  numeros <- c("10", "20", "1999", "9990", "99", "1.5", "-10", "3,75", "0.999",
+               "1.234,50", "29011234", "0", "9.99", "99.9")
+  for (motor in c("duckdb", "sqlite")) {
+    con <- conexion_solo(motor)
+    ninguna <- function(celdas, ...) {
+      expect_identical(celdas[candidatas_solo(con, celdas, ...)], character(),
+                       info = motor)
+    }
+    for (cadena in c("NA", "ND", "n/a", "N", "S/D", "no", "sin dato")) {
+      ninguna(c(nombres, codigos, numeros, "dptos/dir", "s/d.", "s//d", "norte",
+                "no se", "sin datos"), cadena)
+    }
+    ninguna(c(nombres, codigos, "lun-vie", "--", "---", "a-b"), "-")
+    for (valor in c(-999, 999, -99, 9999)) {
+      celdas <- c(nombres, codigos, numeros, "999 999", "9 99", "0x3E7")
+      ninguna(setdiff(celdas, if (valor == 999) "9990" else
+        if (valor == 99) c("99") else character()), declarados = valor)
+    }
     DBI::dbDisconnect(con)
   }
 })
@@ -152,7 +233,8 @@ test_that("solo_agregados publica la cifra de la memoria o ninguna", {
       r <- do.call(leer, argumentos)
       fila <- r$columnas[2, ]
       duplicadas <- r$meta$duplicados_exactos
-      confirma <- caso %in% c("corriente", "sin_ninguna")
+      # `bs/da` no puede ser `s/d`: tiene letras de mas.
+      confirma <- caso != "otra_caja"
       estado <- r$sql$estado[r$sql$columna == "x" & r$sql$metrica == "media"]
       if (confirma) {
         for (campo in c("n_aplicables", "n_faltantes", "media", "maximo",
