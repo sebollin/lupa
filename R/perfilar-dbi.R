@@ -39452,9 +39452,14 @@ perfilar_dbi <- function(conexion, tabla,
 # Los hechos de la columna (clase, validos, utilizables y que hay entre los no
 # nulos) los lee despues la funcion de estados.
 # `pendiente` es el motivo con que la via por bloques dejo sin cifra las suyas.
+# `por_lo_leido`, en SQLite, donde el tipo declarado no dice que guarda la columna:
+# vale para toda la que la muestra leyo como texto. Una numerica que guarda texto, una
+# sin tipo y una `BLOB` conservaban el estado del resumen del motor, aunque con una
+# muestra mas chica la primera si daba sus cifras.
 .texto_numerico_desde_perfil_dbi <- function(resumen, bloque, preparacion,
                                              cadenas_ausencia = NULL,
-                                             pendiente = NULL) {
+                                             pendiente = NULL,
+                                             por_lo_leido = FALSE) {
   if (!is.list(resumen) || !is.data.frame(resumen$sql) ||
       !is.data.frame(resumen$columnas) || !is.list(bloque)) {
     return(resumen)
@@ -39472,8 +39477,13 @@ perfilar_dbi <- function(conexion, tabla,
   prefijo <- "DBI expuso la columna como `character`"
   enteros <- list(n_ceros = integer(), n_negativos = integer())
   motivos <- ifelse(is.na(sql$motivo), "", as.character(sql$motivo))
+  leidas_texto <- if (isTRUE(por_lo_leido)) {
+    as.character(perfil$columnas$columna)[perfil$columnas$tipo_declarado %in% "texto"]
+  }
   sin_calcular <- as.character(sql$estado) == "no_aplica" &
-    startsWith(motivos, prefijo) | motivos %in% pendiente
+    startsWith(motivos, prefijo) | motivos %in% pendiente |
+    (as.character(sql$estado) %in% c("no_aplica", "no_disponible") &
+       .nombres_presentes(as.character(sql$columna), leidas_texto))
   for (j in seq_len(nrow(columnas))) {
     campo <- as.character(columnas$columna[[j]])
     if (!is.null(hechos[[campo]][["clase"]])) next
@@ -39574,7 +39584,8 @@ perfilar_dbi <- function(conexion, tabla,
   )
   resumen <- .completar_desde_perfil_dbi(resumen, bloque, preparacion, tabla)
   resumen <- .texto_numerico_desde_perfil_dbi(
-    resumen, bloque, preparacion, cadenas_ausencia
+    resumen, bloque, preparacion, cadenas_ausencia,
+    por_lo_leido = .es_sqlite_tipo_mixto_dbi(conexion)
   )
   estructura <- list(resumen_tabla = resumen, perfil_muestra = bloque$perfil)
   estructura <- .disfrazados_desde_muestra_dbi(

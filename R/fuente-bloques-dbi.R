@@ -2186,6 +2186,9 @@
 )
 .MOTIVO_NO_NUMERICA_BLOQUES_DBI <- "La columna no es num\u00e9rica."
 
+# Si la columna es de texto lo dicen los valores leidos, y no el tipo: en SQLite una
+# numerica, una sin tipo y una `BLOB` pueden guardar texto. Solo sin ellos lo dice el
+# esquema.
 .texto_numerico_bloques_dbi <- function(filas, sql, acumuladores, preparacion,
                                         metricas, n_total, incluir_valores,
                                         cadenas, sentinelas, consulta) {
@@ -2193,15 +2196,16 @@
                  sin_pares = character())
   campos <- as.character(preparacion$campos)
   if (!any(.METRICAS_NUMERICAS_DBI %in% metricas)) return(salida)
+  pendientes <- c(
+    .MOTIVO_NO_NUMERICA_BLOQUES_DBI, "valores_cuantitativos_no_numericos"
+  )
+  guardan_texto <- .columnas_texto_guardado_dbi(preparacion$tipo_mixto)
   de_texto <- vapply(seq_along(campos), function(i) {
     campo <- campos[[i]]
     length(.cadenas_de_columna(cadenas, campo)) > 0L &&
-      .faltantes_dbi_tipo_texto(
-        .atributo_columna_dbi(preparacion$prototipo, campo, i),
-        .atributo_columna_dbi(preparacion$tipos, campo, i)
-      ) && !.faltantes_dbi_tipo_binario(
+      !.faltantes_dbi_tipo_binario(
         .atributo_columna_dbi(preparacion$esquema$tipos_motor, campo, i)
-      ) && any(as.character(sql[[i]]$motivo) %in% .MOTIVO_NO_NUMERICA_BLOQUES_DBI)
+      ) && any(as.character(sql[[i]]$motivo) %in% pendientes)
   }, logical(1L))
   if (!any(de_texto)) return(salida)
   faltantes <- list()
@@ -2212,10 +2216,17 @@
     ]]
     if (inherits(sobre, "acumulador_bloques")) sobre <- sobre$resultado
     mapa <- if (is.list(sobre)) sobre$resultado else NULL
+    completo <- is.data.frame(mapa) && identical(sobre$estado, "calculado")
+    if (if (completo) !is.character(mapa$representante) else {
+      !.nombres_presentes(campo, guardan_texto) && !.faltantes_dbi_tipo_texto(
+        .atributo_columna_dbi(preparacion$prototipo, campo, i),
+        .atributo_columna_dbi(preparacion$tipos, campo, i)
+      )
+    }) next
     # Pasado su tope, el mapa no conserva ningun valor.
-    if (!is.data.frame(mapa) || !identical(sobre$estado, "calculado")) {
+    if (!completo) {
       salida$sin_pares <- c(salida$sin_pares, campo)
-      tocar <- as.character(sql[[i]]$motivo) %in% .MOTIVO_NO_NUMERICA_BLOQUES_DBI
+      tocar <- as.character(sql[[i]]$motivo) %in% pendientes
       salida$sql[[i]]$estado[tocar] <- "no_disponible"
       salida$sql[[i]]$motivo[tocar] <- .MOTIVO_TEXTO_SIN_PARES_BLOQUES_DBI
       next
@@ -2262,7 +2273,12 @@
 # Lo que los pares no pudieron dar, con el perfil de la muestra si lee la tabla
 # entera. Lo que queda sin cifra lo dice la cobertura.
 .completar_texto_bloques_dbi <- function(resumen, bloque, preparacion, campos,
-                                         cadenas) {
+                                         cadenas, sqlite = FALSE) {
+  # Una `BLOB` de SQLite se recorre por el largo y la huella de sus bytes, aunque
+  # guarde texto: la lee el perfil.
+  if (sqlite && length(cadenas)) resumen <- .texto_numerico_desde_perfil_dbi(
+    resumen, bloque, preparacion, cadenas, por_lo_leido = TRUE
+  )
   if (!length(campos)) return(resumen)
   perfil <- if (is.list(bloque)) bloque$perfil else NULL
   if (is.list(perfil) && is.data.frame(perfil$columnas)) {
@@ -3184,7 +3200,8 @@
         intersect("desglose_sin_utilizables", names(bloque_muestra))
       ], list(perfil = perfil_muestra))
     },
-    preparacion_leida, textos$sin_pares, argumentos[["cadenas_ausencia"]]
+    preparacion_leida, textos$sin_pares, argumentos[["cadenas_ausencia"]],
+    sqlite = .es_sqlite_tipo_mixto_dbi(conexion)
   )
   # Lo emitido se lee al final: la lectura de `perfil_muestra` y la proteccion
   # tambien consultan.
