@@ -239,11 +239,39 @@
 # encuentra otro `dbExistsTable()` ni `dbListFields()`).
 .existe_tabla_dbi <- function(conexion, nombre, presupuesto = NULL) {
   .exigir_nombre_representable_dbi(conexion, nombre)
+  if (inherits(conexion, "SQLiteConnection") && isTRUE(.es_id_dbi(nombre))) {
+    piezas <- .piezas_tabla_cardinalidad_dbi(nombre)
+    if (!is.na(piezas$esquema)) {
+      return(.existe_en_esquema_sqlite_dbi(conexion, piezas, presupuesto))
+    }
+  }
   .con_guarda_transaccion_dbi(
     conexion, function() {
       .dbi("dbExistsTable", conexion, DBI::dbExistsTable(conexion, nombre))
     }, presupuesto = presupuesto
   )
+}
+
+# `dbExistsTable()` de RSQLite con un esquema manda tres consultas -dos a
+# `pragma_database_list`-, y el presupuesto reservaba una: con `max_consultas = 17`
+# salian 19. Se pregunta en una, al catalogo de ese esquema. Uno que no existe no
+# tiene catalogo: la tabla no esta.
+.existe_en_esquema_sqlite_dbi <- function(conexion, piezas, presupuesto = NULL) {
+  sql <- paste0(
+    "SELECT COUNT(*) AS n FROM ", .citar_identificador_dbi(conexion, piezas$esquema),
+    ".sqlite_master WHERE type IN ('table', 'view') AND name = ",
+    as.character(.citar_texto_dbi(conexion, piezas$tabla)), " COLLATE NOCASE"
+  )
+  n <- tryCatch(
+    .traer_con_presupuesto_dbi(conexion, sql, presupuesto)$n,
+    error = function(e) {
+      if (!grepl("no such table|unknown database", .mensaje_motor(e), perl = TRUE)) {
+        .detener(e)
+      }
+      0
+    }
+  )
+  isTRUE(as.numeric(n) > 0)
 }
 
 .listar_campos_dbi <- function(conexion, nombre, presupuesto = NULL) {

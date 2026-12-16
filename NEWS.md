@@ -1835,6 +1835,9 @@
 
 ## Correcciones
 
+- `perfilar_dbi()` en SQLite, con la tabla dada por `DBI::Id()` y su esquema, ya no
+  manda dos consultas que `max_consultas` no contaba: con un tope de 17 salían 19.
+
 - En MariaDB, con `NO_BACKSLASH_ESCAPES` en la sesión, `perfilar_dbi()` ya no deja
   fuera las columnas `INVISIBLE` sin avisar: en ese modo el controlador no cita los
   textos y la consulta al catálogo fallaba.
@@ -1981,6 +1984,10 @@
   columna y su forma de lectura, y `resumen_tabla$meta$lectura_tipo_mixto` la
   publica, con su `afinidad`. Las tablas de SQLite emiten una sentencia más (la
   medición): quien fija `max_consultas` justo debe sumarla.
+  Con la cuenta de filas duplicadas y la de estabilidad, un perfil por omisión
+  manda tres consultas más que en la 0.1.2 en SQLite y en DuckDB: con un tope muy
+  justo (de 15 a 18 sobre una tabla chica), una mediana que antes entraba puede
+  quedar `no_disponible` por falta de saldo.
 - `plan_perfilado_dbi()` anuncia esa sentencia sin ejecutarla: el plan no lee
   filas (antes recorría la tabla cuando había columnas sin tipo) y la corrida
   concilia con él.
