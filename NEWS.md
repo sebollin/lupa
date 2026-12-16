@@ -1840,6 +1840,13 @@
   las cifras con que empieza, y de 10, 20, 30, `S/D` y `1,5` salía 12,2. Queda
   `no_disponible`, con el motivo, como ya quedaba al pedir los valores.
 
+- `perfilar_dbi()`: en un decimal que se llama `valor`, o una columna `frecuencia`, los
+  empates de la moda los vuelve a decidir el menor valor: el nombre chocaba con el de la
+  consulta en todos los motores salvo SQLite (salía 10 y no 9, con una divergencia
+  falsa, y en SQL Server la de `frecuencia` no salía). Y con
+  `universo = "muestra_motor"`, el desvío de una columna ya no sale de otra que se llama
+  como un nombre interno (`lupa_media_1_2`).
+
 - `perfilar_dbi()` en SQLite, con la tabla dada por `DBI::Id()` y su esquema, ya no
   manda dos consultas que `max_consultas` no contaba: con un tope de 17 salían 19.
 

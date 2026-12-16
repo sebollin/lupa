@@ -5594,6 +5594,16 @@
   alias <- function(nombre) {
     .citar_identificador_dbi(conexion, nombre)
   }
+  # El candidato con guardian lo resuelve por su cuenta (`construir()`).
+  libre <- .columna_moda_sin_choque_dbi(
+    conexion, dialecto, columna_sql, tabla_sql, valor_sql, orden_sql
+  )
+  if (is.null(moda_guardian)) {
+    columna_sql <- libre$columna
+    tabla_sql <- libre$tabla
+    valor_sql <- libre$valor
+    orden_sql <- libre$orden
+  }
   sin_limite <- paste0(
     "SELECT ", valor_sql, " AS ", alias("valor"), ", ",
     .conteo_sql_dbi("COUNT(*)", .senas_conexion_dbi(conexion)), " AS ",
@@ -8946,6 +8956,13 @@
   # decimal su texto exacto (ver `.expresion_decimal_moda_dbi()`). El grupo y el
   # desempate siguen siendo la columna.
   construir <- function(columna, tabla, valor = columna, orden = columna) {
+    libre <- .columna_moda_sin_choque_dbi(
+      conexion, dialecto, columna, tabla, valor, orden
+    )
+    columna <- libre$columna
+    tabla <- libre$tabla
+    valor <- libre$valor
+    orden <- libre$orden
     sin_limite <- paste0(
       "SELECT ", valor, " AS ", alias("valor"), ", ",
       .conteo_sql_dbi("COUNT(*)", .senas_conexion_dbi(conexion)), " AS ",
@@ -16094,6 +16111,37 @@
   alias(paste0("lupa_l", lote, "_c", posicion, "_", metrica))
 }
 
+# Un alias que no se llama como una columna de la tabla. Donde los dos conviven -una
+# subconsulta que agrega una columna a las de la tabla- el motor toma uno de los dos sin
+# avisar: con una columna `lupa_media_1_2`, el desvio de la segunda salia de restarle
+# esa columna y no su media.
+.nombre_libre_dbi <- function(nombre, columnas) {
+  ocupados <- .minusculas_ascii(as.character(columnas))
+  while (.minusculas_ascii(nombre) %in% ocupados) nombre <- paste0(nombre, "_")
+  nombre
+}
+
+# La consulta de la moda ordena los empates por la columna, y en `ORDER BY` un alias del
+# resultado le gana a una columna del mismo nombre: con una que se llama `frecuencia`, o
+# `valor` si se lee convertida, el desempate no era el del menor valor. Ahi se agrupa
+# sobre una subconsulta que le cambia el nombre. Las expresiones `valor` y `orden` estan
+# escritas con la de la columna.
+.columna_moda_sin_choque_dbi <- function(conexion, dialecto, columna, tabla,
+                                         valor, orden) {
+  alias <- c("frecuencia", "n_validos_guard", "valor_texto",
+             if (!identical(valor, columna) || !identical(orden, columna)) "valor")
+  if (!.minusculas_ascii(.nombre_alias_dbi(columna)) %in% alias) {
+    return(list(columna = columna, tabla = tabla, valor = valor, orden = orden))
+  }
+  nueva <- .citar_identificador_dbi(conexion, "lupa_celda")
+  cambiar <- function(x) gsub(columna, nueva, x, fixed = TRUE)
+  list(
+    columna = nueva, valor = cambiar(valor), orden = cambiar(orden),
+    tabla = paste0("(SELECT ", columna, " AS ", nueva, " FROM ", tabla, ")",
+                   dialecto$alias_tabla("lupa_moda_columna"))
+  )
+}
+
 .nombre_alias_dbi <- function(alias) {
   texto <- as.character(alias)
   texto <- sub("^`(.*)`$", "\\1", texto)
@@ -17907,6 +17955,8 @@
   nombre_magnitud_sql <- function(campo) {
     .columna_medible_dbi(nombres_sql[[campo]], columnas_medibles[[campo]])
   }
+  # Los que se agregan al lado de las columnas de la tabla, en una subconsulta.
+  alias_libre <- function(nombre) alias(.nombre_libre_dbi(nombre, names(nombres_sql)))
   alias_por_columna <- vector("list", length(lote))
   names(alias_por_columna) <- lote
   for (i in seq_along(lote)) {
@@ -17918,7 +17968,7 @@
         .alias_agregado_dbi(alias, numero, i, "n_nan")
       },
       nan_marca = if (isTRUE(candidata_nan) && isTRUE(ventana_desvio)) {
-        .alias_agregado_dbi(alias, numero, i, "n_nan_marca")
+        .alias_agregado_dbi(alias_libre, numero, i, "n_nan_marca")
       },
       validos = if ("validos" %in% metricas && !(campo %in% columnas_not_null_skip)) {
         .alias_agregado_dbi(alias, numero, i, "n_validos")
@@ -17997,7 +18047,7 @@
     normalizador <- gsub(
       "\\{columna\\}", nombres_sql[[campo]], policy$normalizador
     )
-    alias_normalizado <- alias(
+    alias_normalizado <- alias_libre(
       paste0("lupa_fd_norm_l", numero, "_c", i)
     )
     faltantes$columna_normalizada <- alias_normalizado
@@ -18007,7 +18057,7 @@
       alias(paste0("lupa_fd_normaliza_l", numero, "_c", i))
     )
     if (length(policy$numericos)) {
-      alias_numerico <- alias(
+      alias_numerico <- alias_libre(
         paste0("lupa_fd_num_l", numero, "_c", i)
       )
       faltantes$columna_numerica <- alias_numerico
@@ -18093,7 +18143,7 @@
         campo %in% columnas_float8_numeric ||
         .es_lectura_double_exacta_dbi(nombres_sql[[campo]])
       if (!es_numerico[[i]]) return(NA_character_)
-      nombre <- alias(paste0("lupa_media_", numero, "_", i))
+      nombre <- alias_libre(paste0("lupa_media_", numero, "_", i))
       centros_ventana[[campo]] <<- nombre
       paste0(
         .media_ventana_sql_dbi(
