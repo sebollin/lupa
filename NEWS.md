@@ -57,7 +57,10 @@
   acotan juntas. Con `muestra = Inf`, la lectura por omisión, la tabla
   entera ya está en el perfil de la muestra: las magnitudes de un texto
   numérico con `cadenas_ausencia` declaradas salen de ese perfil, como en la
-  muestra del motor, en lugar de quedar en el `no_aplica` del controlador. El signo de un cero (`-0` frente a `0`) en el mínimo, el
+  muestra del motor, en lugar de quedar en el `no_aplica` del controlador. Con
+  `bloque_filas` salen de los valores distintos que la lectura ya reúne; si pasan
+  de los que guarda, del perfil de la muestra cuando lee la tabla entera, y si no,
+  quedan `no_disponible` y la cobertura lo dice. El signo de un cero (`-0` frente a `0`) en el mínimo, el
   máximo o la mediana puede diferir del de `perfilar()`, que conserva el del
   primer cero en el orden de las filas; el valor es el mismo. La decisión supone que la muestra de `perfilar()` no depende
   de los valores de la columna: `perfilar()` la elige por la huella de la

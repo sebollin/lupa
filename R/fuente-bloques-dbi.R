@@ -1245,7 +1245,7 @@
               "No se pudo iniciar el acumulador cuantitativo; la m\u00e9trica",
               "queda no disponible por el presupuesto de la v\u00eda por bloques."
             )
-          } else if (grupo %in% metricas) "La columna no es num\u00e9rica." else
+          } else if (grupo %in% metricas) .MOTIVO_NO_NUMERICA_BLOQUES_DBI else
             "La m\u00e9trica no fue solicitada.", NA_character_,
           metadatos = .metadatos_sql_dbi()
         )
@@ -1412,7 +1412,7 @@
   # sobre un texto que lee como numero ("3,75").
   if ("mediana" %in% metricas && isFALSE(columna_numerica)) {
     registros[[length(registros) + 1L]] <- .registro_sql_dbi(
-      campo, "mediana", "no_aplica", "La columna no es num\u00e9rica.",
+      campo, "mediana", "no_aplica", .MOTIVO_NO_NUMERICA_BLOQUES_DBI,
       NA_character_, metadatos = .metadatos_sql_dbi()
     )
   } else if ("mediana" %in% metricas && is.na(columna_numerica)) {
@@ -2163,6 +2163,133 @@
   )
 }
 
+# ---- Las magnitudes de un texto con numeros, por bloques -------------------
+#
+# Una columna de texto con `cadenas_ausencia` tiene magnitudes si `perfilar()` la
+# lee como numero. El resumen del motor las saca de sus valores distintos con las
+# filas de cada uno (`.magnitudes_texto_numerico_dbi()`), y el recorrido por bloques
+# ya arma esos pares para los distintos y la moda: es la misma cuenta, sin otra
+# consulta y sin guardar la columna. Si el mapa no esta o paso su tope, las da el
+# perfil de la muestra cuando lee la tabla entera, y si tampoco, se declara.
+.MOTIVO_TEXTO_SIN_PARES_BLOQUES_DBI <- paste(
+  "La columna es de texto y la lectura por bloques no guard\u00f3 todos sus valores",
+  "distintos: si se lee como n\u00famero, sus magnitudes no se calculan."
+)
+.MOTIVO_NO_NUMERICA_BLOQUES_DBI <- "La columna no es num\u00e9rica."
+
+.texto_numerico_bloques_dbi <- function(filas, sql, acumuladores, preparacion,
+                                        metricas, n_total, incluir_valores,
+                                        cadenas, sentinelas, consulta) {
+  salida <- list(filas = filas, sql = sql, hechos = list(), excluidos = list(),
+                 sin_pares = character())
+  campos <- as.character(preparacion$campos)
+  if (!any(.METRICAS_NUMERICAS_DBI %in% metricas)) return(salida)
+  de_texto <- vapply(seq_along(campos), function(i) {
+    campo <- campos[[i]]
+    length(.cadenas_de_columna(cadenas, campo)) > 0L &&
+      .faltantes_dbi_tipo_texto(
+        .atributo_columna_dbi(preparacion$prototipo, campo, i),
+        .atributo_columna_dbi(preparacion$tipos, campo, i)
+      ) && !.faltantes_dbi_tipo_binario(
+        .atributo_columna_dbi(preparacion$esquema$tipos_motor, campo, i)
+      ) && any(as.character(sql[[i]]$motivo) %in% .MOTIVO_NO_NUMERICA_BLOQUES_DBI)
+  }, logical(1L))
+  if (!any(de_texto)) return(salida)
+  faltantes <- list()
+  for (i in which(de_texto)) {
+    campo <- campos[[i]]
+    sobre <- acumuladores[[
+      .clave_par_identificador(campo, "distintos", sep = "\u001f")
+    ]]
+    if (inherits(sobre, "acumulador_bloques")) sobre <- sobre$resultado
+    mapa <- if (is.list(sobre)) sobre$resultado else NULL
+    # Pasado su tope, el mapa no conserva ningun valor.
+    if (!is.data.frame(mapa) || !identical(sobre$estado, "calculado")) {
+      salida$sin_pares <- c(salida$sin_pares, campo)
+      tocar <- as.character(sql[[i]]$motivo) %in% .MOTIVO_NO_NUMERICA_BLOQUES_DBI
+      salida$sql[[i]]$estado[tocar] <- "no_disponible"
+      salida$sql[[i]]$motivo[tocar] <- .MOTIVO_TEXTO_SIN_PARES_BLOQUES_DBI
+      next
+    }
+    if (!nrow(mapa)) next
+    vacias <- suppressWarnings(as.numeric(filas[[i]]$n_faltantes))
+    if (length(vacias) != 1L || !is.finite(vacias)) vacias <- 0
+    pares <- list(
+      valores = c(as.character(mapa$representante), if (vacias > 0) NA),
+      cuentas = c(as.numeric(mapa$frecuencia), if (vacias > 0) vacias)
+    )
+    faltantes[[campo]] <- list(
+      ok = TRUE, desde_r_distintos = TRUE, sql = consulta,
+      total = list(consulta_id = 1L, etapa = "dbfetch_bloques"),
+      metadatos = list(n_distintos_crudos = nrow(mapa), cota = Inf),
+      crudos = pares
+    )
+  }
+  if (!length(faltantes)) return(salida)
+  medidas <- .magnitudes_texto_numerico_dbi(
+    campos, Map(function(fila, sql) list(fila = fila, sql = sql),
+                unname(salida$filas[seq_along(campos)]),
+                unname(salida$sql[seq_along(campos)])),
+    list(faltantes = faltantes),
+    lapply(faltantes, function(x) list(clase = "textual")),
+    sentinelas, cadenas, function(campo) NA_character_, incluir_valores, metricas,
+    "tabla_completa", NULL, NA_real_, n_total, NA_real_, NULL
+  )
+  for (campo in medidas$con_magnitudes) {
+    i <- match(campo, campos)
+    salida$filas[[i]] <- medidas$resultados[[i]]$fila
+    salida$sql[[i]] <- medidas$resultados[[i]]$sql
+    salida$excluidos[[campo]] <- medidas$resultados[[i]]$excluidos_texto
+  }
+  # Un tipo que los pares no alcanzan a decidir deja su motivo y su estado.
+  for (campo in setdiff(names(medidas$hechos), medidas$con_magnitudes)) {
+    i <- match(campo, campos)
+    salida$sql[[i]] <- medidas$resultados[[i]]$sql
+  }
+  salida$hechos <- medidas$hechos
+  salida
+}
+
+# Lo que los pares no pudieron dar, con el perfil de la muestra si lee la tabla
+# entera. Lo que queda sin cifra lo dice la cobertura.
+.completar_texto_bloques_dbi <- function(resumen, bloque, preparacion, campos,
+                                         cadenas) {
+  if (!length(campos)) return(resumen)
+  perfil <- if (is.list(bloque)) bloque$perfil else NULL
+  if (is.list(perfil) && is.data.frame(perfil$columnas)) {
+    entera <- .perfil_cubre_tabla_dbi(perfil, preparacion)
+    if (entera) resumen <- .texto_numerico_desde_perfil_dbi(
+      resumen, bloque, preparacion, cadenas,
+      pendiente = .MOTIVO_TEXTO_SIN_PARES_BLOQUES_DBI
+    )
+    tipos <- perfil$columnas$tipo_inferido[
+      .indice_nombre(campos, as.character(perfil$columnas$columna))
+    ]
+    no_numericas <- campos[!is.na(tipos) & !tipos %in% c("entero", "doble")]
+    tocar <- as.character(resumen$sql$columna) %in% no_numericas &
+      as.character(resumen$sql$motivo) %in% .MOTIVO_TEXTO_SIN_PARES_BLOQUES_DBI
+    resumen$sql$estado[tocar] <- "no_aplica"
+    resumen$sql$motivo[tocar] <- if (entera) {
+      .MOTIVO_NO_NUMERICA_BLOQUES_DBI
+    } else "La columna es de texto y la muestra no la lee como n\u00famero."
+  }
+  quedan <- unique(as.character(resumen$sql$columna)[
+    as.character(resumen$sql$motivo) %in% .MOTIVO_TEXTO_SIN_PARES_BLOQUES_DBI
+  ])
+  for (campo in quedan) {
+    resumen$cobertura <- rbind(resumen$cobertura, .registro_cobertura_dbi(
+      "resumen_tabla", campo, "no_disponible",
+      .MOTIVO_TEXTO_SIN_PARES_BLOQUES_DBI,
+      paste(
+        "Perfilar sin `bloque_filas`, o con `muestra = Inf`. Si no se pidieron los",
+        "distintos, la moda ni la mediana, puede alcanzar con pedir alguno."
+      ), NA_character_
+    ))
+  }
+  if (length(quedan)) rownames(resumen$cobertura) <- NULL
+  resumen
+}
+
 .perfilar_dbi_bloques <- function(conexion, tabla, preparacion, metricas,
                                   incluir_valores, bloque_filas,
                                   max_celdas_muestra, max_bytes_muestra,
@@ -2690,6 +2817,20 @@
     sql[[length(sql) + 1L]] <- resultado$sql
     universos_ausencia[[campo]] <- resultado$ausencia
   }
+  textos <- list(sin_pares = character())
+  if (isTRUE(fuente$disponible) && is.null(recorrido$error) && length(filas)) {
+    textos <- .texto_numerico_bloques_dbi(
+      filas, sql, recorrido$acumuladores, preparacion, metricas, n_total,
+      incluir_valores, argumentos[["cadenas_ausencia"]],
+      argumentos[["sentinelas_numericos"]], fuente$consulta
+    )
+    filas <- textos$filas
+    sql <- textos$sql
+    for (campo in names(textos$excluidos)) {
+      universos_ausencia[[campo]]$n_valores_excluidos_resumen <-
+        textos$excluidos[[campo]]
+    }
+  }
   # Las columnas que el esquema no pudo leer -el motor las rechazo, o la sesion
   # no puede escribir su nombre- se declaran como en la via SQL: esta via las
   # dejaba fuera de `columnas`, de `sql` y de la cobertura, sin decirlo.
@@ -2879,6 +3020,7 @@
       hechos_columnas[[campo]] <- list(n_usables = evaluados)
     }
   }
+  hechos_columnas[names(textos$hechos)] <- textos$hechos
   resumen <- list(columnas = columnas, sql = sql, cobertura = cobertura,
                   meta = meta, tiempos = .resumen_tiempos_dbi(NULL),
                   hechos_columnas = hechos_columnas)
@@ -3024,6 +3166,17 @@
       aplicada = FALSE, base = "desactivada por el usuario", columnas = character()
     )
   }
+  preparacion_leida <- preparacion
+  preparacion_leida$n_total <- n_total
+  resumen <- .completar_texto_bloques_dbi(
+    resumen,
+    if (!is.null(perfil_muestra)) {
+      utils::modifyList(bloque_muestra[
+        intersect("desglose_sin_utilizables", names(bloque_muestra))
+      ], list(perfil = perfil_muestra))
+    },
+    preparacion_leida, textos$sin_pares, argumentos[["cadenas_ausencia"]]
+  )
   # Lo emitido se lee al final: la lectura de `perfil_muestra` y la proteccion
   # tambien consultan.
   if (!is.null(presupuesto)) {

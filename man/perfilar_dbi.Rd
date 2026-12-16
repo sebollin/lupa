@@ -1188,7 +1188,12 @@ publican \code{metodo = "texto_numerico"} con el \code{consulta_id} de esa lectu
 Con \code{muestra = Inf}, la lectura por omisión, la tabla entera ya está en el
 perfil de la muestra y la regla de ausencia no manda esa lectura: las
 magnitudes salen del perfil de \code{\link[=perfilar]{perfilar()}} sobre todas las filas, con
-\code{metodo = "perfil_muestra"}, como en la muestra del motor.
+\code{metodo = "perfil_muestra"}, como en la muestra del motor. Con \code{bloque_filas}
+salen de los valores distintos que la lectura ya reúne para los distintos y la
+moda, también con \code{metodo = "texto_numerico"}. Si la columna tiene más de los
+que esa lectura guarda, o no se pidieron, las da el perfil de la muestra
+cuando lee la tabla entera, y si no, quedan \code{no_disponible} y la cobertura
+lo dice.
 Sus estados son los de una columna numérica: \code{calculado}, \code{estimado} u
 \code{observado_muestra} según el universo, \code{no_solicitado} para lo no pedido en
 \code{metricas}, \code{sin_valores} sin valores y \code{no_aplica} para el desvío con menos

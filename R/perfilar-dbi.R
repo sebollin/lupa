@@ -34495,7 +34495,12 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #' Con `muestra = Inf`, la lectura por omisión, la tabla entera ya está en el
 #' perfil de la muestra y la regla de ausencia no manda esa lectura: las
 #' magnitudes salen del perfil de [perfilar()] sobre todas las filas, con
-#' `metodo = "perfil_muestra"`, como en la muestra del motor.
+#' `metodo = "perfil_muestra"`, como en la muestra del motor. Con `bloque_filas`
+#' salen de los valores distintos que la lectura ya reúne para los distintos y la
+#' moda, también con `metodo = "texto_numerico"`. Si la columna tiene más de los
+#' que esa lectura guarda, o no se pidieron, las da el perfil de la muestra
+#' cuando lee la tabla entera, y si no, quedan `no_disponible` y la cobertura
+#' lo dice.
 #' Sus estados son los de una columna numérica: `calculado`, `estimado` u
 #' `observado_muestra` según el universo, `no_solicitado` para lo no pedido en
 #' `metricas`, `sin_valores` sin valores y `no_aplica` para el desvío con menos
@@ -39355,8 +39360,10 @@ perfilar_dbi <- function(conexion, tabla,
 # su estado.
 # Los hechos de la columna (clase, validos, utilizables y que hay entre los no
 # nulos) los lee despues la funcion de estados.
+# `pendiente` es el motivo con que la via por bloques dejo sin cifra las suyas.
 .texto_numerico_desde_perfil_dbi <- function(resumen, bloque, preparacion,
-                                             cadenas_ausencia = NULL) {
+                                             cadenas_ausencia = NULL,
+                                             pendiente = NULL) {
   if (!is.list(resumen) || !is.data.frame(resumen$sql) ||
       !is.data.frame(resumen$columnas) || !is.list(bloque)) {
     return(resumen)
@@ -39373,6 +39380,9 @@ perfilar_dbi <- function(conexion, tabla,
   if (!is.list(hechos)) hechos <- list()
   prefijo <- "DBI expuso la columna como `character`"
   enteros <- list(n_ceros = integer(), n_negativos = integer())
+  motivos <- ifelse(is.na(sql$motivo), "", as.character(sql$motivo))
+  sin_calcular <- as.character(sql$estado) == "no_aplica" &
+    startsWith(motivos, prefijo) | motivos %in% pendiente
   for (j in seq_len(nrow(columnas))) {
     campo <- as.character(columnas$columna[[j]])
     if (!is.null(hechos[[campo]][["clase"]])) next
@@ -39387,9 +39397,7 @@ perfilar_dbi <- function(conexion, tabla,
     filas_sql <- which(
       as.character(sql$columna) == campo &
         as.character(sql$metrica) %in% .METRICAS_DE_MAGNITUD_DBI &
-        as.character(sql$estado) == "no_aplica" &
-        startsWith(ifelse(is.na(sql$motivo), "", as.character(sql$motivo)),
-                   prefijo)
+        sin_calcular
     )
     if (!length(filas_sql)) next
     estado <- as.character(fila$estado_resumen_cuantitativo)

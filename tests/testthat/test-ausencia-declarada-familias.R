@@ -1887,6 +1887,8 @@ test_that("todo el que decide sobre la ausencia declarada en SQL usa la lectura 
     .plan_corrida_perfilar_dbi = "cuenta consultas",
     .faltantes_texto_guardado_max_dbi = "cuenta consultas",
     .perfilar_dbi_bloques = "lo declarado se decide en R sobre lo leido",
+    .texto_numerico_bloques_dbi =
+      "solo las que el esquema declara de texto, y lo declarado se decide en R",
     .perfil_muestra_spool_dbi = "lo declarado se decide en R sobre lo leido",
     .periodo_por_bloques_dbi = "lo declarado se decide en R sobre lo leido"
   )
