@@ -26,8 +26,7 @@
   Sin declarar ausencia, en `perfilar_dbi()`, aparecen magnitudes que se callaban
   por un valor de una fila que la regla de la columna deja fuera, y con
   `universo = "muestra_motor"` los distintos de un decimal de más de quince cifras
-  pueden subir, y los de un `TIMESTAMP_NS` quedan `no_disponible`. Los detalles,
-  más abajo.
+  o los de un `TIMESTAMP_NS` pueden subir. Los detalles, más abajo.
 
 - `perfilar_dbi()` publica las magnitudes de una columna de texto con números
   y `cadenas_ausencia` declaradas (mínimo, máximo, media, mediana, desvío,
@@ -142,9 +141,9 @@
 - `perfilar_dbi()` con `universo = "muestra_motor"` cuenta los distintos de un
   decimal de más de quince cifras, o de un instante a microsegundos lejos de
   1970, sobre lo que escribió el motor: los contaba sobre los dobles con que R
-  los lee, y tres valores distintos podían dar `n_distintos = 1`. Donde la
-  muestra no trae esa escritura (`TIMESTAMP_NS`), los distintos quedan
-  `no_disponible`, y el desvío de esos instantes también si sale del redondeo.
+  los lee, y tres valores distintos podían dar `n_distintos = 1`. Lo mismo los
+  distintos, la moda y su frecuencia en un `TIMESTAMP_NS`, que R lee con
+  microsegundos. El desvío de esos instantes queda `no_disponible` si sale del redondeo.
 
 - `comparar_perfiles()` no toma por un cambio de los datos que los dos perfiles
   hayan leído la ausencia declarada con reglas distintas, como uno guardado con

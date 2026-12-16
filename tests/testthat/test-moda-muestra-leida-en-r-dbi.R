@@ -36,10 +36,11 @@ test_that("la moda de un instante con nanosegundos de la muestra no se publica",
   expect_identical(moda$estado, "no_disponible")
   expect_identical(moda$motivo, lupa:::.MOTIVO_MODA_NANOSEGUNDOS)
   expect_true(is.na(r$columnas$moda[r$columnas$columna == "x"]))
-  # La frecuencia que cuenta R junta celdas distintas: no se publica.
+  # R lee iguales tres celdas, y son dos: se cuentan como las escribio el motor.
   frecuencia <- .mlr_fila(r, "x", "frecuencia_moda")
-  expect_identical(frecuencia$estado, "no_disponible")
-  expect_true(is.na(r$columnas$frecuencia_moda[r$columnas$columna == "x"]))
+  expect_identical(frecuencia$estado, "observado_muestra")
+  expect_equal(r$columnas$frecuencia_moda[r$columnas$columna == "x"], 2)
+  expect_equal(r$columnas$n_distintos[r$columnas$columna == "x"], 3)
 })
 
 test_that("la moda de un decimal ancho de la muestra es la celda del motor", {

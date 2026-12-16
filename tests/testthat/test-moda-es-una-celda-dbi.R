@@ -81,9 +81,43 @@ test_that("un `TIMESTAMP_NS` sin nanosegundos en la celda publica su moda", {
   )
   expect_true(.instante_sin_nanosegundos_dbi("2024-01-01 00:00:00.123456000"))
   expect_false(.instante_sin_nanosegundos_dbi("2024-01-01 00:00:00.123456001"))
-  for (texto in list(NA, "", "infinity", "2024-01-01", character())) {
+  for (texto in list(NA, "", "2024-01-01", character())) {
     expect_false(.instante_sin_nanosegundos_dbi(texto))
   }
+  # Un infinito es la celda misma, como en `DATE` y en `TIMESTAMP`.
+  expect_true(.instante_sin_nanosegundos_dbi("infinity"))
+  expect_identical(moda(rep("infinity", 2), "2024-01-01 00:00:00"),
+                   c("infinity", "calculado"))
+})
+
+test_that("la muestra leida en R decide la moda de un `TIMESTAMP_NS` por la celda", {
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(duckdb::duckdb(), ":memory:")
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  cifras <- function(...) {
+    DBI::dbExecute(con, "CREATE OR REPLACE TABLE t (x TIMESTAMP_NS)")
+    DBI::dbExecute(con, paste0("INSERT INTO t VALUES ", paste0(
+      "(TIMESTAMP_NS '", c(...), "')", collapse = ", "
+    )))
+    r <- suppressWarnings(suppressMessages(perfilar_dbi(
+      con, "t", fecha = "2026-01-15", universo = "muestra_motor",
+      muestra_motor = 100, bloque_muestra = "con_muestra"
+    )))$resumen_tabla
+    fila <- r$sql[r$sql$metrica == "moda", ]
+    c(r$columnas$moda, r$columnas$frecuencia_moda, r$columnas$n_distintos,
+      grepl("nanosegundos", fila$motivo))
+  }
+  segundo <- "2024-01-01 00:00:00"
+  expect_identical(cifras(segundo, segundo, "2024-01-02 00:00:00"),
+                   c("2024-01-01 00:00:00 UTC", "2", "2", "FALSE"))
+  # La celda con nanosegundos que R lee igual se cuenta aparte.
+  ns <- "2024-01-01 00:00:00.000000001"
+  expect_identical(cifras(segundo, segundo, ns),
+                   c("2024-01-01 00:00:00 UTC", "2", "2", "FALSE"))
+  expect_identical(cifras(ns, ns, segundo), c(NA, "2", "2", "TRUE"))
+  expect_identical(cifras("infinity", "infinity", segundo),
+                   c("infinity", "2", "2", "FALSE"))
 })
 
 test_that("un arreglo leido como matriz no publica su primer elemento", {

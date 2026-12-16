@@ -32021,8 +32021,8 @@ print.plan_perfilado_dbi <- function(x, ...) {
 # limite de `.doble_distingue_instante_dbi()` hacia adentro, para que el huso de
 # la sesion no deje sin texto a una celda del borde. `NULL` si el motor no sabe
 # escribirlo o si el doble alcanza para todo el rango del tipo -milisegundos o
-# segundos-; un instante con nanosegundos no llega entero a R y tiene su regla
-# (`.tipo_instante_nanosegundos_dbi()`).
+# segundos-. De un tipo con nanosegundos, ademas las celdas que los tienen: R las lee
+# con microsegundos (`.tipo_instante_nanosegundos_dbi()`).
 #
 # En PostgreSQL, tambien los instantes con zona cuyo desfase tiene segundos, como
 # el `-03:44:51` de Montevideo hasta 1920: RPostgres lee el desfase sin ellos y
@@ -32040,8 +32040,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
     conexion, .es_instante_dbi(prototipo, tipo, conexion)
   )
   rejilla <- .rejilla_instante_dbi(tipo, conexion)
-  if (is.null(plantilla) || rejilla > 1e-6 ||
-      .tipo_instante_nanosegundos_dbi(tipo)) return(NULL)
+  if (is.null(plantilla) || rejilla > 1e-6) return(NULL)
   limites <- if (rejilla < 1e-6) {
     c("1953-01-01", "1987-01-01")
   } else c("1698-01-01", "2242-01-01")
@@ -32058,6 +32057,8 @@ print.plan_perfilado_dbi <- function(x, ...) {
                        perl = TRUE)) {
     paste0(" OR MOD(CAST(EXTRACT(TIMEZONE FROM ", expr,
            ") AS integer), 60) <> 0")
+  } else if (.tipo_instante_nanosegundos_dbi(tipo)) {
+    paste0(" OR ", expr, " <> CAST(CAST(", expr, " AS TIMESTAMP) AS TIMESTAMP_NS)")
   } else ""
   paste0(
     "CASE WHEN ", expr, " < '", limites[[1L]], "' OR ", expr, " >= '",
@@ -32099,10 +32100,19 @@ print.plan_perfilado_dbi <- function(x, ...) {
           useBytes = TRUE)
 }
 
-# Si el texto con que el motor escribio un instante no pasa de los microsegundos.
+# El tipo con que se lee una celda que el motor no escribio: en una columna con
+# nanosegundos cuyas celdas que los tienen vienen escritas
+# (`.instante_escrito_muestra_dbi()`), las demas son de microsegundos.
+.tipo_con_escritura_dbi <- function(tipo, escrito) {
+  if (!is.null(escrito) && .tipo_instante_nanosegundos_dbi(tipo)) "timestamp" else tipo
+}
+
+# Si el texto con que el motor escribio un instante no pasa de los microsegundos. Un
+# `infinity` es la celda misma.
 .instante_sin_nanosegundos_dbi <- function(texto) {
   if (length(texto) != 1L || is.na(texto)) return(FALSE)
   leido <- .leer_instante_motor_dbi(trimws(as.character(texto)))
+  if (is.infinite(leido$segundos)) return(TRUE)
   is.finite(leido$segundos) && isTRUE(leido$con_hora) &&
     nchar(sub("0+$", "", leido$fraccion), type = "bytes") <= 6L
 }

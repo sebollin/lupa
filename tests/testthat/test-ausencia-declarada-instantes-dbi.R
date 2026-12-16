@@ -125,16 +125,16 @@ test_that("una columna completada desde la muestra publica las celdas del motor"
   DBI::dbExecute(con, "CREATE TABLE sin AS SELECT * FROM t WHERE k <> 's/D'")
   motor <- perfil_instantes(con, "sin")$resumen_tabla$columnas
   for (campo in c("moda", "frecuencia_moda", "n_distintos", "tasa_distintos")) {
-    expect_equal(x[[campo]][2:5], motor[[campo]][2:5], info = campo)
+    expect_equal(x[[campo]][2:6], motor[[campo]][2:6], info = campo)
   }
-  # Con nanosegundos, ni la escritura los trae: no se publican, y se dice.
-  expect_true(all(is.na(x[6, c("moda", "frecuencia_moda", "n_distintos")])))
+  # Con nanosegundos tambien se cuentan las celdas que escribio el motor, y la moda
+  # no se publica: se dice.
+  expect_equal(as.numeric(c(x$frecuencia_moda[6], x$n_distintos[6])), c(2, 2))
+  expect_true(is.na(x$moda[6]))
   sql <- p$resumen_tabla$sql
-  sql <- sql[sql$columna == "s" & sql$metrica %in% c(
-    "moda", "frecuencia_moda", "n_distintos", "tasa_distintos"
-  ), ]
-  expect_identical(unique(sql$estado), "no_disponible")
-  expect_true(all(grepl("instante", sql$motivo)))
+  sql <- sql[sql$columna == "s" & sql$metrica == "moda", ]
+  expect_identical(sql$estado, "no_disponible")
+  expect_match(sql$motivo, "nanosegundos", fixed = TRUE)
   # Las columnas auxiliares no son de la tabla.
   expect_identical(p$perfil_muestra$columnas$columna, x$columna)
 })

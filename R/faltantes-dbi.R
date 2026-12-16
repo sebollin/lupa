@@ -4825,7 +4825,7 @@
     x <- x[cuentan]
     if (!length(x)) next
     tipo <- tipo_de(campo)
-    if (.tipo_instante_nanosegundos_dbi(tipo)) {
+    if (.tipo_instante_nanosegundos_dbi(tipo) && is.null(escritos[[campo]])) {
       salida[[campo]] <- list(
         valores = list(moda = NA_character_, frecuencia_moda = NA_real_,
                        n_distintos = NA_real_, tasa_distintos = NA_real_),
@@ -4854,7 +4854,9 @@
     }
     if (inherits(x, "POSIXt")) {
       separadas <- !is.na(escrito) |
-        .celdas_exactas_dbi(x, tipo, conexion) %in% TRUE
+        .celdas_exactas_dbi(
+          x, .tipo_con_escritura_dbi(tipo, escritos[[campo]]), conexion
+        ) %in% TRUE
       n <- if (all(separadas)) {
         as.numeric(length(unique(escrito[!is.na(escrito)])) +
                      length(unique(as.numeric(x)[is.na(escrito)])))

@@ -2732,9 +2732,10 @@
     v <- datos[[posicion_datos]]
     tipo <- .atributo_columna_dbi(tipos, campo, i) %||% NA_character_
     # Un instante con nanosegundos llega a R con microsegundos, como en la via
-    # SQL (`.tipo_instante_nanosegundos_dbi()`): la moda no es una celda y la
-    # frecuencia junta celdas distintas que R lee iguales.
-    if (inherits(v, "POSIXt") && .tipo_instante_nanosegundos_dbi(tipo)) {
+    # SQL (`.tipo_instante_nanosegundos_dbi()`): sin la escritura del motor la moda
+    # no es una celda y la frecuencia junta celdas distintas que R lee iguales.
+    if (inherits(v, "POSIXt") && .tipo_instante_nanosegundos_dbi(tipo) &&
+        is.null(instantes[[campo]])) {
       columnas$moda[[j]] <- NA_character_
       sql$estado[fila_moda] <- "no_disponible"
       sql$motivo[fila_moda] <- .MOTIVO_MODA_NANOSEGUNDOS
@@ -2841,9 +2842,14 @@
     if (!is.double(v) || !is.null(dim(v))) next
     cuentan <- which(!is.na(v) & !no_aplica(campo, v))
     x <- v[cuentan]
+    tipo <- .atributo_columna_dbi(tipos, campo, i) %||% NA_character_
     exactas <- .celdas_exactas_dbi(
-      x, .atributo_columna_dbi(tipos, campo, i) %||% NA_character_, conexion
+      x, .tipo_con_escritura_dbi(tipo, instantes[[campo]]), conexion
     )
+    # Las celdas con nanosegundos son las que el motor escribio.
+    if (.tipo_instante_nanosegundos_dbi(tipo) && !is.null(instantes[[campo]])) {
+      exactas[!is.na(instantes[[campo]][cuentan])] <- FALSE
+    }
     if (all(exactas %in% TRUE)) next
     instante <- inherits(v, "POSIXt")
     escrito <- if (instante) instantes[[campo]] else {
@@ -2942,6 +2948,11 @@
   }
   gana <- empatadas[[.orden_por_bytes(cuando, escrito[empatadas])[[1L]]]]
   if (por_texto[[gana]]) {
+    if (.tipo_instante_nanosegundos_dbi(tipo) &&
+        !.instante_sin_nanosegundos_dbi(escrito[[gana]])) {
+      return(list(moda = NA_character_, frecuencia = maximo,
+                  motivo = .MOTIVO_MODA_NANOSEGUNDOS))
+    }
     return(list(moda = .texto_instante_motor_dbi(escrito[[gana]]),
                 frecuencia = maximo))
   }
