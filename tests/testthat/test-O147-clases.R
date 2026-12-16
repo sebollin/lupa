@@ -41,7 +41,7 @@ test_that("H1: una columna que no se escribe como texto entra como compuesta y n
   expect_identical(nrow(detectar_formatos_fecha(d$z)), 0L)
 })
 
-test_that("H2: un integer(0) o un NULL en una lista no es una ausencia estructural", {
+test_that("H2: un integer(0) en una lista no es una ausencia estructural, y un NULL si", {
   g <- rep(c("x", "y", "z"), 10)
   d <- data.frame(g = g)
   d$l <- lapply(1:30, function(i) if (i %% 3 == 0) integer(0) else i)
@@ -52,9 +52,12 @@ test_that("H2: un integer(0) o un NULL en una lista no es una ausencia estructur
   sugerida <- p$hallazgos$tipo_hallazgo == "posible_ausencia_estructural" &
     p$hallazgos$columna %in% "l"
   expect_false(any(sugerida))
+  # Un `NULL` si es un faltante: si cae siempre en el mismo grupo, se sugiere
+  # como con `NA`.
   d$l <- lapply(1:30, function(i) if (i %% 3 == 0) NULL else i)
   p <- perfilar(d, fecha = .fecha_O147)
-  expect_false(any(p$hallazgos$tipo_hallazgo == "posible_ausencia_estructural"))
+  expect_equal(p$columnas$n_faltantes[p$columnas$columna == "l"], 10)
+  expect_true(any(p$hallazgos$tipo_hallazgo == "posible_ausencia_estructural"))
   # Control: con NA en las mismas filas la sugerencia sale, y seguirla cierra.
   d$l <- lapply(1:30, function(i) if (i %% 3 == 0) NA else i)
   p <- perfilar(d, fecha = .fecha_O147)

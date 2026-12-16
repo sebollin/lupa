@@ -108,8 +108,12 @@ test_that("una regla que el SQL no aplica no mezcla dos universos en una fila", 
     }
     # La que el motor entiende vale para la cuenta y para la media.
     expect_equal(de_x(~ g == "a"), c(2, 1, 2.5))
-    # La otra la aplica solo `perfil_muestra`: las cuentas son de las cuatro filas.
-    expect_equal(de_x(~ grepl("a", g)), c(4, 0, NA))
+    # La otra la aplica solo `perfil_muestra`. Leyo la tabla entera, y las tres
+    # cifras salen de ahi: las filas 1 y 4, como en `perfilar()`.
+    expect_equal(de_x(~ grepl("a", g)), c(2, 2, 2.5))
+    # Con una parte de la tabla no hay de donde sacarlas, y no se dan las de
+    # todas las filas.
+    expect_true(all(is.na(de_x(~ grepl("a", g), muestra = 2)[c(1, 3)])))
   })
 })
 
