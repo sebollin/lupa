@@ -8408,11 +8408,20 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   ))
   if (!length(listas)) return(cambios)
   texto <- function(x, campo) as.character(x[[campo]][[1L]])
-  de_la_tabla <- c("filas_vacias", "faltantes_conjuntos", "ausencia_dependiente")
+  # Y los hallazgos sin columna que leen faltantes o comparan filas: dos filas que solo
+  # difieren en un `NULL` y un `NA` son iguales con una lectura y distintas con la otra.
+  de_la_tabla <- c(
+    "filas_vacias", "filas_duplicadas", "faltantes_conjuntos", "ausencia_dependiente",
+    "clave_no_unica", "clave_con_ausentes", "posible_ausencia_estructural"
+  )
   frenadas <- vapply(cambios, function(x) {
     if (texto(x, "cambio") %in% "no_comparable") return(FALSE)
     if (is.na(texto(x, "columna"))) {
-      return(any(c(texto(x, "valor_anterior"), texto(x, "valor_actual")) %in% de_la_tabla))
+      # El tipo va en los valores, o al principio de la evidencia si cambio su cuenta.
+      return(any(c(
+        texto(x, "valor_anterior"), texto(x, "valor_actual"),
+        sub(":.*$", "", texto(x, "evidencia"))
+      ) %in% de_la_tabla))
     }
     .nombres_para_operar(texto(x, "columna")) %in% listas
   }, logical(1L))

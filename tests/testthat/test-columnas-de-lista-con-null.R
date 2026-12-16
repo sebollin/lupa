@@ -100,3 +100,20 @@ test_that("otra lectura de las listas no es un cambio de los datos", {
   r <- comparar(nuevo, perfilar_asi(otro))
   expect_true("modificado" %in% r$cambio[r$columna %in% "lista" & r$aspecto == "faltantes"])
 })
+
+test_that("dos filas que difieren en un NULL y un NA no son un hallazgo nuevo", {
+  d <- data.frame(id = c(1, 1))
+  d$k <- I(list(NULL, NA))
+  nuevo <- suppressWarnings(perfilar(d, fecha = "2026-01-15"))
+  expect_true("filas_duplicadas" %in% nuevo$hallazgos$tipo_hallazgo)
+  viejo <- nuevo
+  viejo$meta$lectura_listas <- NULL
+  viejo$general$filas_duplicadas <- 0L
+  viejo$hallazgos <- viejo$hallazgos[viejo$hallazgos$tipo_hallazgo != "filas_duplicadas", ]
+  for (par in list(list(viejo, nuevo), list(nuevo, viejo))) {
+    r <- as.data.frame(suppressWarnings(comparar_perfiles(par[[1L]], par[[2L]])))
+    de_filas <- r[r$valor_anterior %in% "filas_duplicadas" |
+                    r$valor_actual %in% "filas_duplicadas", ]
+    expect_identical(de_filas$cambio, "no_comparable")
+  }
+})
