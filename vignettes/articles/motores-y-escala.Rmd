@@ -1568,7 +1568,7 @@ paquete:
 | motor | qué pasa | qué publica `lupa` |
 | --- | --- | --- |
 | SQLite | no tiene tipo fecha: un `Date` se guarda como días desde 1970 | sin más información lo describe como número; con `extended_types = TRUE` al conectar, la columna es temporal y no recibe agregados cuantitativos |
-| SQLite | una columna de afinidad numérica admite texto, y RSQLite lo lee como `0` | cuenta con `typeof()` lo que guarda la columna y, si hay números y texto, la lee entera como texto: sin magnitudes, con sus faltantes disfrazados. La cobertura lo declara |
+| SQLite | una columna de afinidad numérica admite texto, y RSQLite lo lee como `0` | cuenta con `typeof()` lo que guarda la columna y, si hay números y texto, la lee entera como texto. Si `perfilar()` la toma por números (unos `S/D` entre cifras), publica sus magnitudes; si no, quedan `no_disponible`. La cobertura lo declara |
 | DuckDB, PostgreSQL | `NaN` es un valor: cuenta como presente y distinto, y `MAX` o `AVG` responden `NaN` | cuenta como faltante, como en `perfilar()`: no entra en los distintos ni en la moda, y las magnitudes son de los demás valores |
 | SQLite, PostgreSQL, DuckDB | `Inf` y `-Inf` entran en `MIN`, `MAX`, `AVG` y la mediana | los estadísticos de magnitud se vuelven a pedir sobre los valores finitos, como en `perfilar()` |
 | PostgreSQL | RPostgres lee `0` en toda celda `money`, y un `real` por su texto | ambas se leen convertidas en el motor; la conversión queda en `meta$lectura_convertida` |
@@ -1889,7 +1889,7 @@ Qué puede afirmar cada catálogo:
 | Oracle | `all_constraints` | `STATUS` es `ENABLED`, está `VALIDATED` y no es `DEFERRABLE` (probado con un motor simulado) |
 | SQLite | `pragma` | todas las columnas de la clave son `NOT NULL`; si no, la unicidad entre valores no nulos está garantizada pero la garantía queda `desconocida` |
 | MariaDB | `show_index` | nunca: el catálogo no expone un estado comparable y la garantía queda `desconocida` |
-| SQL Server | `information_schema` | nunca: queda `desconocida` |
+| SQL Server | `sys_catalog` | su índice está habilitado; si no, `declarada_no_garantizada` |
 | DuckDB | `duckdb_constraints` | nunca: queda `desconocida` |
 
 ```{r claves}

@@ -1616,7 +1616,7 @@ package publishes:
 | engine | what happens | what `lupa` publishes |
 | --- | --- | --- |
 | SQLite | it has no date type: a `Date` is stored as days since 1970 | without more information it describes it as a number; with `extended_types = TRUE` when connecting, the column is temporal and receives no quantitative aggregates |
-| SQLite | a column of numeric affinity admits text, and RSQLite reads it as `0` | it counts with `typeof()` what the column stores and, if there are numbers and text, reads it whole as text: without magnitudes, with its disguised missing values. The coverage declares it |
+| SQLite | a column of numeric affinity admits text, and RSQLite reads it as `0` | it counts with `typeof()` what the column stores and, if there are numbers and text, reads it whole as text. If `perfilar()` takes it for numbers (a few `S/D` among figures), it publishes its magnitudes; if not, they stay `no_disponible`. The coverage declares it |
 | DuckDB, PostgreSQL | `NaN` is a value: it counts as present and distinct, and `MAX` or `AVG` answer `NaN` | it counts as missing, as in `perfilar()`: it enters neither the distinct values nor the mode, and the magnitudes describe the other values |
 | SQLite, PostgreSQL, DuckDB | `Inf` and `-Inf` enter `MIN`, `MAX`, `AVG` and the median | the magnitude statistics are requested again on the finite values, as in `perfilar()` |
 | PostgreSQL | RPostgres reads `0` in every `money` cell, and a `real` through its text | both are read converted in the engine; the conversion stays in `meta$lectura_convertida` |
@@ -1945,7 +1945,7 @@ What each catalog can state:
 | Oracle | `all_constraints` | `STATUS` is `ENABLED`, it is `VALIDATED` and it is not `DEFERRABLE` (tested with a simulated engine) |
 | SQLite | `pragma` | all the columns of the key are `NOT NULL`; otherwise, uniqueness among non-null values is guaranteed but the guarantee stays `desconocida` |
 | MariaDB | `show_index` | never: the catalog does not expose a comparable status and the guarantee stays `desconocida` |
-| SQL Server | `information_schema` | never: it stays `desconocida` |
+| SQL Server | `sys_catalog` | its index is enabled; if not, `declarada_no_garantizada` |
 | DuckDB | `duckdb_constraints` | never: it stays `desconocida` |
 
 ```{r claves}
