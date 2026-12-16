@@ -172,6 +172,9 @@ que siguen.
 - **`perfilar_dbi()` no afirma filas repetidas, completas ni vacías si a la lectura le
   falta una columna**: sin permiso, enmascarada o de un tipo que el controlador no trae.
   Un cero se sigue publicando.
+- **`perfil_muestra` cuenta un `TIMESTAMP_NS` de DuckDB por la celda**, y no por el
+  microsegundo que lee R: dos celdas distintas eran una, con otra moda, otros distintos y
+  filas duplicadas que no lo son.
 - **Con `universo = "muestra_motor"`** los distintos de un decimal de más de quince
   cifras, o de un instante a microsegundos, pueden subir: se cuentan sobre lo que
   escribió el motor y no sobre los dobles de R.

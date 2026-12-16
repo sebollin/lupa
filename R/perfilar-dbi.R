@@ -30714,9 +30714,17 @@ print.plan_perfilado_dbi <- function(x, ...) {
     version_sqlserver = .version_servidor_sqlserver_dbi(conexion),
     tipo_mixto = tipo_mixto, fechas_marcadas = fechas_marcadas, bits = bits
   )
+  # Las de un tipo con nanosegundos, siempre: R las lee con microsegundos, y el perfil
+  # de la muestra las cuenta por lo que escribe el motor.
+  con_nanosegundos <- as.character(campos)[vapply(campos, function(campo) {
+    .tipo_instante_nanosegundos_dbi(
+      .tipo_instante_columna_dbi(tipos_motor, tipos_declarados, campo, NA_integer_)
+    )
+  }, logical(1L))]
   con_instantes <- .con_instantes_escritos_dbi(
     conexion, campos, proyeccion_muestra$campos_sql, prototipo, tipos_motor,
-    tipos_declarados, columnas_pendientes, marcadas = fechas_marcadas
+    tipos_declarados, union(columnas_pendientes, con_nanosegundos),
+    marcadas = fechas_marcadas
   )
   campos_sql_muestra <- con_instantes$expresiones
   columnas_castadas <- proyeccion_muestra$columnas_castadas
@@ -31706,7 +31714,8 @@ print.plan_perfilado_dbi <- function(x, ...) {
     duplicados_sql = duplicados_sql,
     tabla_completa = isTRUE(muestreo_meta$tabla_completa),
     sentinelas_numericos = argumentos[["sentinelas_numericos"]],
-    cadenas_ausencia = argumentos[["cadenas_ausencia"]]
+    cadenas_ausencia = argumentos[["cadenas_ausencia"]],
+    escritos = instantes_escritos
   )
   if (nrow(conversion_muestra$cobertura)) {
     perfil$cobertura_diagnosticos <- rbind(
@@ -31746,6 +31755,11 @@ print.plan_perfilado_dbi <- function(x, ...) {
       sql_muestra
     ))
   }
+  perfil <- .perfil_con_nanosegundos_dbi(
+    perfil, datos_muestra, instantes_escritos, function(campo) {
+      .tipo_instante_columna_dbi(tipos_motor, tipos_declarados, campo, NA_integer_)
+    }, conexion, argumentos
+  )
   perfil <- .constante_no_medible_en_muestra_dbi(perfil, muestreo_meta)
   perfil <- .serie_no_evaluable_en_muestra_dbi(perfil, muestreo_meta)
   perfil$meta$origen_dbi <- list(
@@ -31942,7 +31956,12 @@ print.plan_perfilado_dbi <- function(x, ...) {
 # ningun valor puede tenerlo ahi, y una completa puede no serlo. `perfil_muestra` daba
 # `filas_duplicadas = 1` y su hallazgo, un error, donde no habia ninguna. Al reves
 # vale: filas distintas en algunas columnas son distintas, y un cero queda.
-.sin_cifras_de_fila_entera_dbi <- function(resultado, preparacion) {
+#
+# Tampoco lo que el motor desmiente en una columna cuyas cifras no entran en un doble
+# (`con_perdida`): si la muestra cuenta mas filas repetidas que la tabla, o una constante
+# donde el motor ve mas de un valor, es que R junto celdas.
+.sin_cifras_de_fila_entera_dbi <- function(resultado, preparacion,
+                                           con_perdida = character()) {
   parte <- preparacion$lista_campos$permisos_sin_consultar
   if (length(parte) != 1L || !parte %in% c("ocultas", "invisibles")) {
     parte <- NA_character_
@@ -31970,30 +31989,52 @@ print.plan_perfilado_dbi <- function(x, ...) {
   faltan <- de_la_tabla[is.na(.indice_nombre(
     de_la_tabla, as.character(perfil$columnas$columna)
   ))]
-  if (is.na(parte) && !length(faltan)) return(resultado)
-  for (cifra in c("filas_completas", "filas_duplicadas", "filas_en_grupos_duplicados")) {
+  incompleta <- !is.na(parte) || length(faltan) > 0L
+  juntas <- !incompleta && length(con_perdida) > 0L && isTRUE(
+    as.numeric(perfil$general$filas_duplicadas) > as.numeric(duplicados$filas_duplicadas)
+  )
+  hallazgos <- perfil$hallazgos
+  tipos <- as.character(hallazgos$tipo_hallazgo)
+  resumidas <- resultado$resumen_tabla$columnas
+  falsas <- tipos %in% "constante" & vapply(
+    as.character(hallazgos$columna), function(campo) {
+      j <- .indice_nombre(campo, as.character(resumidas$columna))
+      !is.na(j) && isTRUE(as.numeric(resumidas$n_distintos[[j]]) > 1)
+    }, logical(1L), USE.NAMES = FALSE
+  )
+  if (!incompleta && !juntas && !any(falsas)) return(resultado)
+  retirar <- c(if (incompleta) "filas_completas", if (incompleta || juntas) c(
+    "filas_duplicadas", "filas_en_grupos_duplicados"
+  ))
+  for (cifra in retirar) {
     if (isTRUE(as.numeric(perfil$general[[cifra]]) > 0)) {
       perfil$general[[cifra]] <- NA_integer_
     }
   }
-  hallazgos <- perfil$hallazgos
-  tipos <- as.character(hallazgos$tipo_hallazgo)
-  sobra <- tipos %in% c("filas_duplicadas", "filas_vacias")
+  sobra <- falsas | tipos %in% c(
+    if (incompleta || juntas) "filas_duplicadas", if (incompleta) "filas_vacias"
+  )
   if (any(sobra)) {
-    que_falta <- if (length(faltan)) paste0(
+    que_falta <- if (!incompleta) paste0(
+      "R lee con menos cifras de las que guarda el motor, y junta celdas distintas"
+    ) else if (length(faltan)) paste0(
       "a la muestra le falta", if (length(faltan) > 1L) "n las columnas " else
         " la columna ", paste0("`", faltan, "`", collapse = ", ")
     ) else "la credencial no ve todas las columnas, o no se sabe"
-    nuevas <- do.call(rbind, lapply(unique(tipos[sobra]), function(tipo) {
+    nuevas <- do.call(rbind, lapply(which(sobra), function(i) {
+      tipo <- tipos[[i]]
       .nuevo_diagnostico_no_evaluado(
-        tipo, NA_character_, paste0(
-          if (tipo == "filas_duplicadas") {
-            "No se afirma que haya filas duplicadas: "
-          } else "No se afirma que haya filas vac\u00edas: ", que_falta, ", y ",
-          if (tipo == "filas_duplicadas") {
-            "las filas iguales en las dem\u00e1s pueden diferir ah\u00ed."
-          } else "una fila sin valores en las dem\u00e1s puede tener uno ah\u00ed."
-        ), .remedio_permisos_sin_consultar_dbi("ocultas")
+        tipo, as.character(hallazgos$columna[[i]]), paste0(
+          "No se afirma que ", switch(
+            tipo, filas_duplicadas = "haya filas duplicadas: ",
+            filas_vacias = "haya filas vac\u00edas: ", "la columna sea constante: "
+          ), que_falta, if (!incompleta) ". El motor cuenta otra cosa." else paste0(
+            ", y ", if (tipo == "filas_duplicadas") {
+              "las filas iguales en las dem\u00e1s pueden diferir ah\u00ed."
+            } else "una fila sin valores en las dem\u00e1s puede tener uno ah\u00ed."
+          )
+        ), if (incompleta) .remedio_permisos_sin_consultar_dbi("ocultas") else
+          "El resumen del motor (`resumen_tabla`) cuenta las celdas que guarda."
       )
     }))
     perfil$hallazgos <- hallazgos[!sobra, , drop = FALSE]
@@ -40269,7 +40310,9 @@ perfilar_dbi <- function(conexion, tabla,
     estructura, preparacion, conexion
   )
   estructura <- .declarar_enmascaradas_dbi(estructura, preparacion)
-  estructura <- .sin_cifras_de_fila_entera_dbi(estructura, preparacion)
+  estructura <- .sin_cifras_de_fila_entera_dbi(
+    estructura, preparacion, as.character(bloque$con_perdida)
+  )
   estructura <- .declarar_moda_blob_dbi(estructura)
   estructura <- .agregar_cobertura_corroboracion_dbi(
     estructura, columnas_codigo = columnas_codigo,

@@ -163,3 +163,61 @@ test_that("la frecuencia de la moda de un compuesto o un BLOB tiene un solo esta
     )
   }
 })
+
+test_that("el perfil de la muestra cuenta un `TIMESTAMP_NS` por la celda", {
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(duckdb::duckdb(), ":memory:")
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  perfil <- function(valores, ...) {
+    DBI::dbExecute(con, "CREATE OR REPLACE TABLE t (a INTEGER, x TIMESTAMP_NS, y TIMESTAMP_NS)")
+    DBI::dbExecute(con, paste("INSERT INTO t VALUES", paste(valores, collapse = ", ")))
+    suppressWarnings(suppressMessages(perfilar_dbi(con, "t", fecha = "2026-01-15", ...)))
+  }
+  fila <- function(a, x, y = x) paste0("(", a, ", '", x, "', '", y, "')")
+  uno <- "2024-01-01 00:00:00.000000001"
+  dos <- "2024-01-01 00:00:00.000000002"
+  vias <- list(list(), list(universo = "muestra_motor", muestra_motor = 100))
+  for (via in vias) {
+    info <- paste(names(via), collapse = " ")
+    con_via <- function(valores) do.call(perfil, c(list(valores), via))
+    # Dos celdas que R lee iguales: ni una columna constante, ni filas repetidas.
+    r <- con_via(c(fila(1, uno), fila(1, dos)))
+    m <- r$perfil_muestra
+    x <- m$columnas[m$columnas$columna == "x", ]
+    expect_equal(c(x$n_distintos, x$frecuencia_moda, m$general$filas_duplicadas),
+                 c(2, 1, 0), info = info)
+    expect_true(is.na(x$moda), info = info)
+    tipos <- m$hallazgos$tipo_hallazgo[m$hallazgos$columna %in% c("x", NA)]
+    expect_false(any(c("constante", "filas_duplicadas") %in% tipos), info = info)
+    # Una fila repetida de verdad, y otra que parecia repetida.
+    r <- con_via(c(fila(1, uno), fila(1, uno), fila(1, dos)))
+    m <- r$perfil_muestra
+    x <- m$columnas[m$columnas$columna == "x", ]
+    expect_equal(c(x$n_distintos, x$frecuencia_moda), c(2, 2), info = info)
+    expect_true(is.na(x$moda), info = info)
+    expect_equal(unlist(m$general[c("filas_duplicadas", "filas_en_grupos_duplicados")]),
+                 c(1, 2), ignore_attr = TRUE, info = info)
+    repetidas <- m$hallazgos[m$hallazgos$tipo_hallazgo == "filas_duplicadas", ]
+    expect_match(repetidas$evidencia, "^2 filas en grupos duplicados \\(1 excedente\\)")
+    motivos <- m$cobertura_diagnosticos
+    expect_match(motivos$motivo[motivos$diagnostico == "moda" & motivos$columna == "x"],
+                 "nanosegundos", fixed = TRUE)
+    # Dos columnas que solo difieren en los nanosegundos no son la misma.
+    r <- con_via(c(fila(1, uno, dos), fila(2, "2024-01-02 00:00:00")))$perfil_muestra
+    expect_false("columnas_duplicadas" %in% r$hallazgos$tipo_hallazgo, info = info)
+    expect_identical(nrow(r$general$columnas_duplicadas), 0L, info = info)
+    # Sin nanosegundos en ninguna celda, todo como siempre.
+    r <- con_via(rep(fila(1, "2024-01-01 00:00:00"), 3))$perfil_muestra
+    x <- r$columnas[r$columnas$columna == "x", ]
+    expect_identical(x$moda, "2024-01-01 00:00:00 UTC", info = info)
+    expect_equal(c(x$n_distintos, x$frecuencia_moda, r$general$filas_duplicadas),
+                 c(1, 3, 2), info = info)
+  }
+  # El resumen y la muestra dicen lo mismo.
+  r <- perfil(c(fila(1, uno), fila(2, dos), fila(3, "2024-01-01 10:00:00.5")))
+  expect_false("corroboracion" %in% r$resumen_tabla$cobertura$bloque)
+  # Y con una parte de la tabla tambien se sabe que filas son iguales.
+  r <- perfil(rep(fila(1, uno), 6), muestra = 4)$perfil_muestra$general
+  expect_equal(r$filas_duplicadas, 3)
+})

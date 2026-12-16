@@ -71,3 +71,28 @@ test_that("un conteo imposible en una muestra parcial no se atribuye al muestreo
   expect_setequal(r$divergencias, c("n::n_distintos", "n::n_faltantes"))
   expect_match(r$motivo("n_distintos"), "es imposible", fixed = TRUE)
 })
+
+test_that("lo que el motor desmiente en un decimal ancho no se afirma en la muestra", {
+  con <- .mlo_conectar("duckdb")
+  on.exit(.mlo_desconectar(con), add = TRUE)
+  DBI::dbExecute(con, "CREATE TABLE t (a INTEGER, d DECIMAL(20,2))")
+  DBI::dbExecute(con, paste(
+    "INSERT INTO t VALUES (1, 99999999999999998.25), (1, 99999999999999998.50)"
+  ))
+  perfil <- function(...) suppressWarnings(suppressMessages(
+    perfilar_dbi(con, "t", fecha = "2026-01-15", ...)
+  ))$perfil_muestra
+  for (via in list(list(), list(universo = "muestra_motor", muestra_motor = 100))) {
+    info <- paste(names(via), collapse = " ")
+    r <- do.call(perfil, via)
+    expect_equal(r$general$filas_duplicadas, 0, info = info)
+    de_d <- r$hallazgos$tipo_hallazgo[r$hallazgos$columna %in% c("d", NA)]
+    expect_false(any(c("constante", "filas_duplicadas") %in% de_d), info = info)
+    expect_true("constante" %in% r$cobertura_diagnosticos$diagnostico, info = info)
+  }
+  # Si el motor cuenta lo mismo, se afirma.
+  DBI::dbExecute(con, "UPDATE t SET d = 99999999999999998.25")
+  r <- perfil()
+  expect_equal(r$general$filas_duplicadas, 1)
+  expect_true(all(c("constante", "filas_duplicadas") %in% r$hallazgos$tipo_hallazgo))
+})

@@ -2446,6 +2446,22 @@
   )
   columnas <- alineada$columnas
   sql <- alineada$sql
+  if (isTRUE(as.numeric(perfil$general$filas) == nrow(datos_completos))) {
+    perfil <- .reconciliar_duplicados_muestra_dbi(
+      perfil, datos_materializados, datos_completos, campos,
+      preparacion$tipos, preparacion$esquema$tipos_motor, columnas_castadas,
+      sentinelas_numericos = argumentos[["sentinelas_numericos"]],
+      cadenas_ausencia = argumentos[["cadenas_ausencia"]],
+      escritos = instantes_escritos
+    )
+  }
+  perfil <- .perfil_con_nanosegundos_dbi(
+    perfil, datos_completos, instantes_escritos, function(campo) {
+      .atributo_columna_dbi(
+        preparacion$esquema$tipos_motor %||% preparacion$tipos, campo, NA_integer_
+      ) %||% NA_character_
+    }, conexion, argumentos_ausencia
+  )
   sql <- .marcar_nivel_sql_dbi(sql)
   if (!is.null(motivo)) {
     cobertura <- rbind(cobertura, .registro_cobertura_dbi(
@@ -2979,6 +2995,129 @@
       .texto_instante_doble_dbi(x[[gana]], tipo, conexion),
     frecuencia = maximo
   )
+}
+
+# El perfil de la muestra de una columna con nanosegundos (`TIMESTAMP_NS`), que R lee
+# con microsegundos: dos celdas distintas eran una, y `perfil_muestra` daba menos
+# distintos, una moda que no es ninguna celda y una constante que no lo es. Se cuenta
+# por la celda que escribio el motor (`escritos`, solo las que R no lee enteras). Sin
+# ninguna de esas, el perfil queda como esta. Las filas duplicadas las cuenta
+# `.reconciliar_duplicados_muestra_dbi()`.
+.perfil_con_nanosegundos_dbi <- function(perfil, datos, escritos, tipo_de,
+                                         conexion, politica) {
+  if (!is.list(perfil) || !is.data.frame(perfil$columnas) ||
+      !is.data.frame(datos) || !length(escritos)) return(perfil)
+  # El perfil puede ser de las primeras filas de las que se leyeron.
+  filas <- as.numeric(perfil$general$filas)
+  if (!isTRUE(filas > 0 && filas <= nrow(datos))) return(perfil)
+  if (filas < nrow(datos)) {
+    escritos <- lapply(escritos, function(x) {
+      if (length(x) == nrow(datos)) x[seq_len(filas)] else x
+    })
+    datos <- datos[seq_len(filas), , drop = FALSE]
+  }
+  campos <- names(escritos)[vapply(names(escritos), function(campo) {
+    .tipo_instante_nanosegundos_dbi(tipo_de(campo)) &&
+      inherits(datos[[campo]], "POSIXt") &&
+      length(escritos[[campo]]) == nrow(datos) && any(!is.na(escritos[[campo]]))
+  }, logical(1L))]
+  if (!length(campos)) return(perfil)
+  no_aplica <- .mascaras_ausencia_muestra_dbi(datos, politica, centinelas = FALSE)
+  celdas <- datos
+  for (campo in campos) {
+    celdas[[campo]] <- .celdas_de_instante_dbi(datos[[campo]], escritos[[campo]])
+  }
+  motivo <- paste(
+    "R lee la columna con microsegundos y el motor guarda nanosegundos: en la",
+    "muestra, celdas distintas parec\u00edan iguales."
+  )
+  retirados <- list()
+  columnas <- perfil$columnas
+  hallazgos <- perfil$hallazgos
+  quitar <- rep(FALSE, NROW(hallazgos))
+  es_hallazgo <- function(tipos, campo = NULL) {
+    si <- as.character(hallazgos$tipo_hallazgo) %in% tipos
+    if (is.null(campo)) si else {
+      si & .nombres_presentes(as.character(hallazgos$columna), campo)
+    }
+  }
+  for (campo in campos) {
+    x <- datos[[campo]]
+    j <- .indice_nombre(campo, as.character(columnas$columna))
+    cuentan <- !is.na(x) & !no_aplica(campo, x)
+    if (is.na(j) || !any(cuentan)) next
+    moda <- .moda_instante_muestra_dbi(
+      x[cuentan], as.character(escritos[[campo]])[cuentan], tipo_de(campo), conexion
+    )
+    leidos <- as.numeric(columnas$n_distintos[[j]])
+    n <- length(unique(celdas[[campo]][cuentan]))
+    if (isTRUE(leidos > 0) && n != leidos) {
+      columnas$n_distintos[[j]] <- if (is.integer(columnas$n_distintos)) {
+        as.integer(n)
+      } else n
+      if ("tasa_distintos" %in% names(columnas)) {
+        columnas$tasa_distintos[[j]] <- columnas$tasa_distintos[[j]] * n / leidos
+      }
+      de_cuenta <- es_hallazgo(c("constante", "casi_constante"), campo)
+      retirados <- c(retirados, lapply(which(de_cuenta), function(i) list(
+        tipo = as.character(hallazgos$tipo_hallazgo[[i]]), campo = campo
+      )))
+      quitar <- quitar | de_cuenta
+    }
+    if (!isTRUE(columnas$dato_personal_protegido[[j]]) && "moda" %in% names(columnas)) {
+      # Un infinito, como lo escribe `perfilar()`.
+      columnas$moda[[j]] <- sub("^(-?)infinity$", "\\1Inf", moda$moda, perl = TRUE)
+      if (!is.null(moda$motivo)) retirados <- c(retirados, list(list(
+        tipo = "moda", campo = campo, motivo = moda$motivo,
+        remedio = .REMEDIO_MODA_NANOSEGUNDOS
+      )))
+    }
+    if ("frecuencia_moda" %in% names(columnas) &&
+        is.finite(as.numeric(columnas$frecuencia_moda[[j]]))) {
+      columnas$frecuencia_moda[[j]] <- if (is.integer(columnas$frecuencia_moda)) {
+        as.integer(moda$frecuencia)
+      } else moda$frecuencia
+    }
+  }
+  perfil$columnas <- columnas
+  # Dos columnas que R leyo iguales y no lo son.
+  pares <- perfil$general$columnas_duplicadas
+  if (is.data.frame(pares) && nrow(pares)) {
+    distintas <- vapply(seq_len(nrow(pares)), function(i) {
+      dos <- as.character(unlist(pares[i, c("columna_1", "columna_2")]))
+      if (!any(dos %in% campos)) return(FALSE)
+      !identical(celdas[[dos[[1L]]]], celdas[[dos[[2L]]]])
+    }, logical(1L))
+    if (any(distintas)) {
+      perfil$general$columnas_duplicadas <- pares[!distintas, , drop = FALSE]
+      de_columnas <- es_hallazgo(
+        "columnas_duplicadas", as.character(pares$columna_1[distintas])
+      )
+      retirados <- c(retirados, lapply(which(de_columnas), function(i) list(
+        tipo = "columnas_duplicadas", campo = as.character(hallazgos$columna[[i]])
+      )))
+      quitar <- quitar | de_columnas
+    }
+  }
+  if (is.data.frame(hallazgos)) {
+    perfil$hallazgos <- hallazgos[!quitar, , drop = FALSE]
+    rownames(perfil$hallazgos) <- NULL
+  }
+  if (length(retirados)) {
+    nuevas <- do.call(rbind, lapply(retirados, function(x) {
+      .nuevo_diagnostico_no_evaluado(
+        x$tipo, x$campo, x$motivo %||% motivo, x$remedio %||% paste(
+          "El resumen del motor (`resumen_tabla`) cuenta las celdas que guarda."
+        )
+      )
+    }))
+    cobertura <- perfil$cobertura_diagnosticos
+    perfil$cobertura_diagnosticos <- if (is.null(cobertura) || !nrow(cobertura)) {
+      nuevas
+    } else rbind(cobertura, nuevas)
+    rownames(perfil$cobertura_diagnosticos) <- NULL
+  }
+  perfil
 }
 
 # Si la via SQL publica la moda de un numero como la escribe el motor, preguntado

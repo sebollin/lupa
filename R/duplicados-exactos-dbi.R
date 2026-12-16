@@ -588,6 +588,15 @@
   salida
 }
 
+# Cada celda de un instante: la que escribio el motor, donde R no la lee entera, y la
+# que leyo R en las demas.
+.celdas_de_instante_dbi <- function(x, escrito) {
+  escrito <- as.character(escrito)
+  celda <- ifelse(is.na(escrito), paste0("leido ", match(x, unique(x))), escrito)
+  celda[is.na(x)] <- NA
+  celda
+}
+
 .reconciliar_duplicados_muestra_dbi <- function(perfil, datos_crudos,
                                                 datos_muestra, campos,
                                                 tipos_declarados, tipos_motor,
@@ -597,7 +606,8 @@
                                                 duplicados_sql = NULL,
                                                 tabla_completa = FALSE,
                                                 sentinelas_numericos = NULL,
-                                                cadenas_ausencia = NULL) {
+                                                cadenas_ausencia = NULL,
+                                                escritos = NULL) {
   if (!is.list(perfil) || !is.data.frame(datos_muestra) || !nrow(datos_muestra)) {
     return(perfil)
   }
@@ -645,8 +655,15 @@
     }
 
     # 3) Timestamp sub-microsegundo convertido a POSIXct (double pierde <~238 ns)
+    # Con las celdas que el motor escribio se sabe cuales son distintas.
     if (.es_tipo_submicro_dbi(tipo) && inherits(trabajo[[pos]], "POSIXct")) {
-      cols_submicro <- c(cols_submicro, campo)
+      if (.tipo_instante_nanosegundos_dbi(tipo) &&
+          length(escritos[[campo]]) == nrow(trabajo)) {
+        if (any(!is.na(escritos[[campo]]))) {
+          trabajo[[pos]] <- .celdas_de_instante_dbi(trabajo[[pos]], escritos[[campo]])
+          necesita <- TRUE
+        }
+      } else cols_submicro <- c(cols_submicro, campo)
     }
   }
 

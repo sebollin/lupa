@@ -140,7 +140,7 @@ test_that("DuckDB reconcilia decimales anchos, NOCASE, float y TIMESTAMP_NS", {
   expect_equal(perf$perfil_muestra$general$filas_duplicadas, 2)
 
   # Sub-microsegundo TIMESTAMP_NS: SQL exacto = 1; muestra completa reconcilia a 1;
-  # submuestra parcial no inventa un conteo redondeado (NA + cobertura)
+  # una submuestra cuenta las celdas que escribio el motor, sin redondearlas
   DBI::dbExecute(con, "CREATE TABLE lupa_garantias_de_ns (ts TIMESTAMP_NS)")
   DBI::dbExecute(con, paste0(
     "INSERT INTO lupa_garantias_de_ns VALUES ",
@@ -158,10 +158,9 @@ test_that("DuckDB reconcilia decimales anchos, NOCASE, float y TIMESTAMP_NS", {
     con, "lupa_garantias_de_ns", muestra = 2L, proteger_datos_personales = FALSE
   )))
   expect_equal(perf_sub$resumen_tabla$meta$duplicados_exactos$filas_duplicadas, 1)
-  expect_true(is.na(perf_sub$perfil_muestra$general$filas_duplicadas))
-  expect_true(any(
-    perf_sub$perfil_muestra$cobertura_diagnosticos$diagnostico == "filas_duplicadas"
-  ))
+  # Dos filas de una sola columna: se repite una si hay un solo valor.
+  expect_equal(perf_sub$perfil_muestra$general$filas_duplicadas,
+               2 - perf_sub$perfil_muestra$columnas$n_distintos)
 })
 
 .de_probar_pg <- function(puerto) {
