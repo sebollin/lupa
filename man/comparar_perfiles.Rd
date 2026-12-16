@@ -92,8 +92,8 @@ patrones, los formatos de fecha, el tipo inferido— lee sólo las filas
 elegidas, y el resto sigue leyendo la columna entera. Lo que una lectura no
 vio no es algo que se fue ni algo que llegó. La regla es una sola: una muestra
 prueba que lo que leyó existe; nunca prueba una ausencia; y de una proporción,
-o del tipo que el perfil decide con ella, prueba sólo lo que vale para todas
-las tablas de las que pudo salir. Lo que sigue vale entre dos perfiles en memoria y entre un objeto
+o de lo que el perfil decide con ella —una severidad, un tipo—, prueba sólo lo
+que vale para todas las tablas de las que pudo salir. Lo que sigue vale entre dos perfiles en memoria y entre un objeto
 de \code{\link[=perfilar_dbi]{perfilar_dbi()}} y un perfil en memoria: el de la base entra con su
 perfil de muestra, que leyó \code{meta$muestra_efectiva} de las
 \code{filas_totales_fuente} de su tabla. Con dos perfiles en memoria, un hallazgo que está en uno solo sale
@@ -153,9 +153,15 @@ o un número escrito como texto, se comparan como siempre.
 Si además las dos lecturas son de distinta cantidad de filas y alguna es una
 muestra —otra \code{muestra}, otro \code{max_celdas_muestra}, otra cantidad de
 columnas, o una tabla que cruzó el tope—, la salida agrega la fila \code{muestra / no_comparable}, con las filas leídas y el total de cada tabla. Nada se
-quita. Rangos, cardinalidades, faltantes, vocabulario, derivas y la
-severidad y la cuenta de un hallazgo que sigue salen de la columna entera y
-se comparan como siempre, con la salvedad de esas decisiones.
+quita. Rangos, cardinalidades, faltantes, vocabulario y derivas salen de la
+columna entera y se comparan como siempre, con la salvedad de esas
+decisiones. También la severidad y la cuenta de un hallazgo que sigue, si su
+diagnóstico lee la columna entera. Las de uno que lee la muestra —un valor
+fuera de dominio, una fecha futura— salen de la proporción de lo leído, y su
+cambio se afirma con la regla de las proporciones (abajo). Cinco valores son
+los que hacen falta para decidir si una regla de dominio inferida falla en
+valores sueltos o en la columna entera: de una muestra con menos no se
+afirma el cambio de una lectura a la otra.
 
 Los patrones se buscan en las filas leídas, así que uno que está en un solo
 perfil sale \code{aparecido} sólo si la lectura anterior cubría su tabla y

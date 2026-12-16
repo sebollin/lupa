@@ -193,3 +193,55 @@
   }
   NA_character_
 }
+
+# Si la severidad o la cuenta de un hallazgo que los dos perfiles traen cambio en
+# las tablas: las dos salen de que proporcion de los valores alcanza, y con una
+# muestra esa proporcion puede ser de las filas leidas. Medido: seis fechas
+# futuras, todas las de la columna, leidas de a cinco y de a cuatro, pasaban de
+# `ok` -la columna entera- a `sospechoso`. Un diagnostico que lee la columna
+# entera no tiene nada que probar. `a` y `b` son filas de
+# `.resumir_hallazgos_deriva()` y `evaluados`, el denominador de cada lado.
+.hallazgo_cambio_en_la_tabla_deriva <- function(a, b, evaluados, lecturas) {
+  si <- list(probado = TRUE, motivo = NA_character_)
+  if (is.null(lecturas$a) || is.null(lecturas$b)) return(si)
+  tipo <- as.character(b$tipo_hallazgo)
+  if (tipo %in% c(.TIPOS_HALLAZGO_COLUMNA_ENTERA_DERIVA, "patron_raro")) return(si)
+  hallazgos <- list(a, b)
+  lados <- lapply(1:2, function(i) {
+    lectura <- lecturas[[c("a", "b")[[i]]]]
+    entera <- isTRUE(lectura$cubre) ||
+      isTRUE(hallazgos[[i]]$evaluados_contables > lectura$filas)
+    list(leidos = evaluados[[i]],
+         sin_leer = if (entera) 0 else lectura$total - lectura$filas)
+  })
+  if (lados[[1L]]$sin_leer == 0 && lados[[2L]]$sin_leer == 0) return(si)
+  por_fila <- as.character(c(a$unidad_conteo, b$unidad_conteo)) %in%
+    .UNIDADES_POR_FILA_DERIVA
+  cuentas <- as.numeric(c(a$n_afectados, b$n_afectados))
+  if (!all(por_fila) || anyNA(cuentas) || anyNA(evaluados) || any(evaluados < 1)) {
+    return(list(probado = FALSE, motivo = paste(
+      "sale de las filas le\u00eddas y al menos una lectura es una muestra"
+    )))
+  }
+  # Con menos valores que los que hacen falta para decidirla, la lectura de un
+  # hallazgo de dominio -valores sueltos o la columna entera- no es la de la
+  # tabla, aunque la proporcion haya cambiado.
+  pocos <- vapply(lados, function(x) {
+    x$sin_leer > 0 && x$leidos < .MIN_VALORES_GUARDA_DOMINIO
+  }, logical(1L))
+  if (any(pocos) && tipo %in% .TIPOS_HALLAZGO_DOMINIO &&
+      !identical(as.character(a$severidad), as.character(b$severidad))) {
+    return(list(probado = FALSE, motivo = paste0(
+      "la lectura ", if (pocos[[1L]]) "anterior" else "nueva", " ley\u00f3 ",
+      .texto_numero_deriva(lados[[which(pocos)[[1L]]]]$leidos),
+      " de sus valores, y con menos de ",
+      .texto_numero_deriva(.MIN_VALORES_GUARDA_DOMINIO),
+      " no se distingue un valor suelto de la columna entera"
+    )))
+  }
+  p <- pmin(1, cuentas / evaluados)
+  .cambio_de_la_tabla_deriva(
+    list(minimo = p[[1L]], maximo = p[[1L]]), list(minimo = p[[2L]], maximo = p[[2L]]),
+    p[[2L]] - p[[1L]], lados[[1L]], lados[[2L]]
+  )
+}

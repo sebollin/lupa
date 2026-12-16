@@ -1,5 +1,6 @@
-# El tipo que una muestra infiere de una columna de texto es el de la tabla solo
-# si la muestra, o las cuentas de la columna entera, lo prueban.
+# Lo que el perfil decide con la proporcion de lo que leyo -el tipo de una
+# columna de texto, la severidad de un hallazgo- es de la tabla solo si la
+# muestra, o las cuentas de la columna entera, lo prueban.
 
 .perfil_juicios <- function(datos, ...) {
   if (!is.data.frame(datos)) datos <- data.frame(x = datos, stringsAsFactors = FALSE)
@@ -118,6 +119,46 @@ test_that("un tipo ajeno no frena lo que no depende del tipo", {
     function(x) which(x != "x y z")[1:30], "0000-00-00"
   )
   expect_identical(r$cambio[r$aspecto == "faltantes"], "no_comparable")
+})
+
+test_that("la severidad que cambia solo porque se leyeron otras filas no se afirma", {
+  skip_on_cran()
+  futuras <- c("2030-01-13", "2030-02-24", "2030-05-18", "2030-06-21",
+               "2030-09-17", "2030-10-28")
+  r <- .comparar_juicios(.perfil_juicios(futuras, muestra = 5),
+                         .perfil_juicios(futuras, muestra = 4))
+  fila <- r[r$aspecto == "severidad_hallazgo", , drop = FALSE]
+  expect_identical(c(fila$valor_anterior, fila$valor_actual), c("ok", "sospechoso"))
+  expect_identical(fila$cambio, "no_comparable")
+  expect_match(fila$descripcion, "con menos de 5 no se distingue", fixed = TRUE)
+  # Con cinco o mas, lo decide la proporcion.
+  mezcla <- function(semilla) {
+    set.seed(semilla)
+    x <- as.Date("2024-01-01") + sample.int(400L, 80L, TRUE)
+    x[1:7] <- as.Date("2031-01-01") + 1:7
+    data.frame(x = sample(x), orden = 1:80)
+  }
+  frenadas <- 0L
+  for (semilla in 1:10) {
+    d <- mezcla(semilla)
+    r <- .comparar_juicios(.perfil_juicios(d, muestra = 20), .perfil_juicios(d, muestra = 50))
+    fila <- r[r$aspecto == "severidad_hallazgo", , drop = FALSE]
+    expect_true(all(fila$cambio == "no_comparable"))
+    expect_true(all(grepl("cabe en lo que cambia una muestra", fila$descripcion)))
+    frenadas <- frenadas + nrow(fila)
+  }
+  expect_gt(frenadas, 0L)
+  # Un cambio que la muestra prueba, si: de pocas futuras a la mitad.
+  tabla <- function(futuras) {
+    set.seed(3L)
+    x <- format(as.Date("2024-01-01") + sample.int(400L, 2000L, TRUE))
+    x[seq_len(futuras)] <- format(as.Date("2031-01-01") + sample.int(90L, futuras, TRUE))
+    x
+  }
+  r <- .comparar_juicios(.perfil_juicios(tabla(60L), muestra = 400),
+                         .perfil_juicios(tabla(1000L), muestra = 400))
+  fila <- r[r$aspecto == "severidad_hallazgo" & r$cambio == "modificado", ]
+  expect_identical(c(fila$valor_anterior, fila$valor_actual), c("sospechoso", "ok"))
 })
 
 test_that("el contraste con la columna entera usa las cuentas del perfil", {

@@ -4424,8 +4424,8 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' elegidas, y el resto sigue leyendo la columna entera. Lo que una lectura no
 #' vio no es algo que se fue ni algo que llegó. La regla es una sola: una muestra
 #' prueba que lo que leyó existe; nunca prueba una ausencia; y de una proporción,
-#' o del tipo que el perfil decide con ella, prueba sólo lo que vale para todas
-#' las tablas de las que pudo salir. Lo que sigue vale entre dos perfiles en memoria y entre un objeto
+#' o de lo que el perfil decide con ella —una severidad, un tipo—, prueba sólo lo
+#' que vale para todas las tablas de las que pudo salir. Lo que sigue vale entre dos perfiles en memoria y entre un objeto
 #' de [perfilar_dbi()] y un perfil en memoria: el de la base entra con su
 #' perfil de muestra, que leyó `meta$muestra_efectiva` de las
 #' `filas_totales_fuente` de su tabla. Con dos perfiles en memoria, un hallazgo que está en uno solo sale
@@ -4486,9 +4486,15 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' muestra —otra `muestra`, otro `max_celdas_muestra`, otra cantidad de
 #' columnas, o una tabla que cruzó el tope—, la salida agrega la fila `muestra
 #' / no_comparable`, con las filas leídas y el total de cada tabla. Nada se
-#' quita. Rangos, cardinalidades, faltantes, vocabulario, derivas y la
-#' severidad y la cuenta de un hallazgo que sigue salen de la columna entera y
-#' se comparan como siempre, con la salvedad de esas decisiones.
+#' quita. Rangos, cardinalidades, faltantes, vocabulario y derivas salen de la
+#' columna entera y se comparan como siempre, con la salvedad de esas
+#' decisiones. También la severidad y la cuenta de un hallazgo que sigue, si su
+#' diagnóstico lee la columna entera. Las de uno que lee la muestra —un valor
+#' fuera de dominio, una fecha futura— salen de la proporción de lo leído, y su
+#' cambio se afirma con la regla de las proporciones (abajo). Cinco valores son
+#' los que hacen falta para decidir si una regla de dominio inferida falla en
+#' valores sueltos o en la columna entera: de una muestra con menos no se
+#' afirma el cambio de una lectura a la otra.
 #'
 #' Los patrones se buscan en las filas leídas, así que uno que está en un solo
 #' perfil sale `aparecido` sólo si la lectura anterior cubría su tabla y
@@ -11267,6 +11273,17 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
       politicas, hallazgos_b$miembros[[indice_b]],
       c(anterior = "cambia", nuevo = "cambia")
     )
+    # Ni si la proporcion de donde salen es de las filas leidas y no prueba la
+    # de la tabla. Se mira solo si hay un cambio que publicar.
+    evaluados <- function() {
+      c(.evaluados_columna_deriva(anterior, hallazgos_a, indice_a),
+        .evaluados_columna_deriva(actual, hallazgos_b, indice_b))
+    }
+    de_la_tabla <- function() {
+      .hallazgo_cambio_en_la_tabla_deriva(
+        hallazgos_a[indice_a, ], hallazgos_b[indice_b, ], evaluados(), lecturas
+      )
+    }
     publicar <- function(columna, aspecto, cambio, severidad, valor_anterior,
                          valor_actual, descripcion, evidencia,
                          delta = NA_real_) {
@@ -11284,7 +11301,8 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
           evidencia = evidencia
         ))
       }
-      if (!frenado) {
+      prueba <- if (!frenado) de_la_tabla()
+      if (!frenado && prueba$probado) {
         return(agregar(
           columna, aspecto, cambio, severidad, valor_anterior, valor_actual,
           delta = delta, descripcion = descripcion, evidencia = evidencia
@@ -11298,7 +11316,9 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
           if (identical(aspecto, "conteo_hallazgo")) {
             " cambi\u00f3 su cuenta"
           } else " cambi\u00f3 su severidad",
-          ": ", .motivo_compuerta_deriva("este diagn\u00f3stico", tipo_ajeno), "."
+          ": ", if (frenado) {
+            .motivo_compuerta_deriva("este diagn\u00f3stico", tipo_ajeno)
+          } else prueba$motivo, "."
         ),
         evidencia = evidencia
       )
@@ -11348,11 +11368,10 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
                )) {
       # Con la misma severidad el hallazgo sigue, pero puede afectar a muchas
       # mas filas: de 1 de 100 a 2 de 100 es ruido, de 50 % a 60 % de 10.000 no.
+      universo <- evaluados()
       conteo <- .cambio_conteo_hallazgo_deriva(
-        hallazgos_a$n_afectados[[indice_a]],
-        .evaluados_columna_deriva(anterior, hallazgos_a, indice_a),
-        hallazgos_b$n_afectados[[indice_b]],
-        .evaluados_columna_deriva(actual, hallazgos_b, indice_b),
+        hallazgos_a$n_afectados[[indice_a]], universo[[1L]],
+        hallazgos_b$n_afectados[[indice_b]], universo[[2L]],
         umbral_cambio, umbral_error
       )
       if (!is.null(conteo)) {
