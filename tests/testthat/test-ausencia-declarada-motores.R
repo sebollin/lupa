@@ -212,7 +212,7 @@ test_that("PostgreSQL: el resumen aplica la regla de `aplicabilidad` como `perfi
   .adm_borrar(con, "lupa_aus_regla")
   on.exit(.adm_borrar(con, "lupa_aus_regla"), add = TRUE, after = FALSE)
   .rgs_crear(con, "lupa_aus_regla", "VARCHAR(10)", "DOUBLE PRECISION",
-             function(v) as.character(DBI::dbQuoteString(con, v)))
+             function(v) as.character(DBI::dbQuoteString(con, v)), "BOOLEAN")
   .rgs_comprobar(con, "lupa_aus_regla")
 })
 
@@ -224,7 +224,7 @@ test_that("SQL Server: el resumen aplica la regla de `aplicabilidad` como `perfi
   # La premisa: un cotejamiento que iguala la caja, el acento y los blancos.
   datos <- .rgs_crear(
     con, "lupa_aus_regla", "NVARCHAR(10) COLLATE Latin1_General_CI_AI", "FLOAT",
-    function(v) paste0("N", as.character(DBI::dbQuoteString(con, v)))
+    function(v) paste0("N", as.character(DBI::dbQuoteString(con, v))), "BIT"
   )
   comun <- DBI::dbGetQuery(
     con, "SELECT COUNT(*) AS n FROM lupa_aus_regla WHERE g = 'a'"

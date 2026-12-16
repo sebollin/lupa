@@ -5663,6 +5663,34 @@
   "El resumen SQL no aplic\u00f3 la regla de `aplicabilidad` de la columna"
 )
 
+# Las reglas traducidas cuya sentencia fallo en el motor: no volvieron ni la
+# cuenta de las filas donde se cumple ni la de los validos, que la llevan. Dejan de figurar como aplicadas, quedan declaradas
+# con lo que dijo el motor, y las cifras de la columna salen de la muestra si lee
+# la tabla entera, como las de una regla que no se tradujo. Un presupuesto
+# agotado no es una falla de la regla.
+.reglas_fallidas_dbi <- function(ausencia, agregados) {
+  for (campo in as.character(ausencia$aplicadas)) {
+    if (isTRUE(agregados$extras[[campo]][["n_aplicables"]]$ok)) next
+    validos <- agregados$conteos[[campo]]$validos
+    motivo <- if (is.list(validos) && isFALSE(validos$ok)) {
+      as.character(validos$motivo)[1L]
+    } else NA_character_
+    if (length(motivo) != 1L || is.na(motivo) || grepl("presupuesto declarado", motivo, fixed = TRUE,
+                               useBytes = TRUE)) next
+    ausencia$aplicadas <- setdiff(ausencia$aplicadas, campo)
+    ausencia$por_comprobar[[campo]] <- NULL
+    ausencia$sin_universo <- union(ausencia$sin_universo, campo)
+    ausencia$fallidas <- union(ausencia$fallidas, campo)
+    ausencia$sin_aplicar[nrow(ausencia$sin_aplicar) + 1L, ] <- list(
+      "aplicabilidad", campo, paste0(
+        "la sentencia que la lleva fall\u00f3 en el motor: ",
+        sub("[.[:space:]]+$", "", gsub("[[:space:]]+", " ", motivo))
+      )
+    )
+  }
+  ausencia
+}
+
 .resultados_sin_universo_dbi <- function(resultados, campos, ausencia) {
   sin_universo <- as.character(ausencia$sin_universo)
   if (!length(sin_universo) || !length(resultados)) return(resultados)
@@ -5694,7 +5722,8 @@
       )
       filas <- as.character(sql$metrica) %in% .CAMPOS_UNIVERSO_RESUMEN_DBI & (
         estado %in% .ESTADOS_MEDIDOS_DBI |
-          (concluido & campo %in% names(ausencia$por_comprobar))
+          (concluido & campo %in% names(ausencia$por_comprobar)) |
+          (estado == "no_disponible" & campo %in% ausencia$fallidas)
       )
       sql$estado[filas] <- "no_disponible"
       sql$motivo[filas] <- paste0(
@@ -5800,7 +5829,7 @@
     tipos_base = stats::setNames(rep(NA_character_, length(campos)), campos),
     cotejamientos = cotejamientos, colacion_determinista = sin_dato,
     colacion_binaria = sin_dato, colacion_no_pad = sin_dato,
-    colacion_bin2 = sin_dato, entero64_exacto = TRUE,
+    colacion_bin2 = sin_dato, entero64_exacto = TRUE, logico_como_r = TRUE,
     sesion = list(ok = TRUE, motor = motor, n_consultas = 0L),
     n_campos = length(campos), prototipo = .normalizar_columnas_texto(proto)
   )
@@ -5838,6 +5867,17 @@
 )
 .TIPOS_REGLA_SERVIDOR_DBI$mariadb <- .TIPOS_REGLA_SERVIDOR_DBI$mysql
 
+# La clase de un numero la dice el catalogo, no lo que trajo el controlador:
+# RMariaDB entrega un `BIGINT` como `integer64` si hay filas y como doble si no
+# hay ninguna, y la preparacion lee la tabla sin filas. Comparado como doble,
+# 2^53 + 1 era igual a 2^53.
+.CLASE_NUMERO_SERVIDOR_DBI <- c(
+  int2 = "entero", int4 = "entero", int8 = "entero64", tinyint = "entero",
+  smallint = "entero", mediumint = "entero", int = "entero",
+  bigint = "entero64", float4 = "doble", float8 = "doble", real = "doble",
+  float = "doble", double = "doble", numeric = "doble", decimal = "doble"
+)
+
 # El mismo esquema para un servidor. La sesion no se consulta: lo que dependeria
 # de ella se compara de una forma que no depende, o no se traduce.
 .esquema_reglas_servidor_dbi <- function(conexion, preparacion, motor) {
@@ -5857,14 +5897,16 @@
   conocidos <- .TIPOS_REGLA_SERVIDOR_DBI[[motor]]
   por_campo <- function(x) stats::setNames(x, campos)
   sin_dato <- por_campo(rep(NA, length(campos)))
+  clases <- vapply(proto, .clase_r_columna_dbi, character(1L))
+  de_numero <- unname(.CLASE_NUMERO_SERVIDOR_DBI[base])
+  clases[!is.na(de_numero)] <- de_numero[!is.na(de_numero)]
   list(
-    motor = motor, campos = campos,
-    clases = vapply(proto, .clase_r_columna_dbi, character(1L)),
+    motor = motor, campos = campos, clases = clases,
     tipos = por_campo(unname(conocidos[base])), tipos_base = por_campo(base),
     cotejamientos = por_campo(rep("desconocido", length(campos))),
     colacion_determinista = sin_dato, colacion_binaria = sin_dato,
     colacion_no_pad = sin_dato, colacion_bin2 = sin_dato,
-    texto_por_bytes = TRUE, entero64_exacto = TRUE,
+    texto_por_bytes = TRUE, entero64_exacto = TRUE, logico_como_r = TRUE,
     sin_comparar = campos[is.na(base) | !base %in% names(conocidos)],
     sesion = list(
       ok = TRUE, motor = motor, n_consultas = 0L, es_utc = FALSE,

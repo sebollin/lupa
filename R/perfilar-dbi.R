@@ -22755,6 +22755,7 @@
   )
   # Con las reglas que entraron en el SQL dadas por buenas: lo que el resumen
   # publica de una columna si la muestra confirma despues la suya.
+  ausencia <- .reglas_fallidas_dbi(ausencia, agregados)
   ausencia_supuesta <- ausencia
   canonicos <- .canonicos_contados_dbi(
     presupuesto$centinelas_canonicos, agregados, names(dudosas)
@@ -35115,7 +35116,9 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #'   motores con la semántica de `NA` de R y sin consultas nuevas. Un texto se
 #'   compara por sus bytes: `g == "a"` distingue mayúsculas, acentos y espacios
 #'   finales aunque el cotejamiento de la columna no los distinga, que es lo
-#'   común en MySQL, MariaDB y SQL Server. La regla que no se puede traducir
+#'   común en MySQL, MariaDB y SQL Server. Un lógico vale 1 o 0, como en R, lo
+#'   guarde el motor como lógico o como entero. Si la sentencia que lleva la regla
+#'   falla en el motor, la columna lo declara como una regla sin aplicar. La regla que no se puede traducir
 #'   —una función, aritmética sobre columnas, el orden de un texto, una
 #'   comparación entre tipos que R convierte y el motor no, o un tipo del
 #'   servidor que no se comprobó, como `TIMESTAMP` de MySQL— no se aplica a

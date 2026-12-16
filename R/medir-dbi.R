@@ -2199,6 +2199,17 @@
   }
 }
 
+# Una condicion que siempre es desconocida (`~ NA`). MySQL y MariaDB no tienen
+# `BOOLEAN` como destino de un `CAST`, ni SQL Server ese tipo.
+.sql_logico_nulo_dbi <- function(motor) {
+  switch(
+    motor,
+    sqlserver = "(CAST(NULL AS INT) = 1)",
+    mysql = , mariadb = "(CAST(NULL AS SIGNED) = 1)",
+    "CAST(NULL AS BOOLEAN)"
+  )
+}
+
 .sql_como_valor_logico <- function(pred, motor) {
   if (identical(motor, "sqlserver")) {
     paste0("(CASE WHEN ", pred, " THEN 1 WHEN NOT (", pred, ") THEN 0 ELSE NULL END)")
@@ -2249,13 +2260,14 @@
     )
   }
   # Un entero de 64 bits se compara en R con el otro lado llevado a `integer64`:
-  # con un entero menor que 2^53 es la misma comparacion que en el motor. La
-  # pertenencia (`%in%`) depende de la version de R y no entra.
+  # con un numero sin fraccion es la misma comparacion que en el motor, tambien
+  # desde 2^53, donde todo doble es un entero y se escribe con todas sus cifras.
+  # La pertenencia (`%in%`) depende de la version de R y no entra.
   literal_comparado <- function(valor, clase, columna, pertenencia = FALSE) {
     if (isTRUE(esq$entero64_exacto) && identical(clase, "entero64") &&
         !pertenencia && is.numeric(valor) && is.null(attributes(valor)) &&
         length(valor) == 1L && is.finite(valor) && valor == trunc(valor) &&
-        abs(valor) < .MAX_ENTERO_EXACTO_DBI) {
+        abs(valor) < 2^63) {
       return(formatC(valor, format = "f", digits = 0))
     }
     if (isTRUE(esq$texto_por_bytes) && identical(clase, "texto") &&
@@ -2264,6 +2276,46 @@
     }
     .literal_sql_medicion(conexion, valor, clase, motor, esq = esq,
                           columna = columna)
+  }
+  # En R un logico es un numero: `TRUE` es 1 y `FALSE` es 0. Con `logico_como_r` el
+  # lado logico de una comparacion con un numero se lee asi (`~ activo == 1`, y
+  # `~ activo == TRUE` donde el motor guarda el logico como entero), y un numero
+  # donde R espera una condicion vale si no es cero (`~ !activo`).
+  es_numero <- function(r) r$clase %in% c("entero", "entero64", "doble")
+  como_numero <- function(r) {
+    if (is.null(r$sql)) {
+      return(list(valor = as.integer(r$valor), clase = "entero"))
+    }
+    sql <- if (isTRUE(r$es_predicado)) paste0(
+      "(CASE WHEN ", r$sql, " THEN 1 WHEN NOT (", r$sql, ") THEN 0 ELSE NULL END)"
+    ) else switch(
+      motor,
+      postgresql = , duckdb = paste0("CAST(", r$sql, " AS INTEGER)"),
+      sqlserver = paste0("CAST(", r$sql, " AS INT)"),
+      r$sql
+    )
+    list(sql = sql, clase = "entero", columna = r$columna, es_predicado = FALSE)
+  }
+  igualar_logicos <- function(a, b, orden) {
+    if (!isTRUE(esq$logico_como_r)) return(list(a, b))
+    logicos <- c(identical(a$clase, "logico"), identical(b$clase, "logico"))
+    if (all(logicos) && orden || logicos[[1L]] && es_numero(b) ||
+        logicos[[2L]] && es_numero(a)) {
+      if (logicos[[1L]]) a <- como_numero(a)
+      if (logicos[[2L]]) b <- como_numero(b)
+    }
+    list(a, b)
+  }
+  condicion <- function(r) {
+    if (isTRUE(esq$logico_como_r) && r$clase %in% c("entero", "doble")) {
+      r <- if (is.null(r$sql)) {
+        list(valor = as.logical(r$valor), clase = "logico")
+      } else {
+        list(sql = paste0("(", r$sql, " <> 0)"), clase = "logico",
+             es_predicado = TRUE)
+      }
+    }
+    como_logico(r)
   }
   como_logico <- function(r) {
     if (!identical(r$clase, "logico")) {
@@ -2275,7 +2327,7 @@
         .no_traducible_dbi("una constante l\u00f3gica de largo ", length(v))
       }
       r$sql <- if (is.na(v)) {
-        if (identical(motor, "sqlserver")) "(CAST(NULL AS INT) = 1)" else "CAST(NULL AS BOOLEAN)"
+        .sql_logico_nulo_dbi(motor)
       } else if (v) {
         "(1 = 1)"
       } else {
@@ -2321,13 +2373,13 @@
     args <- as.list(e)[-1L]
     if (identical(f, "(")) return(trad(args[[1L]], para_nulo = para_nulo))
     if (identical(f, "!")) {
-      a <- como_logico(trad(args[[1L]]))
+      a <- condicion(trad(args[[1L]]))
       return(list(sql = paste0("(NOT ", a$sql, ")"), clase = "logico",
                   es_predicado = TRUE))
     }
     if (f %in% c("&", "|")) {
-      a <- como_logico(trad(args[[1L]]))
-      b <- como_logico(trad(args[[2L]]))
+      a <- condicion(trad(args[[1L]]))
+      b <- condicion(trad(args[[2L]]))
       return(list(
         sql = paste0("(", a$sql, if (f == "&") " AND " else " OR ", b$sql, ")"),
         clase = "logico",
@@ -2352,6 +2404,9 @@
         tmp <- a; a <- b; b <- tmp
         f <- switch(f, "<" = ">", "<=" = ">=", ">" = "<", ">=" = "<=", f)
       }
+      par <- igualar_logicos(a, b, orden = !f %in% c("==", "!="))
+      a <- par[[1L]]
+      b <- par[[2L]]
       # Un orden sobre texto depende de con que intercalacion se compare: la de
       # la sesion de R no la tiene ningun motor, asi que solo se traduce con
       # `orden_texto = "bytes"`, que el motor reproduce por bytes.
@@ -2441,6 +2496,14 @@
         error = function(err) .no_traducible_dbi(conditionMessage(err))
       )
       if (is.factor(conjunto)) conjunto <- as.character(conjunto)
+      if (isTRUE(esq$logico_como_r)) {
+        if (identical(a$clase, "logico") && is.numeric(conjunto) &&
+            is.null(attributes(conjunto))) {
+          a <- como_numero(a)
+        } else if (is.logical(conjunto) && a$clase %in% c("entero", "doble")) {
+          conjunto <- as.integer(conjunto)
+        }
+      }
       con_na <- anyNA(conjunto)
       if (con_na && identical(a$clase, "doble") &&
           motor %in% c("duckdb", "postgresql")) {
@@ -2501,6 +2564,16 @@
       no_logico = TRUE,
       motivo = paste0("la f\u00f3rmula no da un l\u00f3gico (", r$clase, ")")
     ))
+  }
+  # Una regla que no nombra ninguna columna (`~ NA`, `~ FALSE`) vuelve constante la
+  # expresion de la columna que gobierna, y SQL Server no ordena una ventana por
+  # una constante. Escrita sobre una columna vale lo mismo y no lo es.
+  if (isTRUE(esq$logico_como_r) && identical(motor, "sqlserver") &&
+      !tiene_columna(expr) && length(esq$campos)) {
+    uno <- paste0("CASE WHEN ", .citar_col_dbi(conexion, esq$campos[[1L]]),
+                  " IS NULL THEN 1 ELSE 1 END")
+    r$sql <- paste0("(CASE WHEN ", r$sql, " THEN ", uno, " WHEN NOT ", r$sql,
+                    " THEN 1 - ", uno, " ELSE NULLIF(1, ", uno, ") END = 1)")
   }
   list(sql = r$sql, motivo = NULL, guardas = guardas,
        motivo_guarda = motivo_guarda)

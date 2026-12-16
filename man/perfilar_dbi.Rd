@@ -1789,7 +1789,9 @@ filas que lee. Las consultas agregadas la traducen al SQL de los siete
 motores con la semántica de \code{NA} de R y sin consultas nuevas. Un texto se
 compara por sus bytes: \code{g == "a"} distingue mayúsculas, acentos y espacios
 finales aunque el cotejamiento de la columna no los distinga, que es lo
-común en MySQL, MariaDB y SQL Server. La regla que no se puede traducir
+común en MySQL, MariaDB y SQL Server. Un lógico vale 1 o 0, como en R, lo
+guarde el motor como lógico o como entero. Si la sentencia que lleva la regla
+falla en el motor, la columna lo declara como una regla sin aplicar. La regla que no se puede traducir
 —una función, aritmética sobre columnas, el orden de un texto, una
 comparación entre tipos que R convierte y el motor no, o un tipo del
 servidor que no se comprobó, como \code{TIMESTAMP} de MySQL— no se aplica a

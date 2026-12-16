@@ -3,15 +3,22 @@
 
 # Textos que solo se separan por lo que un cotejamiento comun no mira: la caja,
 # el acento y los blancos del final.
+# `w` trae dos vecinos de 2^53, que un doble junta; `ac` es un logico, que MySQL y
+# MariaDB guardan como entero.
 .rgs_datos <- function() {
-  data.frame(
+  datos <- data.frame(
     g = c("a", "A", "\u00e1", "a ", "", NA, "S/D", "a", "b", " s/d\t", "\u00e1",
           "a", "x'y", "c\\d", "S/\tD", "a", "a ", ""),
-    w = c(3, 4, NA, 3, 5, 3, 4, 5, 6, 3, 4, 5, 6, 3, NA, 4, 3, 5),
+    ac = rep(c(TRUE, FALSE, TRUE, NA, FALSE, TRUE), 3),
     n = c(1, 2, -9, NA, 5, 1, 2, 3, -9, 4, 6, 7, 1, 2, 3, 8, 2, 9),
     x = c(10, 20, 20, 40, 5, 60, 0, -9, 90, 100, 20, 10, 10, NA, 7, 33, 45, 6),
     stringsAsFactors = FALSE
   )
+  datos$w <- bit64::as.integer64(c(
+    "3", "4", NA, "3", "5", "9007199254740992", "9007199254740993", "5", "6",
+    "3", "4", "9007199254740993", "6", "3", NA, "9007199254740992", "3", "5"
+  ))
+  datos
 }
 
 .rgs_reglas <- function() {
@@ -21,7 +28,11 @@
     blanco_final = ~ g == "a ", vacio = ~ g == "",
     lista = ~ g %in% c("A", "x'y", "c\\d"), con_na = ~ g %in% c("b", NA),
     combinada = ~ (g == "a" | n > 4) & !is.na(n), numero = ~ n >= 2,
-    entero_ancho = ~ w == 3, rango_ancho = ~ !(w > 4)
+    entero_ancho = ~ w == 3, rango_ancho = ~ !(w > 4),
+    vecino = ~ w == 9007199254740992, desde_vecino = ~ w > 9007199254740992,
+    logico = ~ ac == TRUE, logico_numero = ~ ac == 1, logico_no = ~ !ac,
+    logico_lista = ~ ac %in% c(0, 2), logico_orden = ~ ac >= 1,
+    logico_y = ~ ac & n > 1, constante = ~ NA, constante_o = ~ NA | n > 2
   )
 }
 
@@ -32,17 +43,25 @@
 )
 
 # `literal` escribe un texto en el SQL del motor; `tipo_texto`, el de la columna.
-.rgs_crear <- function(con, tabla, tipo_texto, tipo_doble, literal) {
+.rgs_crear <- function(con, tabla, tipo_texto, tipo_doble, literal,
+                       tipo_logico) {
+  testthat::skip_if_not_installed("bit64")
   datos <- .rgs_datos()
   numero <- function(v) ifelse(is.na(v), "NULL", format(v, trim = TRUE))
+  ancho <- as.character(datos$w)
+  ancho[is.na(ancho)] <- "NULL"
+  logico <- if (identical(tipo_logico, "BOOLEAN")) as.character(datos$ac) else
+    as.character(as.integer(datos$ac))
+  logico[is.na(logico)] <- "NULL"
   DBI::dbExecute(con, paste0(
-    "CREATE TABLE ", tabla, " (g ", tipo_texto, ", w BIGINT, n INTEGER, x ", tipo_doble, ")"
+    "CREATE TABLE ", tabla, " (g ", tipo_texto, ", w BIGINT, ac ", tipo_logico,
+    ", n INTEGER, x ", tipo_doble, ")"
   ))
   textos <- vapply(datos$g, function(v) if (is.na(v)) "NULL" else literal(v),
                    character(1L), USE.NAMES = FALSE)
   DBI::dbExecute(con, paste0(
     "INSERT INTO ", tabla, " VALUES ",
-    paste0("(", textos, ", ", numero(datos$w), ", ", numero(datos$n), ", ", numero(datos$x), ")",
+    paste0("(", textos, ", ", ancho, ", ", logico, ", ", numero(datos$n), ", ", numero(datos$x), ")",
            collapse = ", ")
   ))
   invisible(datos)

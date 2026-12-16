@@ -164,7 +164,7 @@ test_that("MySQL y MariaDB: el resumen aplica la regla de `aplicabilidad` como `
       function(v) if (!nzchar(v)) "''" else paste0(
         "CONVERT(0x", paste(format(charToRaw(enc2utf8(v))), collapse = ""),
         " USING utf8mb4)"
-      )
+      ), "TINYINT(1)"
     )
     # La premisa: un cotejamiento que iguala la caja, el acento y los blancos.
     comun <- DBI::dbGetQuery(

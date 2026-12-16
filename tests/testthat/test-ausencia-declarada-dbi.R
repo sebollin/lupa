@@ -382,6 +382,68 @@ test_that("una regla que el motor no evalua como R se declara para su columna y 
   }
 })
 
+test_that("en una regla un logico es un numero, como en R", {
+  datos <- data.frame(
+    ac = c(TRUE, FALSE, NA, TRUE, FALSE, TRUE), n = c(0L, 2L, NA, -1L, 0L, 5L),
+    x = c(10, 20, 30, 40, 50, 60)
+  )
+  reglas <- list(
+    ~ ac == TRUE, ~ ac == 1, ~ ac != 0, ~ !ac, ~ ac %in% c(0, 2), ~ ac >= 1,
+    ~ ac & n > 0, ~ n == TRUE, ~ !n, ~ n | ac == 0, ~ n %in% c(TRUE, FALSE),
+    ~ NA, ~ NA | n > 1
+  )
+  for (motor in .aud_casos(c("sqlite", "duckdb"))) {
+    con <- if (identical(motor, "sqlite")) .aud_sqlite() else .aud_duckdb()
+    do.call(on.exit, list(bquote(.aud_desconectar(.(con))), add = TRUE),
+            envir = environment())
+    DBI::dbWriteTable(con, "lupa_aud", datos)
+    for (regla in reglas) {
+      info <- paste(motor, deparse(regla[[2L]]))
+      r <- .aud_dbi(con, "lupa_aud", aplicabilidad = list(x = regla), muestra = 2)
+      .aud_esperar_memoria(r, .aud_memoria(
+        datos, aplicabilidad = list(x = regla)
+      ), "x", c(
+        "n_distintos", "n_aplicables", "n_no_aplica",
+        "n_aplicabilidad_indeterminada", .aud_magnitudes
+      ), info)
+      expect_identical(nrow(r$resumen_tabla$meta$politica_ausencia$sin_aplicar),
+                       0L, info = info)
+    }
+  }
+})
+
+test_that("una regla que falla en el motor lo dice y no figura como aplicada", {
+  con <- .aud_sqlite()
+  on.exit(.aud_desconectar(con), add = TRUE)
+  datos <- data.frame(h = 1:6, x = (1:6) * 10)
+  DBI::dbWriteTable(con, "lupa_aud", datos)
+  original <- .traducir_predicado_dbi
+  testthat::local_mocked_bindings(.traducir_predicado_dbi = function(...) {
+    r <- original(...)
+    r$sql <- "(no_existe = 1)"
+    r
+  })
+  leer <- function(...) .aud_dbi(con, "lupa_aud",
+                                 aplicabilidad = list(x = ~ h > 2), ...)
+  # La muestra lee la tabla entera: la cifra sale de ella.
+  fila <- .aud_fila(leer()$resumen_tabla$columnas, "x")
+  expect_equal(c(fila$n_aplicables, fila$media), c(4, 45))
+  r <- leer(muestra = 2)
+  politica <- r$resumen_tabla$meta$politica_ausencia
+  expect_identical(politica$aplicabilidad, character())
+  expect_match(politica$sin_aplicar$motivo, "no_existe", fixed = TRUE)
+  cobertura <- r$resumen_tabla$cobertura
+  expect_match(
+    cobertura$motivo[cobertura$elemento == "x::aplicabilidad"],
+    "la sentencia que la lleva fall", fixed = TRUE
+  )
+  sql <- r$resumen_tabla$sql
+  expect_match(sql$motivo[sql$columna == "x" & sql$metrica == "media"],
+               "`aplicabilidad`", fixed = TRUE)
+  # Las demas columnas no pierden nada.
+  expect_equal(.aud_fila(r$resumen_tabla$columnas, "h")$media, 3.5)
+})
+
 # ---- La regla que no da un valor logico --------------------------------------
 #
 # `~ activo` sobre una columna de 0 y 1 no es una condicion en R, y `perfilar()`

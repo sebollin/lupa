@@ -981,7 +981,9 @@
   motores si está hecha de comparaciones, `%in%`, `is.na()`, `&`, `|` y `!`
   sobre columnas y valores. Un texto se compara por sus bytes, así que
   `~ g == "a"` no cuenta `A`, `á` ni `"a "` aunque el cotejamiento de la columna
-  los iguale. La que no se puede traducir no se aplica a medias en las
+  los iguale, y un lógico es un número, como en R: `~ activo == 1` y
+  `~ activo == TRUE` valen lo mismo, lo guarde el motor como `BOOLEAN`, `BIT` o
+  `TINYINT(1)`. La que no se puede traducir no se aplica a medias en las
   agregadas: se declara para esa columna. La lista por omisión y `sentinelas_naniar` se siguen señalando
   sin excluir: sin declaración nada cambia. `resumen_tabla$columnas` gana
   `n_valores_excluidos_resumen` y, con universo declarado, `n_aplicables`,
