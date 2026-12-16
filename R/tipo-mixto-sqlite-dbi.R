@@ -240,7 +240,7 @@
 # sentencia mas. `NULL` si el nombre de la tabla no se puede escribir.
 .sql_tipo_declarado_sqlite_dbi <- function(conexion, referencia, columnas) {
   piezas <- tryCatch(
-    .piezas_tabla_cardinalidad_dbi(referencia), error = function(e) NULL
+    .piezas_tabla_sqlite_dbi(referencia), error = function(e) NULL
   )
   if (is.null(piezas) || length(piezas$tabla) != 1L || is.na(piezas$tabla)) {
     return(NULL)

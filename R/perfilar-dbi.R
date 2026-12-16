@@ -240,7 +240,7 @@
 .existe_tabla_dbi <- function(conexion, nombre, presupuesto = NULL) {
   .exigir_nombre_representable_dbi(conexion, nombre)
   if (inherits(conexion, "SQLiteConnection") && isTRUE(.es_id_dbi(nombre))) {
-    piezas <- .piezas_tabla_cardinalidad_dbi(nombre)
+    piezas <- .piezas_tabla_sqlite_dbi(nombre)
     if (!is.na(piezas$esquema)) {
       return(.existe_en_esquema_sqlite_dbi(conexion, piezas, presupuesto))
     }
@@ -250,6 +250,16 @@
       .dbi("dbExistsTable", conexion, DBI::dbExistsTable(conexion, nombre))
     }, presupuesto = presupuesto
   )
+}
+
+# Las piezas de una tabla de SQLite, que no tiene catalogos: RSQLite cita
+# `DBI::Id(catalog = "main", table = "t")` como `main`.`t`, igual que con `schema`, y es
+# el esquema.
+.piezas_tabla_sqlite_dbi <- function(tabla) {
+  piezas <- .piezas_tabla_cardinalidad_dbi(tabla)
+  if (is.list(piezas) && length(piezas$esquema) == 1L && is.na(piezas$esquema) &&
+      length(piezas$catalogo) == 1L) piezas$esquema <- piezas$catalogo
+  piezas
 }
 
 # `dbExistsTable()` de RSQLite con un esquema manda tres consultas -dos a

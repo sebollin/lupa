@@ -36,7 +36,9 @@ test_that("con `DBI::Id()` salen las consultas que se publican, y no mas que el 
   }
   tablas <- list(
     "t", DBI::Id(table = "t"), DBI::Id(schema = "main", table = "t"),
-    DBI::Id(schema = "temp", table = "u"), DBI::Id(schema = "otra", table = "v")
+    DBI::Id(schema = "temp", table = "u"), DBI::Id(schema = "otra", table = "v"),
+    # SQLite no tiene catalogos: RSQLite cita el de `DBI::Id()` como el esquema.
+    DBI::Id(catalog = "main", table = "t"), DBI::Id(catalog = "otra", table = "v")
   )
   for (tabla in tablas) for (tope in c(4, 17, Inf)) {
     perfil <- NULL
@@ -78,4 +80,34 @@ test_that("la pregunta por una tabla con esquema contesta lo mismo", {
     .package = "lupa"
   )
   expect_error(esta("main", "vista"), "locked")
+})
+
+test_that("`catalog` nombra la misma tabla que `schema`, tambien al medir", {
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbExecute(con, "ATTACH ':memory:' AS otra")
+  # Dos tablas con el mismo nombre: la de `otra` no es la que se ve sin esquema.
+  DBI::dbExecute(con, "CREATE TABLE t (x REAL)")
+  DBI::dbExecute(con, "INSERT INTO t VALUES (1), (2)")
+  DBI::dbExecute(con, "CREATE TABLE otra.t (x NUMERIC)")
+  DBI::dbExecute(con, "INSERT INTO otra.t VALUES (10), (NULL), ('S/D'), (30)")
+  reglas <- modelo(instanciar(
+    especializar(metricas_nucleo()$NoNulo, "SinNulos"), "E", "x"
+  ))
+  for (esquema in c("main", "otra")) {
+    ids <- list(DBI::Id(schema = esquema, table = "t"),
+                DBI::Id(catalog = esquema, table = "t"))
+    perfiles <- lapply(ids, function(id) {
+      suppressWarnings(perfilar_dbi(con, id, fecha = "2026-01-15"))
+    })
+    cifras <- lapply(perfiles, function(p) p$resumen_tabla$columnas)
+    expect_identical(cifras[[1L]], cifras[[2L]], info = esquema)
+    expect_identical(perfiles[[1L]]$perfil_muestra$columnas,
+                     perfiles[[2L]]$perfil_muestra$columnas, info = esquema)
+    medidas <- vapply(ids, function(id) {
+      m <- suppressWarnings(medir_dbi(reglas, con, tablas = list(E = id)))
+      paste(m$numerador, m$denominador)
+    }, character(1L))
+    expect_identical(unique(medidas), if (esquema == "main") "2 2" else "3 4")
+  }
 })

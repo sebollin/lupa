@@ -1887,8 +1887,9 @@
   `universo = "muestra_motor"`, el desvío de una columna ya no sale de otra que se llama
   como un nombre interno (`lupa_media_1_2`).
 
-- `perfilar_dbi()` en SQLite, con la tabla dada por `DBI::Id()` y su esquema, ya no
-  manda dos consultas que `max_consultas` no contaba: con un tope de 17 salían 19.
+- `perfilar_dbi()` en SQLite, con la tabla dada por `DBI::Id()` y su esquema, con
+  `schema` o con `catalog`, ya no manda dos consultas que `max_consultas` no contaba: con
+  un tope de 17 salían 19.
 
 - Una fecha-hora guardada como segundos —lo que deja RSQLite con un `POSIXct`— ya no
   sale `dato_personal_posible`: sus diez cifras tienen la forma de un documento. Se

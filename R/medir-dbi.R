@@ -901,11 +901,11 @@
   # `SELECT`, o porque la consulta que las nombra fallo). Y si no se pudo saber
   # cuales tiene una temporal.
   invisibles_sin_saber <- FALSE
-  # En los servidores, los controladores citan `DBI::Id(catalog = "b", table =
-  # "t")` como dos partes, `b.t`, y el motor lee `t` del esquema `b` (en MySQL y
-  # MariaDB, de la base `b`): el catalogo de esa tabla es el de ese esquema. Con
+  # En los servidores y en SQLite, los controladores citan `DBI::Id(catalog = "b",
+  # table = "t")` como dos partes, `b.t`, y el motor lee `t` del esquema `b` (en MySQL
+  # y MariaDB, de la base `b`): el catalogo de esa tabla es el de ese esquema. Con
   # el nombre suelto, PostgreSQL describia la `t` visible del `search_path`.
-  if (motor %in% c("postgresql", "mysql", "mariadb", "sqlserver") &&
+  if (motor %in% c("postgresql", "mysql", "mariadb", "sqlserver", "sqlite") &&
       is.na(esquema_cat) && !is.na(catalogo_cat)) {
     esquema_cat <- catalogo_cat
     catalogo_cat <- NA_character_
