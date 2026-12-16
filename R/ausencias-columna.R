@@ -376,10 +376,25 @@
   }
   opcionales <- as.character(opcionales)
   identificadores <- as.character(coleccion$tablas$identificador)
+  nombradas <- unique(c(opcionales, unlist(lapply(
+    seq_along(aplicabilidad), function(j) .columnas_regla_aplicabilidad_dbi(
+      names(aplicabilidad)[[j]], aplicabilidad[[j]]
+    )
+  ), use.names = FALSE)))
+  # El listado no trae una columna sin permiso en PostgreSQL, ni nada en 9.3; el
+  # catalogo si, y se le pregunta solo por las tablas a las que les falta un
+  # nombre declarado. Una columna que existe y no se lee es de la tabla:
+  # `perfilar_dbi()` declara ahi que no le aplico lo que la nombra.
   campos_de <- lapply(seq_along(identificadores), function(k) {
-    .columnas_tabla_coleccion(
-      coleccion$conexion, coleccion$tablas$referencia[[k]], catalogo = FALSE
+    leer <- function(catalogo) .columnas_tabla_coleccion(
+      coleccion$conexion, coleccion$tablas$referencia[[k]], catalogo = catalogo
     )$campos
+    campos <- leer(FALSE)
+    if (length(campos) && all(.nombres_presentes(nombradas, campos))) {
+      return(campos)
+    }
+    del_catalogo <- leer(TRUE)
+    if (length(del_catalogo)) del_catalogo else campos
   })
   leidas <- which(vapply(campos_de, length, integer(1L)) > 0L)
   # Sin las columnas de ninguna tabla no hay con que repartir.

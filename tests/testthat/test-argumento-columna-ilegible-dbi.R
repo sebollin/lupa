@@ -243,6 +243,47 @@ test_that("en una coleccion la tabla con la columna ilegible no se pierde", {
   }
 })
 
+test_that("en una coleccion, la ilegible que ninguna otra tabla tiene es de la suya", {
+  con <- .aci_con()
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  DBI::dbExecute(con, "CREATE TABLE otra AS SELECT i::INTEGER AS id FROM range(1, 21) r(i)")
+  # En PostgreSQL el listado no trae la columna sin permiso y el catalogo si.
+  leer <- .columnas_tabla_coleccion
+  consultas <- 0L
+  testthat::local_mocked_bindings(
+    .columnas_tabla_coleccion = function(conexion, referencia, catalogo = TRUE) {
+      r <- leer(conexion, referencia, catalogo = catalogo)
+      if (catalogo) consultas <<- consultas + 1L else r$campos <- setdiff(r$campos, "u")
+      r
+    }, .package = "lupa"
+  )
+  correr <- function(...) suppressWarnings(suppressMessages(perfilar_coleccion(
+    coleccion(con, c("t", "otra")), fecha = "2026-01-15", conservar_perfiles = TRUE, ...
+  )))
+  for (argumentos in list(list(columnas_opcionales = "u"),
+                          list(aplicabilidad = list(u = ~ id > 3)),
+                          list(aplicabilidad = list(v = ~ u > 3)))) {
+    r <- do.call(correr, argumentos)
+    argumento <- names(argumentos)
+    expect_setequal(names(r$perfiles), c("t", "otra"))
+    for (tabla in names(r$perfiles)) {
+      expect_false(is.null(r$perfiles[[tabla]]$perfil_muestra), info = argumento)
+    }
+    expect_equal(nrow(.aci_cobertura(r$perfiles$t, argumento)), 1L, info = argumento)
+    expect_equal(nrow(.aci_cobertura(r$perfiles$otra, argumento)), 0L, info = argumento)
+    cobertura <- r$cobertura_coleccion
+    expect_identical(
+      cobertura$tabla[cobertura$alcance == "declaracion_no_aplicada"], "otra",
+      info = argumento
+    )
+  }
+  expect_error(correr(columnas_opcionales = "no_esta"), "ninguna tabla")
+  # Si el listado ya trae lo declarado en todas, no se consulta el catalogo.
+  consultas <- 0L
+  correr(columnas_opcionales = "id")
+  expect_identical(consultas, 0L)
+})
+
 test_that("una columna sin permiso se trata igual en las tres vias de PostgreSQL", {
   .mlo_con_tablas("pg", "lupa_aci", function(con) {
     rol <- "lupa_aci_lector"
