@@ -162,6 +162,9 @@ Las marcas no cambian valores: agregan información.
 - Las filas duplicadas quedan señaladas en 2 columnas nuevas: `.fila_duplicada` (la
   repetición) y `.grupo_duplicado` (todas las filas del grupo).
 - Las columnas duplicadas quedan señaladas en un atributo.
+- Si el perfil se hizo con una `clave` y la clave se repite, el plan propone
+  `marcar_claves_duplicadas`. Agrega `.clave_duplicada`, calculada después de las demás
+  acciones: 2 claves que quedan iguales al recortar espacios también se marcan.
 
 ```{r}
 marcadas <- !is.na(resultado$datos$.grupo_duplicado)
