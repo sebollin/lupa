@@ -1622,12 +1622,15 @@
   # Lo que no cambia el periodo y cuesta se apaga: las dependencias y los dos
   # diagnosticos de hallazgos que recorren el vocabulario y las ausencias.
   argumentos_perfil <- list(
-    nombre = "periodos",
-    fecha = if (inherits(argumentos$fecha, "Date")) argumentos$fecha else fecha_hora,
-    muestra = Inf, analizar_dependencias = FALSE, periodos = declaracion,
+    nombre = "periodos", muestra = Inf, analizar_dependencias = FALSE, periodos = declaracion,
     casi_duplicados_vocabulario = FALSE, ausencia_estructural = FALSE,
     max_celdas_muestra = Inf, max_bytes_muestra = Inf
   )
+  # Sin `fecha` ni resumen de fechas no hay un instante de la corrida, y `perfilar()`
+  # pone el suyo: las cuentas del periodo no lo usan.
+  argumentos_perfil$fecha <- if (inherits(argumentos$fecha, "Date")) {
+    argumentos$fecha
+  } else fecha_hora
   dominios <- argumentos$dominios
   if (isFALSE(dominios)) {
     argumentos_perfil$dominios <- FALSE
