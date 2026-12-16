@@ -2797,6 +2797,25 @@
 #' `lsh_garantia_jaccard_*`. Hasta la 0.1.2 se numeraban por orden de aparición, y
 #' el mismo par se veía en unas tablas y en otras no.
 #'
+#' **Cuánto no ve depende del largo del texto.** Una errata cambia hasta cuatro
+#' trozos de tres letras: pocos en un nombre completo y la mitad en un código
+#' corto. Medido en tablas de 11.000 filas, con pares a una errata:
+#'
+#' | Texto | Pares que ve LSH |
+#' |---|---|
+#' | nombre y apellidos, correo | más del 99 % |
+#' | expediente (`2024-12-1-1234567`) | 97 % |
+#' | documento con puntos y guion (`1.234.567-8`) | 79 % |
+#' | celular, código (`ABC-12345`) | 63 % |
+#' | ocho cifras seguidas | 50 % |
+#'
+#' En una columna de documentos, teléfonos o códigos de más de 10.000 filas conviene
+#' pedir la comparación de todos los pares, con los dos argumentos:
+#' `estrategia = "teselas", max_pares = Inf`. Con `"teselas"` sola, `max_pares`
+#' recorta la tabla a una muestra. Tarda más, y el tiempo crece con el cuadrado de
+#' las filas: con 11.000 documentos de ocho cifras, 16 segundos contra 3.
+#' [estimar_costo()] dice antes cuántos pares son.
+#'
 #' `stringdist` es una dependencia opcional. Si no esta instalado, la funcion
 #' devuelve un objeto con `disponible = FALSE`, una tabla vacia y el motivo
 #' explicito; no falla ni presenta silencio como si se hubieran comparado todos

@@ -337,6 +337,25 @@ proporción de pares que encuentra según su parecido es la de
 \verb{lsh_garantia_jaccard_*}. Hasta la 0.1.2 se numeraban por orden de aparición, y
 el mismo par se veía en unas tablas y en otras no.
 
+\strong{Cuánto no ve depende del largo del texto.} Una errata cambia hasta cuatro
+trozos de tres letras: pocos en un nombre completo y la mitad en un código
+corto. Medido en tablas de 11.000 filas, con pares a una errata:\tabular{ll}{
+   Texto \tab Pares que ve LSH \cr
+   nombre y apellidos, correo \tab más del 99 \% \cr
+   expediente (\code{2024-12-1-1234567}) \tab 97 \% \cr
+   documento con puntos y guion (\verb{1.234.567-8}) \tab 79 \% \cr
+   celular, código (\code{ABC-12345}) \tab 63 \% \cr
+   ocho cifras seguidas \tab 50 \% \cr
+}
+
+
+En una columna de documentos, teléfonos o códigos de más de 10.000 filas conviene
+pedir la comparación de todos los pares, con los dos argumentos:
+\verb{estrategia = "teselas", max_pares = Inf}. Con \code{"teselas"} sola, \code{max_pares}
+recorta la tabla a una muestra. Tarda más, y el tiempo crece con el cuadrado de
+las filas: con 11.000 documentos de ocho cifras, 16 segundos contra 3.
+\code{\link[=estimar_costo]{estimar_costo()}} dice antes cuántos pares son.
+
 \code{stringdist} es una dependencia opcional. Si no esta instalado, la funcion
 devuelve un objeto con \code{disponible = FALSE}, una tabla vacia y el motivo
 explicito; no falla ni presenta silencio como si se hubieran comparado todos

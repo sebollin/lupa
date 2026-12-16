@@ -159,6 +159,26 @@ de lo que devuelve LSH:
 - los candidatos no dependen del orden de las filas: que un par se vea depende sólo
   de sus dos textos, así que dos corridas se pueden comparar.
 
+Cuántos pares no ve depende del largo del texto. Una errata cambia hasta cuatro
+trozos de tres letras: pocos en un nombre completo y la mitad en un código corto.
+En tablas de 11.000 filas, con pares a una errata, LSH ve más del 99 % en nombres
+completos y correos, el 79 % en documentos con puntos y guion, el 63 % en
+celulares y códigos como `ABC-12345`, y la mitad en números de ocho cifras.
+
+Si la columna es de documentos, teléfonos o códigos, conviene comparar todos los
+pares aunque la tabla pase de 10.000 filas. Hacen falta los dos argumentos: con
+`estrategia = "teselas"` sola, `max_pares` recorta la tabla a una muestra.
+
+```{r exacta, eval = FALSE}
+detectar_duplicados_aproximados(
+  proveedores, columnas = "documento",
+  estrategia = "teselas", max_pares = Inf
+)
+```
+
+El tiempo crece con el cuadrado de las filas. Con 11.000 documentos de ocho cifras
+son 16 segundos contra 3 de LSH; `estimar_costo()` dice antes cuántos pares hay.
+
 La estimación de costo del camino LSH se calcula sobre una muestra reproducible de
 pares:
 
@@ -264,7 +284,8 @@ reproducible:
 - `estimar_costo()` cuenta los pares antes de comparar, y `presupuesto_pares`
   corta antes de empezar.
 - Por omisión la comparación es exhaustiva. También por omisión, LSH entra con más
-  de 10.000 filas, sin muestra y sin bajar `max_pares`, y declara su garantía.
+  de 10.000 filas, sin muestra y sin bajar `max_pares`, y declara su garantía. En
+  textos cortos, como un documento, conviene pedir todos los pares.
 - El bloqueo baja el trabajo con pérdida declarada; los lotes no pierden nada.
 - Cada tope que recorta —largo, trabajo del vocabulario, resultados devueltos— lo
   dice en el alcance o en la cobertura.
