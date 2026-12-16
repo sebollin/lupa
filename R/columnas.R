@@ -364,7 +364,10 @@
   negativos <- partes$negativos
   digitos <- partes$digitos
   largo <- nchar(digitos)
-  excede <- any(largo > nchar(limite))
+  # Con fraccion, el propio limite ya se pasa: `9007199254740991.5` se lee 2^53.
+  excede <- any(largo > nchar(limite) | (
+    digitos == limite & escritos$con_fraccion[escritos$completo]
+  ))
   if (!excede) {
     iguales <- digitos[largo == nchar(limite)]
     if (length(iguales)) {

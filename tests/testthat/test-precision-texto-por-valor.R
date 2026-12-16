@@ -44,6 +44,26 @@ test_that("un decimal que pasa de 2^53 tampoco se publica redondeado", {
   expect_equal(z$mediana, 1.5)
 })
 
+test_that("el limite es el numero y no su parte entera", {
+  # `...991.5` se lee 2^53: se publicaba 9007199254740992, que no es ninguna celda.
+  for (celda in c("9007199254740991.5", "9007199254740991,9", "-9007199254740991.5")) {
+    z <- .ptv_resumen(if (grepl(",", celda, fixed = TRUE)) c("1,5", "2,5", celda, "4,5") else
+      c("1.5", "2.5", celda, "4.5"))
+    expect_identical(z$estado_resumen_cuantitativo, "omitidos_precision", info = celda)
+    expect_true(all(is.na(unlist(z[c("minimo", "maximo", "media", "desvio")]))),
+                info = celda)
+  }
+  # La que se lee por debajo de 2^53 es un decimal como los demas.
+  z <- .ptv_resumen(c("1.5", "2.5", "9007199254740991.25", "4.5"))
+  expect_identical(z$estado_resumen_cuantitativo, "calculados")
+  expect_equal(z$maximo, 9007199254740991)
+  # El limite justo, con la parte decimal en cero, se sigue leyendo exacto.
+  z <- .ptv_resumen(c("1.5", "2.5", "9007199254740991.00", "-9007199254740991.0"))
+  expect_identical(z$estado_resumen_cuantitativo, "calculados")
+  expect_equal(z$maximo, 9007199254740991)
+  expect_equal(z$minimo, -9007199254740991)
+})
+
 test_that("lo que un doble representa se sigue calculando", {
   z <- .ptv_resumen(c("1.0", "2.0", "9007199254740991.0", "-3.0"))
   expect_identical(z$estado_resumen_cuantitativo, "calculados")
