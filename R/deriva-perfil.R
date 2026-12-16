@@ -3546,13 +3546,42 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
   )
 }
 
+# Si el resumen SQL conto una columna sobre el universo que su perfil declara, con
+# `aplicabilidad` o con `columnas_opcionales`. Lo dice el resumen, por columna, en
+# `meta$politica_ausencia`; uno que no la aplicaba no trae ese campo, y sus
+# `NULL` cuentan filas que la regla excluye. Medido: 2.900 filas fuera del
+# universo daban `faltantes 0 -> 0,9667 / error`. `NA` si no declara nada: el
+# universo es toda la tabla.
+.universo_declarado_en_sql_deriva <- function(lado, columna) {
+  de <- function(x) .nombres_para_operar(as.character(x))
+  clave <- .nombres_para_operar(columna)
+  meta <- if (is.list(lado$perfil)) lado$perfil$meta
+  declaradas <- Filter(function(campo) clave %in% de(meta[[campo, exact = TRUE]]), c(
+    aplicabilidad = "declaracion_aplicabilidad",
+    columnas_opcionales = "columnas_opcionales"
+  ))
+  if (!length(declaradas)) return(NA)
+  politica <- lado$resumen$meta[["politica_ausencia", exact = TRUE]]
+  aplicables <- .cifra_sql_dbi(lado$resumen, columna, "n_aplicables")$valor
+  if (!is.list(politica) || clave %in% de(politica$sin_universo) ||
+      !isTRUE(is.finite(suppressWarnings(as.numeric(aplicables))))) return(FALSE)
+  pendientes <- politica$sin_aplicar
+  all(vapply(names(declaradas), function(cual) {
+    clave %in% de(politica[[cual, exact = TRUE]]) && !(
+      is.data.frame(pendientes) &&
+        any(pendientes$politica %in% cual & de(pendientes$columna) %in% clave)
+    )
+  }, logical(1L)))
+}
+
 # La proporcion de faltantes de un lado, con la definicion de lupa: los `NULL`
 # y los disfrazados. Si las filas del lado son la tabla entera, la del perfil.
 # Si es una muestra de una base, los `NULL` los cuenta el motor sobre toda la
 # tabla y, cuando la cuenta nueva no esta disponible, los disfrazados se
 # estiman sobre la muestra. La fila SQL nueva se usa solo si sus dos partes y
-# su denominador son comparables sobre la tabla completa; una declaracion de
-# aplicabilidad lo achica en la muestra, y entonces queda la estimacion de la
+# su denominador son comparables sobre la tabla completa: con una declaracion de
+# aplicabilidad, si el motor tambien conto las filas donde se cumple
+# (`.universo_declarado_en_sql_deriva()`). Si no, queda la estimacion de la
 # muestra entera.
 .faltantes_lado_deriva <- function(lado, fila, columna) {
   propio <- fila[["prop_faltantes_totales"]]
@@ -3568,31 +3597,28 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
       lado$resumen, columna, "n_faltantes_disfrazados"
     )
     nulos_sql <- .cifra_sql_dbi(lado$resumen, columna, "n_faltantes")
+    en_su_universo <- .universo_declarado_en_sql_deriva(lado, columna)
     total_sql <- .cifra_sql_dbi(lado$resumen, columna, "n")
     estados <- lapply(list(disfrazados_sql, nulos_sql, total_sql), function(x) {
       .motivo_cifras_sql_no_comparables(x, x)
     })
-    n_total <- suppressWarnings(as.numeric(total_sql$valor))
+    n_total <- suppressWarnings(as.numeric(if (isTRUE(en_su_universo)) {
+      .cifra_sql_dbi(lado$resumen, columna, "n_aplicables")$valor
+    } else total_sql$valor))
     nulos <- suppressWarnings(as.numeric(nulos_sql$valor))
     disfrazados <- suppressWarnings(as.numeric(disfrazados_sql$valor))
     if (all(vapply(estados, is.na, logical(1L))) &&
         identical(disfrazados_sql$alcance, "tabla_completa") &&
         length(n_total) == 1L && is.finite(n_total) && n_total > 0 &&
         length(nulos) == 1L && is.finite(nulos) &&
-        length(disfrazados) == 1L && is.finite(disfrazados)) {
-      meta_perfil <- if (is.list(lado$perfil)) lado$perfil$meta else NULL
-      declaradas <- .nombres_para_operar(as.character(c(
-        if (is.list(meta_perfil)) meta_perfil$declaracion_aplicabilidad,
-        if (is.list(meta_perfil)) meta_perfil$columnas_opcionales
-      )))
-      if (!(.nombres_para_operar(columna) %in% declaradas)) {
-        return(list(
-          valor = (nulos + disfrazados) / n_total,
-          universo = "tabla_completa",
-          nulos = nulos / n_total,
-          disfrazados = disfrazados / n_total
-        ))
-      }
+        length(disfrazados) == 1L && is.finite(disfrazados) &&
+        !isFALSE(en_su_universo)) {
+      return(list(
+        valor = (nulos + disfrazados) / n_total,
+        universo = "tabla_completa",
+        nulos = nulos / n_total,
+        disfrazados = disfrazados / n_total
+      ))
     }
   }
   if (isTRUE(lado$cubre) || is.null(lado$resumen)) return(estimado)
@@ -3600,18 +3626,12 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
   de_tabla <- is.na(.motivo_cifras_sql_no_comparables(nulos, nulos)) &&
     is.numeric(nulos$valor) && isTRUE(is.finite(nulos$valor))
   disfrazados <- .valor_columna_deriva(fila, "prop_faltantes_disfrazados")
-  # El denominador tiene que ser el mismo en las dos partes, medido del lado
-  # SQL: el resumen del motor no aplica `aplicabilidad` ni `columnas_opcionales`
-  # (`?perfilar_dbi`), asi que con una regla declarada sus `NULL` cuentan filas
-  # que la regla excluye. Medido: 2900 filas fuera del universo daban
-  # `faltantes 0 -> 0,9667 / error` rotulado `mixto`. Que la muestra no tenga
-  # filas excluidas no lo arregla: la tabla si las tiene.
-  declaradas <- .nombres_para_operar(as.character(c(
-    lado$perfil$meta$declaracion_aplicabilidad, lado$perfil$meta$columnas_opcionales
-  )))
-  mismo_denominador <- !(.nombres_para_operar(columna) %in% declaradas) && isTRUE(
+  # El denominador tiene que ser el mismo en las dos partes: con una politica
+  # declarada, el universo que el motor tambien aplico; sin ella, todas las filas.
+  # Que la muestra no tenga filas excluidas no alcanza: la tabla puede tenerlas.
+  mismo_denominador <- if (is.na(en_su_universo)) isTRUE(
     .valor_columna_deriva(fila, "n_aplicables") == .valor_columna_deriva(fila, "n")
-  )
+  ) else en_su_universo
   if (!de_tabla || !is.finite(disfrazados) || !mismo_denominador) {
     return(estimado)
   }
@@ -5456,13 +5476,16 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' sobre la tabla completa en los dos lados; del lado de un perfil en memoria,
 #' de ese perfil. Los faltantes conservan su definición —los `NULL` y los
 #' disfrazados—, y los dos los cuenta el motor sobre la tabla entera: uno que
-#' entra en filas que la muestra no lee también se ve. Si el resumen no trae los
-#' disfrazados de una columna —porque no los pudo contar, o porque con
-#' `muestra = Inf` un tope cortó la lectura—, se estiman sobre la muestra y se
-#' suman a los `NULL` del motor. En una columna con `aplicabilidad` o de
-#' `columnas_opcionales` queda la proporción de la muestra, rotulada `muestra`.
-#' En esos dos casos **un faltante disfrazado que entra en filas que la muestra
-#' no lee no aparece**, y la fila `muestra` lo dice. Los patrones, los hallazgos y el
+#' entra en filas que la muestra no lee también se ve. Con `aplicabilidad` o
+#' `columnas_opcionales`, la proporción es sobre las filas donde la columna se
+#' aplica. Si el resumen no trae los disfrazados de una columna —porque no los pudo
+#' contar, o porque con `muestra = Inf` un tope cortó la lectura—, se estiman
+#' sobre la muestra y se suman a los `NULL` del motor (`mixto`). Si el resumen no
+#' dice que aplicó la declaración (`resumen_tabla$meta$politica_ausencia`) —una
+#' regla que el motor no traduce, o un objeto de una versión que no lo hacía—,
+#' queda la proporción de la muestra, rotulada `muestra`. En esos dos casos **un
+#' faltante disfrazado que entra en filas que la muestra no lee no aparece**, y la
+#' fila `muestra` lo dice. Los patrones, los hallazgos y el
 #' tipo inferido sólo los mide la muestra, y no se comparan como cambios de la
 #' tabla. Los extremos de una fecha —también la que se guarda como texto— se
 #' compararían si el resumen SQL los calculara en los dos lados; no los calcula,
@@ -5606,8 +5629,8 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
           "entera cuando sus cifras se pueden comparar -si no, una fila",
           "`no_comparable` dice por qu\u00e9-, y los",
           "faltantes, de los NULL y los disfrazados que cuenta el motor. Donde el",
-          "resumen no cont\u00f3 los disfrazados, y en una columna con",
-          "`aplicabilidad` o de `columnas_opcionales`, salen de las filas",
+          "resumen no cont\u00f3 los disfrazados, o no aplic\u00f3 lo que declaran",
+          "`aplicabilidad` o `columnas_opcionales`, salen de las filas",
           "le\u00eddas: ah\u00ed, uno que entra en filas que la muestra no lee no",
           "aparece."
         )

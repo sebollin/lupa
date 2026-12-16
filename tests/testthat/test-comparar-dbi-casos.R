@@ -120,6 +120,56 @@ test_that("con aplicabilidad, los NULL del motor no se suman a la muestra", {
   }
 })
 
+test_that("con aplicabilidad u opcionales, los faltantes son los que cuenta el motor", {
+  con <- .cdc_sqlite()
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  # 2.000 filas, la mitad del grupo `s`. La segunda entrega suma 200 `N/D` sobre
+  # las 1.000 donde la columna se aplica: son 0,2, y en las 60 primeras, dos de
+  # cada tres.
+  n <- 2000L
+  fuera <- seq_len(n) %% 2L == 0L
+  valor <- rep(c("uno", "dos", "tres", "cuatro"), length.out = n)
+  insertar <- function(tabla, t) {
+    DBI::dbExecute(con, paste0("CREATE TABLE ", tabla, " (id INTEGER, g TEXT, t TEXT)"))
+    .cdc_insertar(con, tabla, sprintf(
+      "(%d,'%s',%s)", seq_len(n), ifelse(fuera, "n", "s"),
+      ifelse(is.na(t), "NULL", paste0("'", t, "'"))
+    ))
+  }
+  antes <- ifelse(fuera, NA, valor)
+  despues <- antes
+  despues[which(!fuera)[c(1:20, 401:580)]] <- "N/D"
+  insertar("a1", antes)
+  insertar("a2", despues)
+  faltantes <- function(muestra, viejo = FALSE, ...) {
+    p <- list(
+      .cdc_dbi(con, "a1", .cdc_enero, muestra = muestra, orden_muestra = "id", ...),
+      .cdc_dbi(con, "a2", .cdc_febrero, muestra = muestra, orden_muestra = "id", ...)
+    )
+    if (viejo) for (i in 1:2) p[[i]]$resumen_tabla$meta$politica_ausencia <- NULL
+    r <- .cdc_comparar(p[[1L]], p[[2L]])
+    r[r$aspecto == "faltantes" & r$columna %in% "t", , drop = FALSE]
+  }
+  regla <- list(t = ~ g == "s")
+  for (declarado in list(list(aplicabilidad = regla), list(columnas_opcionales = "t"))) {
+    parcial <- do.call(faltantes, c(list(60L), declarado))
+    entera <- do.call(faltantes, c(list(Inf), declarado))
+    expect_identical(nrow(parcial), 1L)
+    expect_equal(as.numeric(parcial$valor_actual), 0.2)
+    expect_identical(as.character(parcial$severidad), "error")
+    expect_identical(parcial$universo_actual, "tabla_completa")
+    expect_equal(as.numeric(parcial$valor_actual), as.numeric(entera$valor_actual))
+  }
+  # Un objeto que no dice que aplico la politica sigue con su muestra: sus `NULL`
+  # pueden contar filas donde la columna no se aplica.
+  viejo <- faltantes(60L, viejo = TRUE, aplicabilidad = regla)
+  expect_identical(viejo$universo_actual, "muestra")
+  expect_equal(as.numeric(viejo$valor_actual), 2 / 3)
+  # Una regla que el motor no traduce, tambien.
+  sin_traducir <- faltantes(60L, aplicabilidad = list(t = ~ toupper(g) == "S"))
+  expect_identical(sin_traducir$universo_actual, "muestra")
+})
+
 test_that("el rango no se compara entre tipos distintos, y la fila de tipo lo dice", {
   sqlite <- .cdc_sqlite()
   duck <- .cdc_duckdb()

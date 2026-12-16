@@ -981,13 +981,16 @@ cardinalidad salen del resumen SQL cuando la cifra tiene estado \code{calculado}
 sobre la tabla completa en los dos lados; del lado de un perfil en memoria,
 de ese perfil. Los faltantes conservan su definición —los \code{NULL} y los
 disfrazados—, y los dos los cuenta el motor sobre la tabla entera: uno que
-entra en filas que la muestra no lee también se ve. Si el resumen no trae los
-disfrazados de una columna —porque no los pudo contar, o porque con
-\code{muestra = Inf} un tope cortó la lectura—, se estiman sobre la muestra y se
-suman a los \code{NULL} del motor. En una columna con \code{aplicabilidad} o de
-\code{columnas_opcionales} queda la proporción de la muestra, rotulada \code{muestra}.
-En esos dos casos \strong{un faltante disfrazado que entra en filas que la muestra
-no lee no aparece}, y la fila \code{muestra} lo dice. Los patrones, los hallazgos y el
+entra en filas que la muestra no lee también se ve. Con \code{aplicabilidad} o
+\code{columnas_opcionales}, la proporción es sobre las filas donde la columna se
+aplica. Si el resumen no trae los disfrazados de una columna —porque no los pudo
+contar, o porque con \code{muestra = Inf} un tope cortó la lectura—, se estiman
+sobre la muestra y se suman a los \code{NULL} del motor (\code{mixto}). Si el resumen no
+dice que aplicó la declaración (\code{resumen_tabla$meta$politica_ausencia}) —una
+regla que el motor no traduce, o un objeto de una versión que no lo hacía—,
+queda la proporción de la muestra, rotulada \code{muestra}. En esos dos casos \strong{un
+faltante disfrazado que entra en filas que la muestra no lee no aparece}, y la
+fila \code{muestra} lo dice. Los patrones, los hallazgos y el
 tipo inferido sólo los mide la muestra, y no se comparan como cambios de la
 tabla. Los extremos de una fecha —también la que se guarda como texto— se
 compararían si el resumen SQL los calculara en los dos lados; no los calcula,
