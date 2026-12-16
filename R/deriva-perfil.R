@@ -1570,14 +1570,21 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
                                  columna_a$lectura, columna_b$lectura)
     })
     clase[!vapply(pruebas, function(x) x$probado, logical(1L))] <- "no_comparable"
+    minimo <- vapply(seq_along(cambio), function(i) {
+      switch(clase[[i]],
+             aparecido = .minimo_en_la_tabla_deriva(ahora[i, ], columna_b$lectura),
+             desaparecido = .minimo_en_la_tabla_deriva(antes[i, ], columna_a$lectura),
+             modificado = pruebas[[i]]$minimo %||% 0, abs(cambio[[i]]))
+    }, numeric(1L))
     nombre <- "[patr\u00f3n que el perfil no escribe]"
     for (cual in intersect(
       c("aparecido", "desaparecido", "modificado", "no_comparable"), clase[seguros]
     )) {
       de_la_clase <- which(seguros & clase == cual)
       mayor <- de_la_clase[[which.max(abs(cambio[de_la_clase]))]]
+      severidad <- grado(cambio[[mayor]], minimo[[mayor]])
       agregar(
-        columna, "patron", cual, grado(cambio[[mayor]]),
+        columna, "patron", cual, severidad$severidad,
         if (!identical(cual, "aparecido")) nombre else NA_character_,
         if (!identical(cual, "desaparecido")) nombre else NA_character_,
         delta = cambio[[mayor]], significativo = !identical(cual, "no_comparable"),
@@ -1596,6 +1603,7 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
         evidencia = paste0(
           "Proporci\u00f3n anterior: ", .proporcion_entre_deriva(antes[mayor, ]),
           "; actual: ", .proporcion_entre_deriva(ahora[mayor, ]), ".",
+          severidad$aviso,
           if (length(de_la_clase) > 1L) {
             paste0(" Es el que m\u00e1s cambi\u00f3 de ", length(de_la_clase), ".")
           }
@@ -4629,7 +4637,8 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' cambio se afirma con la regla de las proporciones (abajo). Cinco valores son
 #' los que hacen falta para decidir si una regla de dominio inferida falla en
 #' valores sueltos o en la columna entera: de una muestra con menos no se
-#' afirma el cambio de una lectura a la otra.
+#' afirma el cambio de una lectura a la otra, ni si con las cotas de su
+#' proporción la tabla puede quedar del otro lado del tope que las separa.
 #'
 #' Los patrones se buscan en las filas leídas, así que uno que está en un solo
 #' perfil sale `aparecido` sólo si la lectura anterior cubría su tabla y
@@ -4646,7 +4655,10 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' quedaron sin leer). Si se tocan, la diferencia cabe en lo que cambia una
 #' muestra de las mismas filas a otra, y la fila sale `no_comparable` con su
 #' `delta`, su severidad y las cotas. Con 100.000 filas leídas, la `muestra` por
-#' omisión, las cotas están a menos de un punto; con 35, a más de veinte.
+#' omisión, las cotas están a menos de un punto; con 35, a más de veinte. La
+#' severidad de un cambio afirmado es la del cambio que esas cotas prueban y no
+#' la de `delta`: si la muestra ve 20,2 puntos y prueba 17,5, es `sospechoso`, y
+#' `evidencia` lo dice.
 #'
 #' Que un patrón sea **raro** también es un juicio sobre esa proporción: el que es
 #' el 4 % de una muestra puede ser el 6 % de la tabla, y no ser raro. Un
@@ -6676,9 +6688,10 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
       claves_a <- .clave_patron(pa$patron)
       claves_b <- .clave_patron(pb$patron)
       # La severidad de un patron que cambia se gradua igual que la de uno que
-      # aparece o desaparece: desde `umbral_error`, `error`.
-      grado <- function(cambio) {
-        if (.alcanza_umbral_deriva(cambio, umbral_error)) "error" else "sospechoso"
+      # aparece o desaparece: desde `umbral_error`, `error`. Con una muestra, por
+      # lo que las filas leidas prueban de la tabla.
+      grado <- function(cambio, minimo = abs(cambio)) {
+        .grado_probado_deriva(cambio, minimo, umbral_error)
       }
       fmt <- function(x) .formatear_decimal_publicado(x, 4L)
       # Los que estan solo en el nuevo, solo en el anterior y en los dos. La clave
@@ -6698,20 +6711,32 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
         valor_b <- if (is.na(en_b)) NA_character_ else patron
         if (antes$minimo == antes$maximo && ahora$minimo == ahora$maximo) {
           if (antes$maximo == 0) {
+            severidad <- grado(
+              ahora$minimo, .minimo_en_la_tabla_deriva(ahora, columna_b$lectura)
+            )
             agregar(
-              columna, "patron", "aparecido", grado(ahora$minimo),
+              columna, "patron", "aparecido", severidad$severidad,
               NA_character_, patron, delta = ahora$minimo, significativo = TRUE,
               descripcion = "Apareci\u00f3 un patr\u00f3n de formato nuevo.",
-              evidencia = paste0("Proporci\u00f3n actual: ", fmt(ahora$minimo))
+              evidencia = paste0(
+                "Proporci\u00f3n actual: ", fmt(ahora$minimo),
+                if (nzchar(severidad$aviso)) paste0(".", severidad$aviso)
+              )
             )
             next
           }
           if (ahora$maximo == 0) {
+            severidad <- grado(
+              antes$minimo, .minimo_en_la_tabla_deriva(antes, columna_a$lectura)
+            )
             agregar(
-              columna, "patron", "desaparecido", grado(antes$minimo),
+              columna, "patron", "desaparecido", severidad$severidad,
               patron, NA_character_, delta = -antes$minimo, significativo = TRUE,
               descripcion = "Desapareci\u00f3 un patr\u00f3n de formato anterior.",
-              evidencia = paste0("Proporci\u00f3n anterior: ", fmt(antes$minimo))
+              evidencia = paste0(
+                "Proporci\u00f3n anterior: ", fmt(antes$minimo),
+                if (nzchar(severidad$aviso)) paste0(".", severidad$aviso)
+              )
             )
             next
           }
@@ -6726,9 +6751,10 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
           prueba <- .cambio_de_la_tabla_deriva(
             antes, ahora, delta, columna_a$lectura, columna_b$lectura
           )
+          severidad <- grado(delta, if (prueba$probado) prueba$minimo else abs(delta))
           agregar(
             columna, "patron", if (prueba$probado) "modificado" else "no_comparable",
-            grado(delta), patron, patron,
+            severidad$severidad, patron, patron,
             delta = delta, significativo = prueba$probado,
             sin_probar = !prueba$probado,
             descripcion = if (prueba$probado) {
@@ -6743,7 +6769,8 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
               )
             },
             evidencia = paste0(
-              "Proporci\u00f3n: ", fmt(antes$minimo), " -> ", fmt(ahora$minimo), "."
+              "Proporci\u00f3n: ", fmt(antes$minimo), " -> ", fmt(ahora$minimo), ".",
+              severidad$aviso
             )
           )
           next
@@ -6775,9 +6802,10 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
           prueba <- .cambio_de_la_tabla_deriva(
             antes, ahora, delta, columna_a$lectura, columna_b$lectura
           )
+          severidad <- grado(cota, if (prueba$probado) prueba$minimo else cota)
           agregar(
             columna, "patron", if (prueba$probado) "modificado" else "no_comparable",
-            grado(cota), valor_a, valor_b,
+            severidad$severidad, valor_a, valor_b,
             delta = delta, significativo = prueba$probado,
             sin_probar = !prueba$probado,
             descripcion = if (prueba$probado) {
@@ -6792,7 +6820,7 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
                 " formato: ", por_que, ", y ", prueba$motivo, "."
               )
             },
-            evidencia = evidencia
+            evidencia = paste0(evidencia, severidad$aviso)
           )
           next
         }
@@ -11701,6 +11729,12 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
       }
       prueba <- if (!frenado) de_la_tabla()
       if (!frenado && prueba$probado) {
+        if (identical(aspecto, "conteo_hallazgo") && identical(severidad, "error") &&
+            !is.null(prueba$minimo)) {
+          grado <- .grado_probado_deriva(delta, prueba$minimo, umbral_error)
+          severidad <- grado$severidad
+          evidencia <- paste0(evidencia, grado$aviso)
+        }
         return(agregar(
           columna, aspecto, cambio, severidad, valor_anterior, valor_actual,
           delta = delta, descripcion = descripcion, evidencia = evidencia

@@ -148,3 +148,77 @@ test_that("un formato sin probar no calla lo que sale de la columna entera", {
   expect_identical(del_color$cambio[del_color$aspecto == "deriva_categorias"], "modificado")
   expect_null(attr(r, "sin_probar"))
 })
+
+test_that("la severidad sale de lo que la muestra prueba de la tabla", {
+  # 20.000 filas leidas de a 5.000 y un patron que baja 19,08 puntos: las
+  # muestras ven 20,22 y salia `error` donde las tablas enteras dicen
+  # `sospechoso`.
+  lectura <- list(leidos = 5000, sin_leer = 15000)
+  grado <- function(antes, ahora, lectura) {
+    uno <- function(x) list(minimo = x, maximo = x)
+    prueba <- .cambio_de_la_tabla_deriva(uno(antes), uno(ahora), ahora - antes,
+                                         lectura, lectura)
+    expect_true(prueba$probado)
+    .grado_probado_deriva(ahora - antes, prueba$minimo, 0.2)
+  }
+  cerca <- grado(0.5, 0.2978, lectura)
+  expect_identical(cerca$severidad, "sospechoso")
+  expect_match(cerca$aviso, "prueban: al menos 0.17", fixed = TRUE)
+  expect_identical(grado(0.5, 0.25, lectura), list(severidad = "error", aviso = ""))
+  expect_identical(grado(0.5, 0.35, lectura),
+                   list(severidad = "sospechoso", aviso = ""))
+  # Con la tabla entera, la del cambio medido.
+  expect_identical(grado(0.5, 0.2978, list(leidos = 20000, sin_leer = 0))$severidad,
+                   "error")
+})
+
+test_that("cerca del umbral la muestra no da una severidad mayor que la tabla", {
+  skip_on_cran()
+  grave <- function(a, b) {
+    filas <- .patrones_comparados(a, b)
+    filas <- filas[filas$cambio == "modificado", , drop = FALSE]
+    if (nrow(filas)) max(match(filas$severidad, c("ok", "sospechoso", "error"))) else 0
+  }
+  muestra <- function(x) .perfil_proporciones(x, muestra = 400, max_celdas_muestra = Inf)
+  vio_mas <- 0L
+  for (semilla in c(1L, 2L, 6L, 10L)) {
+    antes <- .tabla_proporciones(semilla, 4000L, 0.5)
+    despues <- .tabla_proporciones(100L + semilla, 4000L, 0.32)
+    de_la_tabla <- grave(.perfil_proporciones(antes), .perfil_proporciones(despues))
+    filas <- .patrones_comparados(muestra(antes), muestra(despues))
+    vio_mas <- vio_mas + any(abs(filas$delta) >= 0.2)
+    expect_lte(grave(muestra(antes), muestra(despues)), de_la_tabla)
+  }
+  # En dos la muestra ve veinte puntos o mas, y la tabla cambia menos.
+  expect_identical(vio_mas, 2L)
+  # Uno lejos del umbral sigue siendo `error`.
+  despues <- .tabla_proporciones(200L, 4000L, 0.1)
+  expect_identical(grave(muestra(.tabla_proporciones(1L, 4000L, 0.5)), muestra(despues)), 3L)
+})
+
+test_that("la cuenta de un hallazgo tambien se gradua por lo probado, y el dominio por cruzar el tope", {
+  fila <- function(tipo, severidad, n) {
+    data.frame(tipo_hallazgo = tipo, severidad = severidad, n_afectados = n,
+               unidad_conteo = "fila", evaluados_contables = 1000,
+               stringsAsFactors = FALSE)
+  }
+  lecturas <- list(a = list(cubre = FALSE, filas = 1000, total = 10000),
+                   b = list(cubre = FALSE, filas = 1000, total = 10000))
+  probar <- function(tipo, antes, ahora, severidades) {
+    .hallazgo_cambio_en_la_tabla_deriva(
+      fila(tipo, severidades[[1L]], antes), fila(tipo, severidades[[2L]], ahora),
+      c(1000, 1000), list(), lecturas, c(1L, 1L)
+    )
+  }
+  conteo <- probar("numero_como_texto", 100, 310, c("sospechoso", "sospechoso"))
+  expect_true(conteo$probado)
+  expect_lt(conteo$minimo, 0.2)
+  # Futuras: mas del 10 % es la columna entera. De 2 % a 11 % el cambio esta
+  # probado y haber cruzado el 10 % no; hasta el 20 %, si.
+  cerca <- probar("fecha_futura", 20, 110, c("sospechoso", "ok"))
+  expect_false(cerca$probado)
+  expect_match(cerca$motivo, "puede quedar del otro lado", fixed = TRUE)
+  expect_true(probar("fecha_futura", 20, 200, c("sospechoso", "ok"))$probado)
+  # Sin cambio de lectura no hay tope que cruzar.
+  expect_true(probar("fecha_futura", 20, 110, c("sospechoso", "sospechoso"))$probado)
+})

@@ -164,7 +164,8 @@ fuera de dominio, una fecha futura— salen de la proporción de lo leído, y su
 cambio se afirma con la regla de las proporciones (abajo). Cinco valores son
 los que hacen falta para decidir si una regla de dominio inferida falla en
 valores sueltos o en la columna entera: de una muestra con menos no se
-afirma el cambio de una lectura a la otra.
+afirma el cambio de una lectura a la otra, ni si con las cotas de su
+proporción la tabla puede quedar del otro lado del tope que las separa.
 
 Los patrones se buscan en las filas leídas, así que uno que está en un solo
 perfil sale \code{aparecido} sólo si la lectura anterior cubría su tabla y
@@ -181,7 +182,10 @@ nivel 0,001, con la distribución hipergeométrica: cuenta cuántas filas
 quedaron sin leer). Si se tocan, la diferencia cabe en lo que cambia una
 muestra de las mismas filas a otra, y la fila sale \code{no_comparable} con su
 \code{delta}, su severidad y las cotas. Con 100.000 filas leídas, la \code{muestra} por
-omisión, las cotas están a menos de un punto; con 35, a más de veinte.
+omisión, las cotas están a menos de un punto; con 35, a más de veinte. La
+severidad de un cambio afirmado es la del cambio que esas cotas prueban y no
+la de \code{delta}: si la muestra ve 20,2 puntos y prueba 17,5, es \code{sospechoso}, y
+\code{evidencia} lo dice.
 
 Que un patrón sea \strong{raro} también es un juicio sobre esa proporción: el que es
 el 4 \% de una muestra puede ser el 6 \% de la tabla, y no ser raro. Un

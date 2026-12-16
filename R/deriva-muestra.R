@@ -61,14 +61,20 @@
 # puede tener la otra no se tocan, en el sentido de `delta`. Con las dos tablas
 # leidas enteras, siempre. `lectura` es `leidos`, los valores que entraron en la
 # proporcion, y `sin_leer`, las filas de la tabla que no se leyeron. Devuelve
-# `probado` y, si no, el motivo para la descripcion de la fila.
+# `probado`, `minimo` -lo menos que cambio la tabla, de donde sale la severidad
+# (`.grado_probado_deriva()`)- y, si no esta probado, el motivo para la
+# descripcion de la fila.
 .cambio_de_la_tabla_deriva <- function(antes, ahora, delta, lectura_a, lectura_b) {
-  si <- list(probado = TRUE, motivo = NA_character_)
-  if (!isTRUE(lectura_a$sin_leer > 0) && !isTRUE(lectura_b$sin_leer > 0)) return(si)
+  if (!isTRUE(lectura_a$sin_leer > 0) && !isTRUE(lectura_b$sin_leer > 0)) {
+    return(list(probado = TRUE, minimo = abs(delta), motivo = NA_character_))
+  }
   cola <- .cola_de_las_lecturas_deriva(lectura_a, lectura_b)
   a <- .proporcion_en_la_tabla_deriva(antes$minimo, antes$maximo, lectura_a, cola)
   b <- .proporcion_en_la_tabla_deriva(ahora$minimo, ahora$maximo, lectura_b, cola)
-  if (isTRUE(if (delta > 0) b[[1L]] > a[[2L]] else a[[1L]] > b[[2L]])) return(si)
+  separadas <- if (delta > 0) b[[1L]] - a[[2L]] else a[[1L]] - b[[2L]]
+  if (isTRUE(separadas > 0)) {
+    return(list(probado = TRUE, minimo = separadas, motivo = NA_character_))
+  }
   leyo <- function(lectura, cotas, nombre) {
     if (!isTRUE(lectura$sin_leer > 0)) {
       return(paste0("la lectura ", nombre, " ley\u00f3 la tabla entera"))
@@ -79,10 +85,37 @@
       .proporcion_entre_deriva(list(minimo = cotas[[1L]], maximo = cotas[[2L]]))
     )
   }
-  list(probado = FALSE, motivo = paste0(
+  list(probado = FALSE, minimo = 0, motivo = paste0(
     "la diferencia cabe en lo que cambia una muestra de las mismas filas a",
     " otra: ", leyo(lectura_a, a, "anterior"), "; ", leyo(lectura_b, b, "nueva")
   ))
+}
+
+# La severidad de un cambio de proporcion, y la frase que la explica. Es la del
+# cambio que las lecturas prueban y no la del que midieron en sus filas: con una
+# muestra el cambio puede ser de la tabla y no llegar al umbral. Medido, con
+# 20.000 filas leidas de a 5.000 y un patron que baja 19,08 puntos: las muestras
+# veian 20,22 y salia `error` en 51 de 80 pares de tablas. `medido` es lo que
+# cambio en las filas leidas y `minimo`, lo menos que cambio la tabla.
+.grado_probado_deriva <- function(medido, minimo, umbral_error) {
+  if (!.alcanza_umbral_deriva(medido, umbral_error)) {
+    return(list(severidad = "sospechoso", aviso = ""))
+  }
+  if (.alcanza_umbral_deriva(min(abs(medido), minimo), umbral_error)) {
+    return(list(severidad = "error", aviso = ""))
+  }
+  list(severidad = "sospechoso", aviso = paste0(
+    " La severidad es la del cambio de la tabla que las filas le\u00eddas prueban:",
+    " al menos ", .formatear_decimal_publicado(minimo, 4L), "."
+  ))
+}
+
+# Lo menos que puede tener la tabla de un patron que esta en una sola lectura.
+.minimo_en_la_tabla_deriva <- function(proporcion, lectura) {
+  .proporcion_en_la_tabla_deriva(
+    proporcion$minimo, proporcion$maximo, lectura,
+    .cola_de_las_lecturas_deriva(lectura, list(sin_leer = 0))
+  )[[1L]]
 }
 
 # El tipo que una muestra infirio de los valores de una columna puede no ser el
@@ -243,24 +276,48 @@
     )))
   }
   p <- pmin(1, cuentas / evaluados)
+  cola <- .cola_de_las_lecturas_deriva(lados[[1L]], lados[[2L]])
   if (identical(tipo, "patron_raro")) {
-    cola <- .cola_de_las_lecturas_deriva(lados[[1L]], lados[[2L]])
     cotas <- lapply(1:2, function(i) {
       if (lados[[i]]$sin_leer == 0) return(c(p[[i]], p[[i]]))
       .patron_raro_en_la_tabla_deriva(perfiles[[i]], posiciones[[i]], lados[[i]], cola)
     })
     sube <- p[[2L]] > p[[1L]]
-    if (isTRUE(if (sube) cotas[[2L]][[1L]] > cotas[[1L]][[2L]] else
-      cotas[[1L]][[1L]] > cotas[[2L]][[2L]])) return(si)
+    separadas <- if (sube) cotas[[2L]][[1L]] - cotas[[1L]][[2L]] else
+      cotas[[1L]][[1L]] - cotas[[2L]][[2L]]
+    if (isTRUE(separadas > 0)) {
+      return(list(probado = TRUE, minimo = separadas, motivo = NA_character_))
+    }
     return(list(probado = FALSE, motivo = paste(
       "que un patr\u00f3n sea raro lo decide su proporci\u00f3n en las filas",
       "le\u00eddas, y en la tabla puede no serlo"
     )))
   }
-  .cambio_de_la_tabla_deriva(
+  prueba <- .cambio_de_la_tabla_deriva(
     list(minimo = p[[1L]], maximo = p[[1L]]), list(minimo = p[[2L]], maximo = p[[2L]]),
     p[[2L]] - p[[1L]], lados[[1L]], lados[[2L]]
   )
+  # Valores sueltos o la columna entera lo decide de que lado de un tope esta la
+  # proporcion: que haya cambiado no prueba que lo haya cruzado.
+  if (prueba$probado && tipo %in% .TIPOS_HALLAZGO_DOMINIO &&
+      !identical(as.character(a$severidad), as.character(b$severidad))) {
+    pasa <- if (identical(tipo, "fecha_centinela")) {
+      function(x) x >= .UMBRAL_CENTINELA_MAYORIA
+    } else function(x) x > .UMBRAL_DOMINIO_INFERIDO_FUERA
+    cruza <- vapply(1:2, function(i) {
+      cotas <- .proporcion_en_la_tabla_deriva(p[[i]], p[[i]], lados[[i]], cola)
+      pasa(cotas[[1L]]) != pasa(cotas[[2L]])
+    }, logical(1L))
+    if (pasa(p[[1L]]) != pasa(p[[2L]]) && any(cruza)) {
+      return(list(probado = FALSE, motivo = paste0(
+        "que sean valores sueltos o la columna entera lo decide su proporci\u00f3n",
+        " en las filas le\u00eddas, y con las que ley\u00f3 la lectura ",
+        if (cruza[[1L]]) "anterior" else "nueva", " la tabla puede quedar del",
+        " otro lado"
+      )))
+    }
+  }
+  prueba
 }
 
 # Entre que proporciones de la tabla pueden estar los valores que `patron_raro`
