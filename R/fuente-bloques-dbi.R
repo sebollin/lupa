@@ -554,7 +554,9 @@
       )
     )
   }
-  proyeccion <- .lista_select_dbi(conexion, proyeccion, fechas_marcadas)
+  proyeccion <- .lista_select_dbi(
+    conexion, proyeccion, fechas_marcadas, instantes = TRUE
+  )
   consulta <- paste0(
     "SELECT ", paste(proyeccion, collapse = ", "), " FROM ", tabla_sql,
     if (length(orden_expresiones)) paste0(
@@ -1020,6 +1022,19 @@
   "cifras que guarda el motor: valores distintos se contar\u00edan como uno. Sin",
   "bloques la cuenta el motor sobre el valor exacto."
 )
+
+# La celda `i` de los instantes `x`, que R distingue de las demas: lejos de 1970 es un
+# segundo entero, y cerca no pasa de los microsegundos.
+.texto_instante_bloques_dbi <- function(i, x, tipo, conexion) {
+  valor <- as.numeric(x[[i]])
+  if (is.infinite(valor) || !.controlador_dbi(conexion) %in%
+        c("RPostgres", "RMariaDB", "RMySQL", "odbc")) {
+    return(.texto_instante_doble_dbi(valor, tipo, conexion))
+  }
+  rejilla <- max(.rejilla_instante_dbi(tipo, conexion), 1e-6)
+  if (!.doble_distingue_instante_dbi(valor, rejilla)) rejilla <- 1
+  .texto_instante_celda_dbi(valor, rejilla)
+}
 
 .fila_y_registros_bloques_dbi <- function(campo, n_total, metricas,
                                           acumuladores, prototipo, tipos,
@@ -1556,8 +1571,21 @@
       valores[is.finite(valores)], tipo_campo, conexion
     ) %in% FALSE)
   }
-  if ((entero_ancho || .tipo_decimal_o_moneda_dbi(tipo_campo)) &&
-      (juntas(extremos) || (is.data.frame(mapa) && juntas(mapa$representante)))) {
+  # Un instante se publica como la celda, y no con las cifras de su doble, si el motor
+  # dijo que R las distingue (`.condicion_minimo_dbi()`).
+  es_instante <- is.data.frame(mapa) && inherits(mapa$representante, "POSIXct")
+  instante_junto <- es_instante && isTRUE(
+    .CONTEXTO_MOTOR$instantes_inexactos[[campo]] %||% juntas(mapa$representante)
+  )
+  if (es_instante && !instante_junto && !is.na(fila$moda) &&
+      !isTRUE(moda_precalculada$ok)) {
+    fila$moda <- .texto_instante_bloques_dbi(
+      .moda_de_mapa(mapa)$posicion, mapa$representante, tipo_campo, conexion
+    )
+  }
+  if (instante_junto ||
+      ((entero_ancho || .tipo_decimal_o_moneda_dbi(tipo_campo)) &&
+       (juntas(extremos) || (is.data.frame(mapa) && juntas(mapa$representante))))) {
     contadas <- c(
       "n_distintos", "tasa_distintos",
       if (!isTRUE(moda_precalculada$ok)) c("moda", "frecuencia_moda")
