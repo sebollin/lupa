@@ -122,9 +122,10 @@ test_that("el resumen con ausencia declarada es el del motor en todos los tipos"
         next
       }
       x <- declarado$columnas
-      # Donde R no representa las celdas no hay cifra, y se dice.
+      # Donde R no representa las celdas no hay cifra, y se dice. Las de un instante
+      # las escribe el motor, tambien con nanosegundos.
       sin_cifra <- nombres[is.na(x$n_distintos)]
-      expect_setequal(sin_cifra, c("d16", "d17", "d38", "ns"))
+      expect_setequal(sin_cifra, c("d16", "d17", "d38"))
       motivos <- declarado$sql[declarado$sql$columna %in% sin_cifra &
                                  declarado$sql$metrica == "n_distintos", ]
       expect_identical(unique(motivos$estado), "no_disponible")
@@ -353,10 +354,10 @@ test_that("la muestra del motor cuenta aparte las celdas que el doble junta", {
     x <- contar("TIMESTAMP", paste0("'9999-12-30 10:00:00.00000", 1:3, "'"))$x
     expect_equal(x[1:3], c(3, 0.75, 2))
     expect_true(is.na(x[4]))
-    # Los nanosegundos no llegan a R: no se cuentan.
-    x <- contar("TIMESTAMP_NS", paste0("'2024-01-01 10:00:00.00000000", 1:3, "'"))
-    expect_true(all(is.na(x$x)))
-    expect_match(x$motivo, "no distingue", fixed = TRUE)
+    # Los nanosegundos no llegan a R en el instante, y si en lo que escribe el motor.
+    x <- contar("TIMESTAMP_NS", paste0("'2024-01-01 10:00:00.00000000", 1:3, "'"))$x
+    expect_equal(x[1:3], c(3, 0.75, 2))
+    expect_true(is.na(x[4]))
     # Lo que el doble representa sigue igual.
     expect_equal(contar("DECIMAL(10,2)", c("1.25", "1.50", "1.75"))$x,
                  c(3, 0.75, 2, stats::sd(c(1.25, 1.5, 1.75, 1.25))))
