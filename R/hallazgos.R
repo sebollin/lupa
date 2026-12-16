@@ -850,11 +850,57 @@
   )
 }
 
+# El corte de `max_proporcion_grupo_vocabulario`: los hallazgos que tenian los
+# grupos que descarto, o los que podian tener.
+.corte_grupo_mayor <- function(columna, descartados = c(
+    "casi_duplicados_vocabulario", "variantes_equifrecuentes_vocabulario")) {
+  .corte_cobertura(decide = if (length(descartados)) {
+    list(.alcance_corte(descartados, columna, si = c("falta", "cambia")))
+  } else list())
+}
+
+# Lo que un tope dejo afuera de un diagnostico, para la comparacion de dos
+# perfiles (`.cortes_distintos_deriva()`).
+#
+# `decide`: los hallazgos que el corte puede cambiar, como una lista de
+# `.alcance_corte()`: los que no se pudo probar que falten en lo que quedo
+# afuera. Sin ella, los del diagnostico de la fila en las columnas que la fila
+# nombra. Una lista vacia es que no puede cambiar ninguno. `otras`: las columnas
+# que la fila nombra por una causa que no es el tope.
+#
+# Nunca lleva un valor ni un resumen de el: puede ser un dato personal, y el
+# resumen sin sal de un valor corto se revierte probando.
+.corte_cobertura <- function(decide = NULL, otras = NULL) {
+  if (!is.null(decide)) list(decide = decide, otras = as.character(otras))
+}
+
+# Hallazgos que un corte puede cambiar, y donde:
+# * `columnas`: los que nombran alguna; `NULL`, en cualquiera;
+# * `pares`: ademas, los de un par ordenado de columnas (`primera`, `segunda`;
+#   `NA` en la segunda es cualquiera), que es como se busca una dependencia;
+# * `si`: `"falta"`, los que el perfil cortado no publica y el otro si -el
+#   corte los pudo esconder-; `"sobra"`, los que publica solo el -los pudo
+#   crear-; `"cambia"`, los que estan en los dos. `NULL`, los tres.
+.alcance_corte <- function(hallazgos, columnas = NULL, pares = NULL, si = NULL) {
+  list(hallazgos = hallazgos, columnas = columnas, pares = pares, si = si)
+}
+
+# El corte viaja como atributo de las columnas de su fila, que es una lista
+# interna: no agrega una columna a la tabla, y `rbind()` con la cobertura de un
+# perfil de otra version sigue andando.
+.con_corte_cobertura <- function(columnas, corte) {
+  if (is.null(corte)) return(columnas)
+  columnas <- as.character(columnas)
+  attr(columnas, "corte") <- corte
+  columnas
+}
+
 .nuevo_diagnostico_no_evaluado <- function(diagnostico, columna, motivo,
                                            como_resolverlo,
                                            dependencia = NA_character_,
-                                           columnas = NULL) {
+                                           columnas = NULL, corte = NULL) {
   columnas <- if (is.null(columnas)) NULL else as.character(columnas)
+  columnas <- .con_corte_cobertura(columnas, corte)
   data.frame(
     diagnostico = as.character(diagnostico),
     columna = as.character(columna),
@@ -2240,7 +2286,27 @@
   admitido_por_limite <- function(con_numeros) {
     aplicable | (!con_numeros & aplicable_sin_numeros)
   }
-  if (!aplicable) grupos <- grupos[admitido_por_limite(grupo_con_numeros)]
+  # Los hallazgos que saldrian si el limite admitiera la columna, para la fila
+  # de cobertura: con la misma regla del piso de asimetria, sin armar los
+  # grupos, que pueden ser enormes. Sin ningun grupo, el diagnostico informa
+  # que no se formaron, que tambien es un hallazgo.
+  descartados <- character()
+  if (!aplicable) {
+    admitidos <- admitido_por_limite(grupo_con_numeros)
+    publicable <- function(indices) {
+      if (nrow(pares) > 0L && any(pares[, 1L] %in% indices & pares[, 2L] %in% indices)) {
+        return(TRUE)
+      }
+      asimetria <- max(frecuencias[indices]) / min(frecuencias[indices])
+      !is.finite(asimetria) || asimetria >= min_asimetria_general
+    }
+    if (any(vapply(grupos[!admitidos], publicable, logical(1L))) ||
+        (!any(vapply(grupos[admitidos], publicable, logical(1L))) && disponible &&
+           (n_pares_descartados_numeros > 0L || n_candidatos_distancia > 0L))) {
+      descartados <- "casi_duplicados_vocabulario"
+    }
+    grupos <- grupos[admitidos]
+  }
   # Se declara si hubo algo sin numeros que juzgar aparte: sin eso, el motivo
   # de "no aplica" no puede decir a que parte de la columna se refiere.
   evaluado_aparte_sin_numeros <- !aplicable && length(grupos) > 0L
@@ -2443,12 +2509,14 @@
   # registran despues del filtro numerico, asi que un candidato tampoco mezcla
   # formas con y sin numeros. Sus indices son de formas, como los de `grupos`.
   if (!aplicable && length(grupos_equifrecuentes_candidatos)) {
-    grupos_equifrecuentes_candidatos <- grupos_equifrecuentes_candidatos[
-      admitido_por_limite(vapply(
-        grupos_equifrecuentes_candidatos,
-        function(indices) any(con_numeros_unidad[clases[indices]]), logical(1L)
-      ))
-    ]
+    admitidos <- admitido_por_limite(vapply(
+      grupos_equifrecuentes_candidatos,
+      function(indices) any(con_numeros_unidad[clases[indices]]), logical(1L)
+    ))
+    if (isTRUE(detectar_variantes_equifrecuentes) && !all(admitidos)) {
+      descartados <- c(descartados, "variantes_equifrecuentes_vocabulario")
+    }
+    grupos_equifrecuentes_candidatos <- grupos_equifrecuentes_candidatos[admitidos]
     evaluado_aparte_sin_numeros <- evaluado_aparte_sin_numeros ||
       length(grupos_equifrecuentes_candidatos) > 0L
   }
@@ -2572,6 +2640,7 @@
       min_valores_limite = min_valores_limite,
       min_tamano_grupo_limite = min_tamano_grupo_limite,
       limite_aplicado = limite_aplicado,
+      descartados = descartados,
       tamano_grupo_maximo = tamano_grupo_maximo,
       proporcion_grupo_maximo = proporcion_grupo_maximo,
       tamano_grupo_maximo_numerico = tamano_grupo_maximo_numerico,
@@ -2665,8 +2734,8 @@
           " que deben compararse, o usar `Inf` expl\u00edcitamente para recuperar",
           " el comportamiento anterior sin tope."
         ),
-        dependencia = "texto_largo_no_evaluado",
-        columnas = columnas[[i]]
+        # La columna entera quedo sin comparar: decide todo lo suyo.
+        dependencia = "texto_largo_no_evaluado", columnas = columnas[[i]]
       )
       next
     }
@@ -2712,7 +2781,13 @@
           "primeras en orden alfab\u00e9tico, no una muestra: lo que queda afuera es ",
           "el tramo final del alfabeto. El resultado no depende del orden de ",
           "las filas."
-        )
+        ),
+        # El tope que corto el insumo, como la dependencia: la comparacion de
+        # perfiles no afirma lo que este diagnostico no recorrio entero. No
+        # registra el corte: lo que queda afuera es el final del alfabeto, y
+        # donde empieza depende de todos los valores. La misma cuenta con los
+        # mismos largos puede ser otro tramo, y decir cual es decir valores.
+        dependencia = "max_trabajo_vocabulario"
       )
     }
     # Los grupos que el piso de asimetria descarto no desaparecen: se declaran.
@@ -2848,7 +2923,16 @@
         paste0(
           "Usar una regla de dominio espec\u00edfica para la columna o ajustar ",
           "el criterio de agrupaci\u00f3n con conocimiento del vocabulario."
-        )
+        ),
+        # El tope que lo dejo sin correr, como la dependencia (ver la fila del
+        # truncado, arriba). Lo que deja afuera es una clase entera de grupos:
+        # los que tienen numeros, o todos si los demas tampoco entran.
+        dependencia = "max_proporcion_grupo_vocabulario",
+        columnas = columnas[[i]],
+        # Los grupos se formaron y el tope los descarto: se sabe si entre ellos
+        # habia un hallazgo. Lo que publica de los que evaluo aparte no depende
+        # del tope.
+        corte = .corte_grupo_mayor(columnas[[i]], alcance$descartados)
       )
     }
     hay_grupos <- length(grupos$grupos) > 0L
@@ -4924,12 +5008,38 @@
         )
       }
       if (isTRUE(geometria$geometrias_recortadas)) {
+        del_recorte <- .hallazgos_del_recorte_geometria(geometria)
         agregar_cobertura(
-          "perfil_geometria", nombre, geometria$motivo_recorte,
+          "perfil_geometria", nombre,
+          paste0(
+            geometria$motivo_recorte,
+            if (length(del_recorte) == 5L) {
+              " De los valores convertidos salen todos los hallazgos de geometr\u00eda de la columna."
+            } else if (length(del_recorte)) {
+              paste0(
+                " De lo analizado salen ",
+                paste0("`", del_recorte, "`", collapse = ", "),
+                "; los dem\u00e1s hallazgos de geometr\u00eda se midieron completos."
+              )
+            }
+          ),
           paste(
             "Subir el presupuesto con options(lupa.max_geometrias=) o",
             "options(lupa.max_vertices=) si la columna entera debe evaluarse."
-          )
+          ),
+          # El presupuesto que corto, como la dependencia: sus dos topes se
+          # suben juntos y se nombran por el primero. No registra que quedo
+          # afuera -son las geometrias que saltea la rejilla, y decir cuales
+          # es decir valores-, pero si que hallazgos salen de las analizadas:
+          # los demas se midieron en la columna entera.
+          "lupa.max_geometrias", columnas = nombre,
+          # Lo que encontro entre las que miro es real, salvo la falta de CRS.
+          corte = .corte_cobertura(decide = list(
+            .alcance_corte(setdiff(del_recorte, "crs_no_declarado"), nombre,
+                           si = c("falta", "cambia")),
+            .alcance_corte(intersect(del_recorte, "crs_no_declarado"), nombre,
+                           si = c("sobra", "cambia"))
+          ))
         )
       }
       if (isTRUE(geometria$n_validez_no_evaluados > 0L)) {
@@ -5967,12 +6077,14 @@
     }
 }
 
-.hallazgos_patrones_texto <- function(
-    resultado, fila, nombre, datos, i,
-    umbral_patron_raro, umbral_patron_dominante,
-    agregar, agregar_cobertura) {
-    patrones <- attr(resultado$patrones, "resumen_patrones")
-    raros <- .desvios_patron_raro_presentacion(resultado$patrones)
+# `patron_raro` de una columna, desde sus patrones (`columna`): el hallazgo, o por
+# que no se evaluo entero. Aparte porque la fila de los textos largos pregunta lo
+# mismo con otros patrones (`.largos_cambian_patron_raro()`).
+.hallazgos_patron_raro <- function(columna, nombre, umbral_patron_raro,
+                                   umbral_patron_dominante, agregar,
+                                   agregar_cobertura) {
+    patrones <- attr(columna, "resumen_patrones")
+    raros <- .desvios_patron_raro_presentacion(columna)
     proporcion_dominante <- if (!is.null(patrones) && nrow(patrones)) {
       as.numeric(patrones$proporcion[[1L]])
     } else {
@@ -6007,7 +6119,7 @@
                nrow(raros) > 0L &&
                proporcion_dominante >= umbral_patron_dominante) {
       n_excluidos <- attr(
-        resultado$patrones,
+        columna,
         "n_filas_patrones_no_dominantes_excluidos",
         exact = TRUE
       )
@@ -6045,15 +6157,15 @@
             " fila (umbral_patron_raro=",
           .formatear_decimal_publicado(umbral_patron_raro),
           ")",
-          .nota_conteo_muestral(resultado$patrones)
+          .nota_conteo_muestral(columna)
         ),
         "Revisar los valores concretos y validar el formato esperado."
       ))
-      if (isTRUE(.patrones_raros_recortados(resultado$patrones))) {
-        n_raros <- attr(resultado$patrones, "n_patrones_raros",
+      if (isTRUE(.patrones_raros_recortados(columna))) {
+        n_raros <- attr(columna, "n_patrones_raros",
                         exact = TRUE)
         limite_raros <- attr(
-          resultado$patrones, "limite_patrones_raros_trazabilidad",
+          columna, "limite_patrones_raros_trazabilidad",
           exact = TRUE
         )
         agregar_cobertura(
@@ -6075,7 +6187,7 @@
         )
       }
     } else if (is.finite(proporcion_dominante) &&
-               isTRUE(attr(resultado$patrones, "muestreado", exact = TRUE))) {
+               isTRUE(attr(columna, "muestreado", exact = TRUE))) {
       # Sin patrones raros EN LA MUESTRA no hay hallazgo, y eso es correcto; lo
       # que faltaba era decir que la enumeracion fue parcial. Cuando si hay
       # hallazgo, su `alcance = "muestra_patrones"` lo declara; cuando no hay,
@@ -6084,8 +6196,8 @@
       # limpio". Medido: seis filas raras de 200 fuera de la rejilla de
       # `muestra = 67` publicaban cero hallazgos `patron_raro` y una cobertura
       # vacia; con `muestra = Inf` se publicaban las seis.
-      analizados <- attr(resultado$patrones, "analizados", exact = TRUE)
-      total <- attr(resultado$patrones, "total", exact = TRUE)
+      analizados <- attr(columna, "analizados", exact = TRUE)
+      total <- attr(columna, "total", exact = TRUE)
       agregar_cobertura(
         "patron_raro", nombre,
         paste0(
@@ -6101,6 +6213,16 @@
         )
       )
     }
+}
+
+.hallazgos_patrones_texto <- function(
+    resultado, fila, nombre, datos, i,
+    umbral_patron_raro, umbral_patron_dominante,
+    agregar, agregar_cobertura) {
+    .hallazgos_patron_raro(
+      resultado$patrones, nombre, umbral_patron_raro, umbral_patron_dominante,
+      agregar, agregar_cobertura
+    )
 
     # Los ceros perdidos de un codigo no cambian su patron de forma: ver
     # `.largo_codigo_inconsistente()`. `umbral_patron_raro = 0` apaga los avisos
@@ -6841,9 +6963,11 @@
     hallazgos[[k]] <<- x
   }
   agregar_cobertura <- function(diagnostico, columna, motivo,
-                               como_resolverlo, dependencia = NA_character_) {
+                               como_resolverlo, dependencia = NA_character_,
+                               columnas = NULL, corte = NULL) {
     cobertura[[length(cobertura) + 1L]] <<- .nuevo_diagnostico_no_evaluado(
-      diagnostico, columna, motivo, como_resolverlo, dependencia
+      diagnostico, columna, motivo, como_resolverlo, dependencia,
+      columnas = columnas, corte = corte
     )
   }
 
@@ -7423,7 +7547,14 @@
         " sin comparar por el presupuesto de ",
         fechas_partidas$alcance$max_candidatos, "."
       ),
-      "Reducir las columnas candidatas, o solicitar una regla de fecha expl\u00edcita por nombre y rol."
+      "Reducir las columnas candidatas, o solicitar una regla de fecha expl\u00edcita por nombre y rol.",
+      # El tope interno que corto la busqueda, como la dependencia. Las
+      # combinaciones que no se probaron pueden tener la fecha, aunque sean las
+      # mismas en las dos entregas.
+      dependencia = "max_candidatos_fecha_partida",
+      corte = .corte_cobertura(decide = list(
+        .alcance_corte("fecha_partida_columnas", si = c("falta", "cambia"))
+      ))
     ))
   }
   if (length(relaciones_orden)) {

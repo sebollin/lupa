@@ -251,7 +251,15 @@ La medición contra un marco recibe la misma declaración: \code{\link[=medir]{m
 la deriva —que consumen mediciones, no perfiles— heredan el número
 correcto. El \code{aplicabilidad} de \code{\link[=marco_calidad]{marco_calidad()}} es otra cosa: dice si un
 factor aplica a datos temporales o geométricos, no qué filas entran al
-universo.}
+universo.
+
+El perfil guarda también, en \code{meta$huellas_aplicabilidad}, lo que se
+puede certificar de cada regla: su nivel y su forma canónica, con los
+valores atómicos que tomó de su entorno escritos como constantes y cada
+constante escrita como una huella, no como valor. \code{\link[=comparar_perfiles]{comparar_perfiles()}}
+compara esas huellas: lo que cambie en el entorno de la fórmula después de
+perfilar no cambia la regla perfilada, y una regla que no se puede
+certificar no se da por la misma que ninguna.}
 
 \item{ausencia_estructural}{Si se busca evidencia de que la ausencia de una
 columna es por diseño. \code{lupa} no infiere el universo ni lo cambia por su
@@ -374,7 +382,7 @@ omisión, con su reserva. La fila de una columna declarada es la que daría
 perfilarla sola con ese vector; las relaciones entre columnas, el plan de
 \code{\link[=planificar_limpieza]{planificar_limpieza()}} y la deriva de \code{\link[=comparar_perfiles]{comparar_perfiles()}} usan la
 entrada de cada una, y el perfil la guarda en \code{meta$ausencias_por_columna}
-(con vectores, \code{meta} es la de siempre). Un nombre que la tabla no tiene es
+(con vectores, vacía). Un nombre que la tabla no tiene es
 un error, y también uno que la tabla repite: no dice a cuál de las
 columnas se refiere, y hay que renombrarlas. Con la lista no se expresa «un vector para todas y excepciones»:
 se escribe cada columna, por ejemplo
@@ -1536,6 +1544,17 @@ por diagnóstico que no pudo evaluarse o cuya enumeración quedó parcial y
 las columnas \code{diagnostico},
 \code{columna}, \code{motivo}, \code{como_resolverlo} y \code{dependencia}. Incluye la falta de
 \code{stringdist}, \code{stringi} o \code{sf} y las zonas horarias POSIXt sin declarar.
+\code{dependencia} nombra lo que faltó para recorrer todo el insumo: el paquete
+opcional, o el tope que lo cortó —\code{max_trabajo_vocabulario},
+\code{max_largo_valor_vocabulario} (en las filas que dependen del texto largo,
+\code{texto_largo_no_evaluado}), \code{max_proporcion_grupo_vocabulario},
+\code{max_columnas_dependencias}, \code{max_comparaciones_dependencias},
+\code{max_trabajo_dependencias}, \code{max_columnas_orden}, \code{max_columnas_aritmetica},
+\code{options(lupa.max_geometrias)} y los topes internos de la ausencia
+estructural y de las fechas partidas; si cortaron dos, los dos, separados
+por coma—. Lo que se decide sobre una muestra
+(\code{muestra} y sus topes) no la escribe: lo decide la regla de la lectura de
+\code{\link[=comparar_perfiles]{comparar_perfiles()}}.
 Sin \code{bit64} una columna \code{integer64} no deja una fila acá: el perfil se
 detiene con \code{lupa_error_integer64}.
 Los patrones de frecuencia intermedia no se consideran desvios

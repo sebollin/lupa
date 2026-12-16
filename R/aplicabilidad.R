@@ -308,6 +308,52 @@
   invisible(NULL)
 }
 
+# El estado de la sesion antes de evaluar lo que escribio el usuario -una
+# regla, un metodo que despacha-, y la vuelta a el: las opciones, la zona
+# horaria (`TZ`) y el locale. Una regla que toca `digits`, agrega una opcion,
+# cambia `TZ` o `LC_TIME` no deja la sesion cambiada para lo que se evalua o se
+# perfila despues. Las opciones que aparecieron se quitan, salvo que en el
+# medio se haya cargado un paquete: el que se carga (`stringdist`) agrega las
+# suyas y las necesita, y no se sabe cuales son suyas.
+.CATEGORIAS_LOCALE_SESION <- c(
+  "LC_COLLATE", "LC_CTYPE", "LC_MONETARY", "LC_NUMERIC", "LC_TIME",
+  "LC_MESSAGES", "LC_PAPER", "LC_MEASUREMENT"
+)
+
+.foto_opciones_sesion <- function() {
+  list(
+    opciones = options(),
+    paquetes = loadedNamespaces(),
+    tz = Sys.getenv("TZ", unset = NA),
+    locale = vapply(.CATEGORIAS_LOCALE_SESION, Sys.getlocale, character(1L))
+  )
+}
+
+.restaurar_opciones_sesion <- function(previas) {
+  antes <- previas$opciones
+  ahora <- options()
+  cambiadas <- names(antes)[!vapply(names(antes), function(n) {
+    identical(antes[[n]], ahora[[n]])
+  }, logical(1L))]
+  if (length(cambiadas)) try(options(antes[cambiadas]), silent = TRUE)
+  agregadas <- setdiff(names(ahora), names(antes))
+  if (length(agregadas) && all(loadedNamespaces() %in% previas$paquetes)) {
+    try(options(stats::setNames(vector("list", length(agregadas)), agregadas)),
+        silent = TRUE)
+  }
+  tz <- Sys.getenv("TZ", unset = NA)
+  if (!identical(tz, previas$tz)) {
+    if (is.na(previas$tz)) Sys.unsetenv("TZ") else Sys.setenv(TZ = previas$tz)
+  }
+  for (categoria in names(previas$locale)) {
+    valor <- previas$locale[[categoria]]
+    if (nzchar(valor) && !identical(Sys.getlocale(categoria), valor)) {
+      try(suppressWarnings(Sys.setlocale(categoria, valor)), silent = TRUE)
+    }
+  }
+  invisible(NULL)
+}
+
 # El valor de la regla sobre la tabla, tal como lo da la expresion: todavia sin
 # exigirle que sea logico. Lo usan `.evaluar_predicado_aplicabilidad()`, que lo
 # exige, y la via DBI, que pregunta si la regla da un valor logico antes de
@@ -327,6 +373,10 @@
   # los nombres byte a byte y permite que una formula que si los referencia
   # (con backticks) siga funcionando.
   preparado <- .entorno_aplicabilidad(datos, f[[2L]], environment(f))
+  # Con el estado de la sesion, y de vuelta a el: una regla que cambia una
+  # opcion, `TZ` o el locale no lo deja cambiado para lo que se evalua despues.
+  previas <- .foto_opciones_sesion()
+  on.exit(.restaurar_opciones_sesion(previas), add = TRUE)
   valor <- tryCatch(
     eval(preparado$expresion, envir = preparado$entorno,
          enclos = environment(f)),
@@ -338,6 +388,11 @@
       conditionMessage(valor), call. = FALSE
     )
   }
+  # Lo que la regla elige son sus valores: un logico con clase -el que devuelve
+  # `ifelse()` sobre una condicion con clase- se lee sin ella, para que un
+  # metodo de esa clase (`is.na()`, `length()`, `!`) no cambie lo que se lee
+  # despues. Lo que la clase despacha dentro de la regla entra en su huella.
+  if (is.logical(valor) && !is.null(attributes(valor))) attributes(valor) <- NULL
   valor
 }
 

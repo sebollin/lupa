@@ -86,6 +86,10 @@
     # -las que el presupuesto dejo afuera, los `NA` de una columna de texto, los
     # valores que no convirtieron- y las publicaba como evaluadas.
     indices_presentes = integer(),
+    # Las posiciones que una columna de texto o WKB intento convertir, si el
+    # presupuesto no dejo intentarlas todas (`.hallazgos_del_recorte_geometria()`).
+    indices_intentados = integer(),
+    conversion_recortada = FALSE,
     indices_geometrias = integer(),
     n_geometrias_medidas = NA_integer_,
     indices_analizados = integer(),
@@ -1238,7 +1242,7 @@
   list(
     representacion = representacion, sf_evaluado = TRUE,
     geometria = conversion$geometria, indices = conversion$indices,
-    n_total = length(x), presentes = presentes,
+    n_total = length(x), presentes = presentes, intentadas = intentadas,
     srids = .srids_representacion_geometrica(
       x, representacion, conversion$indices
     ),
@@ -1392,6 +1396,8 @@
     # El recorte de la conversion es un recorte del analisis, y se declara como
     # tal aunque la `sfc` resultante entre entera en el presupuesto.
     metricas$geometrias_recortadas <- TRUE
+    metricas$conversion_recortada <- TRUE
+    metricas$indices_intentados <- as.integer(alternativa$intentadas)
     metricas$motivo_recorte <- if (is.na(metricas$motivo_recorte)) {
       alternativa$motivo_recorte
     } else {
@@ -1530,6 +1536,28 @@
   # que recortarlos a ojo: no hay conjunto de indices del que derivarlos. Queda
   # escrito en `?perfilar`, junto a los campos.
   salida
+}
+
+# Los hallazgos de geometria que el recorte del presupuesto puede cambiar, en
+# las filas del universo aplicable. Son dos recortes distintos:
+# * el del analisis deja geometrias sin validar ni ubicar, y nada mas: el CRS,
+#   los tipos y las vacias se leen de la columna entera (`.metricas_sfc()`);
+# * el de la conversion de texto o WKB deja valores sin leer, y cada uno dice
+#   ademas su tipo, si esta vacio y su SRID. Un SRID que solo declaran los que
+#   quedaron sin leer hace publicar `crs_no_declarado`.
+# Un recorte que cae entero fuera del universo no cambia lo que cuenta filas.
+.hallazgos_del_recorte_geometria <- function(geometria) {
+  sin_leer <- isTRUE(geometria$conversion_recortada)
+  sin_leer_aplicables <- sin_leer && !all(
+    geometria$indices_presentes %in% geometria$indices_intentados
+  )
+  sin_analizar <- sin_leer_aplicables ||
+    !all(geometria$indices_geometrias %in% geometria$indices_analizados)
+  c(
+    if (sin_analizar) c("geometria_invalida", "coordenada_fuera_dominio"),
+    if (sin_leer_aplicables) "geometria_vacia",
+    if (sin_leer) c("tipos_geometria_mixtos", "crs_no_declarado")
+  )
 }
 
 # Con varios SRID, el CRS de la columna es geografico si TODOS lo son. Antes

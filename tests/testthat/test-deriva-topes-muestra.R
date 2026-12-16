@@ -168,6 +168,43 @@ test_that("dos muestras elegidas con otra regla no comparan sus patrones", {
   expect_true(sin_regla(suppressWarnings(comparar_perfiles(entera, .dtm_perfil(con_columna, 1)))))
 })
 
+test_that("dos muestras de SQLite con otra regla de huella no comparan sus patrones", {
+  testthat::skip_on_cran()
+  testthat::skip_if_not_installed("RSQLite")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  tabla <- data.frame(id = 1:3000, codigo = sprintf("A-%03d", 1:3000 %% 1000))
+  DBI::dbWriteTable(con, "antes", tabla)
+  tabla$codigo[tabla$id %% 3 == 0] <- "zz99"
+  DBI::dbWriteTable(con, "ahora", tabla)
+  perfil <- function(cual, fecha) {
+    DBI::dbExecute(con, "DROP VIEW IF EXISTS t")
+    DBI::dbExecute(con, paste("CREATE VIEW t AS SELECT * FROM", cual))
+    suppressWarnings(suppressMessages(perfilar_dbi(
+      con, "t", muestra = 200, clave = "id", fecha = as.POSIXct(fecha, tz = "UTC")
+    )))
+  }
+  antes <- perfil("antes", "2026-01-01")
+  ahora <- perfil("ahora", "2026-02-01")
+  expect_identical(ahora$perfil_muestra$meta$muestra_huella$regla, "sqlite_v2")
+  fila <- function(a, b) {
+    r <- suppressWarnings(suppressMessages(comparar_perfiles(a, b)))
+    # Ninguna de las dos muestras describe la tabla: los patrones no se afirman.
+    expect_false(any(r$aspecto == "patron" &
+                       !r$cambio %in% c("no_comparable", "no_evaluado")))
+    r[r$aspecto == "configuracion_patrones", , drop = FALSE]
+  }
+  # El control: con la misma regla y la misma clave son las mismas filas.
+  expect_identical(nrow(fila(antes, ahora)), 0L)
+  # Una version que no registraba la regla elegia otras filas con la misma clave.
+  antes$perfil_muestra$meta$muestra_huella$regla <- NULL
+  otra <- fila(antes, ahora)
+  expect_identical(nrow(otra), 1L)
+  expect_identical(as.character(otra$cambio), "no_comparable")
+  expect_match(otra$evidencia, "sin registrar", fixed = TRUE)
+  expect_match(otra$evidencia, "sqlite_v2", fixed = TRUE)
+})
+
 test_that("lo que no decidio cuantas filas entraron no corta los patrones", {
   testthat::skip_on_cran()
   base <- .dtm_tabla()

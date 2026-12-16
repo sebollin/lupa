@@ -184,8 +184,10 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #   `alcance` dice en cuales columnas puede actuar (`.alcance_politica_deriva()`):
 #   las que entraron, salieron o cambiaron de declaracion, o aquellas donde
 #   puede estar un valor que las dos listas tratan distinto. `excepto` son los
-#   tipos que, medidos, no decide en esas columnas, y `condiciona_en_la_tabla`
-#   los que decide en cualquier columna. Fuera de esos, un hallazgo de la
+#   tipos que, medidos, no decide en esas columnas. `relacional` marca las que
+#   deciden que es una ausencia: cambian tambien los hallazgos que relacionan
+#   la ausencia de varias columnas, fuera de las que alcanzan
+#   (`.politicas_relacionales_deriva()`). Fuera de esos, un hallazgo de la
 #   tabla -sin columna- no lo decide ninguna: medido moviendo cada una sobre
 #   cinco tablas fijas, ninguna cambio uno.
 #   Si varios argumentos escriben la misma fila, cuenta cada uno solo si su
@@ -211,6 +213,51 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 # "sus patrones no se comparan"; y declarar un centinela, un dominio, una
 # cadena de ausencia, una columna opcional o una regla de aplicabilidad hacia
 # aparecer, resolverse o agravarse hallazgos sin que cambiara un dato.
+# Los hallazgos de una columna cuya ausencia explica otra columna.
+.TIPOS_AUSENCIA_EXPLICADA_DERIVA <- c(
+  "posible_ausencia_estructural", "ausencia_dependiente"
+)
+
+# Las medidas de una columna que puede decidir una politica que decide todo en
+# ella: su universo o lo que cuenta como ausencia. Cada politica exceptua las
+# que no mueve, medido sobre 3.400 pares de perfiles de las mismas filas con dos
+# declaraciones al azar, en once clases de columna.
+.ASPECTOS_COLUMNA_POLITICA_DERIVA <- c(
+  "tipo_inferido", "faltantes", "cardinalidad", "alcance_resumen", "rango",
+  "patron", "vocabulario", "deriva_media", "deriva_dispersion", "deriva_categorias"
+)
+
+# Las medidas que no mueve declarar un valor como ausencia: el tipo y los valores
+# distintos salen de la celda guardada. Las demas leen la celda como `NA`; el
+# rango, segun donde caiga el valor (`.valores_mueven_rango_deriva()`).
+.MEDIDAS_EXCEPTO_VALORES_DERIVA <- c("tipo_inferido", "cardinalidad")
+
+# Lo que `columnas_opcionales` no decide en la columna que declara: se mide
+# sobre los valores presentes, que la declaracion no cambia. Medido sobre
+# dieciseis tablas, cada columna con faltantes declarada o no, y sobre treinta
+# con dominios, ceros, negativos y fechas centinela o invalidas: ninguno cambio
+# al declararla. `fecha_invalida` si: cambia cuantas celdas evalua.
+.TIPOS_EXCEPTO_OPCIONALES_DERIVA <- c(
+  "alta_cardinalidad", "casi_duplicados_vocabulario", "ceros_no_permitidos",
+  "desviacion_benford", "fecha_centinela", "fecha_futura",
+  "mayusculas_inconsistentes", "negativos_no_permitidos", "outliers",
+  "patron_raro", "posible_identificador", "tipo_declarado_distinto",
+  "valor_fuera_dominio",
+  # De las medidas, solo los faltantes.
+  setdiff(.ASPECTOS_COLUMNA_POLITICA_DERIVA, "faltantes")
+)
+
+# Lo que una fecha centinela no decide en la columna donde esta. Medido sobre
+# cuarenta columnas de fechas, `Date` y texto, con la fecha entre el 2 % y el
+# 30 % de las celdas, y sobre fechas extremas que el paquete no incorpora
+# (`1800-01-01`, `2099-01-01`): solo cambio `fecha_centinela`.
+.TIPOS_EXCEPTO_CENTINELAS_FECHA_DERIVA <- c(
+  "alta_cardinalidad", "casi_duplicados_vocabulario", "fecha_futura",
+  "fecha_invalida", "outliers", "tipo_declarado_distinto",
+  # Ni ninguna medida: la fecha declarada se acusa y sigue en la columna.
+  .ASPECTOS_COLUMNA_POLITICA_DERIVA
+)
+
 .ARGUMENTOS_PERFIL_DERIVA <- list(
   datos = list(clase = "identidad"),
   nombre = list(clase = "identidad"),
@@ -269,16 +316,12 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
   # valores. Medido sobre dieciseis tablas, cada columna con faltantes
   # declarada o no: los tipos de `excepto` aparecieron en la columna y ninguno
   # cambio. Y la ausencia conjunta de las OTRAS columnas cambia, porque la
-  # opcional sale del grupo (`condiciona_en_la_tabla`).
+  # opcional sale del grupo (`relacional`).
   columnas_opcionales = list(
     clase = "politica", fila = "configuracion_columnas_opcionales",
     condiciona = "todos", alcance = "opcionales",
-    excepto = c(
-      "alta_cardinalidad", "casi_duplicados_vocabulario", "desviacion_benford",
-      "fecha_futura", "mayusculas_inconsistentes", "outliers", "patron_raro",
-      "posible_identificador", "tipo_declarado_distinto"
-    ),
-    condiciona_en_la_tabla = "faltantes_conjuntos"
+    excepto = .TIPOS_EXCEPTO_OPCIONALES_DERIVA,
+    relacional = TRUE
   ),
   # Tambien habilita: un valor presente fuera del universo declarado es el
   # hallazgo `valor_fuera_de_aplicabilidad`, que sin la declaracion no se busca.
@@ -287,7 +330,7 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
     meta = "declaracion_aplicabilidad", forma = "columnas",
     hallazgos = "valor_fuera_de_aplicabilidad",
     condiciona = "todos", alcance = "aplicabilidad",
-    condiciona_en_la_tabla = "faltantes_conjuntos"
+    relacional = TRUE
   ),
   ausencia_estructural = list(
     clase = "habilita", meta = "ausencia_estructural", forma = "interruptor",
@@ -300,25 +343,24 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
   # declaracion alcanza celdas, decide todo lo que lee la tabla, tambien los
   # hallazgos de la tabla entera (una fila cuyas celdas son todas declaradas es
   # una fila vacia; una clave con una celda declarada tiene ausentes) y los
-  # aspectos de las columnas alcanzadas que leen sus valores (`lee_la_mascara`,
-  # ver `.ASPECTOS_LEEN_LA_MASCARA_DERIVA`).
+  # grupos de columnas iguales (`lee_la_mascara`, ver
+  # `.politicas_de_la_mascara_deriva()`).
   sentinelas_numericos = list(
     clase = "politica", fila = "configuracion_sentinelas_numericos",
-    condiciona = "todos", alcance = "sentinelas",
-    condiciona_en_la_tabla = "todos", en_la_tabla_con_disfrazados = TRUE,
-    lee_la_mascara = TRUE
+    condiciona = "todos", alcance = "sentinelas", relacional = TRUE,
+    lee_la_mascara = TRUE, excepto = .MEDIDAS_EXCEPTO_VALORES_DERIVA
   ),
   cadenas_ausencia = list(
     clase = "politica", fila = "configuracion_cadenas_ausencia",
-    condiciona = "todos", alcance = "cadenas",
-    condiciona_en_la_tabla = "todos", en_la_tabla_con_disfrazados = TRUE,
-    lee_la_mascara = TRUE
+    condiciona = "todos", alcance = "cadenas", relacional = TRUE,
+    lee_la_mascara = TRUE, excepto = .MEDIDAS_EXCEPTO_VALORES_DERIVA
   ),
   # Las fechas declaradas como centinela cambian que se acusa: su propia fila.
   # Los periodos y el resumen de fechas viven en sus tablas, no en `hallazgos`.
   centinelas_fecha = list(
     clase = "politica", fila = "configuracion_centinelas_fecha",
-    condiciona = "todos", alcance = "centinelas_fecha"
+    condiciona = "todos", alcance = "centinelas_fecha", relacional = TRUE,
+    excepto = .TIPOS_EXCEPTO_CENTINELAS_FECHA_DERIVA
   ),
   periodos = list(clase = "sin_hallazgo"),
   resumen_fechas = list(clase = "sin_hallazgo"),
@@ -361,7 +403,7 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
     fila = "configuracion_duplicados_aproximados",
     hallazgos = c(
       "duplicados_exactos_columnas", "duplicados_exactos_normalizados",
-      "duplicados_aproximados"
+      "duplicados_aproximados", "bloqueo_por_con_perdida"
     ),
     # Lo que decide cada parametro que la fila compara, medido sobre los
     # mismos datos: el umbral, el metodo y `p` deciden que pares son
@@ -392,12 +434,12 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
   ),
   max_filas_hallazgo = list(clase = "sin_hallazgo"),
   umbral_orden_columnas = list(clase = "vara", meta = "umbral_orden_columnas"),
-  max_columnas_orden = list(clase = "vara", meta = "max_columnas_orden"),
+  max_columnas_orden = list(clase = "limite"),
   umbral_solapamiento_orden = list(clase = "vara", meta = "umbral_solapamiento_orden"),
   umbral_aritmetica = list(clase = "vara", meta = "umbral_aritmetica"),
   min_filas_aritmetica = list(clase = "vara", meta = "min_filas_aritmetica"),
   tolerancia_aritmetica = list(clase = "vara", meta = "tolerancia_aritmetica"),
-  max_columnas_aritmetica = list(clase = "vara", meta = "max_columnas_aritmetica"),
+  max_columnas_aritmetica = list(clase = "limite"),
   casi_duplicados_vocabulario = list(
     clase = "habilita", meta = "casi_duplicados_vocabulario",
     forma = "interruptor", hallazgos = "casi_duplicados_vocabulario"
@@ -432,6 +474,392 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
   umbral_celdas_aviso_tabla_ancha = list(clase = "sin_hallazgo")
 )
 
+# Lo que frena cada campo de `meta` que un perfil puede no registrar -uno de
+# una version anterior, o armado a mano-. Es el unico registro: si un perfil
+# tiene el campo y el otro no, no se sabe que decia el que falta, la
+# comparacion lo declara en `fila` con `no_registrado` y lo que el campo decide
+# no se afirma (`.frenos_campos_no_registrados_deriva()`): los hallazgos de
+# `frena` (`"todos"`: todos los de la columna, salvo `excepto`) en las columnas
+# de `alcance` (`.alcance_politica_deriva()`, que cuenta lo que no se sabe
+# como alcanzado; sin `alcance`, todas, y tambien los de la tabla que nombra
+# `frena`). `relacional`: decide que es una ausencia, y frena tambien lo que
+# relaciona la ausencia de varias columnas. Sale de `.ARGUMENTOS_PERFIL_DERIVA`
+# -cada politica con lo que condiciona, cada argumento que habilita con sus
+# hallazgos, en la fila `configuracion_declaraciones`- y de los campos que no
+# son de un solo argumento. Una prueba recorre el registro entero: con el
+# campo quitado de un lado, nada de lo que decide se afirma.
+.campos_meta_deriva <- function() {
+  registro <- list()
+  for (argumento in names(.ARGUMENTOS_PERFIL_DERIVA)) {
+    x <- .ARGUMENTOS_PERFIL_DERIVA[[argumento]]
+    if ("politica" %in% x$clase && !identical(x$forma, "duplicados") &&
+        startsWith(x$fila, "configuracion_")) {
+      campo <- if (is.null(x$meta)) argumento else x$meta
+      registro[[campo]] <- list(
+        fila = x$fila, alcance = x$alcance,
+        frena = if (is.null(x$condiciona)) character() else x$condiciona,
+        excepto = x$excepto, relacional = isTRUE(x$relacional)
+      )
+    } else if ("habilita" %in% x$clase && !is.null(x$meta)) {
+      registro[[x$meta]] <- list(
+        fila = "configuracion_declaraciones", frena = x$hallazgos
+      )
+    }
+  }
+  aplicabilidad <- registro[["declaracion_aplicabilidad"]]
+  reglas <- aplicabilidad
+  reglas$alcance <- "declaradas"
+  registro <- c(registro, list(
+    # La declaracion por columna de centinelas y cadenas de ausencia: se
+    # publica en las dos filas, y alcanza las columnas que declara el perfil
+    # que la registra y las que el otro mide con faltantes disfrazados, que es
+    # donde una lista por columna pudo actuar (`.alcance_por_columna_deriva()`).
+    ausencias_por_columna = list(
+      fila = c("configuracion_sentinelas_numericos", "configuracion_cadenas_ausencia"),
+      alcance = "por_columna", frena = "todos", relacional = TRUE,
+      excepto = .MEDIDAS_EXCEPTO_VALORES_DERIVA
+    ),
+    # Sin las reglas no se sabe cual era ninguna: alcanza todas las columnas
+    # declaradas, aunque falten en los dos perfiles.
+    reglas_aplicabilidad = reglas,
+    huellas_aplicabilidad = aplicabilidad,
+    # Con que regla se leyo la ausencia declarada. Un perfil sin el campo es de
+    # una version que la leia de otro modo, y dos reglas cuentan distinto sobre
+    # los mismos datos: frena lo mismo que una declaracion que cambio, en las
+    # columnas que guardan alguna celda declarada.
+    lectura_ausencia = list(
+      fila = "configuracion_lectura_ausencia", alcance = "lectura",
+      frena = "todos", relacional = TRUE, lee_la_mascara = TRUE,
+      excepto = .MEDIDAS_EXCEPTO_VALORES_DERIVA, regla = .regla_lectura_ausencia
+    ),
+    # Una vara de la fila de los patrones (`.CAMPOS_PATRONES_DERIVA`).
+    umbral_patron_raro = list(fila = "configuracion_patrones", frena = "patron_raro"),
+    # `duplicados_aproximados` no esta en `meta`: el perfil lo guarda aparte, y
+    # solo si se pidio (`.duplicados_evaluados_perfil()`). Guardado sin haber
+    # comparado todo lo pedido -sin `stringdist`, o con un tope que corto el
+    # insumo- dice que no corrio: no se sabe que pares habria encontrado, como
+    # si no lo registrara.
+    duplicados_aproximados = list(
+      fila = "configuracion_duplicados_aproximados", lugar = "perfil",
+      pudo_correr = .duplicados_corrio_entero_deriva,
+      frena = .ARGUMENTOS_PERFIL_DERIVA$duplicados_aproximados$hallazgos
+    )
+  ))
+  # Las varas: deciden si un hallazgo se emite y con que severidad, en
+  # cualquier columna. Sin la vara no se sabe cual movio: frena todos los
+  # hallazgos, no las medidas de las columnas (que no decide).
+  for (x in .ARGUMENTOS_PERFIL_DERIVA) {
+    if (!"vara" %in% x$clase || is.null(x$meta) || !is.null(registro[[x$meta]])) next
+    registro[[x$meta]] <- list(fila = "configuracion_umbrales", frena = "todos",
+                               solo_hallazgos = TRUE)
+  }
+  # Todas las versiones publicadas registran estos campos siempre: si falta en
+  # un perfil, aunque falte tambien en el otro, no se sabe que decia. Los de
+  # `.CAMPOS_META_RECIENTES_DERIVA`, que una version anterior no registraba,
+  # se comparan si faltan en los dos.
+  for (campo in names(registro)) {
+    registro[[campo]]$siempre <- !campo %in% .CAMPOS_META_RECIENTES_DERIVA
+  }
+  registro
+}
+
+# Los campos del registro que ninguna version publicada guardaba siempre: los
+# dominios, las fechas centinela y la declaracion por columna de ausencias solo
+# si se declaraban; la huella de las reglas no existia.
+.CAMPOS_META_RECIENTES_DERIVA <- c(
+  "dominios", "centinelas_fecha", "ausencias_por_columna", "huellas_aplicabilidad",
+  "duplicados_aproximados", "lectura_ausencia"
+)
+
+# Si un perfil registra un campo del registro. `duplicados_aproximados` se
+# guarda solo si se pidio: falta sin que se sepa si el perfil trae sus
+# hallazgos. Presente, pero diciendo que no pudo correr (`pudo_correr`), no
+# registra lo que habria encontrado.
+.campo_registrado_deriva <- function(perfil, campo, r) {
+  if (identical(r$lugar, "perfil")) {
+    if (.campo_sin_correr_deriva(perfil, campo, r)) return(FALSE)
+    if (!is.null(perfil[[campo, exact = TRUE]])) return(TRUE)
+    h <- perfil$hallazgos
+    return(!(is.data.frame(h) && "tipo_hallazgo" %in% names(h) &&
+               any(as.character(h$tipo_hallazgo) %in% r$frena)))
+  }
+  is.list(perfil$meta) && campo %in% names(perfil$meta)
+}
+
+# Si el perfil trae algun hallazgo de los tipos `tipos`.
+.trae_hallazgos_deriva <- function(perfil, tipos) {
+  h <- if (is.list(perfil)) perfil$hallazgos else NULL
+  is.data.frame(h) && "tipo_hallazgo" %in% names(h) &&
+    any(as.character(h$tipo_hallazgo) %in% tipos)
+}
+
+# Si el perfil guarda el campo y el campo dice que no corrio entero.
+.campo_sin_correr_deriva <- function(perfil, campo, r) {
+  if (is.null(r$pudo_correr) || !is.list(perfil)) return(FALSE)
+  valor <- perfil[[campo, exact = TRUE]]
+  is.list(valor) && !isTRUE(r$pudo_correr(valor))
+}
+
+# Si `duplicados_aproximados` comparo todo lo que se le pidio: con
+# `stringdist`, con filas que comparar -sin una columna excluida porque un
+# valor supera `max_largo_valor`, ni columnas sin elegir, que dejan
+# `n_filas_validas` sin medir- y sin una muestra de filas, que es como corta el
+# tope de pares. Las filas sin texto no son un corte: `n_pares_sin_comparar`
+# las cuenta, y con ese numero cualquier columna con faltantes parecia no haber
+# corrido. Tampoco lo es LSH, que mira todas las filas.
+.duplicados_corrio_entero_deriva <- function(x) {
+  if (!is.list(x) || !isTRUE(x[["disponible", exact = TRUE]])) return(FALSE)
+  alcance <- x[["alcance", exact = TRUE]]
+  if (!is.data.frame(alcance) || !nrow(alcance)) return(TRUE)
+  valor <- function(campo) {
+    if (campo %in% names(alcance)) alcance[[campo]][[1L]] else NULL
+  }
+  !isTRUE(is.na(valor("n_filas_validas"))) && !isTRUE(valor("muestreado")) &&
+    !isTRUE(valor("n_columnas_excluidas_largo") > 0)
+}
+
+# Los campos del registro que no se sabe que decian en alguno de los dos
+# perfiles: los que uno registra y el otro no, y los que todas las versiones
+# publicadas registran y faltan en alguno.
+.campos_no_registrados_deriva <- function(anterior, actual) {
+  registro <- .campos_meta_deriva()
+  campos <- names(registro)
+  falta <- vapply(campos, function(campo) {
+    r <- registro[[campo]]
+    # Una regla registrada que no es la del otro decide lo mismo que una que
+    # falta.
+    if (!is.null(r$regla)) return(!identical(r$regla(anterior), r$regla(actual)))
+    a <- .campo_registrado_deriva(anterior, campo, r)
+    b <- .campo_registrado_deriva(actual, campo, r)
+    # Uno que esta y dice que no corrio entero no se sabe que decia, este
+    # como este el otro, si en alguno de los dos hay algo que decide: dos que
+    # no corrieron entero y no trajeron nada no tienen nada que frenar.
+    if (isTRUE(r$siempre)) !(a && b) else {
+      xor(a, b) ||
+        ((.campo_sin_correr_deriva(anterior, campo, r) ||
+            .campo_sin_correr_deriva(actual, campo, r)) &&
+           (.trae_hallazgos_deriva(anterior, r$frena) ||
+              .trae_hallazgos_deriva(actual, r$frena)))
+    }
+  }, logical(1L))
+  campos[falta]
+}
+
+# Lo que frenan los campos del registro que no se sabe que decian
+# (`.campos_meta_deriva()`), en la forma de `.politicas_que_condicionan_deriva()`.
+.frenos_campos_no_registrados_deriva <- function(anterior, actual) {
+  salida <- list()
+  registro <- .campos_meta_deriva()
+  for (campo in .campos_no_registrados_deriva(anterior, actual)) {
+    r <- registro[[campo]]
+    if (!length(r$frena)) next
+    columnas <- if (is.null(r$alcance)) NULL else {
+      .alcance_politica_deriva(r$alcance, anterior, actual)
+    }
+    if (!is.null(columnas) && !length(columnas)) next
+    tipos <- if ("todos" %in% r$frena) "todos" else r$frena
+    # El que esta y no corrio entero dice por que no se afirma.
+    sin_correr <- c(anterior = .campo_sin_correr_deriva(anterior, campo, r),
+                    nuevo = .campo_sin_correr_deriva(actual, campo, r))
+    motivo <- if (any(sin_correr)) {
+      paste0(
+        "`", campo, "` no compar\u00f3 todo lo pedido en el perfil ",
+        paste(names(sin_correr)[sin_correr], collapse = " y en el "),
+        " (la fila `", r$fila[[1L]], "` dice por qu\u00e9)"
+      )
+    }
+    salida[[length(salida) + 1L]] <- list(
+      motivo = motivo,
+      argumentos = campo, fila = r$fila[[1L]], tipos = tipos,
+      columnas = if (is.null(columnas)) NULL else as.character(unique(columnas)),
+      excepto = if (is.null(r$excepto)) character() else r$excepto,
+      tabla = is.null(r$alcance) && !"todos" %in% r$frena,
+      solo_hallazgos = isTRUE(r$solo_hallazgos),
+      universo = .alcance_de_universo_deriva(r$alcance)
+    )
+    del_campo <- salida[[length(salida)]]$columnas
+    if (isTRUE(r$relacional)) {
+      salida <- c(salida, .politicas_relacionales_deriva(
+        campo, r$fila[[1L]], del_campo, anterior, actual
+      ))
+    }
+    if (isTRUE(r$lee_la_mascara)) {
+      salida <- c(salida, .politicas_de_la_mascara_deriva(
+        campo, r$fila[[1L]], del_campo, anterior, actual
+      ))
+    }
+  }
+  salida
+}
+
+# Si la columna tiene valores en filas donde su regla no aplica. Un perfil que no
+# los cuenta aparte dice cuantas filas son.
+.con_valores_fuera_deriva <- function(perfil, indice) {
+  fuera <- .cifra_columna_deriva(perfil, indice, "n_presentes_fuera_de_aplicabilidad")
+  if (is.na(fuera)) fuera <- .cifra_columna_deriva(perfil, indice, "n_no_aplica")
+  isTRUE(fuera > 0)
+}
+
+# Las columnas donde una lista de ausencias cambio y hay valores en filas donde
+# su regla no aplica. Ninguna marca los cuenta, asi que no se sabe si alguno es el
+# que se declaro: leido como `NA` deja de ser un valor fuera de lugar, y la fila
+# puede quedar vacia o igual a otra. Las medidas de la columna no lo miran.
+.columnas_declaradas_fuera_deriva <- function(anterior, actual, alcances) {
+  perfiles <- list(anterior, actual)
+  unique(unlist(lapply(1:2, function(lado) {
+    originales <- as.character(perfiles[[lado]]$columnas$columna)
+    cambio <- vapply(seq_along(originales), function(i) {
+      .con_valores_fuera_deriva(perfiles[[lado]], i) &&
+        any(vapply(intersect(alcances, c("sentinelas", "cadenas")), function(cuales) {
+          listas <- lapply(perfiles, .lista_valores_columna_deriva, originales[[i]], cuales)
+          any(vapply(listas, is.null, logical(1L))) ||
+            !setequal(listas[[1L]], listas[[2L]])
+        }, logical(1L)))
+    }, logical(1L))
+    .nombres_para_operar(originales)[cambio]
+  })))
+}
+
+# Lo que decide una ausencia declarada que cambio -o que los dos perfiles leyeron
+# con reglas distintas- fuera de sus columnas: los hallazgos de la tabla entera y
+# los grupos de columnas iguales que la mascara pudo cambiar
+# (`.hallazgos_tocados_por_mascara_deriva()`). Solo si alguna columna que alcanza
+# tiene celdas que se cuentan como faltantes disfrazados en alguno de los dos
+# perfiles: si la declaracion no encuentra nada, no cambia ninguna fila. Y la
+# columna cuya regla de aplicabilidad lee una alcanzada tiene otro universo:
+# cambian todas sus medidas, tambien el tipo, la cardinalidad y el rango. Las
+# ausencias que otra columna explica pueden cambiar en toda la tabla.
+.politicas_de_la_mascara_deriva <- function(argumentos, fila, columnas,
+                                            anterior, actual) {
+  con_disfrazados <- function(perfil) {
+    tabla <- perfil$columnas
+    if (!is.data.frame(tabla) ||
+        !"n_faltantes_disfrazados" %in% names(tabla)) return(TRUE)
+    filas <- if (is.null(columnas)) {
+      rep(TRUE, nrow(tabla))
+    } else {
+      .nombres_para_operar(as.character(tabla$columna)) %in% columnas
+    }
+    any(suppressWarnings(as.numeric(tabla$n_faltantes_disfrazados[filas])) > 0,
+        na.rm = TRUE) ||
+      any(vapply(which(filas), .con_valores_fuera_deriva, logical(1L), perfil = perfil))
+  }
+  if (!con_disfrazados(anterior) && !con_disfrazados(actual)) return(list())
+  tocados <- .hallazgos_tocados_por_mascara_deriva(anterior, actual, columnas)
+  gobernadas <- .gobernadas_por_deriva(columnas, list(anterior, actual))
+  con_ausencias <- Reduce(intersect, lapply(list(anterior, actual), function(perfil) {
+    tabla <- perfil$columnas
+    faltan <- vapply(seq_len(nrow(tabla)), function(i) {
+      !.cifra_columna_deriva(perfil, i, "n_faltantes") %in% 0
+    }, logical(1L))
+    .nombres_para_operar(as.character(tabla$columna))[faltan]
+  }))
+  c(
+    if (length(gobernadas)) list(list(
+      argumentos = argumentos, fila = fila, tipos = "todos",
+      columnas = gobernadas, excepto = character()
+    )),
+    # La columna que cambia puede ser el determinante de cualquier otra, o dejar de
+    # serlo, y con cada determinante cambia cuantas pruebas corrige Bonferroni. La
+    # que en uno de los dos perfiles no tiene ausencias no podia tenerlo ahi.
+    if (length(con_ausencias)) list(list(
+      argumentos = argumentos, fila = fila, tipos = .TIPOS_AUSENCIA_EXPLICADA_DERIVA,
+      columnas = con_ausencias, excepto = character()
+    )),
+    if (length(tocados$tabla)) list(list(
+      argumentos = argumentos, fila = fila, tipos = tocados$tabla,
+      columnas = NULL, excepto = character(), tabla = TRUE, solo_sin_columna = TRUE
+    )),
+    if (length(tocados$grupos) || isTRUE(tocados$grupos_sin_columna)) list(list(
+      argumentos = argumentos, fila = fila, tipos = "columnas_duplicadas",
+      columnas = if (!isTRUE(tocados$grupos_sin_columna)) tocados$grupos,
+      excepto = character()
+    ))
+  )
+}
+
+# La fila de los campos que no se sabe que decian, donde no la publica otra
+# parte de la comparacion: los que habilitan un diagnostico
+# (`configuracion_declaraciones`), las varas (`configuracion_umbrales`) y los
+# duplicados aproximados; y los de una politica que faltan en los dos perfiles
+# (la de cada politica sale si falta en uno). Lo que deciden no se afirma
+# (`.frenos_campos_no_registrados_deriva()`).
+.comparar_declaraciones_no_registradas_deriva <- function(anterior, actual, agregar) {
+  campos <- .campos_no_registrados_deriva(anterior, actual)
+  if (!length(campos)) return(invisible(NULL))
+  registro <- .campos_meta_deriva()
+  propias <- c("configuracion_declaraciones", "configuracion_umbrales",
+               "configuracion_duplicados_aproximados")
+  falta_en <- function(perfil, campo) !.campo_registrado_deriva(perfil, campo, registro[[campo]])
+  filas <- unique(unlist(lapply(campos, function(campo) registro[[campo]]$fila[[1L]])))
+  for (fila in filas) {
+    deesta <- campos[vapply(campos, function(campo) {
+      identical(registro[[campo]]$fila[[1L]], fila)
+    }, logical(1L))]
+    if (!fila %in% propias) {
+      deesta <- deesta[vapply(deesta, function(campo) {
+        falta_en(anterior, campo) && falta_en(actual, campo)
+      }, logical(1L))]
+    }
+    if (!length(deesta)) next
+    sin_correr <- function(perfil) {
+      deesta[vapply(deesta, function(campo) {
+        .campo_sin_correr_deriva(perfil, campo, registro[[campo]])
+      }, logical(1L))]
+    }
+    texto <- function(perfil) {
+      faltan <- deesta[vapply(deesta, function(campo) falta_en(perfil, campo), logical(1L))]
+      no_corrio <- sin_correr(perfil)
+      faltan <- setdiff(faltan, no_corrio)
+      if (!length(faltan) && !length(no_corrio)) return("registrado")
+      paste(c(
+        if (length(faltan)) paste0("no_registrado (", paste(faltan, collapse = ", "), ")"),
+        if (length(no_corrio)) paste0("no_corrio (", paste(no_corrio, collapse = ", "), ")")
+      ), collapse = "; ")
+    }
+    no_corrio <- unique(c(sin_correr(anterior), sin_correr(actual)))
+    if (length(no_corrio)) {
+      # Un campo que esta y dice que no pudo correr: su razon, no la de un
+      # perfil de otra version.
+      razones <- unique(unlist(lapply(list(anterior, actual), function(perfil) {
+        vapply(intersect(no_corrio, sin_correr(perfil)), function(campo) {
+          valor <- perfil[[campo, exact = TRUE]]
+          razon <- valor[["razon", exact = TRUE]]
+          alcance <- valor[["alcance", exact = TRUE]]
+          sin_comparar <- if (is.data.frame(alcance) && nrow(alcance) &&
+                              "n_pares_sin_comparar" %in% names(alcance)) {
+            suppressWarnings(as.numeric(alcance$n_pares_sin_comparar[[1L]]))
+          } else NA_real_
+          if (is.character(razon) && length(razon) == 1L && !is.na(razon) &&
+              nzchar(razon)) {
+            sub("[.]$", "", razon)
+          } else if (isTRUE(sin_comparar > 0)) {
+            paste0(.formatear_numero_publicado(sin_comparar), " pares sin comparar")
+          } else "sin raz\u00f3n registrada"
+        }, character(1L))
+      }), use.names = FALSE))
+      agregar(
+        NA_character_, fila, "no_comparable", "sospechoso",
+        texto(anterior), texto(actual),
+        descripcion = paste0(
+          "Al menos uno de los perfiles pidi\u00f3 `", paste(no_corrio, collapse = "`, `"),
+          "` y no lo corri\u00f3 entero (", paste(razones, collapse = "; "), "): no se ",
+          "sabe qu\u00e9 habr\u00eda encontrado, y lo que decide no se afirma."
+        ),
+        evidencia = paste0(
+          "Para comparar, generar los dos perfiles en un entorno donde `",
+          paste(no_corrio, collapse = "`, `"), "` pueda correr."
+        )
+      )
+      next
+    }
+    .agregar_politica_no_registrada_deriva(
+      agregar, fila, paste(deesta, collapse = "`, `meta$"), texto(anterior), texto(actual)
+    )
+  }
+  invisible(NULL)
+}
+
 # Los campos de `meta` de los argumentos de una clase, en el orden de la lista.
 .argumentos_perfil_deriva_de_clase <- function(clase) {
   elegidos <- Filter(
@@ -448,11 +876,13 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 # bytes recorta distinto en cada entrega declaraban las corridas no comparables,
 # y un patron nuevo desaparecia de la deriva. La 0.1.2 los comparaba. Todas las
 # versiones publicadas guardan los siete campos en `meta`.
+.CAMPOS_PATRONES_DERIVA <- c(
+  "muestra", "max_celdas_muestra", "max_bytes_muestra", "max_patrones",
+  "distinguir_mayusculas", "expandir", "umbral_patron_raro"
+)
+
 .configuracion_patrones_perfil <- function(perfil) {
-  campos <- c(
-    "muestra", "max_celdas_muestra", "max_bytes_muestra", "max_patrones",
-    "distinguir_mayusculas", "expandir", "umbral_patron_raro"
-  )
+  campos <- .CAMPOS_PATRONES_DERIVA
   if (!all(campos %in% names(perfil$meta))) return(NULL)
   perfil$meta[campos]
 }
@@ -491,11 +921,9 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
   campos <- .argumentos_perfil_deriva_de_clase("vara")
   presentes <- intersect(campos, names(perfil$meta))
   if (!length(presentes)) return(NULL)
-  # Un perfil que no trae `columnas_codigo` -guardado antes de que el argumento
-  # existiera- no declaraba ningun codigo. Se la cuenta como "ninguna",
-  # en su lugar de la lista, para que comparar contra un perfil viejo no
-  # publique un cambio de vara que no hubo.
-  presentes <- intersect(campos, c(presentes, "columnas_codigo"))
+  # Una vara que el perfil no trae no se compara aca: todas las versiones
+  # publicadas las registran, y la que falta la declara y la frena el registro
+  # de campos (`.campos_meta_deriva()`).
   valores <- lapply(presentes, function(campo) {
     valor <- perfil$meta[[campo]]
     if (is.null(valor) || !length(valor)) "ninguna"
@@ -571,7 +999,10 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
     }
     return(TRUE)
   }
-  isTRUE(all.equal(a, b, check.attributes = FALSE))
+  # Exacta: una politica que difiere en la octava cifra -un `maximo` de 100
+  # contra uno de 100 + 1e-7- es otra, y `all.equal()` con su tolerancia la
+  # daba por la misma.
+  isTRUE(all.equal(a, b, check.attributes = FALSE, tolerance = 0))
 }
 
 .configuracion_aplicabilidad_perfil <- function(perfil) {
@@ -606,7 +1037,32 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
   if (is.list(dominios)) {
     dominios[["escala_unitaria"]] <- NULL
     dominios[["lectura_escala_unitaria"]] <- NULL
+    # Los centinelas de una regla son un conjunto: el orden en que se escriben
+    # no cambia que se acusa. Comparados por posicion, la misma regla con sus
+    # dos fechas en otro orden publicaba la fila y frenaba la columna.
+    for (parte in c("declarados", "inferidos")) {
+      reglas <- dominios[[parte]]
+      if (!is.list(reglas)) next
+      for (i in seq_along(reglas)) {
+        centinelas <- if (is.list(reglas[[i]])) reglas[[i]][["centinelas"]]
+        if (length(centinelas) < 2L) next
+        texto <- as.character(centinelas)
+        centinelas <- centinelas[!duplicated(texto)]
+        reglas[[i]][["centinelas"]] <- centinelas[
+          .orden_por_bytes(as.character(centinelas))
+        ]
+      }
+      dominios[[parte]] <- reglas
+    }
   }
+  dominios
+}
+
+# La politica de dominios, sin lo que el perfil infirio de los datos: si se
+# infiere y las reglas declaradas. Una regla inferida que cambia la cambiaron
+# los datos (ver `.columnas_dominio_cambiado_deriva()`).
+.politica_dominios_deriva <- function(dominios) {
+  if (is.list(dominios)) dominios[["inferidos"]] <- NULL
   dominios
 }
 
@@ -893,6 +1349,226 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
   min(proporciones)
 }
 
+# Los patrones de los textos que el tope de largo dejo afuera de una columna
+# (`.patrones_de_textos_largos()`); `NULL` si no saco ninguno o no se sabe, que
+# frena la columna entera por la fila del corte.
+.patrones_cortados_deriva <- function(perfil, columna) {
+  cobertura <- perfil$cobertura_diagnosticos
+  if (!is.data.frame(cobertura) ||
+      !all(c("diagnostico", "columna") %in% names(cobertura))) return(NULL)
+  fila <- which(as.character(cobertura$diagnostico) %in% "texto_largo_no_evaluado" &
+                  .nombres_para_operar(as.character(cobertura$columna)) %in%
+                    .nombres_para_operar(columna))
+  if (length(fila) != 1L) return(NULL)
+  .corte_de_cobertura(cobertura, fila)$patrones
+}
+
+# Los patrones de la columna entera: los de su resumen mas los de los textos que
+# el tope de largo saco, con la proporcion sobre todas las filas. La del resumen
+# es la de los valores que entraron, y compararla como si fuera de la columna
+# daba el signo al reves: 10 de 100 cortos con 400 largos del mismo patron es el
+# 82 %, no el 10 %.
+#
+# De cada patron, `minimo` y `maximo`: son lo mismo cuando se sabe su cuenta, que
+# es casi siempre. No se sabe la parte de los cortos si solo esta entre los
+# largos y el resumen esta lleno (`.techo_fuera_del_resumen()`), ni la de los
+# largos si no se registro y pudo estar entre los que no se registran: los que
+# pasan `.MAX_LARGO_PATRON_CORTADO` o la cantidad que se guarda. Un patron sin
+# ninguna corrida -`A-9`- es el de un valor de su mismo largo, y no es el de un
+# texto cortado si no llega al tope, a cuatro bytes por caracter.
+# `bajo_el_resumen` y `sin_registrar` dicen por cual de las dos no se sabe.
+# `fuera(patron)` da lo mismo para uno que el perfil no lista.
+.patrones_columna_deriva <- function(perfil, indice, columna) {
+  tabla <- .patrones_perfil(perfil, indice)
+  techo <- .techo_fuera_del_resumen(perfil, indice, tabla)
+  if (is.na(techo)) techo <- 0
+  cortados <- .patrones_cortados_deriva(perfil, columna)
+  sin_datos <- is.null(cortados)
+  if (sin_datos) {
+    cortados <- list(patron = character(), n = integer(), largos = 0L, otros = 0L,
+                     total = 0L)
+  }
+  evaluados <- if (cortados$total) {
+    as.numeric(attr(perfil$patrones[[indice]], "n_evaluados", exact = TRUE) %||% 0)
+  } else 1
+  total <- evaluados + cortados$total
+  ocultos <- .ocultos_de_la_columna_deriva(cortados)
+  tope <- perfil$meta[["max_largo_valor_vocabulario", exact = TRUE]]
+  patrones <- c(
+    as.character(tabla$patron),
+    cortados$patron[!.clave_patron(cortados$patron) %in% .clave_patron(tabla$patron)]
+  )
+  # De un patron que no se escribe, con su huella y la de su comienzo: las filas
+  # que se sabe que lo tienen y las que pueden tenerlo ademas.
+  entre_ocultos <- function(entero, comienzo) {
+    cual <- match(entero, ocultos$filas$entero, incomparables = NA)
+    ademas <- vapply(comienzo, function(x) {
+      sum(ocultos$filas$n[is.na(ocultos$filas$entero) &
+                            (is.na(ocultos$filas$comienzo) |
+                               ocultos$filas$comienzo %in% x)])
+    }, numeric(1L), USE.NAMES = FALSE)
+    list(
+      sabidas = ifelse(is.na(cual), 0, ocultos$filas$n[cual]),
+      ademas = ademas + ifelse(is.na(cual), ocultos$resto, 0)
+    )
+  }
+  cota <- function(patron) {
+    clave <- .clave_patron(patron)
+    en_tabla <- match(clave, .clave_patron(tabla$patron))
+    en_cortados <- match(clave, .clave_patron(cortados$patron))
+    cortos <- ifelse(is.na(en_tabla), 0, tabla$proporcion[en_tabla]) * evaluados
+    largos <- ifelse(is.na(en_cortados), 0, cortados$n[en_cortados])
+    sin_registrar <- rep(0, length(patron))
+    if (nrow(ocultos$filas)) {
+      puede_ser_largo <- !is.na(en_cortados) |
+        grepl("+", patron, fixed = TRUE, useBytes = TRUE) |
+        !((4 * .nchar_texto_seguro(patron) <= (tope %||% 0)) %in% TRUE)
+      lo_oculto <- entre_ocultos(
+        .huella_patron(patron),
+        .huella_patron(substr(patron, 1L, .SIMBOLOS_COMIENZO_PATRON))
+      )
+      escrito <- !is.na(en_cortados)
+      largos <- largos + ifelse(puede_ser_largo, lo_oculto$sabidas, 0)
+      sin_registrar <- ifelse(
+        puede_ser_largo, lo_oculto$ademas - ifelse(escrito, ocultos$resto, 0), 0
+      )
+    }
+    bajo_el_resumen <- ifelse(is.na(en_tabla), techo * evaluados, 0)
+    # Sin textos cortados, la proporcion del resumen tal cual.
+    data.frame(minimo = (cortos + largos) / total,
+               maximo = (cortos + largos + bajo_el_resumen + sin_registrar) / total,
+               bajo_el_resumen = bajo_el_resumen > 0,
+               sin_registrar = sin_registrar > 0)
+  }
+  peso <- if (sin_datos) .peso_de_los_textos_largos_deriva(perfil, indice, columna) else 0
+  # Lo mismo de uno que solo se conoce por su huella.
+  cota_oculto <- function(entero, comienzo) {
+    lo_oculto <- entre_ocultos(entero, comienzo)
+    data.frame(
+      minimo = lo_oculto$sabidas / total,
+      maximo = pmin(
+        1, peso + (lo_oculto$sabidas + lo_oculto$ademas + techo * evaluados) / total
+      )
+    )
+  }
+  list(
+    tabla = cbind(
+      data.frame(patron = patrones, stringsAsFactors = FALSE), cota(patrones)
+    ),
+    fuera = cota, ocultos = ocultos$filas, fuera_oculto = cota_oculto,
+    # Lo mas que puede tener un patron del que no se sabe ni la huella.
+    sin_huella = max(
+      peso, ocultos$resto / total, ocultos$filas$n[is.na(ocultos$filas$entero)] / total
+    )
+  )
+}
+
+# Los patrones de los textos cortados que el perfil no escribe. El de una version
+# de desarrollo que no guardaba sus huellas dice cuantas filas son.
+.ocultos_de_la_columna_deriva <- function(cortados) {
+  if (is.data.frame(cortados$ocultos)) {
+    return(list(filas = cortados$ocultos, resto = cortados$resto))
+  }
+  n <- cortados$largos + cortados$otros
+  filas <- .ocultos_vacios()[c("comienzo", "entero", "n")]
+  if (n > 0) filas[1L, ] <- list(NA_character_, NA_character_, n)
+  list(filas = filas, resto = 0)
+}
+
+# Que parte de la columna son los textos que el tope de largo saco, de un perfil
+# que no dice nada mas de ellos: el de una columna protegida, o el de una version
+# que no lo guardaba. La fila del corte dice cuantos son; si no se lee, todos.
+.peso_de_los_textos_largos_deriva <- function(perfil, indice, columna) {
+  cobertura <- perfil$cobertura_diagnosticos
+  if (!is.data.frame(cobertura) ||
+      !all(c("diagnostico", "columna", "motivo") %in% names(cobertura))) return(0)
+  fila <- which(as.character(cobertura$diagnostico) %in% "texto_largo_no_evaluado" &
+                  .nombres_para_operar(as.character(cobertura$columna)) %in%
+                    .nombres_para_operar(columna))
+  if (!length(fila)) return(0)
+  motivo <- as.character(cobertura$motivo[[fila[[1L]]]])
+  dice <- grepl("^No se evaluaron [0-9]+ valor", motivo, useBytes = TRUE)
+  cuantos <- if (dice) {
+    as.numeric(sub("^No se evaluaron ([0-9]+) .*$", "\\1", motivo, useBytes = TRUE))
+  } else NA_real_
+  cifra <- function(campo) .cifra_columna_deriva(perfil, indice, campo)
+  presentes <- cifra("n") - cifra("n_faltantes")
+  if (is.na(cuantos) || is.na(presentes) || presentes <= 0) return(1)
+  min(1, cuantos / presentes)
+}
+
+# Una proporcion de la que se sabe entre que valores esta.
+.proporcion_entre_deriva <- function(x) {
+  fmt <- function(valor) .formatear_decimal_publicado(valor, 4L)
+  if (x$minimo == x$maximo) return(fmt(x$minimo))
+  if (x$minimo == 0) return(paste("a lo sumo", fmt(x$maximo)))
+  paste("entre", fmt(x$minimo), "y", fmt(x$maximo))
+}
+
+# Los cambios de los patrones que ninguno de los dos perfiles escribe: los de los
+# textos que el tope de largo saco, cuando pasan de cien simbolos o son
+# demasiados. La huella dice si son los mismos. `ya`, las de los patrones que si
+# se escriben, que ya se compararon. Ningun cambio que alcance `umbral` se queda
+# sin una fila: si no se sabe, la fila lo dice.
+.comparar_patrones_ocultos_deriva <- function(columna, columna_a, columna_b, ya,
+                                              umbral, grado, agregar) {
+  lados <- list(columna_a, columna_b)
+  filas <- do.call(rbind, lapply(lados, function(x) {
+    x$ocultos[!is.na(x$ocultos$entero), c("entero", "comienzo"), drop = FALSE]
+  }))
+  filas <- filas[!duplicated(filas$entero) & !filas$entero %in% ya, , drop = FALSE]
+  pudo <- max(columna_a$sin_huella, columna_b$sin_huella)
+  if (nrow(filas)) {
+    antes <- columna_a$fuera_oculto(filas$entero, filas$comienzo)
+    ahora <- columna_b$fuera_oculto(filas$entero, filas$comienzo)
+    cambio <- ifelse(ahora$minimo > antes$maximo, ahora$minimo - antes$maximo,
+                     ifelse(antes$minimo > ahora$maximo, ahora$maximo - antes$minimo, 0))
+    seguros <- vapply(cambio, .alcanza_umbral_deriva, logical(1L), umbral)
+    clase <- ifelse(antes$maximo == 0, "aparecido",
+                    ifelse(ahora$maximo == 0, "desaparecido", "modificado"))
+    nombre <- "[patr\u00f3n que el perfil no escribe]"
+    for (cual in intersect(c("aparecido", "desaparecido", "modificado"), clase[seguros])) {
+      de_la_clase <- which(seguros & clase == cual)
+      mayor <- de_la_clase[[which.max(abs(cambio[de_la_clase]))]]
+      agregar(
+        columna, "patron", cual, grado(cambio[[mayor]]),
+        if (!identical(cual, "aparecido")) nombre else NA_character_,
+        if (!identical(cual, "desaparecido")) nombre else NA_character_,
+        delta = cambio[[mayor]], significativo = TRUE,
+        descripcion = paste0(
+          switch(cual, aparecido = "Apareci\u00f3", desaparecido = "Desapareci\u00f3",
+                 "Cambi\u00f3 la proporci\u00f3n de"),
+          " un patr\u00f3n de formato de los textos que superan el tope de largo ",
+          "(`max_largo_valor_vocabulario`). El perfil no lo escribe, por largo o ",
+          "porque son demasiados."
+        ),
+        evidencia = paste0(
+          "Proporci\u00f3n anterior: ", .proporcion_entre_deriva(antes[mayor, ]),
+          "; actual: ", .proporcion_entre_deriva(ahora[mayor, ]), ".",
+          if (length(de_la_clase) > 1L) {
+            paste0(" Es el que m\u00e1s cambi\u00f3 de ", length(de_la_clase), ".")
+          }
+        )
+      )
+    }
+    pudo <- max(pudo, (pmax(ahora$maximo - antes$minimo, antes$maximo - ahora$minimo))[!seguros])
+  }
+  if (!.alcanza_umbral_deriva(pudo, umbral)) return(invisible(NULL))
+  agregar(
+    columna, "patron", "no_comparable", "sospechoso", NA_character_, NA_character_,
+    significativo = FALSE,
+    descripcion = paste0(
+      "No se sabe si cambiaron los patrones de formato de los textos que superan ",
+      "el tope de largo (`max_largo_valor_vocabulario`): alguno de los dos ",
+      "perfiles no guarda con qu\u00e9 compararlos."
+    ),
+    evidencia = paste0(
+      "Pueden ser hasta ", .formatear_decimal_publicado(min(1, pudo), 4L),
+      " de la columna."
+    )
+  )
+}
+
 .clave_patron <- function(x) {
   valores <- ifelse(is.na(x), "<NA>", as.character(x))
   .clave_bytes(valores)
@@ -946,11 +1622,13 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
   }), names(habilitan))
 }
 
-# Lo que `duplicados_aproximados` evaluo en un perfil: si corrio y pudo correr,
-# sobre que columnas y con que parametros. `NULL` si no corrio.
+# Lo que `duplicados_aproximados` evaluo en un perfil: si corrio entero, sobre
+# que columnas y con que parametros. `NULL` si no corrio, o si no comparo todo
+# lo pedido (`.duplicados_corrio_entero_deriva()`: lo declara el registro de
+# campos).
 .duplicados_evaluados_perfil <- function(perfil) {
   x <- if (is.list(perfil)) perfil[["duplicados_aproximados", exact = TRUE]] else NULL
-  if (!is.list(x) || !isTRUE(x[["disponible", exact = TRUE]])) return(NULL)
+  if (!is.list(x) || !.duplicados_corrio_entero_deriva(x)) return(NULL)
   columnas <- as.character(x[["columnas", exact = TRUE]])
   parametro <- function(nombre) {
     valor <- x[[nombre, exact = TRUE]]
@@ -958,9 +1636,19 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
       paste(as.character(valor), collapse = "/")
     }
   }
+  alcance <- x[["alcance", exact = TRUE]]
+  dato <- function(campo) {
+    if (is.data.frame(alcance) && nrow(alcance) && campo %in% names(alcance)) {
+      as.character(alcance[[campo]][[1L]])
+    } else NA_character_
+  }
+  bloqueo <- dato("bloqueo_por")
   list(
     columnas = .clave_bytes(.ordenar_por_bytes(unique(.nombres_para_operar(columnas)))),
     texto_columnas = paste(.ordenar_por_bytes(unique(columnas)), collapse = "/"),
+    orden = paste(columnas, collapse = "/"),
+    bloqueo = if (is.na(bloqueo)) "ninguno" else bloqueo,
+    lsh = identical(dato("estrategia"), "lsh_min_hash"),
     parametros = c(
       metodo = parametro("metodo"), umbral = parametro("umbral"),
       p = parametro("p"), max_largo_valor = parametro("max_largo_valor")
@@ -1040,6 +1728,14 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
   for (argumento in names(declaraciones)) {
     declaracion <- declaraciones[[argumento]]
     if (identical(declaracion$forma, "duplicados")) {
+      # Pedido y sin poder correr en alguno no es una declaracion retirada ni
+      # encendida: no se sabe que habria encontrado, y lo frena el registro
+      # de campos (`.campo_sin_correr_deriva()`).
+      registro <- .campos_meta_deriva()[[argumento]]
+      if (.campo_sin_correr_deriva(anterior, argumento, registro) ||
+          .campo_sin_correr_deriva(actual, argumento, registro)) {
+        next
+      }
       evaluado_a <- .duplicados_evaluados_perfil(anterior)
       evaluado_b <- .duplicados_evaluados_perfil(actual)
       if (is.null(evaluado_a) ||
@@ -1058,11 +1754,10 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
       next
     }
     campo <- declaracion$meta
-    if (!campo %in% names(meta_a) || !campo %in% names(meta_b)) {
-      # `declaracion_clave` es anterior a esta regla y su ausencia decia
-      # "no se declaro": se conserva esa lectura.
-      if (!identical(declaracion$forma, "tabla")) next
-    }
+    # Un perfil que no registra el campo no dice que declaraba: lo que el campo
+    # habilita no se afirma (`.campos_meta_deriva()`), ni se declina ni se
+    # habilita aca. Todas las versiones publicadas lo registran.
+    if (!campo %in% names(meta_a) || !campo %in% names(meta_b)) next
     valor_a <- meta_a[[campo, exact = TRUE]]
     valor_b <- meta_b[[campo, exact = TRUE]]
     columnas <- switch(
@@ -1332,7 +2027,11 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
   )
 )
 
-.diagnosticos_declinados_deriva <- function(perfil, hallazgos_retirados = NULL) {
+# Las filas cuyo corte registra que hallazgos decide tienen ademas su propia
+# regla (`.declinado_por_corte_deriva()`): salen solo con `filas`, que las pide
+# por numero.
+.diagnosticos_declinados_deriva <- function(perfil, hallazgos_retirados = NULL,
+                                            filas = NULL) {
   cobertura <- perfil$cobertura_diagnosticos
   if (!inherits(cobertura, "data.frame") || !nrow(cobertura) ||
         !all(c("columna", "diagnostico") %in% names(cobertura))) {
@@ -1341,7 +2040,10 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
   diagnosticos <- as.character(cobertura$diagnostico)
   columnas <- as.character(cobertura$columna)
   nombres_columnas <- as.character(perfil$columnas$columna)
-  unlist(lapply(seq_along(diagnosticos), function(i) {
+  unlist(lapply(filas %||% seq_along(diagnosticos), function(i) {
+    if (is.null(filas) && !is.null(.corte_de_cobertura(cobertura, i)$decide)) {
+      return(NULL)
+    }
     if (identical(diagnosticos[[i]], "muestra_perfilado") &&
         identical(as.character(columnas[[i]]), "")) {
       hallazgos <- hallazgos_retirados %||% perfil$hallazgos
@@ -1364,6 +2066,254 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
     }
     as.vector(outer(nombres, tipos, .clave_declinacion_deriva))
   }), use.names = FALSE)
+}
+
+# Los topes que nombra la `dependencia` de una fila de cobertura, con el
+# argumento que los declara: la marca del texto largo es la de
+# `max_largo_valor_vocabulario`. `character()` si la dependencia no es un tope
+# sino un paquete opcional. Un tope se llama `max_*`, o `lupa.max_*` si es una
+# opcion, y una prueba exige que cada dependencia sea una cosa o la otra.
+.topes_de_dependencia <- function(dependencia) {
+  if (is.na(dependencia)) return(character())
+  nombres <- strsplit(dependencia, ", ", fixed = TRUE)[[1L]]
+  nombres[nombres == "texto_largo_no_evaluado"] <- "max_largo_valor_vocabulario"
+  nombres[grepl("^(lupa[.])?max_", nombres)]
+}
+
+# Las filas de cobertura de un perfil donde un diagnostico no recorrio todo su
+# insumo: las que nombran en `dependencia` lo que falto, un paquete opcional
+# (`stringdist`, `sf`, `stringi`) o un tope que lo corto. `decide`: los
+# hallazgos que el corte puede cambiar (`.alcance_corte()`), como los registra
+# la fila o, si no lo dice, los de su diagnostico en las columnas que nombra
+# -una fila sin columna alcanza la tabla entera-. `clave`: solo si lo que falta
+# es un paquete opcional; `NA` en los topes.
+.cortes_cobertura_deriva <- function(perfil) {
+  cobertura <- if (is.list(perfil)) perfil$cobertura_diagnosticos else NULL
+  if (!inherits(cobertura, "data.frame") || !nrow(cobertura) ||
+      !all(c("columna", "diagnostico") %in% names(cobertura))) {
+    return(list())
+  }
+  diagnosticos <- as.character(cobertura$diagnostico)
+  dependencias <- if ("dependencia" %in% names(cobertura)) {
+    as.character(cobertura$dependencia)
+  } else rep(NA_character_, nrow(cobertura))
+  # La fila del texto largo de una version anterior no nombra el tope.
+  texto_largo <- diagnosticos %in% "texto_largo_no_evaluado"
+  sin_nombrar <- texto_largo & is.na(dependencias)
+  dependencias[sin_nombrar] <- "max_largo_valor_vocabulario"
+  nombres_columnas <- as.character(perfil$columnas$columna)
+  lapply(which(!is.na(dependencias) & nzchar(dependencias)), function(i) {
+    corte <- .corte_de_cobertura(cobertura, i)
+    nombradas <- .columnas_cobertura(cobertura, i, nombres_columnas)
+    if (!length(nombradas)) {
+      nombradas <- .separar_nombres_columnas_historico(
+        as.character(cobertura$columna[[i]]), sep = ","
+      )
+    }
+    nombradas <- unique(.nombres_para_operar(
+      nombradas[!is.na(nombradas) & nzchar(nombradas)]
+    ))
+    # Los patrones se forman sin los valores largos, y de ellos salen el raro y
+    # el texto truncado.
+    tipos <- if (texto_largo[[i]]) {
+      c("patron", .HALLAZGOS_DE_LOS_PATRONES_DERIVA)
+    } else {
+      .hallazgos_por_diagnostico[[diagnosticos[[i]]]] %||% diagnosticos[[i]]
+    }
+    es_tope <- length(.topes_de_dependencia(dependencias[[i]])) > 0L
+    list(
+      dependencia = dependencias[[i]], texto_largo = texto_largo[[i]],
+      decide = corte$decide %||% if (length(tipos)) {
+        list(.alcance_corte(tipos, if (length(nombradas)) nombradas))
+      },
+      clave = if (es_tope) NA_character_ else {
+        paste(c(diagnosticos[[i]], dependencias[[i]],
+                .clave_bytes(.ordenar_por_bytes(nombradas))), collapse = "\036")
+      }
+    )
+  })
+}
+
+# Esas filas, con las claves que declina cada una y lo que decide su corte.
+.filas_con_alcance_deriva <- function(perfil) {
+  cobertura <- perfil$cobertura_diagnosticos
+  if (!inherits(cobertura, "data.frame") ||
+      !all(c("columna", "diagnostico") %in% names(cobertura))) return(list())
+  filas <- lapply(seq_len(nrow(cobertura)), function(i) {
+    corte <- .corte_de_cobertura(cobertura, i)
+    if (is.null(corte$decide)) return(NULL)
+    list(claves = .diagnosticos_declinados_deriva(perfil, filas = i),
+         decide = corte$decide, otras = as.character(corte$otras))
+  })
+  filas[!vapply(filas, is.null, logical(1L))]
+}
+
+# Lo que registra del corte una fila de cobertura (`.corte_cobertura()`).
+.corte_de_cobertura <- function(cobertura, i) {
+  internas <- cobertura[["columnas", exact = TRUE]]
+  if (is.list(internas) && length(internas) >= i) {
+    attr(internas[[i]], "corte", exact = TRUE)
+  }
+}
+
+# Si un corte puede cambiar este hallazgo: es de los que decide, en la
+# situacion en que los decide y en las columnas o el par que nombra. Sin saber
+# de que columnas es el hallazgo, cuenta como que si.
+.alcanza_corte_deriva <- function(alcance, tipo, columna, miembros = NULL,
+                                  situacion = NULL) {
+  if (!as.character(tipo) %in% alcance$hallazgos) return(FALSE)
+  if (!is.null(alcance$si) && !is.null(situacion) &&
+      !situacion %in% alcance$si) return(FALSE)
+  if (is.null(alcance$columnas) && is.null(alcance$pares)) return(TRUE)
+  .columna_entre_deriva(
+    columna, .nombres_para_operar(as.character(alcance$columnas)), miembros
+  ) || .par_entre_deriva(miembros, alcance$pares)
+}
+
+# Si las columnas de un hallazgo, en su orden, son uno de los `pares`.
+.par_entre_deriva <- function(miembros, pares) {
+  if (!length(pares$primera)) return(FALSE)
+  if (!length(miembros) || is.na(miembros[[1L]])) return(TRUE)
+  partes <- .nombres_para_operar(strsplit(
+    as.character(miembros[[1L]]), .SEPARADOR_MIEMBROS_DERIVA, fixed = TRUE
+  )[[1L]])
+  length(partes) > 1L && any(
+    .nombres_para_operar(pares$primera) %in% partes[[1L]] &
+      (is.na(pares$segunda) |
+         .nombres_para_operar(pares$segunda) %in% partes[[2L]])
+  )
+}
+
+# Si el perfil nuevo no miro un hallazgo que ya no trae por una fila que
+# registra que hallazgos decide su corte. La fila lo declina como cualquier
+# otra -por su diagnostico y sus columnas- si ademas el corte lo alcanza, o si
+# nombra una columna por una causa que no es el tope. Medido: con el
+# presupuesto de pares agotado en el tercer determinante, una relacion
+# `codigo -> sucursal` que se fue, del primero, salia `no_evaluado` porque
+# `sucursal` no se habia probado como determinante.
+.declinado_por_corte_deriva <- function(filas, columna, componentes, tipo,
+                                        miembros = NULL) {
+  any(vapply(filas, function(fila) {
+    .hallazgo_declinado_deriva(columna, componentes, tipo, fila$claves) &&
+      (.columna_entre_deriva(columna, .nombres_para_operar(fila$otras), miembros) ||
+         any(vapply(fila$decide, .alcanza_corte_deriva, logical(1L), tipo = tipo,
+                    columna = columna, miembros = miembros, situacion = "falta")))
+  }, logical(1L)))
+}
+
+# Los cortes de cada perfil que frenan lo que deciden. Un hallazgo que falta en
+# un perfil se afirma -aparecio, se resolvio- solo si ese perfil prueba que
+# tampoco estaba en lo que no miro, y esa prueba es `decide`: la fila no nombra
+# el hallazgo que lo cortado no puede tener. Que el corte sea el mismo en los dos
+# no prueba nada: el mismo texto largo con `&amp;` en las dos entregas esconde la
+# misma entidad en las dos, y una nueva en un valor corto salia `aparecido`.
+#
+# Sin un paquete opcional no hay tope que haya cortado nada: el diagnostico es
+# otro, mas chico. Si a los dos les falta el mismo (`clave`), se compara lo que
+# los dos buscaron. Dos columnas con el mismo nombre cuentan por separado.
+.cortes_distintos_deriva <- function(anterior, actual) {
+  cortes <- list(anterior = .cortes_cobertura_deriva(anterior),
+                 nuevo = .cortes_cobertura_deriva(actual))
+  claves <- lapply(cortes, function(x) {
+    vapply(x, function(corte) corte$clave, character(1L))
+  })
+  veces <- function(clave, donde) sum(donde %in% clave)
+  lados <- names(cortes)
+  stats::setNames(lapply(lados, function(lado) {
+    otro <- setdiff(lados, lado)
+    Filter(function(corte) {
+      is.na(corte$clave) ||
+        veces(corte$clave, claves[[lado]]) != veces(corte$clave, claves[[otro]])
+    }, cortes[[lado]])
+  }), lados)
+}
+
+# Lo que ese corte decide (`.alcance_corte()`) no se afirma: ni un hallazgo que
+# aparece, se resuelve o cambia, ni, con el texto largo, los patrones, que se
+# forman sin esos valores. Lo demas del mismo diagnostico, si: el CRS de una
+# columna de geometrias no depende de cuantas se analizaron. Una politica mas,
+# en la forma de `.politicas_que_condicionan_deriva()`, con su motivo.
+.politicas_cortes_deriva <- function(anterior, actual) {
+  distintos <- .cortes_distintos_deriva(anterior, actual)
+  salida <- list()
+  for (lado in names(distintos)) {
+    for (corte in distintos[[lado]]) {
+      for (alcance in corte$decide) {
+        if (!length(alcance$hallazgos)) next
+        salida[[length(salida) + 1L]] <- list(
+          argumentos = corte$dependencia, fila = NA_character_,
+          tipos = alcance$hallazgos, corte = alcance, lado = lado,
+          excepto = character(),
+          tabla = is.null(alcance$columnas) && is.null(alcance$pares),
+          motivo = paste0(
+            "el perfil ", lado, " no recorri\u00f3 entero lo que ",
+            if ("patron" %in% alcance$hallazgos) "forma los patrones" else
+              "decide este diagn\u00f3stico",
+            " (`", corte$dependencia, "`; ver su `cobertura_diagnosticos`), y ",
+            "puede estar en lo que no mir\u00f3"
+          )
+        )
+      }
+    }
+  }
+  salida
+}
+
+# Lo que `duplicados_aproximados` no miro aunque haya corrido entero, en la
+# forma de `.politicas_cortes_deriva()`:
+# * LSH elige los pares por sus trozos comunes y puede no ver uno que la
+#   comparacion de todos ve -`casa` y `causa` no comparten ninguno de tres
+#   letras-. Y que vea uno depende del resto de la tabla, que numera los trozos
+#   (medido: `perez`/`peres`, visto en una entrega y no en la otra en 19 de 40
+#   pares con los mismos parametros). Que no traiga un hallazgo aproximado no
+#   prueba nada, tampoco contra otro LSH; lo que encuentra es real. Dos textos
+#   iguales colisionan siempre.
+# * `bloquear_por` deja sin comparar las filas de bloques distintos. Con el
+#   mismo en los dos, se compara lo que se pidio; si no, no se sabe que hay
+#   fuera de los bloques del que lo declara.
+# * El orden de `columnas` es el del texto que se compara, y el nombre con que
+#   se publica el hallazgo.
+.politicas_duplicados_deriva <- function(anterior, actual) {
+  lados <- list(anterior = .duplicados_evaluados_perfil(anterior),
+                nuevo = .duplicados_evaluados_perfil(actual))
+  tipos <- .ARGUMENTOS_PERFIL_DERIVA$duplicados_aproximados$hallazgos
+  salida <- list()
+  sumar <- function(lado, alcance, motivo) {
+    salida[[length(salida) + 1L]] <<- list(
+      argumentos = "duplicados_aproximados", fila = NA_character_,
+      tipos = alcance$hallazgos, corte = alcance, lado = lado,
+      excepto = character(), tabla = TRUE, motivo = motivo
+    )
+  }
+  for (lado in names(lados)) {
+    if (isTRUE(lados[[lado]]$lsh)) {
+      sumar(lado, .alcance_corte("duplicados_aproximados", si = "falta"), paste0(
+        "el perfil ", lado, " eligi\u00f3 los pares con LSH ",
+        "(`duplicados_aproximados$alcance`), que puede no ver un par cercano"
+      ))
+    }
+  }
+  if (is.null(lados$anterior) || is.null(lados$nuevo)) return(salida)
+  if (!identical(lados$anterior$bloqueo, lados$nuevo$bloqueo)) {
+    for (lado in names(lados)) {
+      if (identical(lados[[lado]]$bloqueo, "ninguno")) next
+      motivo <- paste0(
+        "el perfil ", lado, " compar\u00f3 s\u00f3lo dentro de los bloques de `",
+        lados[[lado]]$bloqueo, "` (`bloquear_por`), y el otro no"
+      )
+      sumar(lado, .alcance_corte(setdiff(tipos, "bloqueo_por_con_perdida"),
+                                 si = c("falta", "cambia")), motivo)
+      sumar(lado, .alcance_corte("bloqueo_por_con_perdida"), motivo)
+    }
+  }
+  if (identical(lados$anterior$columnas, lados$nuevo$columnas) &&
+      !identical(lados$anterior$orden, lados$nuevo$orden)) {
+    sumar("nuevo", .alcance_corte(tipos), paste0(
+      "los dos perfiles comparan las mismas columnas en otro orden ",
+      "(la fila `configuracion_duplicados_aproximados`), que es otro texto"
+    ))
+  }
+  salida
 }
 
 # Los nombres de un hallazgo `columnas_duplicadas`: el grupo que guarda el
@@ -1398,7 +2348,7 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
       severidad = character(), evidencia = character(),
       unidad_conteo = character(), columna_clave = character(),
       n_afectados = numeric(), n_evaluados = numeric(),
-      evaluados_contables = numeric(),
+      evaluados_contables = numeric(), miembros = character(),
       stringsAsFactors = FALSE
     ))
   }
@@ -1507,6 +2457,12 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
     valores <- valores[is.finite(valores)]
     if (length(valores)) max(valores) else NA_real_
   }
+  # Las columnas de cada hallazgo, como lista y no como texto: el texto une
+  # los nombres con comas, y partirlo de vuelta rompe un nombre con una coma o
+  # con un blanco en el borde (`.miembros_hallazgo_deriva()`).
+  nombres_perfil <- if (is.data.frame(perfil$columnas)) {
+    as.character(perfil$columnas$columna)
+  } else character()
   partes <- lapply(grupos, function(indices) {
     nivel <- match(as.character(x$severidad[indices]),
                    c("ok", "sospechoso", "error"))
@@ -1541,6 +2497,10 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
       } else NA_real_,
       evaluados_contables = mayor_cuenta(
         "n_evaluados", indices[unidades[indices] %in% .UNIDADES_POR_FILA_DERIVA]
+      ),
+      miembros = .miembros_hallazgo_deriva(
+        perfil, x[elegido, , drop = FALSE], miembros_por_fila[[elegido]],
+        nombres_perfil
       ),
       stringsAsFactors = FALSE
     )
@@ -3037,12 +3997,59 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 
 # Si una fila de la comparacion -o un hallazgo- es de alguna de las columnas
 # de `nombres`. Un hallazgo de varias columnas las trae separadas por comas.
-.columna_entre_deriva <- function(columna, nombres) {
+.columna_entre_deriva <- function(columna, nombres, miembros = NULL) {
   if (!length(nombres) || !length(columna)) return(FALSE)
   columna <- as.character(columna[[1L]])
   if (is.na(columna)) return(FALSE)
+  # Con las columnas del hallazgo como lista (`.miembros_hallazgo_deriva()`),
+  # se miran esas; si no se supo de que columnas es, cuenta como que esta.
+  if (!is.null(miembros)) {
+    miembros <- as.character(miembros[[1L]])
+    if (is.na(miembros)) return(TRUE)
+    partes <- c(columna, strsplit(miembros, .SEPARADOR_MIEMBROS_DERIVA,
+                                  fixed = TRUE)[[1L]])
+    return(any(.nombres_para_operar(partes) %in% nombres))
+  }
   partes <- c(columna, trimws(strsplit(columna, ",", fixed = TRUE)[[1L]]))
   any(.nombres_para_operar(partes) %in% nombres)
+}
+
+# Separa las columnas de un hallazgo en `miembros`: un caracter de control que
+# un nombre de columna no lleva.
+.SEPARADOR_MIEMBROS_DERIVA <- "\036"
+
+# Las columnas de un hallazgo, unidas con `.SEPARADOR_MIEMBROS_DERIVA`, o `NA`
+# si no se sabe cuales son. Salen de la traza (`columnas`, para los de varias
+# columnas), de las columnas de los duplicados aproximados, de los miembros de
+# un grupo de columnas iguales, o del nombre si es una columna del perfil; un
+# nombre que une varios solo se parte si cada parte es, entera, una columna.
+.miembros_hallazgo_deriva <- function(perfil, fila, miembros_duplicadas,
+                                      nombres_perfil) {
+  columna <- as.character(fila$columna[[1L]])
+  if (is.na(columna)) return(NA_character_)
+  unir <- function(x) paste(as.character(x), collapse = .SEPARADOR_MIEMBROS_DERIVA)
+  tipo <- as.character(fila$tipo_hallazgo[[1L]])
+  traza <- if ("trazabilidad" %in% names(fila)) fila$trazabilidad[[1L]] else NULL
+  if (is.list(traza) && is.character(traza$columnas) && length(traza$columnas)) {
+    return(unir(traza$columnas))
+  }
+  if (tipo %in% c("duplicados_exactos_columnas", "duplicados_exactos_normalizados",
+                  "duplicados_aproximados")) {
+    columnas <- perfil[["duplicados_aproximados", exact = TRUE]][["columnas", exact = TRUE]]
+    if (is.character(columnas) && length(columnas)) return(unir(columnas))
+  }
+  if (identical(tipo, "columnas_duplicadas") && length(miembros_duplicadas)) {
+    return(unir(miembros_duplicadas))
+  }
+  claves <- .nombres_para_operar(nombres_perfil)
+  if (.nombres_para_operar(columna) %in% claves) return(columna)
+  for (separador in c(", ", ",")) {
+    partes <- strsplit(columna, separador, fixed = TRUE)[[1L]]
+    if (length(partes) > 1L && all(.nombres_para_operar(partes) %in% claves)) {
+      return(unir(partes))
+    }
+  }
+  NA_character_
 }
 
 # La regla unica para un hallazgo que esta en un perfil y no en el otro. Lo que
@@ -3625,10 +4632,71 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' `columnas_personales` o `aplicabilidad`, y `duplicados_aproximados` apagado o
 #' corrido sobre otras columnas —lo que corrió queda en
 #' `perfil$duplicados_aproximados`; si corrió sobre las mismas columnas con
-#' otros parámetros, la fila `configuracion_duplicados_aproximados` lo
-#' declara—; la descripción nombra el argumento. Al revés, un hallazgo que
+#' otros parámetros, también con otro `bloquear_por` o con las columnas en otro
+#' orden, la fila `configuracion_duplicados_aproximados` lo declara y lo que
+#' encontraron no se afirma—; la descripción nombra el argumento. Con la
+#' estrategia LSH, la que usa `"auto"` con más de 10.000 filas, un par cercano
+#' que no está puede ser uno que LSH no vio, y que lo vea depende de las demás
+#' filas: no se afirma que apareció ni que se resolvió contra un perfil que
+#' buscó así, aunque los dos hayan buscado igual. Al revés, un hallazgo que
 #' aparece porque el perfil nuevo encendió o declaró lo que lo habilita sigue
 #' saliendo `aparecido`, y su descripción dice que el anterior no lo evaluaba.
+#' Lo que un diagnóstico decide en una columna donde la cobertura de alguno de
+#' los dos perfiles dice que no recorrió todo su insumo —le faltaba un paquete
+#' opcional, como `stringdist`, o un tope lo cortó: `max_largo_valor_vocabulario`,
+#' que deja afuera los textos más largos y forma los patrones sin ellos,
+#' `max_trabajo_vocabulario`, los topes de la búsqueda de dependencias
+#' funcionales, de las relaciones de orden y aritméticas, de la ausencia
+#' estructural y de la geometría (la lista, en `cobertura_diagnosticos` de
+#' [perfilar()])— se afirma sólo si el perfil que no lo tiene prueba que
+#' tampoco estaba en lo que no miró. Sin esa prueba, un hallazgo que aparece, se
+#' resuelve o cambia, y los patrones de esa columna, salen `no_comparable` con
+#' el motivo, y uno que ya no está, `no_evaluado`; la cobertura nombra lo que
+#' faltó en `dependencia`. Que los dos perfiles hayan dejado afuera lo mismo no
+#' es una prueba: el mismo documento con `&amp;` en las dos entregas esconde la
+#' misma entidad en las dos.
+#' De los textos más largos que `max_largo_valor_vocabulario` la prueba la da el
+#' perfil: guarda, por diagnóstico, si alguno puede tener un carácter de
+#' control, un salto de línea, una entidad HTML, texto mal decodificado, una
+#' forma Unicode partida o una variante de mayúsculas —con la misma búsqueda
+#' que usa el diagnóstico para descartar valores, que se equivoca sólo hacia
+#' «puede»—, y los patrones que tienen, sin decir ningún valor. Un documento
+#' limpio no frena nada. La proporción de un patrón es la de la columna entera,
+#' con los textos que no entraron: es la que se compara, y por eso puede no ser
+#' la que muestra el resumen del perfil; la cuenta de `patron_raro`, igual. Se
+#' guardan los cincuenta patrones más frecuentes de esos textos, de hasta cien
+#' caracteres, y de los demás una huella y cuántas filas los tienen: alcanza para
+#' saber si uno apareció, se fue o cambió su proporción, y la fila lo dice sin
+#' escribirlo (`[patrón que el perfil no escribe]`). Si uno que se compara
+#' puede ser de los que no entraron en la lista o no se leyeron enteros, o quedó
+#' por debajo de un resumen lleno, se afirma lo menos que cambió, si alcanza el
+#' umbral, y si no sale `no_comparable`. Ningún cambio que alcance
+#' `umbral_cambio` queda sin una fila: si uno de los perfiles no guarda con qué
+#' comparar —una columna protegida, una versión anterior— y esos textos pesan lo
+#' bastante, una fila lo dice. En una
+#' columna protegida no se guarda nada que distinga un texto de otro: ni sus
+#' patrones ni qué puede haber en ellos, y lo que el corte decide no se afirma.
+#' No hay prueba de los duplicados aproximados en un texto largo, ni del
+#' vocabulario recortado por `max_trabajo_vocabulario`, ni
+#' de la geometría recortada por su presupuesto, ni en un perfil guardado por
+#' una versión que no la registraba. De los topes de la ausencia la prueba es
+#' correr lo que quedó afuera sin su p-valor, que es lo que cuesta: un par de
+#' columnas que no alcanza el efecto mínimo no puede dar el hallazgo, ni una
+#' columna sin ausencias suficientes, ni cambia un bloque de faltantes conjuntos
+#' una que no falta en sus filas; en una tabla muy grande no se prueba y no se
+#' afirma. Si a los dos perfiles les faltó el mismo paquete opcional, se compara
+#' lo que los dos buscaron.
+#' Un corte frena sólo lo que pudo esconder, inventar o contar mal. El
+#' presupuesto de geometrías decide las inválidas y las que caen fuera del
+#' dominio; el CRS sin declarar, los tipos mezclados y las vacías se leen de la
+#' columna entera y se comparan, salvo que la columna llegue como texto o WKB,
+#' donde deja valores sin leer. Un texto largo que aparece no frena el carácter
+#' de control, la entidad HTML o la variante de mayúsculas que se encontró en
+#' los otros valores. El presupuesto de pares de las dependencias frena los
+#' pares que no comparó, en el sentido en que no los comparó. Y el tope de un
+#' diagnóstico de la ausencia frena también los que corren después de él: una
+#' columna que no entró en los faltantes conjuntos se publica como ausencia
+#' estructural.
 #' Un hallazgo de varias columnas —un grupo de columnas duplicadas, una
 #' relación entre columnas— se compara por el contenido de sus columnas, no por
 #' sus posiciones en la tabla: reordenar columnas no hace aparecer ni
@@ -3652,9 +4720,39 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' funcionales, los del vocabulario y
 #' `datos_personales_permitidos`, `validadores_personales`,
 #' `umbral_documento_verificado` y `muestra_validadores`—, tiene su propia fila
-#' de configuración, acota el trabajo y lo declara en `cobertura_diagnosticos`,
-#' o no cambia los hallazgos. Una vara que uno de los dos perfiles no registra
-#' —un perfil de una versión anterior— no se compara.
+#' de configuración, acota el trabajo y lo declara en `cobertura_diagnosticos`
+#' —su cambio, en la fila `configuracion_limites`, si cortó en alguno de los dos
+#' perfiles—, o no cambia los hallazgos. Una vara que uno de los dos perfiles no registra
+#' —todas las versiones publicadas las registran— no se compara en esa fila: se
+#' declara en otra, `no_registrado`, y no se afirma ningún hallazgo (no se
+#' sabe cuál movió).
+#' Una política que decide todo en una columna decide también sus medidas, y
+#' las que puede mover salen `no_comparable` con sus dos valores si su fila se
+#' publica. La regla de aplicabilidad las mueve todas: el rango, la cardinalidad,
+#' los faltantes, el vocabulario, los patrones, el tipo inferido y la deriva de
+#' la distribución. Una lista de centinelas o de cadenas de ausencia, los
+#' faltantes, el alcance del resumen, el vocabulario, los patrones y la
+#' distribución; la cardinalidad y el tipo, no, porque se miden sobre la celda
+#' guardada. El rango, sólo si mueve un extremo: si el valor declarado es el
+#' mínimo o el máximo del perfil que no lo declara, o si cae fuera del rango del
+#' que lo declara, que no lo muestra porque lo sacó. Uno de adentro no lo mueve,
+#' esté o no en la columna. Una columna opcional mueve sólo los faltantes, y una
+#' fecha centinela, ninguna medida. Sobre la misma tabla,
+#' otra regla mueve la media y las categorías sin que cambien los datos. La
+#' regla de aplicabilidad, y una columna opcional, deciden las medidas sólo por
+#' las filas que eligen, y sin regla el universo es la tabla entera: en una
+#' columna donde los dos perfiles registran que no hubo filas `no_aplica` ni
+#' indeterminadas —con dos reglas, con una de un solo lado, o opcional en uno y
+#' sin celdas vacías en ninguno—, los dos leyeron la tabla entera, y las medidas
+#' y la deriva de su distribución se comparan; sus hallazgos siguen la política.
+#' La misma cantidad de filas afuera no alcanza, porque pueden ser otras. Que
+#' dos columnas sean iguales lo decide sólo una ausencia declarada que cambió en
+#' una de ellas, porque esas celdas se leen como `NA`. Es un
+#' límite que una lista de centinelas que cambia con un número dentro del rango
+#' de una columna, y ausente de sus datos, frene sus hallazgos y la deriva de su
+#' distribución: el perfil no dice qué valores hay entre el mínimo y el máximo, y
+#' un `outliers` que se resolvió de verdad sale `no_comparable`. Lo mismo con una
+#' fecha declarada y `fecha_centinela`.
 #' Una política con fila propia decide qué hallazgos se emiten, y que su fila
 #' avise no alcanza: si la fila se publica, un hallazgo que esa política decide
 #' en una columna que alcanza y que está en un solo perfil, o cuya severidad o
@@ -3671,50 +4769,234 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' columna vale para la columna que nombra: `list(ciudad = FALSE)` y
 #' `list(Ciudad = FALSE)` son dos políticas distintas); `dominios`, los
 #' hallazgos de dominio de las columnas cuya regla declarada cambió, también
-#' por el nombre de su columna (una regla que se infiere de los datos es parte
-#' de la lectura, y no frena nada); el umbral, el método y `p` de
-#' `duplicados_aproximados`, sus pares aproximados, y su largo máximo, también
-#' los exactos, salvo que el largo máximo de las dos lecturas no supere
-#' ninguno de los dos topes; `columnas_opcionales`, en las columnas que entraron o
-#' salieron de la declaración y tienen algún faltante, lo que se cuenta sobre
-#' las filas —los faltantes y lo que los explica, la constancia, los faltantes
-#' disfrazados, los espacios sobrantes—, no lo que se mide sobre los valores
-#' —atípicos, mayúsculas, patrones, cardinalidad, Benford—, y la ausencia
-#' conjunta de cualquier columna, porque la opcional sale del grupo;
+#' por el nombre de su columna, con los centinelas de la regla en cualquier
+#' orden; el umbral, el método y `p` de `duplicados_aproximados`, sus pares
+#' aproximados, y su largo máximo, también los exactos, salvo que el largo
+#' máximo de las dos lecturas no supere ninguno de los dos topes (con el tope
+#' en `Inf` el perfil no mide ese largo, y se acota con el largo de cada
+#' columna por lo más que su normalización alarga un carácter); `columnas_opcionales`, en las columnas que entraron o salieron de
+#' la declaración y tienen algún faltante, lo que se cuenta sobre las filas
+#' —los faltantes y lo que los explica, la constancia, los faltantes
+#' disfrazados, los espacios sobrantes, las fechas inválidas—, no lo que se
+#' mide sobre los valores —atípicos, mayúsculas, patrones, cardinalidad,
+#' Benford, dominio, ceros, negativos, fechas centinela o futuras—;
 #' `aplicabilidad`, todos los hallazgos de las columnas que entraron, salieron
-#' o siguen con otra regla, y la ausencia conjunta; y `sentinelas_numericos`,
-#' `cadenas_ausencia` y `centinelas_fecha`, todos los hallazgos de las
-#' columnas donde puede estar uno de los valores que las dos listas tratan
-#' distinto. Ese valor se busca entero y con el pliegue de la detección —sin
-#' mayúsculas ni blancos en los bordes; `nana` no está en `banana`—: uno que el
-#' perfil contó como faltante disfrazado o centinela está; uno que su lista
-#' declara y no contó, no está; uno que no declara está si cae entre el mínimo
-#' y el máximo, entre las fechas extremas o en el vocabulario de la columna; y
-#' si el perfil no lo dice —el vocabulario no se guardó, la evidencia muestra
-#' sólo los más frecuentes—, la columna se alcanza. Una cadena incorporada
-#' (`N/D`) se cuenta con cualquier lista y no alcanza nada; un centinela que
-#' está en las dos listas alcanza sólo si una lo declara y la otra es la lista
-#' por omisión, que lo trata con otra reserva; y lo que está fuera del universo
-#' aplicable no entra en ninguna cifra. Dos reglas de aplicabilidad son la
-#' misma si lo son por su forma: sin paréntesis de sobra, con los lados de `==`
-#' y `!=` y las partes de `&` y `|` en cualquier orden, y `x > 0` igual a
-#' `0 < x`. Una regla que lee un valor de su entorno (`~ g <= k`) es la misma
-#' sólo si ese valor es el mismo en el entorno que guardó cada perfil; el del
-#' entorno global no viaja con el perfil, y no se sabe. Con las mismas columnas
-#' y otra regla, la fila sale `no_comparable` con severidad `error`: casi
-#' siempre es otro universo, pero el texto no lo prueba —dos reglas distintas
-#' pueden elegir las mismas filas—.
+#' o siguen con otra regla; y `sentinelas_numericos`, `cadenas_ausencia` y
+#' `centinelas_fecha`, los hallazgos de las columnas donde puede estar uno de
+#' los valores que las dos listas tratan distinto —todos para los centinelas;
+#' para las cadenas, todos salvo los espacios sobrantes y los invisibles, que
+#' se cuentan sobre el texto de cada celda; para las fechas, todos salvo los
+#' atípicos, las fechas futuras o inválidas, la cardinalidad, los casi
+#' duplicados y el tipo, que una fecha centinela no cambia—. Ese valor se
+#' busca entero y con el pliegue de la detección —sin mayúsculas ni blancos en
+#' los bordes; `nana` no está en `banana`—: uno que el perfil contó como faltante
+#' disfrazado o centinela está; uno que su lista declara y no contó, no está;
+#' uno que no declara está si cae entre el mínimo y el máximo, entre las fechas
+#' extremas o en el vocabulario de la columna (un número de más de quince
+#' cifras escrito como texto, sólo si se escribe exacto, como lo cuenta el
+#' perfil); y si el perfil no lo dice —el vocabulario no se guardó, la evidencia
+#' muestra sólo los más frecuentes—, la columna se alcanza. Una cadena
+#' incorporada (`N/D`) se cuenta con cualquier lista y no alcanza nada; un
+#' centinela que está en las dos listas alcanza sólo si una lo declara y la
+#' otra es la lista por omisión, que lo trata con otra reserva; y lo que está
+#' fuera del universo aplicable no entra en ninguna cifra. Dos listas de
+#' cadenas que la detección pliega igual (`"baja"` y `"BAJA"`) son la misma
+#' política y no publican la fila; fuera de eso, una política se compara exacta
+#' —un `maximo` de 100 contra uno de 100 + 1e-7 es otra—. Las columnas de un
+#' hallazgo de varias columnas se leen de su lista y no de su nombre, que las
+#' une con comas: una columna `"a "` o `"a,b"` es la que es.
+#' Las cinco políticas que deciden qué es una ausencia —columnas opcionales,
+#' aplicabilidad, centinelas, cadenas y fechas centinela— cambian también lo
+#' que relaciona la ausencia de varias columnas: contar `"baja"` como ausencia
+#' en `estado` mueve un grupo de faltantes conjuntos y quita la explicación de
+#' la ausencia de otra columna que dependía de `estado`. Fuera de las columnas
+#' que alcanzan, frenan la ausencia explicada (`posible_ausencia_estructural`,
+#' `ausencia_dependiente`) de una columna cuya evidencia nombra una alcanzada, y
+#' todos los faltantes conjuntos si alguna de esas columnas puede entrar en la
+#' cuenta de grupos —puede tener suficientes ausencias en alguno de los dos
+#' perfiles, con su configuración o con la del otro—, y con ellos la ausencia
+#' explicada de las columnas de un grupo, que deja de explicarse aparte al
+#' entrar en él. Una columna opcional con una sola ausencia no frena ningún
+#' grupo. Los grupos se cuentan por patrón de filas, y el perfil no guarda las
+#' filas de lo que una política cuenta en el otro perfil: no se frena menos
+#' sin afirmar de más.
+#' Una regla de aplicabilidad sólo se da por la misma que otra si se puede
+#' certificar, y [perfilar()] registra al perfilar, en
+#' `meta$huellas_aplicabilidad`, su nivel y su forma: nivel a si lee sólo
+#' columnas de un tipo de base y constantes atómicas y llama sólo operadores y
+#' funciones de R base puras —primitivas o sin `UseMethod()`, cuyo resultado
+#' depende sólo de sus argumentos y no del locale, de las opciones ni del azar:
+#' comparaciones, `!`, `&`, `|`, aritmética, `%in%`, `match()`, `is.na()`,
+#' `is.finite()`, `c()`, `:`, `seq_len()`, `length()`, `abs()`, `round()`,
+#' `sqrt()`, `ifelse()`, `[`, `names()` y pocas más—;
+#' nivel b si además toma de afuera nombres que al perfilar valían un valor
+#' atómico sin clase, que se escriben en la forma como constantes; nivel c todo
+#' lo demás —una función del usuario o de otro paquete, una fórmula o una
+#' función escrita dentro de la regla, una asignación, `get()`, un método
+#' propio, una columna de otra clase que no sea un vector atómico de base,
+#' ordenar textos (depende del locale; una fecha contra un texto escrito no:
+#' `Ops.Date` lo lee como fecha), un
+#' texto contra un número no entero (el número se escribe como texto según
+#' `scipen` y `OutDec`; un entero no), una fecha-hora contra un texto, una
+#' columna de texto o un factor, o en `%in%` (depende de la zona horaria), una
+#' fecha contra una columna de texto (`as.Date()` elige el formato con el
+#' primer valor, así que depende del orden de las filas), un texto no ASCII
+#' sin marca de codificación (R lo lee según la sesión), `nchar()` (depende de
+#' la codificación), una fecha contra una fecha-hora bajo un método de un
+#' paquete, también con una cuenta en un lado (`fe + 1 > h`, `trunc(fe) <= h`:
+#' el de `lubridate` lleva la fecha a la zona de la fecha-hora, que sin zona es
+#' la de la sesión)—. `%in%`, `match()` o `is.element()` sobre algo con clase
+#' sin `mtfrm()` propio, salvo un factor —una `difftime`, también dentro de
+#' `abs()`, una columna etiquetada de `haven`, una clase sobre enteros—
+#' comparan los textos que escribe `as.character()`: su método para esa clase
+#' entra por su identidad. La regla se evalúa como en R, con las opciones de la
+#' sesión —al perfilar, en la muestra de [perfilar_dbi()], en la remediación y
+#' al medir sus partes—, y lo que elige son sus valores: un lógico con clase se
+#' lee sin ella; lo que [perfilar()] evalúa del usuario —una regla, un método
+#' de la clase de una columna— no deja cambiadas las opciones de la sesión, ni
+#' la zona horaria (`TZ`) ni el locale. Una opción que agrega se quita, salvo
+#' que en el medio se haya cargado un paquete, que puede agregar las suyas al
+#' cargarse y necesitarlas.
+#' `scipen` y `OutDec` escriben los números como texto: [perfilar()] los
+#' registra con cada regla certificada, y si con ellos la regla eligió sobre
+#' sus datos otras filas que con los neutros (`scipen = 0`, `OutDec = "."`).
+#' La identidad no sale de los datos: dos perfiles con las mismas opciones
+#' tienen la misma regla, elija lo que elija cada entrega. Con otras opciones,
+#' la fila declara la regla con otra identidad (`cambia: OutDec=,, scipen=999`)
+#' sólo si en alguno de los dos perfiles cambiaron lo que eligió; si no, cada
+#' uno eligió lo que habría elegido con los neutros, y se comparan. Saberlo
+#' cuesta evaluar la regla una vez más con los neutros, sólo con otras opciones
+#' en la sesión. La clase y el tipo de cada parte de la regla no se
+#' deducen de cómo se escribe: al perfilar, cada parte se evalúa sobre las
+#' primeras mil filas de los datos (sin `[`, que en una clase puede devolver
+#' otra) y lo que se decide —los métodos, qué se reescribe, qué se compara
+#' como texto— se decide con la clase que da; una parte que sobre ellas no se
+#' puede evaluar (`x[[1200]]`) se evalúa sobre los datos enteros, y lo que
+#' tampoco así deja la regla en nivel c. Una clase que depende de filas
+#' posteriores a esas mil no se ve. Los métodos que la regla despacha sobre esas clases
+#' —los de cada función que llama y su grupo, y `as.Date.character()` para
+#' una fecha contra un texto escrito— entran en la forma por su identidad. Lo
+#' que despacha cada función no se escribe a mano: se enumeró por construcción,
+#' con una clase que define un método para cada genérica de R y conserva la
+#' clase en lo que devuelve, para ver también lo que se despacha después
+#' —`[` tras `rep()` en `ifelse()`, `!` tras `|` en `xor()`, `mtfrm()` y `[` en
+#' `is.element()`, `as.Date()` en `c()`—; sola y sobre `Date`, `POSIXct`,
+#' `difftime` y `factor`, con uno y con dos argumentos con clase, en R 4.2.0 a
+#' 4.6.2. Una prueba lo rehace. Uno
+#' de R base no se anota; uno de un paquete, con el paquete, su versión, la
+#' huella de su código y la identidad de la instalación del paquete: el md5 de
+#' los archivos de su carpeta instalada que su código puede ejecutar o leer
+#' —su base de código R con `sysdata.rda`, el compilado, `data/` y lo que vino
+#' de `inst/`, con sus archivos ocultos— y la misma identidad de cada paquete
+#' de `Depends` e `Imports` de su `DESCRIPTION`, hasta el final de la cadena.
+#' Entran también `doc/`, `html/`, `INDEX`, las noticias y lo que el paquete
+#' escribe en su carpeta después de instalado: el código puede leerlos, y si lo
+#' escrito cambia, la fila declara (de las 422 carpetas instaladas de una
+#' máquina de trabajo, 2 escriben adentro). No entra lo que cambia cada vez que
+#' se instala el mismo fuente —medido instalándolo dos veces—: la ayuda
+#' (`help/`, que guarda la carpeta temporal de la instalación),
+#' `Meta/package.rds`, los campos del `DESCRIPTION` que dicen cuándo y cómo se
+#' construyó o instaló (`Built`, `Packaged`, `Date/Publication`, `Repository`,
+#' los `Remote*`) y el archivo `MD5`. Es un límite: un método que lea su ayuda o
+#' esos campos puede cambiar sin que cambie la identidad. Un archivo de más en la raíz de la carpeta instalada cuenta como
+#' lo que vino de `inst/`, porque no se distingue de él y el código lo puede
+#' leer con `system.file()`. Sale sólo de
+#' lo instalado: lo que esté cargado en la sesión, un método que otro paquete
+#' registre para otra clase o el locale no la cambian; un método que otro
+#' paquete registre para la clase que la regla usa, sí. Dos instalaciones que
+#' se comportan distinto dan otra. Reinstalar el mismo fuente en la misma
+#' biblioteca da la misma identidad a la base de código R; el compilado sale
+#' igual si se compila en la misma carpeta, y distinto desde un paquete
+#' comprimido (la carpeta temporal donde se compila queda en el compilado). El
+#' mismo fuente instalado en otra biblioteca da otra base de código R, porque
+#' guarda la carpeta donde se instaló. En los dos casos la fila declara. No
+#' cubre el estado de la sesión que un método lee —otras opciones que `scipen` y
+#' `OutDec`, variables de entorno, la zona horaria, el idioma y el orden de los
+#' textos, la semilla—,
+#' lo que lea fuera de su carpeta y de las de sus dependencias declaradas —un
+#' paquete sólo de `Suggests` o que no declara, un archivo del sistema—, un
+#' método que otro paquete registre para una genérica que el método llama por
+#' dentro, una función del paquete cambiada en la sesión (con
+#' `assignInNamespace()`) que no sea el método mismo, un paquete reinstalado
+#' mientras la sesión lo tiene cargado (la identidad sale de los archivos y lo
+#' que corre, de lo cargado), ni R mismo
+#' (`lubridate`, por ejemplo, registra `==.Date`); uno escrito fuera de un
+#' paquete deja la regla en nivel c, porque su entorno puede cambiar sin que
+#' cambie su código. Igual una función de la lista que un paquete adjunto tapa
+#' (`bit64` tapa `%in%`, `match()`, `is.element()` y `:`; `terra`, `%in%`,
+#' `match()`, `isTRUE()` e `isFALSE()` con genéricas S4): entra por su
+#' identidad y por la del método que despacha para las clases de sus
+#' argumentos; `base::match()` es siempre la de base. Y una columna con una clase de un paquete sobre un vector
+#' atómico de base —`IDate` de `data.table`, una fecha sobre enteros; no un
+#' objeto S4, cuyos métodos S4 no se revisan— se lee
+#' como el tipo de base que hereda, con los métodos que la regla despacha para
+#' su clase. La misma regla con otro método —otro paquete, otra versión o sin
+#' él— es otra. Dos reglas certificadas son la misma si su forma canónica es
+#' el mismo texto: sin paréntesis ni llaves de sobra, con los lados de `==` y
+#' `!=` y las partes de `&` y `|` en cualquier orden, `x > 0` igual a `0 < x`,
+#' `!(x <= 50)` igual a `50 < x`, y `x > 0L` igual a `x > 0` si `x` es
+#' numérica. Una comparación se reescribe sólo si sus dos lados despachan las
+#' comparaciones de R base: un método de un paquete puede decidir por la
+#' operación (que `!=` no sea la contraria de `==`), así que con `lubridate`
+#' cargado `fe > 20458` y `20458 < fe` son dos reglas. Cada constante entra como la huella de su valor, que distingue el
+#' tipo, `NA` de `NaN`, los atributos, el signo del cero (`1/0` no es `1/-0`)
+#' y la marca `bytes` de un texto, que R compara byte a byte; `latin1` y UTF-8
+#' son el mismo texto, porque R los traduce al comparar. Una
+#' regla de nivel c no se compara nunca, aunque se escriba igual: la fila sale
+#' `no_comparable` con severidad `error` y dice que la regla usa algo que no se
+#' puede comparar, y lo que decide en su columna no se afirma. Un perfil de una
+#' versión anterior, sin la huella, sólo certifica el nivel a sobre columnas sin
+#' clase: lo que la regla tomó de su entorno, y los métodos de un factor, una
+#' fecha o una fecha-hora, no se pueden leer como eran al perfilar; si la regla
+#' se escribe igual en los dos, la fila sale `no_comparable` con severidad
+#' `sospechoso` y dice `huella: no_registrado` del lado que no la tiene, no que
+#' la regla cambió. Escrita igual y con la misma forma, si sólo cambia lo que
+#' lee —un método de un paquete con otra identidad u otra opción—, la fila sale
+#' `no_comparable` con severidad `sospechoso`, dice que la regla es la misma y
+#' pone en cada valor lo que cambió (`cambia:`): el método con su identidad
+#' o, si su código es el mismo, el paquete de la cadena de sus dependencias
+#' que cambió, con su versión. Con las mismas
+#' columnas y otra regla certificada, la fila sale igual `no_comparable` con
+#' severidad `error`: casi siempre es otro universo, pero el texto no lo prueba
+#' —dos reglas distintas pueden elegir las mismas filas—.
 #' Ninguna decide un hallazgo de la tabla —filas repetidas o vacías, una clave
-#' repetida—, ni lo que pasa en columnas que no alcanza. `muestra` y sus topes
-#' sólo deciden qué filas se leen: lo que una lectura que muestreó no puede
-#' probar lo decide la regla de la lectura. La protección de datos personales y
-#' `max_patrones` no cambian qué hallazgos se emiten. Una política que uno de
-#' los dos perfiles no registra —un perfil de una versión que no guardaba ese
-#' campo de `meta`— no se sabe si cambió: su fila sale `no_comparable`, con
-#' `no_registrado` del lado que no la tiene, y lo que decide no se afirma.
-#' [perfilar()] y [perfilar_dbi()] registran los dominios aunque ninguna
-#' columna tenga uno: un perfil sin `meta$dominios` es de una versión anterior.
-#' Lo que se encendió o se declaró sigue saliendo `aparecido` como se dice
+#' repetida—, ni lo que pasa en columnas que no alcanza, salvo lo que relaciona
+#' ausencias. `muestra` y sus topes sólo deciden qué filas se leen: lo que una
+#' lectura que muestreó no puede probar lo decide la regla de la lectura. La
+#' protección de datos personales y `max_patrones` no cambian qué hallazgos se
+#' emiten. Una política que uno de los dos perfiles no registra —un perfil de
+#' una versión que no guardaba ese campo de `meta`— no se sabe si cambió: su
+#' fila sale `no_comparable`, con `no_registrado` del lado que no la tiene, y
+#' lo que decide no se afirma. [perfilar()] y [perfilar_dbi()] registran los
+#' dominios aunque ninguna columna tenga uno: un perfil sin `meta$dominios` es
+#' de una versión anterior. La fila de dominios compara la política —si se
+#' infieren y las reglas declaradas—; las reglas que se infirieron de los datos
+#' son parte de la lectura y no la publican. [perfilar()] registra las fechas
+#' centinela siempre, vacías si no se declara ninguna: un perfil sin el campo
+#' es de una versión anterior —que sólo lo guardaba si se declaraba alguna— y
+#' su fila sale `no_comparable` con `no_registrado`, como la de los dominios.
+#' Lo mismo con la declaración por columna de `sentinelas_numericos` y
+#' `cadenas_ausencia` (`meta$ausencias_por_columna`), que se registra vacía si
+#' no se declaró nada por columna. Cada campo de `meta` que un perfil registra y
+#' el otro no frena exactamente lo que decide: lo de su política en las
+#' columnas que alcanza, y lo que habilitan `clave`, `columnas_sin_ceros`,
+#' `columnas_no_negativas`, `ausencia_estructural`, `analizar_dependencias`,
+#' `casi_duplicados_vocabulario`, `variantes_equifrecuentes_vocabulario` y
+#' `columnas_personales`, que se declaran en la fila `configuracion_declaraciones`,
+#' cada vara, en la fila `configuracion_umbrales`, y `duplicados_aproximados`,
+#' que el perfil guarda sólo si se pidió (un perfil con sus hallazgos y sin el
+#' registro no dice sobre qué columnas corrió). Guardado sin haber comparado
+#' todo lo pedido —sin `stringdist`, con una columna excluida porque un valor
+#' supera `max_largo_valor`, o sobre una muestra de filas, que es como corta el
+#' tope de pares— tampoco dice qué habría encontrado: en cualquiera de los dos
+#' perfiles, su fila dice `no_corrio` con la razón y sus hallazgos no se
+#' afirman. Las filas sin texto no cuentan como un corte. Un campo que todas las
+#' versiones publicadas registran —todos salvo los dominios, las fechas
+#' centinela, la declaración por columna de ausencias y la huella de las
+#' reglas— tampoco se sabe qué decía si falta en los dos perfiles. Sin la declaración por
+#' columna, alcanza las columnas donde ese perfil contó un faltante disfrazado
+#' que el otro no contaría con su lista; una entrada por columna que quitaba un
+#' valor de la lista no deja rastro en lo que se midió y no se frena. Lo que se encendió o se declaró sigue saliendo `aparecido` como se dice
 #' arriba, y lo que se apagó, `no_evaluado`.
 #' La ausencia declarada (`cadenas_ausencia`, `sentinelas_numericos`) se lee
 #' hoy como `NA` en toda la tabla, y cada perfil lo registra en
@@ -3725,12 +5007,6 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' `configuracion_lectura_ausencia` lo dice y lo que esas celdas deciden sale
 #' `no_comparable`, una fila por columna y aspecto; las demás columnas se comparan
 #' como siempre. Volver a perfilar los datos anteriores lo resuelve.
-#' En lo demás, la comparación no sabe de versiones: un perfil guardado por una
-#' versión que
-#' todavía no emitía un tipo de hallazgo no lo trae, y comparado con uno nuevo
-#' de los mismos datos ese hallazgo sale `aparecido`. Pasa con
-#' `relacion_funcional_columnas` frente a un perfil anterior a ese hallazgo: una
-#' fila `aparecido` por cada dependencia casi exacta, en cada sentido.
 #'
 #' Los hallazgos que cuentan filas de la tabla y no pertenecen a una columna
 #' concreta tampoco se declaran resueltos si aparecieron o desaparecieron
@@ -4021,6 +5297,25 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   opcionales_a <- configuraciones$opcionales_a
   opcionales_b <- configuraciones$opcionales_b
 
+  # Las politicas que esta comparacion ya declaro distintas y lo que deciden.
+  # Una que decide todo en una columna -su universo, lo que cuenta como
+  # ausencia- decide tambien sus medidas: las que ya se publicaron no se
+  # afirman, y la deriva de su distribucion no se calcula.
+  politicas <- c(
+    .politicas_que_condicionan_deriva(acumulador$obtener(), anterior, actual),
+    .politicas_cortes_deriva(anterior, actual),
+    .politicas_duplicados_deriva(anterior, actual)
+  )
+  # La otra lectura de la ausencia va primero: lo que ella decide tiene una sola
+  # razon, que junta sus filas (`.juntar_frenos_lectura_ausencia_deriva()`).
+  de_la_lectura <- vapply(politicas, function(p) {
+    identical(p$fila, "configuracion_lectura_ausencia")
+  }, logical(1L))
+  politicas <- c(politicas[de_la_lectura], politicas[!de_la_lectura])
+  politicas_medidas <- .politicas_medidas_deriva(politicas, anterior, actual)
+  acumulador$modificar(function(cambios) {
+    .frenar_medidas_columna_deriva(cambios, politicas_medidas)
+  })
   # Las filas ya publicadas, con las de configuracion incluidas, deciden que
   # columnas quedan fuera de la deriva de distribucion.
   cambios <- acumulador$obtener()
@@ -4028,13 +5323,9 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     anterior, actual, mapa_a, mapa_b, campos, cambios, muestra_no_comparable,
     aplicabilidad_a, aplicabilidad_b, opcionales_a, opcionales_b,
     sentinelas_a, sentinelas_b, sentinelas_comparables, umbral_cambio,
-    agregar
+    agregar, politicas = politicas_medidas
   )
   sin_deriva_global <- distribucion$sin_deriva_global
-  politicas <- c(
-    .politicas_que_condicionan_deriva(acumulador$obtener(), anterior, actual),
-    .frenos_lectura_ausencia_deriva(anterior, actual, agregar)
-  )
   columnas_tocadas <- distribucion$columnas_tocadas
   columnas_resolucion_distinta <- distribucion$columnas_resolucion_distinta
   columnas_faltantes_distintos <- distribucion$columnas_faltantes_distintos
@@ -4052,7 +5343,7 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     anterior, actual, mapa_a, mapa_b, capa_tabla, muestra_no_comparable,
     marcas_a, marcas_b, campos_protegidos, cambios, bajables = bajables,
     sin_confirmar = sin_confirmar, sin_atribuir = sin_atribuir,
-    lecturas = lecturas, compuertas = compuertas, politicas = politicas
+    lecturas = lecturas, compuertas = compuertas
   )
 }
 
@@ -4098,7 +5389,10 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
       stringsAsFactors = FALSE
     )
   }
-  list(agregar = agregar, obtener = function() cambios)
+  # `modificar()` reescribe las filas ya guardadas: lo que una politica decide
+  # en una columna se sabe despues de comparar sus medidas.
+  list(agregar = agregar, obtener = function() cambios,
+       modificar = function(f) cambios <<- f(cambios))
 }
 
 # Columnas que desaparecen o aparecen -las marcas de limpieza, con severidad
@@ -4648,6 +5942,21 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
             )
           } else motivo_minimo
         }
+        rango_a <- .rango_tabla_lado_deriva(lado_a, minimo_a, maximo_a, a, fechas)
+        rango_b <- .rango_tabla_lado_deriva(lado_b, minimo_b, maximo_b, b, fechas)
+        # El motor no calcula el rango de un numero guardado como texto, ni el de
+        # enteros que no entran en un doble, y lo dice con un estado sin cifra.
+        # Que el otro lado lo tenga no es un cambio: es una cifra que falta.
+        if (is.na(motivo) && !fechas) {
+          sin_cifra <- function(lado, rango, fila, otro) {
+            !is.null(lado$resumen) && is.null(rango) &&
+              !(is.null(otro) && is.null(.rango_perfil(fila)))
+          }
+          if (sin_cifra(lado_a, rango_a, a, rango_b) ||
+              sin_cifra(lado_b, rango_b, b, rango_a)) {
+            motivo <- "sin_cifra_sql:el_resumen_sql_no_da_el_rango_de_la_columna"
+          }
+        }
         if (any(privado)) {
           campos_protegidos <- rbind(campos_protegidos, data.frame(
             columna = nombre_a, campo = "rango",
@@ -4658,11 +5967,7 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
             no_comparables_tabla$rango, paste0(nombre_a, ": ", motivo)
           )
         } else {
-          rango <- .cambio_rango_deriva(
-            .rango_tabla_lado_deriva(lado_a, minimo_a, maximo_a, a, fechas),
-            .rango_tabla_lado_deriva(lado_b, minimo_b, maximo_b, b, fechas),
-            umbral_cambio
-          )
+          rango <- .cambio_rango_deriva(rango_a, rango_b, umbral_cambio)
           if (!is.null(rango)) {
             agregar(
               columna, "rango", "modificado", rango$severidad, rango$anterior,
@@ -4842,7 +6147,9 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   }
   # Si los dos lados muestrean, importa ademas con que regla se eligieron las
   # filas: la 0.1.2 por posicion y esta version por la huella de las columnas
-  # que entraron (todas, o las de `clave`). Con otra regla las dos muestras son
+  # que entraron (todas, o las de `clave`). La del motor nombra ademas su regla
+  # (`meta$muestra_huella$regla`): la de SQLite cambio, y un perfil que no la
+  # registra elegia otras filas. Con otra regla las dos muestras son
   # casi otras filas, y la deriva publicaba como patrones aparecidos y
   # desaparecidos lo que era otro sorteo: un perfil guardado por la 0.1.2 contra
   # uno nuevo de la misma tabla, una columna agregada, otra `clave`. Si un lado
@@ -4851,8 +6158,14 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     if (isTRUE(lado$patrones_cubren)) return(NULL)
     huella <- perfil$meta$muestra_huella
     if (is.null(huella)) return("por posici\u00f3n")
+    codificacion <- huella$codificacion_huella
+    regla <- huella$regla %||% if (identical(codificacion, "huella_sql_sqlite")) {
+      "sin registrar"
+    } else codificacion
     paste0(
-      huella$metodo, " sobre ",
+      huella$metodo,
+      if (length(regla) == 1L && !is.na(regla)) paste0(" (", regla, ")"),
+      " sobre ",
       paste(.sort_por_bytes(as.character(huella$columnas)), collapse = ", ")
     )
   }
@@ -4860,12 +6173,32 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   seleccion_b <- seleccion(actual, lado_b)
   seleccion_distinta <- !is.null(seleccion_a) && !is.null(seleccion_b) &&
     !identical(seleccion_a, seleccion_b)
+  # Un campo que un perfil no registra -uno armado o recortado a mano, o de una
+  # version que no lo guardaba- no se sabe si cambio: la fila lo dice
+  # `no_registrado`, nombrando el argumento, como las demas politicas, y los
+  # patrones no se comparan.
+  faltan_a <- setdiff(.CAMPOS_PATRONES_DERIVA, names(anterior$meta))
+  faltan_b <- setdiff(.CAMPOS_PATRONES_DERIVA, names(actual$meta))
+  if (length(faltan_a) || length(faltan_b)) {
+    texto <- function(config, faltan) {
+      if (length(faltan)) {
+        paste0("no_registrado (", paste(faltan, collapse = ", "), ")")
+      } else paste(unlist(config), collapse = "; ")
+    }
+    faltan <- .CAMPOS_PATRONES_DERIVA[.CAMPOS_PATRONES_DERIVA %in% c(faltan_a, faltan_b)]
+    .agregar_politica_no_registrada_deriva(
+      agregar, "configuracion_patrones", paste(faltan, collapse = "`, `meta$"),
+      texto(config_a, faltan_a), texto(config_b, faltan_b)
+    )
+    return(invisible(NULL))
+  }
   patrones_comparables <- !is.null(config_a) && !is.null(config_b) &&
     !seleccion_distinta &&
-    (isTRUE(all.equal(config_a, config_b, check.attributes = FALSE)) ||
+    (isTRUE(all.equal(config_a, config_b, check.attributes = FALSE,
+                      tolerance = 0)) ||
        isTRUE(all.equal(efectiva(config_a, lado_a, anterior),
                         efectiva(config_b, lado_b, actual),
-                        check.attributes = FALSE)))
+                        check.attributes = FALSE, tolerance = 0)))
   if (!patrones_comparables && seleccion_distinta) {
     agregar(
       NA_character_, "configuracion_patrones", "no_comparable", "error",
@@ -4894,155 +6227,140 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     for (columna in comunes) {
       indice_a <- mapa_a$indice[match(columna, mapa_a$clave)]
       indice_b <- mapa_b$indice[match(columna, mapa_b$clave)]
-      pa <- .patrones_perfil(anterior, indice_a)
-      pb <- .patrones_perfil(actual, indice_b)
+      columna_a <- .patrones_columna_deriva(
+        anterior, indice_a, mapa_a$original[match(columna, mapa_a$clave)]
+      )
+      columna_b <- .patrones_columna_deriva(
+        actual, indice_b, mapa_b$original[match(columna, mapa_b$clave)]
+      )
+      pa <- columna_a$tabla
+      pb <- columna_b$tabla
       claves_a <- .clave_patron(pa$patron)
       claves_b <- .clave_patron(pb$patron)
-      # Un patron que falta en un resumen LLENO no falta en los datos: pudo
-      # quedar por debajo del corte. Con 22 formas y `max_patrones = 20`, mover
-      # UN valor entre dos formas raras publicaba "Aparecio un patron de formato
-      # nuevo" y "Desaparecio un patron de formato anterior", los dos
-      # `sospechoso`, sobre patrones que seguian en las dos entregas. El techo
-      # es la mayor proporcion que pudo tener alli; NA si el resumen esta
-      # completo y la ausencia es cierta.
-      techo_a <- .techo_fuera_del_resumen(anterior, indice_a, pa)
-      techo_b <- .techo_fuera_del_resumen(actual, indice_b, pb)
       # La severidad de un patron que cambia se gradua igual que la de uno que
       # aparece o desaparece: desde `umbral_error`, `error`.
       grado <- function(cambio) {
         if (.alcanza_umbral_deriva(cambio, umbral_error)) "error" else "sospechoso"
       }
       fmt <- function(x) .formatear_decimal_publicado(x, 4L)
-      # La clave APAREA; lo que se publica es el patron tal como lo publica el
-      # perfil. Publicando la clave, la fila de deriva sacaba el patron con la
-      # barra invertida duplicada -el escape que hace inyectiva a la clave- y
-      # no coincidia con el mismo patron en `perfil$patrones`. Contar y mostrar
-      # son dos preguntas distintas, tambien aca.
-      publicable <- function(clave, claves, tabla) {
-        posicion <- match(clave, claves)
-        if (is.na(posicion)) return(clave)
-        as.character(tabla$patron[[posicion]])
-      }
-      for (patron in setdiff(claves_b, claves_a)) {
-        proporcion <- pb$proporcion[match(patron, claves_b)]
-        patron <- publicable(patron, claves_b, pb)
-        if (is.na(techo_a)) {
+      # Los que estan solo en el nuevo, solo en el anterior y en los dos. La clave
+      # APAREA; lo que se publica es el patron tal como lo publica el perfil.
+      # Publicando la clave, la fila de deriva sacaba el patron con la barra
+      # invertida duplicada -el escape que hace inyectiva a la clave- y no
+      # coincidia con el mismo patron en `perfil$patrones`. Contar y mostrar son
+      # dos preguntas distintas, tambien aca.
+      for (clave in c(setdiff(claves_b, claves_a), setdiff(claves_a, claves_b),
+                      intersect(claves_a, claves_b))) {
+        en_a <- match(clave, claves_a)
+        en_b <- match(clave, claves_b)
+        patron <- if (is.na(en_b)) pa$patron[[en_a]] else pb$patron[[en_b]]
+        antes <- if (is.na(en_a)) columna_a$fuera(patron) else pa[en_a, ]
+        ahora <- if (is.na(en_b)) columna_b$fuera(patron) else pb[en_b, ]
+        valor_a <- if (is.na(en_a)) NA_character_ else patron
+        valor_b <- if (is.na(en_b)) NA_character_ else patron
+        if (antes$minimo == antes$maximo && ahora$minimo == ahora$maximo) {
+          if (antes$maximo == 0) {
+            agregar(
+              columna, "patron", "aparecido", grado(ahora$minimo),
+              NA_character_, patron, delta = ahora$minimo, significativo = TRUE,
+              descripcion = "Apareci\u00f3 un patr\u00f3n de formato nuevo.",
+              evidencia = paste0("Proporci\u00f3n actual: ", fmt(ahora$minimo))
+            )
+            next
+          }
+          if (ahora$maximo == 0) {
+            agregar(
+              columna, "patron", "desaparecido", grado(antes$minimo),
+              patron, NA_character_, delta = -antes$minimo, significativo = TRUE,
+              descripcion = "Desapareci\u00f3 un patr\u00f3n de formato anterior.",
+              evidencia = paste0("Proporci\u00f3n anterior: ", fmt(antes$minimo))
+            )
+            next
+          }
+          # Un patron que sigue en los dos tiene su proporcion medida en los dos,
+          # y no se miraba: `Montevideo` x95 y `MVD-01` x5 contra la inversa -el
+          # formato dominante paso del nombre al codigo- daba cero filas. Se
+          # informa cuando el cambio alcanza `umbral_cambio`; los menores no dan
+          # fila, a diferencia de los faltantes, porque serian una fila por patron
+          # en cada entrega. Es una decision, y esta escrita en la ayuda.
+          delta <- ahora$minimo - antes$minimo
+          if (!.alcanza_umbral_deriva(delta, umbral_cambio)) next
           agregar(
-            columna, "patron", "aparecido",
-            if (.alcanza_umbral_deriva(proporcion, umbral_error)) {
-              "error"
-            } else {
-              "sospechoso"
-            },
-            NA_character_, patron, delta = proporcion, significativo = TRUE,
-            descripcion = "Apareci\u00f3 un patr\u00f3n de formato nuevo.",
+            columna, "patron", "modificado", grado(delta), patron, patron,
+            delta = delta, significativo = TRUE,
+            descripcion = paste(
+              "Cambi\u00f3 la proporci\u00f3n de un patr\u00f3n de formato que sigue",
+              "presente."
+            ),
             evidencia = paste0(
-              "Proporci\u00f3n actual: ",
-              .formatear_decimal_publicado(proporcion, 4L)
+              "Proporci\u00f3n: ", fmt(antes$minimo), " -> ", fmt(ahora$minimo), "."
             )
           )
           next
         }
+        # Un patron que falta en un resumen LLENO no falta en los datos: pudo
+        # quedar por debajo del corte. Con 22 formas y `max_patrones = 20`, mover
+        # UN valor entre dos formas raras publicaba "Aparecio un patron de formato
+        # nuevo" y "Desaparecio un patron de formato anterior", los dos
+        # `sospechoso`, sobre patrones que seguian en las dos entregas. Se afirma
+        # lo menos que pudo cambiar, si alcanza.
+        del_corte <- antes$sin_registrar || ahora$sin_registrar
+        por_que <- paste(c(
+          if (antes$bajo_el_resumen) "el resumen anterior estaba lleno",
+          if (ahora$bajo_el_resumen) "el resumen actual estaba lleno",
+          if (del_corte) {
+            paste0("de los textos que super\u00f3 el tope de largo ",
+                   "(`max_largo_valor_vocabulario`) no se sabe cu\u00e1ntos lo tienen")
+          }
+        ), collapse = " y ")
         evidencia <- paste0(
-          "Proporci\u00f3n actual: ", fmt(proporcion), "; en el perfil anterior, ",
-          "cuyo resumen estaba lleno, a lo sumo ", fmt(techo_a), "."
+          "Proporci\u00f3n anterior: ", .proporcion_entre_deriva(antes),
+          "; actual: ", .proporcion_entre_deriva(ahora), "."
         )
-        cota <- proporcion - techo_a
+        sube <- ahora$minimo - antes$maximo
+        baja <- antes$minimo - ahora$maximo
+        cota <- max(sube, baja)
         if (cota > 0 && .alcanza_umbral_deriva(cota, umbral_cambio)) {
           agregar(
-            columna, "patron", "modificado", grado(cota), NA_character_, patron,
-            delta = cota, significativo = TRUE,
-            descripcion = paste(
-              "Aument\u00f3 la proporci\u00f3n de un patr\u00f3n de formato, por lo menos",
-              "en lo que dice `delta`: en el perfil anterior estaba por debajo del",
-              "corte del resumen acotado."
+            columna, "patron", "modificado", grado(cota), valor_a, valor_b,
+            delta = if (sube > baja) sube else -baja, significativo = TRUE,
+            descripcion = paste0(
+              if (sube > baja) "Aument\u00f3" else "Baj\u00f3",
+              " la proporci\u00f3n de un patr\u00f3n de formato, por lo menos en lo que ",
+              "dice `delta`: ", por_que, "."
             ),
             evidencia = evidencia
-          )
-        } else {
-          agregar(
-            columna, "patron", "no_comparable", "ok", NA_character_, patron,
-            significativo = FALSE,
-            descripcion = paste(
-              "Un patr\u00f3n de formato entr\u00f3 al resumen acotado, pero no se sabe",
-              "si es nuevo: el resumen anterior estaba lleno y pudo estar por",
-              "debajo del corte."
-            ),
-            evidencia = evidencia
-          )
-        }
-      }
-      for (patron in setdiff(claves_a, claves_b)) {
-        proporcion <- pa$proporcion[match(patron, claves_a)]
-        patron <- publicable(patron, claves_a, pa)
-        if (is.na(techo_b)) {
-          agregar(
-            columna, "patron", "desaparecido",
-            if (.alcanza_umbral_deriva(proporcion, umbral_error)) {
-              "error"
-            } else {
-              "sospechoso"
-            },
-            patron, NA_character_, delta = -proporcion, significativo = TRUE,
-            descripcion = "Desapareci\u00f3 un patr\u00f3n de formato anterior.",
-            evidencia = paste0(
-              "Proporci\u00f3n anterior: ",
-              .formatear_decimal_publicado(proporcion, 4L)
-            )
           )
           next
         }
-        evidencia <- paste0(
-          "Proporci\u00f3n anterior: ", fmt(proporcion), "; en el perfil actual, ",
-          "cuyo resumen estaba lleno, a lo sumo ", fmt(techo_b), "."
+        pudo <- .alcanza_umbral_deriva(
+          max(ahora$maximo - antes$minimo, antes$maximo - ahora$minimo), umbral_cambio
         )
-        cota <- proporcion - techo_b
-        if (cota > 0 && .alcanza_umbral_deriva(cota, umbral_cambio)) {
-          agregar(
-            columna, "patron", "modificado", grado(cota), patron, NA_character_,
-            delta = -cota, significativo = TRUE,
-            descripcion = paste(
-              "Baj\u00f3 la proporci\u00f3n de un patr\u00f3n de formato, por lo menos en",
-              "lo que dice `delta`: en el perfil actual qued\u00f3 por debajo del corte",
-              "del resumen acotado."
-            ),
-            evidencia = evidencia
-          )
-        } else {
-          agregar(
-            columna, "patron", "no_comparable", "ok", patron, NA_character_,
-            significativo = FALSE,
-            descripcion = paste(
-              "Un patr\u00f3n de formato sali\u00f3 del resumen acotado, pero no se sabe",
-              "si desapareci\u00f3: el resumen actual estaba lleno y puede seguir por",
-              "debajo del corte."
-            ),
-            evidencia = evidencia
-          )
-        }
-      }
-      # Un patron que sigue en los dos resumenes tiene su proporcion medida en
-      # los dos, y no se miraba: `Montevideo` x95 y `MVD-01` x5 contra la
-      # inversa -el formato dominante paso del nombre al codigo- daba cero filas.
-      # Se informa cuando el cambio alcanza `umbral_cambio`; los menores no dan
-      # fila, a diferencia de los faltantes, porque serian una fila por patron
-      # en cada entrega. Es una decision, y esta escrita en la ayuda.
-      for (patron in intersect(claves_a, claves_b)) {
-        proporcion_a <- pa$proporcion[match(patron, claves_a)]
-        proporcion_b <- pb$proporcion[match(patron, claves_b)]
-        delta <- proporcion_b - proporcion_a
-        if (!.alcanza_umbral_deriva(delta, umbral_cambio)) next
-        patron <- publicable(patron, claves_b, pb)
+        # El que esta en los dos resumenes y no pudo cambiar lo que pide el umbral
+        # no da fila, como cuando se sabe.
+        if (!pudo && !is.na(en_a) && !is.na(en_b)) next
         agregar(
-          columna, "patron", "modificado", grado(delta), patron, patron,
-          delta = delta, significativo = TRUE,
-          descripcion = paste(
-            "Cambi\u00f3 la proporci\u00f3n de un patr\u00f3n de formato que sigue",
-            "presente."
+          columna, "patron", "no_comparable", if (del_corte && pudo) "sospechoso" else "ok",
+          valor_a, valor_b, significativo = FALSE,
+          descripcion = paste0(
+            if (is.na(en_a)) {
+              "Un patr\u00f3n de formato entr\u00f3 al resumen acotado, pero no se sabe si es nuevo"
+            } else if (is.na(en_b)) {
+              "Un patr\u00f3n de formato sali\u00f3 del resumen acotado, pero no se sabe si desapareci\u00f3"
+            } else {
+              "No se sabe si cambi\u00f3 la proporci\u00f3n de un patr\u00f3n de formato"
+            },
+            ": ", por_que, "."
           ),
-          evidencia = paste0(
-            "Proporci\u00f3n: ", fmt(proporcion_a), " -> ", fmt(proporcion_b), "."
-          )
+          evidencia = evidencia
+        )
+      }
+      if (nrow(columna_a$ocultos) || nrow(columna_b$ocultos) ||
+          columna_a$sin_huella > 0 || columna_b$sin_huella > 0) {
+        .comparar_patrones_ocultos_deriva(
+          columna, columna_a, columna_b,
+          ya = .huella_patron(unique(c(pa$patron, pb$patron))),
+          umbral = umbral_cambio, grado = grado, agregar = agregar
         )
       }
     }
@@ -5092,7 +6410,8 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   oculta <- function(x) !is.null(x) && length(x) && anyNA(x)
   sentinelas_comparables <- !is.null(sentinelas_a) &&
     !is.null(sentinelas_b) &&
-    isTRUE(all.equal(sentinelas_a, sentinelas_b, check.attributes = FALSE))
+    isTRUE(all.equal(sentinelas_a, sentinelas_b, check.attributes = FALSE,
+                     tolerance = 0))
   sentinelas_registrados <- !is.null(sentinelas_a) &&
     !is.null(sentinelas_b)
   # Dos listas enmascaradas del mismo modo comparan iguales y no hay nada que
@@ -5157,6 +6476,16 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   cadenas <- function(x) .lista_declarada_deriva(x$meta$cadenas_ausencia)
   cadenas_a <- cadenas(anterior)
   cadenas_b <- cadenas(actual)
+  # Dos listas que la deteccion pliega igual -`"baja"` y `"BAJA"`, o con un
+  # blanco en el borde- son la misma politica: cuentan las mismas celdas.
+  misma_lista <- function(a, b) {
+    if (anyNA(a) || anyNA(b)) return(identical(a, b))
+    plegar <- function(x) {
+      if (!length(x)) return(character())
+      .sort_por_bytes(unique(.minusculas_para_comparar(as.character(x))))
+    }
+    identical(plegar(a), plegar(b))
+  }
   if (xor("cadenas_ausencia" %in% names(anterior$meta),
           "cadenas_ausencia" %in% names(actual$meta))) {
     .agregar_politica_no_registrada_deriva(
@@ -5168,7 +6497,7 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
         .texto_lista_configuracion_deriva(cadenas_b)
       } else "no_registrado"
     )
-  } else if (!identical(cadenas_a, cadenas_b)) {
+  } else if (!misma_lista(cadenas_a, cadenas_b)) {
     ocultas <- anyNA(cadenas_a) || anyNA(cadenas_b)
     agregar(
       NA_character_, "configuracion_cadenas_ausencia",
@@ -5188,12 +6517,37 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     )
   }
 
+  # `perfilar()` registra la declaracion por columna siempre, vacia si no se
+  # declaro nada por columna. Un perfil sin el campo no la registra -una version
+  # anterior la guardaba solo si se declaraba algo, o se le quito- y no se sabe
+  # que declaraba por columna: las filas de las dos politicas salen
+  # `no_comparable` con `no_registrado`, como las de las demas politicas. Lo que
+  # frenan son las columnas donde la vara de un perfil difiere de la del otro
+  # leida con lo que cada uno registra.
+  registra_por_columna_a <- "ausencias_por_columna" %in% names(anterior$meta)
+  registra_por_columna_b <- "ausencias_por_columna" %in% names(actual$meta)
+  if (xor(registra_por_columna_a, registra_por_columna_b)) {
+    texto_por_columna <- function(meta, registra, politica) {
+      if (!registra) return("no_registrado")
+      columnas <- names(meta[["ausencias_por_columna"]][[politica]])
+      if (!length(columnas)) "ninguna" else .texto_lista_configuracion_deriva(columnas)
+    }
+    for (politica in c("sentinelas_numericos", "cadenas_ausencia")) {
+      .agregar_politica_no_registrada_deriva(
+        agregar, paste0("configuracion_", politica), "ausencias_por_columna",
+        texto_por_columna(anterior$meta, registra_por_columna_a, politica),
+        texto_por_columna(actual$meta, registra_por_columna_b, politica)
+      )
+    }
+  }
+
   # La declaracion por columna se compara columna por columna: dos corridas con
   # la misma politica global y un `99` declarado solo en una columna de una de
-  # ellas no tienen la misma vara en esa columna. Solo cuando alguna de las dos
-  # declaro por columna: con vectores la salida es la de siempre.
-  if (is.list(anterior$meta[["ausencias_por_columna"]]) ||
-      is.list(actual$meta[["ausencias_por_columna"]])) {
+  # ellas no tienen la misma vara en esa columna. Solo cuando las dos la
+  # registran y alguna declaro por columna.
+  if (!xor(registra_por_columna_a, registra_por_columna_b) &&
+      (length(unlist(anterior$meta[["ausencias_por_columna"]], use.names = FALSE)) ||
+         length(unlist(actual$meta[["ausencias_por_columna"]], use.names = FALSE)))) {
     conjunto <- function(x) {
       if (is.null(x) || !length(x)) return(x)
       .sort_por_bytes(unique(x), na.last = TRUE)
@@ -5209,7 +6563,8 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
         sa <- conjunto(pa$sentinelas)
         sb <- conjunto(pb$sentinelas)
         if (!is.null(sa) && !is.null(sb) &&
-            !isTRUE(all.equal(sa, sb, check.attributes = FALSE))) {
+            !isTRUE(all.equal(sa, sb, check.attributes = FALSE,
+                              tolerance = 0))) {
           ocultos <- oculta(sa) || oculta(sb)
           agregar(
             col, "configuracion_sentinelas_numericos",
@@ -5231,7 +6586,7 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
       if (pa$propia_cadenas || pb$propia_cadenas) {
         ca <- if (length(pa$cadenas)) .sort_por_bytes(unique(as.character(pa$cadenas))) else character()
         cb <- if (length(pb$cadenas)) .sort_por_bytes(unique(as.character(pb$cadenas))) else character()
-        if (!identical(ca, cb)) {
+        if (!misma_lista(ca, cb)) {
           ocultas <- anyNA(ca) || anyNA(cb)
           agregar(
             col, "configuracion_cadenas_ausencia",
@@ -5272,8 +6627,19 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   fechas_centinela <- function(x) .lista_declarada_deriva(x$meta$centinelas_fecha)
   fechas_a <- fechas_centinela(anterior)
   fechas_b <- fechas_centinela(actual)
-  if (!identical(.clave_centinelas_fecha_deriva(fechas_a),
-                 .clave_centinelas_fecha_deriva(fechas_b))) {
+  # Un perfil sin el campo no lo registra: no se sabe que fechas declaro. Es la
+  # regla de las demas politicas, y la de los dominios, que las versiones
+  # anteriores tambien omitian cuando no habia nada que guardar.
+  registra_a <- "centinelas_fecha" %in% names(anterior$meta)
+  registra_b <- "centinelas_fecha" %in% names(actual$meta)
+  if (xor(registra_a, registra_b)) {
+    .agregar_politica_no_registrada_deriva(
+      agregar, "configuracion_centinelas_fecha", "centinelas_fecha",
+      if (registra_a) .texto_lista_configuracion_deriva(fechas_a) else "no_registrado",
+      if (registra_b) .texto_lista_configuracion_deriva(fechas_b) else "no_registrado"
+    )
+  } else if (!identical(.clave_centinelas_fecha_deriva(fechas_a),
+                        .clave_centinelas_fecha_deriva(fechas_b))) {
     agregar(
       NA_character_, "configuracion_centinelas_fecha", "modificado", "error",
       .texto_lista_configuracion_deriva(fechas_a),
@@ -5382,6 +6748,21 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
       parametros[duplicados_a$parametros[parametros] !=
                    duplicados_b$parametros[parametros]]
     )
+    # El orden de las columnas decide el texto que se compara, y el bloqueo, que
+    # pares se miran. Las mismas columnas en otro orden es el mismo conjunto.
+    if (identical(duplicados_a$columnas, duplicados_b$columnas)) {
+      otro_orden <- !identical(duplicados_a$orden, duplicados_b$orden)
+      if (otro_orden) {
+        configuracion_a[["columnas"]] <- duplicados_a$orden
+        configuracion_b[["columnas"]] <- duplicados_b$orden
+        difieren <- c("columnas", difieren)
+      }
+    }
+    configuracion_a[["bloquear_por"]] <- duplicados_a$bloqueo
+    configuracion_b[["bloquear_por"]] <- duplicados_b$bloqueo
+    if (!identical(duplicados_a$bloqueo, duplicados_b$bloqueo)) {
+      difieren <- c(difieren, "bloquear_por")
+    }
     if (length(difieren)) {
       texto_duplicados <- function(x) {
         paste(paste0(difieren, "=", x[difieren]), collapse = "; ")
@@ -5404,8 +6785,53 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   invisible(NULL)
 }
 
+# Los topes que acotan el trabajo (clase `limite` en `.ARGUMENTOS_PERFIL_DERIVA`)
+# que los dos perfiles registran, no son los mismos y cortaron en alguno. Lo
+# que un tope corto lo dice la cobertura de cada perfil, y no se afirma
+# (`.politicas_cortes_deriva()`); que cambio se declara en esta fila. Uno que
+# no corto en ninguno no cambio nada: la fila seria una alarma sin causa.
+.comparar_limites_deriva <- function(anterior, actual, agregar) {
+  limites <- names(Filter(function(x) "limite" %in% x$clase, .ARGUMENTOS_PERFIL_DERIVA))
+  meta_a <- if (is.list(anterior$meta)) anterior$meta else list()
+  meta_b <- if (is.list(actual$meta)) actual$meta else list()
+  cortaron <- unlist(lapply(
+    c(.cortes_cobertura_deriva(anterior), .cortes_cobertura_deriva(actual)),
+    function(corte) .topes_de_dependencia(corte$dependencia)
+  ), use.names = FALSE)
+  comunes <- limites[limites %in% names(meta_a) & limites %in% names(meta_b) &
+                       limites %in% cortaron]
+  numero <- function(v) {
+    v <- suppressWarnings(as.numeric(unlist(v, use.names = FALSE)))
+    if (length(v) == 1L) v else NA_real_
+  }
+  difieren <- comunes[!vapply(comunes, function(campo) {
+    identical(numero(meta_a[[campo]]), numero(meta_b[[campo]]))
+  }, logical(1L))]
+  if (!length(difieren)) return(invisible(NULL))
+  texto <- function(meta) {
+    paste(paste0(difieren, "=", vapply(difieren, function(campo) {
+      .formatear_numero_publicado(numero(meta[[campo]]))
+    }, character(1L))), collapse = "; ")
+  }
+  agregar(
+    NA_character_, "configuracion_limites", "modificado", "sospechoso",
+    texto(meta_a), texto(meta_b),
+    descripcion = paste(
+      "Cambi\u00f3 un tope que cort\u00f3 el trabajo de un diagn\u00f3stico en alguno de",
+      "los dos perfiles."
+    ),
+    evidencia = paste(
+      "Lo que un tope dej\u00f3 sin recorrer en alguno de los dos perfiles lo",
+      "dice su `cobertura_diagnosticos`, y ese diagn\u00f3stico no se afirma ah\u00ed."
+    )
+  )
+  invisible(NULL)
+}
+
 # Umbrales, normalizacion, dominios, aplicabilidad y columnas opcionales.
 .comparar_configuraciones_deriva <- function(anterior, actual, agregar) {
+  .comparar_declaraciones_no_registradas_deriva(anterior, actual, agregar)
+  .comparar_lectura_ausencia_deriva(anterior, actual, agregar)
   umbrales_a <- .configuracion_umbrales_perfil(anterior)
   umbrales_b <- .configuracion_umbrales_perfil(actual)
   # Solo las varas que los dos perfiles registran: un perfil de otra version
@@ -5441,6 +6867,8 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
       )
     )
   }
+
+  .comparar_limites_deriva(anterior, actual, agregar)
 
   normalizacion_a <- .configuracion_normalizacion_perfil(anterior)
   normalizacion_b <- .configuracion_normalizacion_perfil(actual)
@@ -5499,14 +6927,20 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
       )
     )
   } else if (!is.null(dominios_a) && !is.null(dominios_b) &&
-      !.misma_politica_deriva(dominios_a, dominios_b)) {
+      !.misma_politica_deriva(.politica_dominios_deriva(dominios_a),
+                              .politica_dominios_deriva(dominios_b))) {
+    # La fila compara la politica, no lo que se infirio: dos perfiles con la
+    # misma politica y reglas inferidas distintas difieren en los datos. Con lo
+    # inferido en la fila, un perfil de `perfilar_dbi()` contra uno en memoria
+    # con la misma configuracion publicaba `modificado / error`.
     agregar(
       NA_character_, "configuracion_dominios", "modificado", "error",
-      .texto_dominios_deriva(dominios_a),
-      .texto_dominios_deriva(dominios_b),
+      .texto_dominios_deriva(.politica_dominios_deriva(dominios_a)),
+      .texto_dominios_deriva(.politica_dominios_deriva(dominios_b)),
       descripcion = paste(
-        "Cambiaron las reglas de dominio; la diferencia de hallazgos puede",
-        "venir de la politica declarada o inferida y no de los datos."
+        "Cambi\u00f3 la pol\u00edtica de dominios -si se infieren o las reglas",
+        "declaradas-; la diferencia de hallazgos de dominio puede venir de",
+        "ella y no de los datos."
       ),
       evidencia = paste(
         "Se conserva la comparacion de los hallazgos para mostrar tambien el",
@@ -5524,23 +6958,73 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   # `~ tipo == "B"` sobre los mismos datos no publicaba la fila y afirmaba
   # cuatro hallazgos de `gasto`. El texto nombra la regla de las columnas que
   # siguen declaradas con otra.
-  reglas_a <- .reglas_aplicabilidad_deriva(anterior)
-  reglas_b <- .reglas_aplicabilidad_deriva(actual)
+  par <- .reglas_aplicabilidad_par_deriva(anterior, actual)
+  reglas_a <- par$a
+  reglas_b <- par$b
   reglas_distintas <- if (!is.null(reglas_a) && !is.null(reglas_b)) {
     .reglas_distintas_deriva(reglas_a, reglas_b)
   } else character()
+  # Las que no se pudieron comparar porque un perfil no registra la huella de
+  # una regla escrita igual en los dos: sin la huella no se certifica que lea
+  # lo mismo, pero no es otra regla.
+  sin_huella <- if (length(reglas_distintas)) {
+    incomparables_todas <- attr(reglas_distintas, "incomparables")
+    Filter(function(columna) {
+      ea <- attr(reglas_a, "escrito")[match(columna, names(reglas_a))]
+      eb <- attr(reglas_b, "escrito")[match(columna, names(reglas_b))]
+      ra <- attr(reglas_a, "registrada")[match(columna, names(reglas_a))]
+      rb <- attr(reglas_b, "registrada")[match(columna, names(reglas_b))]
+      !is.na(ea) && !is.na(eb) && identical(ea, eb) && !(isTRUE(ra) && isTRUE(rb))
+    }, incomparables_todas)
+  } else character()
+  # Las que se escriben igual, con la huella en los dos y la misma forma, y
+  # cambia lo que leen: un metodo o una funcion de un paquete con otra
+  # identidad (otra version, otra instalacion, o sin el) u otra opcion de la
+  # sesion. Es la misma regla; no se certifica que elija las mismas filas. Lo
+  # que cambio va en cada valor (`.partes_huella_distintas_deriva()`).
+  otra_identidad <- if (length(reglas_distintas)) {
+    Filter(function(columna) {
+      ia <- match(columna, names(reglas_a))
+      ib <- match(columna, names(reglas_b))
+      ea <- attr(reglas_a, "escrito")[ia]
+      eb <- attr(reglas_b, "escrito")[ib]
+      na <- attr(reglas_a, "nivel")[ia]
+      nb <- attr(reglas_b, "nivel")[ib]
+      ha <- unname(reglas_a[ia])
+      hb <- unname(reglas_b[ib])
+      !is.na(ea) && !is.na(eb) && identical(ea, eb) &&
+        isTRUE(attr(reglas_a, "registrada")[ia]) && isTRUE(attr(reglas_b, "registrada")[ib]) &&
+        !is.na(na) && !is.na(nb) && na != "c" && nb != "c" && !is.na(ha) && !is.na(hb) &&
+        !identical(ha, hb) &&
+        identical(.partes_huella_deriva(ha)$forma, .partes_huella_deriva(hb)$forma)
+    }, setdiff(reglas_distintas, attr(reglas_distintas, "incomparables")))
+  } else character()
   # `columnas` viene con la clave de `.clave_bytes()`; la regla de cada una se
   # busca por esa clave, y la comparacion de reglas da la de operar.
-  texto_aplicabilidad <- function(columnas, reglas) {
+  texto_aplicabilidad <- function(columnas, reglas, otras) {
     if (is.null(columnas)) return("no_registrado")
     if (!length(reglas_distintas)) {
       return(.texto_lista_configuracion_deriva(columnas))
     }
     lugar <- match(columnas, attr(reglas, "clave"))
     con_regla <- !is.na(lugar) & names(reglas)[lugar] %in% reglas_distintas
-    columnas[con_regla] <- paste0(
-      columnas[con_regla], " (", attr(reglas, "escrito")[lugar[con_regla]], ")"
-    )
+    # Una columna declarada cuya regla el perfil no guarda: no se sabe cual era.
+    escrito <- attr(reglas, "escrito")[lugar[con_regla]]
+    escrito[is.na(escrito)] <- "no_registrado"
+    # Una regla escrita igual que no se certifica porque el perfil no registra
+    # su huella: lo dice.
+    sin_huella_aca <- names(reglas)[lugar[con_regla]] %in% sin_huella &
+      !attr(reglas, "registrada")[lugar[con_regla]]
+    escrito[sin_huella_aca] <- paste0(escrito[sin_huella_aca], "; huella: no_registrado")
+    # La misma regla con otra identidad: lo que cambio, de este lado.
+    nombres_aca <- names(reglas)[lugar[con_regla]]
+    for (k in which(nombres_aca %in% otra_identidad)) {
+      propia <- unname(reglas[match(nombres_aca[[k]], names(reglas))])
+      ajena <- unname(otras[match(nombres_aca[[k]], names(otras))])
+      escrito[[k]] <- paste0(escrito[[k]], "; cambia: ",
+                             .partes_huella_distintas_deriva(propia, ajena, reglas, otras))
+    }
+    columnas[con_regla] <- paste0(columnas[con_regla], " (", escrito, ")")
     .texto_lista_configuracion_deriva(columnas)
   }
   publicadas_distintas <- if (length(reglas_distintas)) {
@@ -5549,42 +7033,92 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   if (xor(is.null(aplicabilidad_a), is.null(aplicabilidad_b))) {
     .agregar_politica_no_registrada_deriva(
       agregar, "configuracion_aplicabilidad", "declaracion_aplicabilidad",
-      texto_aplicabilidad(aplicabilidad_a, reglas_a),
-      texto_aplicabilidad(aplicabilidad_b, reglas_b)
+      texto_aplicabilidad(aplicabilidad_a, reglas_a, reglas_b),
+      texto_aplicabilidad(aplicabilidad_b, reglas_b, reglas_a)
     )
   } else if (!is.null(aplicabilidad_a) && !is.null(aplicabilidad_b) &&
       identical(aplicabilidad_a, aplicabilidad_b) && length(reglas_distintas)) {
-    # Las mismas columnas con otra regla. La misma regla escrita de otro modo
-    # trivial ya es la misma (`.regla_canonica_deriva()`); lo que queda es casi
-    # siempre otra regla, pero el texto no lo prueba -dos reglas distintas
-    # pueden elegir las mismas filas, y una que lee de su entorno puede ser
-    # otra con el mismo texto-. No se afirma que cambio, y lo que decide en esas
-    # columnas tampoco; la severidad dice que lo mas probable es otro universo.
+    # Las mismas columnas con una regla que no se da por la misma. Una que no
+    # se puede certificar (nivel c, `.huella_regla_aplicabilidad()`) no se
+    # compara, aunque se escriba igual: puede leer algo que cambio. Una
+    # certificada con otra forma es casi siempre otra regla, pero el texto no
+    # lo prueba -dos reglas distintas pueden elegir las mismas filas-. En los
+    # dos casos no se afirma que cambio, ni lo que decide en esas columnas; la
+    # severidad dice que lo mas probable es otro universo.
+    incomparables <- setdiff(attr(reglas_distintas, "incomparables"), sin_huella)
+    publicadas_incomparables <- attr(reglas_a, "clave")[
+      match(incomparables, names(reglas_a))
+    ]
+    publicadas_sin_huella <- attr(reglas_a, "clave")[match(sin_huella, names(reglas_a))]
+    publicadas_identidad <- attr(reglas_a, "clave")[match(otra_identidad, names(reglas_a))]
+    publicadas_otras <- setdiff(publicadas_distintas,
+                                c(publicadas_incomparables, publicadas_sin_huella,
+                                  publicadas_identidad))
+    lista <- function(x) paste0("`", x, "`", collapse = ", ")
+    declara <- length(publicadas_incomparables) || length(publicadas_otras)
+    descripcion <- paste0(
+      if (length(publicadas_identidad)) paste0(
+        "La regla de aplicabilidad de ", lista(publicadas_identidad), " es la misma",
+        " en los dos perfiles -se escribe igual y tiene la misma forma-, pero cambi\u00f3",
+        " lo que lee: un m\u00e9todo o una funci\u00f3n de un paquete, o un paquete de",
+        " la cadena de sus dependencias, con otra identidad (otra versi\u00f3n, otra",
+        " instalaci\u00f3n, o sin \u00e9l), o una opci\u00f3n de la sesi\u00f3n que cambia",
+        " lo que elige; lo que cambi\u00f3 va en cada valor. No se puede",
+        " certificar que elija las mismas filas."
+      ),
+      if (length(publicadas_identidad) &&
+          (length(publicadas_sin_huella) || declara)) " ",
+      if (length(publicadas_sin_huella)) paste0(
+        "Uno de los perfiles no registra la huella de la regla de aplicabilidad de ",
+        lista(publicadas_sin_huella), " -una versi\u00f3n anterior no la guardaba-: la",
+        " regla se escribe igual en los dos, pero lee una columna con clase o un",
+        " valor de afuera, que sin la huella no se pueden leer como eran al",
+        " perfilar; no se puede certificar que sea la misma."
+      ),
+      if (length(publicadas_sin_huella) &&
+          (length(publicadas_incomparables) || length(publicadas_otras))) " ",
+      if (length(publicadas_incomparables)) paste0(
+        "La regla de aplicabilidad de ", lista(publicadas_incomparables),
+        " usa algo que no se puede comparar entre los dos perfiles -una",
+        " funci\u00f3n que no es de R base, un valor que no es at\u00f3mico, una",
+        " f\u00f3rmula o una asignaci\u00f3n dentro de la regla, una columna de otra",
+        " clase-: no se da por la misma aunque se escriba igual."
+      ),
+      if (length(publicadas_incomparables) && length(publicadas_otras)) " ",
+      if (length(publicadas_otras)) paste0(
+        "La regla de aplicabilidad de ", lista(publicadas_otras),
+        " no es la misma en los dos perfiles: es otra regla, o una equivalente",
+        " escrita de un modo que la comparaci\u00f3n no reconoce."
+      ),
+      if (declara) {
+        " Lo m\u00e1s probable es que redefina otro universo aplicable."
+      }
+    )
     agregar(
       NA_character_, "configuracion_aplicabilidad", "no_comparable",
-      "error", texto_aplicabilidad(aplicabilidad_a, reglas_a),
-      texto_aplicabilidad(aplicabilidad_b, reglas_b),
-      descripcion = paste0(
-        "La regla de aplicabilidad de ",
-        paste0("`", publicadas_distintas, "`", collapse = ", "),
-        " no es la misma en los dos perfiles: es otra regla, o una que lee",
-        " valores de su entorno, o una equivalente escrita de un modo que la",
-        " comparaci\u00f3n no reconoce; lo m\u00e1s probable es que redefina",
-        " otro universo aplicable."
-      ),
-      evidencia = paste(
-        "Lo que la regla decide en esas columnas no se afirma. Para comparar",
-        "los datos, declarar la misma regla en las dos corridas, con los",
-        "valores escritos en ella."
-      )
+      if (declara) "error" else "sospechoso",
+      texto_aplicabilidad(aplicabilidad_a, reglas_a, reglas_b),
+      texto_aplicabilidad(aplicabilidad_b, reglas_b, reglas_a),
+      descripcion = descripcion,
+      evidencia = paste(c(
+        "Lo que la regla decide en esas columnas no se afirma.",
+        if (declara || length(publicadas_sin_huella)) paste(
+          "Para comparar los datos, declarar la misma regla en las dos corridas,",
+          "escrita con columnas, constantes y operadores de R base."
+        ),
+        if (length(publicadas_identidad)) paste(
+          "Para comparar los datos con esa regla, perfilar las dos corridas con",
+          "la misma instalaci\u00f3n de esos paquetes."
+        )
+      ), collapse = " ")
     )
   } else if (!is.null(aplicabilidad_a) && !is.null(aplicabilidad_b) &&
       (!identical(aplicabilidad_a, aplicabilidad_b) ||
          length(reglas_distintas))) {
     agregar(
       NA_character_, "configuracion_aplicabilidad", "modificado",
-      "error", texto_aplicabilidad(aplicabilidad_a, reglas_a),
-      texto_aplicabilidad(aplicabilidad_b, reglas_b),
+      "error", texto_aplicabilidad(aplicabilidad_a, reglas_a, reglas_b),
+      texto_aplicabilidad(aplicabilidad_b, reglas_b, reglas_a),
       descripcion = paste(
         "Cambiaron las columnas con regla de aplicabilidad; esa regla redefine",
         "el universo aplicable, as\u00ed que las diferencias de faltantes,",
@@ -5642,7 +7176,7 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     anterior, actual, mapa_a, mapa_b, campos, cambios, muestra_no_comparable,
     aplicabilidad_a, aplicabilidad_b, opcionales_a, opcionales_b,
     sentinelas_a, sentinelas_b, sentinelas_comparables, umbral_cambio,
-    agregar) {
+    agregar, politicas = list()) {
   # La forma de la distribucion. Con una muestra de algun lado no hay deriva de
   # la tabla que afirmar (la fila `muestra` lo declara). Tampoco si la
   # comparacion no puede decidir que las dos cifras miden lo mismo: un perfil que
@@ -5670,7 +7204,11 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   # faltantes numericos disfrazados; la aplicabilidad y las columnas opcionales,
   # las que cambiaron de declaracion; la unidad, la columna donde el otro perfil
   # la declara y este no puede decirla (un perfil de una version anterior).
-  # Una configuracion que un perfil no registra cuenta como vacia.
+  # Una configuracion que un perfil no registra cuenta como vacia. Sin regla el
+  # universo es la tabla entera: una declaracion que cambio no saca la columna
+  # si los dos perfiles prueban que su universo fue la tabla entera, la misma
+  # prueba que decide sus medidas (`.universo_entero_en_los_dos_deriva()`).
+  enteras <- .universo_entero_en_los_dos_deriva(anterior, actual)
   diferencia_declarada <- function(x, y) {
     unique(c(setdiff(x, y), setdiff(y, x)))
   }
@@ -5687,7 +7225,10 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   politica_centinelas_distinta <- xor(is.null(sentinelas_a), is.null(sentinelas_b)) ||
     (!is.null(sentinelas_a) && !is.null(sentinelas_b) && !sentinelas_comparables)
   columna_tocada_por_configuracion <- function(a, b, nombre) {
-    if (.clave_bytes(nombre) %in% declaradas_distintas) return(TRUE)
+    if (.clave_bytes(nombre) %in% declaradas_distintas &&
+        !.nombres_para_operar(nombre) %in% enteras) {
+      return(TRUE)
+    }
     if (politica_centinelas_distinta) {
       disfrazados <- c(
         .valor_columna_deriva(a, "n_faltantes_disfrazados_numericos"),
@@ -5732,6 +7273,11 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
       b <- actual$columnas[indice_b, , drop = FALSE]
       if (.nombres_para_operar(mapa_a$original[match(columna, mapa_a$clave)]) %in%
           columnas_sin_deriva || columna %in% columnas_tocadas) next
+      # Una politica distinta que decide todo en la columna decide su
+      # distribucion (`.frenar_medidas_columna_deriva()`).
+      if (!is.null(.politica_que_condiciona_deriva(
+        "deriva_media", mapa_a$original[match(columna, mapa_a$clave)], politicas
+      ))) next
       # Un cambio de tipo o de unidad ya tiene su fila, y su media no es la misma
       # magnitud; una columna protegida no publica sus cifras.
       if (!("tipo_declarado" %in% campos$comparables) ||
@@ -5793,11 +7339,9 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
 # cambio. Una politica que no alcanza ninguna columna no frena nada. Devuelve
 # una lista con una entrada por fila publicada: los argumentos, la fila, los
 # tipos (`"todos"` o los tipos) y las columnas que alcanza, como nombres para
-# operar (`NULL`: todas). `alcance_sabido`: las columnas, para quien ya las sabe
-# (`.frenos_lectura_ausencia_deriva()`).
-.politicas_que_condicionan_deriva <- function(cambios, anterior, actual,
-                                              alcance_sabido = NULL) {
-  if (!length(cambios)) return(list())
+# operar (`NULL`: todas).
+.politicas_que_condicionan_deriva <- function(cambios, anterior, actual) {
+  if (!length(cambios)) return(.frenos_campos_no_registrados_deriva(anterior, actual))
   registro <- Filter(
     function(x) "politica" %in% x$clase && !is.null(x$condiciona),
     .ARGUMENTOS_PERFIL_DERIVA
@@ -5829,9 +7373,7 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     if ("todos" %in% tipos) tipos <- "todos"
     columna <- as.character(x$columna[[1L]])
     alcances <- unique(unlist(lapply(registro[argumentos], function(r) r$alcance)))
-    alcanzadas <- if (!is.null(alcance_sabido)) {
-      alcance_sabido
-    } else if (length(alcances)) {
+    alcanzadas <- if (length(alcances)) {
       todas <- lapply(alcances, .alcance_politica_deriva, anterior = anterior,
                       actual = actual)
       if (any(vapply(todas, is.null, logical(1L)))) NULL else {
@@ -5844,95 +7386,222 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
       propia <- .nombres_para_operar(columna)
       if (is.null(alcanzadas)) propia else intersect(propia, alcanzadas)
     } else alcanzadas
+    lee_la_mascara <- any(vapply(registro[argumentos], function(r) {
+      isTRUE(r$lee_la_mascara)
+    }, logical(1L)))
+    if (lee_la_mascara) {
+      fuera <- .columnas_declaradas_fuera_deriva(anterior, actual, alcances)
+      if (!is.na(columna)) fuera <- intersect(fuera, .nombres_para_operar(columna))
+      if (length(fuera)) {
+        salida[[length(salida) + 1L]] <- list(
+          argumentos = argumentos, fila = aspecto, tipos = "valor_fuera_de_aplicabilidad",
+          columnas = fuera, excepto = character()
+        )
+      }
+      tocadas <- if (!is.null(columnas)) union(columnas, fuera)
+      if (is.null(tocadas) || length(tocadas)) {
+        salida <- c(salida, .politicas_de_la_mascara_deriva(
+          argumentos, aspecto, tocadas, anterior, actual
+        ))
+      }
+    }
     if (!is.null(columnas) && !length(columnas)) next
     excepto <- Reduce(intersect, lapply(registro[argumentos], function(r) {
       if (is.null(r$excepto)) character() else r$excepto
     }))
     salida[[length(salida) + 1L]] <- list(
       argumentos = argumentos, fila = aspecto, tipos = tipos,
-      columnas = columnas, excepto = excepto
+      columnas = columnas, excepto = excepto,
+      rango = .alcance_rango_deriva(anterior, actual, alcances, columnas),
+      universo = .alcance_de_universo_deriva(alcances)
     )
-    en_la_tabla <- unique(unlist(lapply(registro[argumentos], function(r) {
-      r$condiciona_en_la_tabla
-    })))
-    # La ausencia declarada frena los hallazgos de la tabla solo si alguna
-    # columna que alcanza tiene celdas que se cuentan como faltantes
-    # disfrazados en alguno de los dos perfiles: si la declaracion no encuentra
-    # nada, no cambia ninguna fila de la tabla.
-    if (length(en_la_tabla) && all(vapply(registro[argumentos], function(r) {
-      isTRUE(r$en_la_tabla_con_disfrazados)
-    }, logical(1L)))) {
-      con_disfrazados <- function(perfil) {
-        tabla <- perfil$columnas
-        if (!is.data.frame(tabla) ||
-            !"n_faltantes_disfrazados" %in% names(tabla)) return(TRUE)
-        filas <- if (is.null(columnas)) {
-          rep(TRUE, nrow(tabla))
-        } else {
-          .nombres_para_operar(as.character(tabla$columna)) %in% columnas
-        }
-        any(suppressWarnings(as.numeric(tabla$n_faltantes_disfrazados[filas])) > 0,
-            na.rm = TRUE)
-      }
-      if (!con_disfrazados(anterior) && !con_disfrazados(actual)) {
-        en_la_tabla <- character()
-      }
+    if (any(vapply(registro[argumentos], function(r) isTRUE(r$relacional),
+                   logical(1L)))) {
+      salida <- c(salida, .politicas_relacionales_deriva(
+        argumentos, aspecto, columnas, anterior, actual
+      ))
     }
-    # `"todos"`: los hallazgos de la tabla que la mascara puede haber cambiado
-    # (`.hallazgos_tocados_por_mascara_deriva()`), y la ausencia conjunta, que
-    # reparte sus grupos entre todas las columnas, en cualquiera.
-    todos_en_la_tabla <- "todos" %in% en_la_tabla
-    if (todos_en_la_tabla) {
-      tocados <- .hallazgos_tocados_por_mascara_deriva(anterior, actual, columnas)
-      if (length(tocados$tabla)) {
-        salida[[length(salida) + 1L]] <- list(
-          argumentos = argumentos, fila = aspecto, tipos = tocados$tabla,
-          columnas = NULL, excepto = character(), tabla = TRUE,
-          solo_sin_columna = TRUE
-        )
-      }
-      # Los grupos de columnas iguales, uno por uno: el de su columna.
-      if (length(tocados$grupos) || isTRUE(tocados$grupos_sin_columna)) {
-        salida[[length(salida) + 1L]] <- list(
-          argumentos = argumentos, fila = aspecto,
-          tipos = "columnas_duplicadas",
-          columnas = if (isTRUE(tocados$grupos_sin_columna)) NULL else {
-            tocados$grupos
-          },
-          excepto = character()
-        )
-      }
-      en_la_tabla <- "faltantes_conjuntos"
-    }
-    if (length(en_la_tabla)) {
-      salida[[length(salida) + 1L]] <- list(
-        argumentos = argumentos, fila = aspecto, tipos = en_la_tabla,
-        columnas = NULL, excepto = character(), tabla = TRUE
-      )
-    }
-    # Los aspectos de las columnas alcanzadas que leen sus valores: los frena
-    # `.comparar_final_deriva()`.
-    if (length(en_la_tabla) && all(vapply(registro[argumentos], function(r) {
-      isTRUE(r$lee_la_mascara)
-    }, logical(1L)))) {
-      salida[[length(salida) + 1L]] <- list(
-        argumentos = argumentos, fila = aspecto, tipos = character(),
-        columnas = columnas, excepto = character(),
-        aspectos = .ASPECTOS_LEEN_LA_MASCARA_DERIVA
-      )
-      # En una columna cuya regla lee una de ellas cambian las filas que se le
-      # aplican, y con eso tambien lo que se cuenta con la celda guardada.
-      gobernadas <- .gobernadas_por_deriva(columnas, list(anterior, actual))
-      if (length(gobernadas)) {
-        salida[[length(salida) + 1L]] <- list(
-          argumentos = argumentos, fila = aspecto, tipos = character(),
-          columnas = gobernadas, excepto = character(),
-          aspectos = .ASPECTOS_DEL_UNIVERSO_DERIVA
-        )
+  }
+  # Y lo que deciden los campos que un perfil registra y el otro no. Los de un
+  # campo que no corrio entero van primero: su motivo es el que vale, aunque
+  # su fila tambien dispare la politica de arriba.
+  frenos <- .frenos_campos_no_registrados_deriva(anterior, actual)
+  con_motivo <- vapply(frenos, function(f) !is.null(f$motivo), logical(1L))
+  c(frenos[con_motivo], salida, frenos[!con_motivo])
+}
+
+# Los hallazgos que relacionan la ausencia de varias columnas, para una
+# politica que decide que es una ausencia y alcanza `columnas` (`NULL`:
+# todas). Contar un texto, un numero o una fecha como ausencia, o sacar una
+# columna de la cuenta, cambia esos hallazgos tambien en columnas que la
+# politica no toca. Medido sobre los mismos datos: con `"baja"` contada como
+# ausencia en `est`, el grupo de `v,w` paso a `est,v,w` y `a` dejo de tener su
+# ausencia explicada por `est`, y la comparacion afirmaba un
+# `faltantes_conjuntos` y una `posible_ausencia_estructural` resueltos.
+# * La ausencia explicada (`.TIPOS_AUSENCIA_EXPLICADA_DERIVA`) de una columna
+#   cambia si su determinante es una columna alcanzada: se frena en las
+#   alcanzadas y en las que, en alguno de los dos perfiles, nombran una
+#   alcanzada en su evidencia.
+# * Los faltantes conjuntos se cuentan por patron de filas entre las columnas
+#   candidatas, y una columna que entra, sale o cambia sus ausencias reparte
+#   las filas de todos los patrones: se frenan todos si alguna de esas columnas
+#   puede ser candidata en alguno de los dos perfiles
+#   (`.puede_ser_candidata_conjuntos_deriva()`). Una columna con una sola
+#   ausencia declarada opcional no cambia ningun grupo.
+# * Y una columna que entra en un grupo deja de tener su ausencia explicada
+#   por separado: si los grupos se frenan, tambien la ausencia explicada de
+#   las columnas de un grupo de alguno de los dos perfiles. Medido: con
+#   `"baja"` contada en `est`, `a` -cuya ausencia explicaba `id`- paso al
+#   grupo `est,a`, y su `posible_ausencia_estructural` salia `resuelto`.
+.politicas_relacionales_deriva <- function(argumentos, fila, columnas,
+                                           anterior, actual) {
+  if (is.null(columnas)) {
+    return(list(list(
+      argumentos = argumentos, fila = fila,
+      tipos = c(.TIPOS_AUSENCIA_EXPLICADA_DERIVA, "faltantes_conjuntos"),
+      columnas = NULL, excepto = character()
+    )))
+  }
+  tocadas <- unique(c(columnas, .nombran_columnas_deriva(
+    anterior, actual, .TIPOS_AUSENCIA_EXPLICADA_DERIVA, columnas
+  )))
+  cuales <- c(sentinelas_numericos = "sentinelas", cadenas_ausencia = "cadenas",
+              centinelas_fecha = "fechas")[argumentos]
+  cuales <- if (length(cuales) == 1L && !is.na(cuales)) unname(cuales) else NULL
+  candidatas <- vapply(tocadas, function(columna) {
+    valores <- if (columna %in% columnas) cuales else NULL
+    .puede_ser_candidata_conjuntos_deriva(anterior, columna, valores, actual) ||
+      .puede_ser_candidata_conjuntos_deriva(actual, columna, valores, anterior)
+  }, logical(1L))
+  salida <- list()
+  if (any(candidatas)) {
+    tocadas <- unique(c(tocadas, .columnas_en_grupos_deriva(anterior),
+                        .columnas_en_grupos_deriva(actual)))
+    salida[[1L]] <- list(
+      argumentos = argumentos, fila = fila, tipos = "faltantes_conjuntos",
+      columnas = NULL, excepto = character()
+    )
+  }
+  c(salida, list(list(
+    argumentos = argumentos, fila = fila,
+    tipos = .TIPOS_AUSENCIA_EXPLICADA_DERIVA, columnas = tocadas,
+    excepto = character()
+  )))
+}
+
+# Las columnas de los grupos de faltantes conjuntos de un perfil, como nombres
+# para operar: de la traza, que las trae aparte -un nombre puede llevar comas-,
+# o del nombre del grupo.
+.columnas_en_grupos_deriva <- function(perfil) {
+  h <- perfil$hallazgos
+  if (!is.data.frame(h) || !nrow(h)) return(character())
+  filas <- which(as.character(h$tipo_hallazgo) == "faltantes_conjuntos" &
+                   !is.na(h$columna))
+  salida <- character()
+  for (i in filas) {
+    traza <- if ("trazabilidad" %in% names(h)) h$trazabilidad[[i]] else NULL
+    miembros <- if (is.list(traza) && is.character(traza$columnas)) {
+      traza$columnas
+    } else trimws(strsplit(as.character(h$columna[[i]]), ",", fixed = TRUE)[[1L]])
+    salida <- c(salida, .nombres_para_operar(miembros))
+  }
+  unique(salida)
+}
+
+# Las columnas con un hallazgo de `tipos` que, en alguno de los dos perfiles,
+# nombra en su evidencia -entre comillas invertidas, como las nombra el
+# paquete- alguna de `columnas` (nombres para operar).
+.nombran_columnas_deriva <- function(anterior, actual, tipos, columnas) {
+  salida <- character()
+  todas <- .nombres_para_operar(as.character(c(anterior$columnas$columna,
+                                               actual$columnas$columna)))
+  for (perfil in list(anterior, actual)) {
+    h <- perfil$hallazgos
+    if (!is.data.frame(h) || !nrow(h)) next
+    filas <- which(as.character(h$tipo_hallazgo) %in% tipos &
+                     !is.na(h$columna))
+    for (i in filas) {
+      evidencia <- as.character(h$evidencia[[i]])
+      if (is.na(evidencia)) next
+      # Una evidencia que no se puede leer como texto, o que nombra algo que
+      # no es una columna de los perfiles -un nombre escrito de otro modo-, no
+      # dice a quien nombra: cuenta como que nombra una alcanzada.
+      nombra <- tryCatch({
+        nombrados <- regmatches(evidencia, gregexpr("`[^`]+`", evidencia))[[1L]]
+        claves <- .nombres_para_operar(sub("^`(.*)`$", "\\1", nombrados))
+        any(claves %in% columnas) || !all(claves %in% todas)
+      }, error = function(e) TRUE)
+      if (isTRUE(nombra)) {
+        salida <- c(salida, .nombres_para_operar(as.character(h$columna[[i]])))
       }
     }
   }
-  salida
+  unique(salida)
+}
+
+# Si la columna puede entrar en la cuenta de faltantes conjuntos de un perfil,
+# con su configuracion o con la del otro: si sus ausencias -faltantes y
+# disfrazados- pueden estar entre los minimos y el maximo con que se eligen las
+# candidatas (`.diagnosticar_patrones_ausencia()`). Con la otra configuracion
+# una columna declarada con universo propio deja de estarlo, y cuenta tambien
+# lo que hoy esta fuera de su universo (`n_no_aplica`); y con una politica de
+# valores (`valores`: `"sentinelas"`, `"cadenas"` o `"fechas"`) se suman las
+# celdas con un valor que las dos listas tratan distinto y este perfil no
+# conto, que solo se saben por el vocabulario de una columna de texto: si no,
+# pueden ser todas. Contar solo las ausencias del perfil daba por no candidata
+# una columna que con la otra lista lo era. `TRUE` si no se sabe.
+.puede_ser_candidata_conjuntos_deriva <- function(perfil, columna,
+                                                 valores = NULL, otro = NULL) {
+  columnas <- perfil$columnas
+  if (!is.data.frame(columnas) || !"columna" %in% names(columnas)) return(TRUE)
+  originales <- as.character(columnas$columna)
+  indice <- match(columna, .nombres_para_operar(originales))
+  if (is.na(indice)) return(FALSE)
+  cifra <- function(campo) .cifra_columna_deriva(perfil, indice, campo)
+  filas <- suppressWarnings(as.numeric(perfil$meta$filas_totales))
+  totales <- cifra("n_faltantes_totales")
+  if (length(filas) != 1L || is.na(filas) || is.na(totales)) return(TRUE)
+  fuera <- cifra("n_no_aplica")
+  reales <- cifra("n_faltantes")
+  extra <- if (is.null(valores)) 0 else {
+    .ocurrencias_no_contadas_deriva(perfil, otro, indice, originales[[indice]],
+                                    valores, filas)
+  }
+  alto <- totales + (if (is.na(fuera)) filas else fuera) + extra
+  bajo <- if (is.na(reales)) 0 else reales
+  alto >= max(.min_ausentes_conjuntos, filas * .min_prop_ausencia_conjuntos) &&
+    bajo <= filas * .max_prop_ausencia_conjuntos
+}
+
+# Cuantas celdas de la columna tienen un valor que las dos listas tratan
+# distinto y que este perfil no conto como ausencia. Solo se sabe por el
+# vocabulario guardado de una columna de texto, para las cadenas; si no, son
+# todas las filas.
+.ocurrencias_no_contadas_deriva <- function(perfil, otro, indice, original,
+                                            valores, filas) {
+  if (!identical(valores, "cadenas") || is.null(otro)) return(filas)
+  propia <- .lista_valores_columna_deriva(perfil, original, "cadenas")
+  ajena <- .lista_valores_columna_deriva(otro, original, "cadenas")
+  if (is.null(propia) || is.null(ajena)) return(filas)
+  difieren <- setdiff(ajena, propia)
+  if (!length(difieren)) return(0)
+  # Un perfil que no guarda el vocabulario -uno de la 0.1.2 sin valores- no
+  # dice cuantas celdas tiene cada valor.
+  if (!is.data.frame(perfil$general$vocabulario) ||
+      !all(c("columna", "valor") %in% names(perfil$general$vocabulario))) {
+    return(filas)
+  }
+  lado <- .vocabulario_lado_deriva(perfil, indice)
+  if (!identical(lado$estado, "comparable") ||
+      !all(c("valor", "frecuencia") %in% names(lado$tabla))) {
+    return(filas)
+  }
+  plegados <- .minusculas_para_comparar(
+    .texto_analizable(as.character(lado$tabla$valor))$valores
+  )
+  frecuencias <- suppressWarnings(as.numeric(lado$tabla$frecuencia))
+  if (anyNA(frecuencias)) return(filas)
+  sum(frecuencias[plegados %in% difieren])
 }
 
 # Con que regla leyo un perfil la ausencia declarada (`meta$lectura_ausencia`).
@@ -6012,14 +7681,16 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   }))))
 }
 
-# Dos perfiles que leyeron la ausencia declarada con reglas distintas cuentan
-# distinto sobre los mismos datos, como dos que la declararon distinta: una fila
-# lo dice, y el mismo freno calla lo que esas celdas deciden.
-.frenos_lectura_ausencia_deriva <- function(anterior, actual, agregar) {
+# La fila de dos perfiles que leyeron la ausencia declarada con reglas distintas,
+# que cuentan distinto sobre los mismos datos, como dos que la declararon
+# distinta. Sale si alguna columna guarda celdas declaradas; lo que esas celdas
+# deciden lo frena el registro (`.campos_meta_deriva()`).
+.comparar_lectura_ausencia_deriva <- function(anterior, actual, agregar) {
   reglas <- c(.regla_lectura_ausencia(anterior), .regla_lectura_ausencia(actual))
-  if (identical(reglas[[1L]], reglas[[2L]])) return(list())
-  columnas <- .columnas_con_celdas_declaradas_deriva(anterior, actual)
-  if (!length(columnas)) return(list())
+  if (identical(reglas[[1L]], reglas[[2L]]) ||
+      !length(.columnas_con_celdas_declaradas_deriva(anterior, actual))) {
+    return(invisible(NULL))
+  }
   fila <- "configuracion_lectura_ausencia"
   agregar(
     NA_character_, fila, "no_comparable", "sospechoso", reglas[[1L]],
@@ -6034,15 +7705,7 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
       "versi\u00f3n actual lo resuelve."
     )
   )
-  lapply(.politicas_que_condicionan_deriva(
-    list(list(aspecto = "configuracion_cadenas_ausencia",
-              columna = NA_character_)),
-    anterior, actual, alcance_sabido = columnas
-  ), function(freno) {
-    freno$fila <- fila
-    freno$argumentos <- "lectura_ausencia"
-    freno
-  })
+  invisible(NULL)
 }
 
 # Lo que frena la otra lectura de la ausencia, una fila por columna y aspecto (y
@@ -6078,12 +7741,12 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
       x$cambio_relativo <- NA_real_
     }
     if (!identical(texto(x, "severidad"), "ok")) x$severidad <- "sospechoso"
-    de_tabla <- is.na(texto(x, "columna"))
+    # Las celdas pueden ser de otra columna: un bloque de faltantes, una ausencia
+    # que otra explica.
     x$descripcion <- paste0(
-      "No se sabe si cambi\u00f3 (`", texto(x, "aspecto"), "`): ",
-      if (de_tabla) "la tabla" else "la columna",
-      " guarda celdas declaradas ausentes y los dos perfiles las leyeron con",
-      " reglas distintas (la fila `configuracion_lectura_ausencia`)."
+      "No se sabe si cambi\u00f3 (`", texto(x, "aspecto"), "`): lo deciden celdas ",
+      "declaradas ausentes que los dos perfiles leyeron con reglas distintas ",
+      "(la fila `configuracion_lectura_ausencia`)."
     )
     x$evidencia <- paste0(
       length(filas), if (length(filas) == 1L) " diferencia" else " diferencias",
@@ -6134,6 +7797,10 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   for (perfil in list(anterior, actual)) {
     h <- perfil$hallazgos
     columnas <- perfil$columnas
+    # De un valor fuera del universo aplicable no se sabe en que filas esta.
+    if (is.data.frame(columnas) && any(vapply(seq_len(nrow(columnas)), function(i) {
+      en_alcanzadas(columnas$columna[[i]]) && .con_valores_fuera_deriva(perfil, i)
+    }, logical(1L)))) mascara <- NULL
     if (is.data.frame(columnas) && "n_faltantes_disfrazados" %in% names(columnas)) {
       con <- suppressWarnings(as.numeric(columnas$n_faltantes_disfrazados)) > 0
       con[is.na(con)] <- TRUE
@@ -6215,49 +7882,6 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   )
 }
 
-# Los aspectos por columna que leen los valores de la columna con la ausencia
-# declarada en `NA`, o que la declaracion define: todos los de
-# `.ASPECTOS_FILAS_DERIVA` salvo los que no leen valores (el tipo declarado, la
-# unidad, la proteccion) y los de la lista corta que leen la celda guardada sin
-# depender de la declaracion (el tipo inferido y la cardinalidad: los
-# distintos se cuentan con la celda). Un aspecto nuevo entra frenado.
-.ASPECTOS_SIN_MASCARA_DERIVA <- c(
-  "tipo_declarado", "unidad", "proteccion", "tipo_inferido", "cardinalidad"
-)
-.ASPECTOS_LEEN_LA_MASCARA_DERIVA <- setdiff(
-  .ASPECTOS_FILAS_DERIVA, .ASPECTOS_SIN_MASCARA_DERIVA
-)
-# De esos, los que se miden sobre las filas de la regla de la columna.
-.ASPECTOS_DEL_UNIVERSO_DERIVA <- c("tipo_inferido", "cardinalidad")
-
-# Las filas de aspectos de columna que una politica de ausencia que cambio
-# decide (`politica$aspectos`, en las columnas que alcanza) pasan a
-# `no_comparable`, con sus dos valores, su severidad y el motivo.
-.frenar_aspectos_por_politica_deriva <- function(cambios, politicas) {
-  con_aspectos <- Filter(function(p) length(p$aspectos) > 0L, politicas)
-  if (!length(cambios) || !length(con_aspectos)) return(cambios)
-  lapply(cambios, function(x) {
-    if (identical(x$cambio[[1L]], "no_comparable")) return(x)
-    aspecto <- as.character(x$aspecto[[1L]])
-    columna <- as.character(x$columna[[1L]])
-    if (is.na(columna)) return(x)
-    for (politica in con_aspectos) {
-      if (!aspecto %in% politica$aspectos) next
-      if (!is.null(politica$columnas) &&
-          !.columna_entre_deriva(columna, politica$columnas)) next
-      x$cambio <- "no_comparable"
-      x$descripcion <- paste0(
-        "No se afirma el cambio: los dos perfiles no se calcularon con la",
-        " misma configuraci\u00f3n (la fila `", politica$fila, "`, de ",
-        paste0("`", politica$argumentos, "`", collapse = ", "),
-        "), y esa configuraci\u00f3n decide esta cifra."
-      )
-      return(x)
-    }
-    x
-  })
-}
-
 # Lo que deciden los parametros de los duplicados aproximados que cambiaron.
 # Si cambiaron las columnas, la regla es la de una declaracion retirada, y
 # aca cuentan todos sus hallazgos.
@@ -6283,25 +7907,73 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   # El tope de largo solo decide si algun valor lo supera: con el largo maximo
   # de las dos lecturas por debajo de los dos topes, no excluyo nada. Medido:
   # pasar el tope de 100 a 200 sobre textos de diez caracteres frenaba un
-  # `duplicados_aproximados` aparecido de verdad.
+  # `duplicados_aproximados` aparecido de verdad. Con el tope en `Inf` el
+  # perfil no mide el largo (`largo_maximo` es `NA`), y se acota con el largo
+  # de cada columna (`.largo_combinado_maximo_deriva()`).
   if ("max_largo_valor" %in% cambiaron) {
     topes <- suppressWarnings(as.numeric(c(
       evaluado_a$parametros[["max_largo_valor"]],
       evaluado_b$parametros[["max_largo_valor"]]
     )))
-    largo <- function(perfil) {
-      alcance <- perfil[["duplicados_aproximados", exact = TRUE]][["alcance", exact = TRUE]]
-      valor <- if (is.data.frame(alcance) && "largo_maximo" %in% names(alcance)) {
-        suppressWarnings(as.numeric(alcance$largo_maximo))
-      } else NA_real_
-      if (length(valor) == 1L) valor else NA_real_
-    }
-    largos <- c(largo(anterior), largo(actual))
+    largos <- c(.largo_combinado_maximo_deriva(anterior, evaluado_a$columnas),
+                .largo_combinado_maximo_deriva(actual, evaluado_b$columnas))
     if (!anyNA(topes) && !anyNA(largos) && max(largos) <= min(topes)) {
       cambiaron <- setdiff(cambiaron, "max_largo_valor")
     }
   }
   unique(unlist(por_parametro[cambiaron]))
+}
+
+# El largo mas grande de una fila de las columnas de los duplicados
+# aproximados, como entra a la comparacion: normalizado, con las columnas
+# unidas por su separador. El que midio el perfil (`largo_maximo`), o, si no
+# lo midio -con el tope en `Inf`-, una cota: el largo maximo de cada columna
+# por lo mas que la normalizacion de esa columna alarga un caracter
+# (`.factor_largo_normalizacion_deriva()`), mas los separadores. Para la cota,
+# el perfil tiene que haber leido la tabla entera: el largo de una columna es
+# el de las filas que leyo. `NA` si no se sabe.
+.largo_combinado_maximo_deriva <- function(perfil, columnas) {
+  alcance <- perfil[["duplicados_aproximados", exact = TRUE]][["alcance", exact = TRUE]]
+  medido <- if (is.data.frame(alcance) && "largo_maximo" %in% names(alcance)) {
+    suppressWarnings(as.numeric(alcance$largo_maximo))
+  } else NA_real_
+  if (length(medido) == 1L && !is.na(medido)) return(medido)
+  tabla <- perfil$columnas
+  if (!length(columnas) || !is.data.frame(tabla) ||
+      !all(c("columna", "longitud_maxima") %in% names(tabla))) {
+    return(NA_real_)
+  }
+  lectura <- .lectura_memoria_deriva(list(
+    perfil = perfil, muestra = .informacion_muestra_deriva(perfil)
+  ))
+  if (!isTRUE(lectura$cubre)) return(NA_real_)
+  lugar <- match(columnas, .clave_bytes(as.character(tabla$columna)))
+  if (anyNA(lugar)) return(NA_real_)
+  largos <- suppressWarnings(as.numeric(tabla$longitud_maxima[lugar]))
+  if (anyNA(largos)) return(NA_real_)
+  factores <- vapply(as.character(tabla$columna[lugar]), function(columna) {
+    .factor_largo_normalizacion_deriva(perfil, columna)
+  }, numeric(1L))
+  sum(factores * largos) + .SEPARADOR_FILA_DUPLICADOS * (length(columnas) - 1L)
+}
+
+# Lo mas que la normalizacion de una columna alarga un caracter. La
+# descomposicion de las letras con marcas va siempre y deja una letra con dos
+# marcas en tres caracteres, y una ligadura como `ffi` da tres: tres, salvo que
+# la normalizacion quite las marcas (`acentos`) y no expanda las ligaduras, que
+# es la de omision. Ningun otro paso alarga: los blancos se juntan, la
+# puntuacion y las comillas se quitan, el ancho completo y la caja van uno a
+# uno (`R/normalizacion.R`). Sin normalizacion, o si no se sabe cual, tres.
+.factor_largo_normalizacion_deriva <- function(perfil, columna) {
+  config <- perfil$meta$normalizacion
+  if (!is.list(config)) return(3)
+  regla <- config$general
+  por_columna <- config$por_columna
+  if (is.list(por_columna) && length(por_columna) && !is.null(names(por_columna))) {
+    lugar <- .indice_nombre(columna, names(por_columna))
+    if (!is.na(lugar)) regla <- por_columna[[lugar]]
+  }
+  if (is.list(regla) && isTRUE(regla$acentos) && isFALSE(regla$ligaduras)) 1 else 3
 }
 
 # Las columnas que una politica puede tocar entre los dos perfiles, como
@@ -6336,8 +8008,64 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     centinelas_fecha = .alcance_valores_deriva(anterior, actual, "fechas"),
     dominios = .columnas_dominio_cambiado_deriva(anterior, actual),
     normalizacion = .alcance_normalizacion_deriva(anterior, actual),
+    por_columna = .alcance_por_columna_deriva(anterior, actual),
+    declaradas = .alcance_declaradas_deriva(anterior, actual),
+    lectura = .columnas_con_celdas_declaradas_deriva(anterior, actual),
     NULL
   )
+}
+
+# Las columnas que declara una regla de aplicabilidad en alguno de los dos
+# perfiles: sin las reglas registradas, la de cualquiera puede ser otra.
+.alcance_declaradas_deriva <- function(anterior, actual) {
+  declaradas <- unlist(lapply(list(anterior, actual), function(perfil) {
+    as.character(perfil$meta$declaracion_aplicabilidad)
+  }), use.names = FALSE)
+  unique(.nombres_para_operar(declaradas[!is.na(declaradas)]))
+}
+
+# Las columnas donde la declaracion por columna de centinelas o cadenas de
+# ausencia que un perfil no registra pudo actuar. Las que declara el otro ya
+# las alcanza la fila de cada politica, que compara lo que cada perfil cuenta
+# en cada columna (`.alcance_valores_deriva()`). Del que no la registra se
+# sabe lo que conto: una entrada por columna que agrega un valor presente lo
+# cuenta, asi que la alcanzan las columnas donde conto algo que el otro no
+# contaria con su lista -o no se sabe que conto-. Una entrada que quitaba de
+# una columna un valor de la lista no deja rastro en lo que se midio: si el
+# valor estaba, el perfil lo midio como un valor mas (un limite de la ayuda).
+.alcance_por_columna_deriva <- function(anterior, actual) {
+  alcanzadas <- character()
+  perfiles <- list(anterior, actual)
+  incorporadas <- setdiff(.cadenas_na(), .minusculas_para_comparar(.cadenas_na_ambiguas))
+  for (lado in 1:2) {
+    perfil <- perfiles[[lado]]
+    otro <- perfiles[[3L - lado]]
+    if ("ausencias_por_columna" %in% names(perfil$meta)) next
+    columnas <- perfil$columnas
+    if (!is.data.frame(columnas) || !"columna" %in% names(columnas)) next
+    originales <- as.character(columnas$columna)
+    nombres <- .nombres_para_operar(originales)
+    for (i in seq_along(nombres)) {
+      cifra <- function(campo) .cifra_columna_deriva(perfil, i, campo)
+      total <- cifra("n_faltantes_disfrazados")
+      if (isTRUE(total == 0)) next
+      numericos <- cifra("n_faltantes_disfrazados_numericos")
+      textuales <- cifra("n_faltantes_disfrazados_textuales")
+      disfrazados <- .disfrazados_columna_deriva(perfil, i, nombres[[i]])
+      lista_s <- .lista_valores_columna_deriva(otro, originales[[i]], "sentinelas")
+      lista_c <- .lista_valores_columna_deriva(otro, originales[[i]], "cadenas")
+      sin_explicar_s <- !isTRUE(numericos == 0) &&
+        (!disfrazados$contados_conocidos || is.null(lista_s) ||
+           !all(disfrazados$contados %in% lista_s))
+      sin_explicar_c <- !isTRUE(textuales == 0) &&
+        (!disfrazados$marcas_enteras || is.null(lista_c) ||
+           !all(disfrazados$marcas %in% c(lista_c, incorporadas)))
+      if (is.na(total) || sin_explicar_s || sin_explicar_c) {
+        alcanzadas <- c(alcanzadas, nombres[[i]])
+      }
+    }
+  }
+  unique(alcanzadas[!is.na(alcanzadas)])
 }
 
 # Una cifra de la fila `indice` de las columnas de un perfil, como numero; `NA`
@@ -6381,130 +8109,1494 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   unique(alcanzadas)
 }
 
-# La regla de aplicabilidad de cada columna declarada, como texto, en orden de
-# bytes del nombre. Los nombres son la clave con que opera el paquete
-# (`.nombres_para_operar()`), la misma que dan las columnas de la comparacion;
-# el atributo `clave` trae la de `.clave_bytes()`, con que se publican. La
-# regla se busca con `.indice_nombre()`, no con `[[`: con un nombre en
-# codificacion `bytes`, `[[` aborta al traducirlo. `NULL` si el perfil no la
-# registra.
+# La regla de aplicabilidad de cada columna declarada, en orden de bytes del
+# nombre, con su nivel de certificacion y su forma canonica
+# (`.certificar_regla_deriva()`). Los nombres son la clave con que opera el
+# paquete (`.nombres_para_operar()`), la misma que dan las columnas de la
+# comparacion; el atributo `clave` trae la de `.clave_bytes()`, con que se
+# publican, y `escrito`, la regla como se escribio. La regla se busca con
+# `.indice_nombre()`, no con `[[`: con un nombre en codificacion `bytes`, `[[`
+# aborta al traducirlo. Con la huella que registro el perfil al perfilar
+# (`.huellas_aplicabilidad()`) se usa esa; sin ella, se certifica la regla al
+# comparar, y solo el nivel a sobre columnas sin clase: lo que la regla tomo de
+# su entorno, y los metodos de una columna con clase, no se pueden leer como
+# eran al perfilar. `NULL` si el perfil no registra la declaracion.
 .reglas_aplicabilidad_deriva <- function(perfil) {
   if (!"declaracion_aplicabilidad" %in% names(perfil$meta)) return(NULL)
   declaradas <- as.character(perfil$meta$declaracion_aplicabilidad)
   declaradas <- declaradas[!duplicated(.clave_bytes(declaradas))]
   reglas <- perfil$meta$reglas_aplicabilidad
   nombres_reglas <- if (is.list(reglas)) names(reglas) else NULL
-  columnas <- if (is.data.frame(perfil$columnas)) {
-    as.character(perfil$columnas$columna)
+  huellas <- perfil$meta$huellas_aplicabilidad
+  huellas <- if (is.list(huellas) && identical(huellas$version, 2L) &&
+                 is.list(huellas$reglas)) huellas$reglas else NULL
+  nombres_huellas <- if (length(huellas)) names(huellas) else NULL
+  tipos <- if (is.data.frame(perfil$columnas) &&
+               all(c("columna", "tipo_declarado") %in% names(perfil$columnas))) {
+    stats::setNames(as.character(perfil$columnas$tipo_declarado),
+                    as.character(perfil$columnas$columna))
   } else character()
   leidas <- lapply(declaradas, function(columna) {
     lugar <- if (length(nombres_reglas)) {
       .indice_nombre(columna, nombres_reglas)
     } else NA_integer_
     if (is.na(lugar)) {
-      return(list(texto = NA_character_, escrito = NA_character_,
-                  libre = character(), regla = NULL))
+      return(list(nivel = NA_character_, texto = NA_character_,
+                  escrito = NA_character_))
     }
-    c(.texto_regla_aplicabilidad_deriva(reglas[[lugar]], columnas),
-      list(regla = reglas[[lugar]]))
+    regla <- reglas[[lugar]]
+    # Con el envoltorio: `deparse()` escribe los numeros con `scipen`.
+    escrito <- tryCatch(
+      paste(.deparse_por_omision(regla, width.cutoff = 500L), collapse = " "),
+      error = function(e) NA_character_
+    )
+    lugar_huella <- if (length(nombres_huellas)) {
+      .indice_nombre(columna, nombres_huellas)
+    } else NA_integer_
+    huella <- if (!is.na(lugar_huella)) huellas[[lugar_huella]] else {
+      entorno <- environment(regla)
+      leida <- .huella_regla_aplicabilidad(regla, tipos, function(nombre, funcion) {
+        .valor_regla_deriva(nombre, entorno, funcion)
+      }, con_clase = FALSE)
+      if (identical(leida$nivel, "b")) {
+        list(nivel = "c", texto = NA_character_)
+      } else leida
+    }
+    list(nivel = as.character(huella$nivel)[[1L]],
+         texto = as.character(huella$texto)[[1L]], escrito = escrito,
+         registrada = !is.na(lugar_huella),
+         opciones = if (is.character(huella$opciones) && length(huella$opciones) == 1L) {
+           huella$opciones
+         } else NA_character_,
+         opciones_cambian = isTRUE(huella$opciones_cambian))
   })
+  nivel <- vapply(leidas, function(x) x$nivel, character(1L))
   texto <- vapply(leidas, function(x) x$texto, character(1L))
   escrito <- vapply(leidas, function(x) x$escrito, character(1L))
-  libre <- lapply(leidas, function(x) x$libre)
-  formulas <- lapply(leidas, function(x) x$regla)
+  registrada <- vapply(leidas, function(x) isTRUE(x$registrada), logical(1L))
+  opciones <- vapply(leidas, function(x) {
+    if (is.null(x$opciones)) NA_character_ else x$opciones
+  }, character(1L))
+  opciones_cambian <- vapply(leidas, function(x) isTRUE(x$opciones_cambian), logical(1L))
   claves <- .clave_bytes(declaradas)
   orden <- .orden_por_bytes(claves)
   operar <- .nombres_para_operar(declaradas)[orden]
   salida <- stats::setNames(texto[orden], operar)
+  attr(salida, "nivel") <- stats::setNames(nivel[orden], operar)
   attr(salida, "clave") <- claves[orden]
-  attr(salida, "libre") <- stats::setNames(libre[orden], operar)
-  attr(salida, "regla") <- stats::setNames(formulas[orden], operar)
   attr(salida, "escrito") <- escrito[orden]
+  attr(salida, "registrada") <- registrada[orden]
+  attr(salida, "opciones") <- stats::setNames(opciones[orden], operar)
+  attr(salida, "opciones_cambian") <- stats::setNames(opciones_cambian[orden], operar)
+  if (is.list(perfil$meta$huellas_aplicabilidad)) {
+    attr(salida, "paquetes") <- perfil$meta$huellas_aplicabilidad$paquetes
+    attr(salida, "dependencias") <- perfil$meta$huellas_aplicabilidad$dependencias
+  }
   salida
 }
 
-# El texto con que se comparan dos reglas de aplicabilidad, en su forma
-# canonica (`.regla_canonica_deriva()`): la misma regla escrita de otro modo
-# trivial -`~ tipo == "A"` y `~ "A" == tipo`- tiene el mismo texto, y se
-# compara lo que deciden en esa columna. `libre` son los nombres que la regla
-# usa y no son columnas de la tabla ni de R base: los lee de su entorno, que el
-# texto no muestra, y dos reglas con el mismo texto pueden ser otras (ver
-# `.misma_regla_libre_deriva()`). Medido: `~ gasto <= k` con `k = 10` y con
-# `k = 90` daba el mismo texto y la comparacion afirmaba dos hallazgos de
-# `gasto` sobre los mismos datos.
-.texto_regla_aplicabilidad_deriva <- function(regla, columnas = character()) {
-  vacia <- list(texto = NA_character_, escrito = NA_character_,
-                libre = character())
-  if (is.null(regla)) return(vacia)
-  forma <- tryCatch(.regla_canonica_deriva(regla), error = function(e) regla)
-  # Con el envoltorio: `deparse()` escribe los numeros con `scipen`, y la
-  # misma regla leida en otra sesion seria otro texto.
-  escribir <- function(x) tryCatch(
-    paste(.deparse_por_omision(x, width.cutoff = 500L), collapse = " "),
-    error = function(e) NA_character_
-  )
-  texto <- escribir(forma)
-  simbolos <- tryCatch(.simbolos_regla_deriva(regla), error = function(e) {
-    "<no se pudo leer>"
-  })
-  simbolos <- unique(simbolos[nzchar(simbolos)])
-  propios <- simbolos[!.nombres_para_operar(simbolos) %in%
-                        .nombres_para_operar(columnas)]
-  en_base <- vapply(propios, function(x) {
-    exists(x, envir = baseenv(), inherits = FALSE)
-  }, logical(1L))
-  list(texto = texto, escrito = escribir(regla), libre = propios[!en_base])
+# Como se escribe la forma canonica de una regla: los numeros con todas sus
+# cifras.
+.CONTROL_REGLA_DERIVA <- c("keepNA", "keepInteger", "niceNames",
+                           "showAttributes", "digits17")
+
+# Lo que una regla de nivel a puede llamar. El criterio: una funcion de `base`
+# que es primitiva o que no despacha con `UseMethod()` -una que despacha busca
+# un metodo tambien para un vector sin clase-, cuyo resultado depende solo de
+# sus argumentos: no del locale, de las opciones ni de un generador aleatorio.
+# Fuera quedan `tolower()`/`toupper()` y `grepl()` (locale), `format()` y
+# `as.character()` sobre numeros (opciones), `Sys.*`, el azar, `rev()` (despacha
+# con `UseMethod()`), las que buscan un nombre (`get()`), asignan o evaluan, y
+# todas las de otros paquetes, salvo la de un paquete que tapa a una de la lista
+# (`.dueno_enmascarada_deriva()`), que entra por su identidad. `nchar()`
+# tampoco: con caracteres depende de la codificacion de la sesion, y con bytes,
+# de la del texto, que la huella no
+# distingue (`latin1` y UTF-8 son el mismo valor para ella) y que una columna
+# puede cambiar sin cambiar la regla. Lo que depende de la sesion por los
+# tipos -ordenar textos, un texto contra un numero, una fecha-hora contra un
+# texto- se revisa aparte.
+.FUNCIONES_REGLA_CERTIFICADAS_DERIVA <- c(
+  "(", "{", "!", "&", "|", "xor", "==", "!=", "<", "<=", ">", ">=", "+", "-", "*",
+  "/", "^", "%%", "%/%", "%in%", "match", "is.na", "c", "abs", "is.element",
+  "ifelse", "isTRUE", "isFALSE", "round", "as.numeric", "as.integer", "[", "[[",
+  "names", ":", "seq_len", "seq_along", "is.finite", "is.infinite", "is.nan",
+  "length", "sign", "sqrt", "floor", "ceiling", "trunc", "exp", "log"
+)
+
+# Los operadores de la lista: se escriben sin nombres de argumentos.
+.OPERADORES_REGLA_DERIVA <- c(
+  "(", "{", "!", "&", "|", "==", "!=", "<", "<=", ">", ">=", "+", "-", "*", "/",
+  "^", "%%", "%/%", ":", "[", "[["
+)
+
+# Los tipos de columna (los de `.tipo_columna_regla_deriva()`) que una regla
+# certificada puede leer: vectores de base y las clases de base cuyos metodos
+# son los de R base.
+.TIPOS_REGLA_SIMPLES_DERIVA <- c(
+  "entero", "doble", "texto", "factor", "factor-ordenado", "logico", "fecha",
+  "fecha-hora", "difftime"
+)
+
+# Los tipos de columna sin clase: sus operaciones no despachan metodos S3, asi
+# que una regla sobre ellos da lo mismo con cualquier registro de metodos. Son
+# los unicos que se certifican sin huella, al comparar: los metodos que se ven
+# entonces no son los de cuando se perfilo.
+.TIPOS_REGLA_SIN_CLASE_DERIVA <- c("entero", "doble", "texto", "logico")
+
+# Donde `10L` y `10` comparan igual: contra un numero. Contra un texto o un
+# factor no, porque el numero se escribe como texto y `100000` es `"1e+05"`.
+.TIPOS_REGLA_NUMERICOS_DERIVA <- c(
+  "entero", "doble", "logico", "fecha", "fecha-hora", "difftime"
+)
+
+# Donde ordenar (`<`, `<=`, `>`, `>=`) no depende del locale: numeros, fechas,
+# logicos y factores ordenados. Ordenar textos depende de la intercalacion de
+# la sesion.
+.TIPOS_REGLA_ORDENABLES_DERIVA <- c(
+  "entero", "doble", "logico", "fecha", "fecha-hora", "difftime",
+  "factor-ordenado"
+)
+
+# Las clases de base que una columna puede tener en una regla certificada.
+.CLASES_REGLA_SIMPLES_DERIVA <- list(
+  "factor", c("ordered", "factor"), "Date", c("POSIXct", "POSIXt"), "difftime"
+)
+
+# El tipo de una columna para certificar una regla: el de `.tipo_declarado()`
+# si es un vector de base o de una clase de `.CLASES_REGLA_SIMPLES_DERIVA`. Con
+# otra clase sobre un vector atomico de base -`IDate` de `data.table`, que es
+# `c("IDate", "Date")` sobre enteros-, el tipo de base que hereda y su clase
+# entera (`.tipo_clase_regla_deriva()`): la regla se lee como sobre ese tipo, y
+# los metodos que despacha para la clase entran en la huella por su identidad.
+# Si no, su clase, que no se certifica; tambien la de un objeto S4, aunque su
+# clase sea de base: un metodo S4 se despacha sin la tabla de metodos S3 que se
+# revisa.
+.tipo_columna_regla_deriva <- function(x) {
+  if (isS4(x)) return(paste0("clase:", class(x)[[1L]]))
+  if (is.object(x) && !any(vapply(.CLASES_REGLA_SIMPLES_DERIVA, identical,
+                                  logical(1L), class(x)))) {
+    heredado <- .tipo_heredado_regla_deriva(x)
+    if (!is.na(heredado)) return(.tipo_clase_regla_deriva(heredado, class(x)))
+    return(paste0("clase:", class(x)[[1L]]))
+  }
+  tryCatch(as.character(.tipo_declarado(x))[[1L]],
+           error = function(e) NA_character_)
 }
 
-# Los nombres que una regla lee al evaluarse. `paquete::funcion` no lee nada
-# del entorno, y lo que sigue a `$` o `@` es el nombre de un campo.
-.simbolos_regla_deriva <- function(e) {
-  if (is.symbol(e)) return(as.character(e))
-  if (!is.call(e)) return(character())
-  funcion <- e[[1L]]
-  if (is.symbol(funcion) && as.character(funcion) %in% c("::", ":::")) {
+# El tipo de base que una columna con clase hereda: el de la clase de base que
+# extiende (fecha, fecha-hora, duracion, factor) o, si no extiende ninguna, el
+# de su vector. `NA` si no es un vector atomico de base, o si es un objeto S4:
+# un metodo S4 se despacha sin la tabla de metodos S3 que se revisa.
+.tipo_heredado_regla_deriva <- function(x) {
+  if (isS4(x) || !typeof(x) %in% c("logical", "integer", "double", "character") ||
+      !is.null(dim(x))) {
+    return(NA_character_)
+  }
+  if (inherits(x, "POSIXct")) return("fecha-hora")
+  if (inherits(x, "Date")) return("fecha")
+  if (inherits(x, "difftime")) return("difftime")
+  if (inherits(x, "factor")) {
+    return(if (inherits(x, "ordered")) "factor-ordenado" else "factor")
+  }
+  switch(typeof(x), logical = "logico", integer = "entero", double = "doble",
+         character = "texto")
+}
+
+# El tipo de una columna con una clase que no es de base: el tipo heredado y la
+# clase, separados por un caracter que un nombre de clase no lleva.
+.SEPARADOR_TIPO_CLASE_DERIVA <- "\u001f"
+
+.tipo_clase_regla_deriva <- function(heredado, clase) {
+  paste(c("clase", heredado, clase), collapse = .SEPARADOR_TIPO_CLASE_DERIVA)
+}
+
+.partes_tipo_clase_deriva <- function(tipo) {
+  if (length(tipo) != 1L || is.na(tipo) ||
+      !startsWith(tipo, paste0("clase", .SEPARADOR_TIPO_CLASE_DERIVA))) {
+    return(NULL)
+  }
+  partes <- strsplit(tipo, .SEPARADOR_TIPO_CLASE_DERIVA, fixed = TRUE)[[1L]]
+  if (length(partes) < 3L) return(NULL)
+  list(heredado = partes[[2L]], clase = partes[-(1:2)])
+}
+
+# Como se lee una columna en la regla: su tipo de base, el heredado si tiene una
+# clase de paquete.
+.tipo_semantico_regla_deriva <- function(tipo) {
+  partes <- .partes_tipo_clase_deriva(tipo)
+  if (is.null(partes)) tipo else partes$heredado
+}
+
+# La clase con que una columna despacha metodos: la de su tipo de base, o la
+# suya entera si es de un paquete; vacia sin clase.
+.clases_tipo_regla_deriva <- function(tipo) {
+  partes <- .partes_tipo_clase_deriva(tipo)
+  if (!is.null(partes)) return(partes$clase)
+  if (length(tipo) != 1L || is.na(tipo)) return(character())
+  switch(tipo, factor = "factor", "factor-ordenado" = c("ordered", "factor"),
+         fecha = "Date", "fecha-hora" = c("POSIXct", "POSIXt"),
+         difftime = "difftime", character())
+}
+
+# El valor de `nombre` como lo resuelve una regla con entorno `entorno`, como
+# lo busca R: una funcion llamada por su nombre salta lo que no es una
+# funcion. `list(valor)`, o `NULL` si no se encuentra. Al perfilar es el valor
+# que la regla uso.
+.valor_regla_deriva <- function(nombre, entorno, funcion = FALSE) {
+  modo <- if (funcion) "function" else "any"
+  if (!is.environment(entorno) ||
+      !exists(nombre, envir = entorno, mode = modo, inherits = TRUE)) {
+    return(NULL)
+  }
+  tryCatch(list(get(nombre, envir = entorno, mode = modo, inherits = TRUE)),
+           error = function(e) NULL)
+}
+
+# Si `valor`, llamada como `nombre`, es la funcion de R base de ese nombre, o
+# la que el paquete define con el mismo nombre y el mismo efecto (bajo
+# `load_all()` se ve antes que la de base).
+.funcion_certificada_deriva <- function(nombre, valor) {
+  nombre %in% .FUNCIONES_REGLA_CERTIFICADAS_DERIVA &&
+    exists(nombre, envir = baseenv(), inherits = FALSE) &&
+    (identical(valor, get(nombre, envir = baseenv(), inherits = FALSE)) ||
+       identical(valor, get0(nombre, envir = asNamespace("lupa"),
+                             inherits = FALSE)))
+}
+
+# El paquete de `valor` si, llamada como `nombre` desde una regla con entorno
+# `entorno`, es la funcion de un paquete que tapa a la de base de la lista:
+# `bit64` adjunto tapa `%in%`, `match()`, `is.element()` y `:` con funciones de
+# su espacio de nombres; `terra`, `%in%`, `match()`, `isTRUE()` e `isFALSE()`
+# con genericas S4 derivadas de las de base, cuyo paquete es el del lugar donde
+# la regla las ve. Se certifica como un metodo, por su identidad
+# (`.identidad_funcion_deriva()`), y por lo que despacha para las clases de sus
+# argumentos (`.despacho_enmascarada_deriva()`). `NULL` si no es eso: una
+# escrita fuera de un paquete no se certifica, porque su entorno puede cambiar
+# sin que cambie su codigo.
+.dueno_enmascarada_deriva <- function(nombre, valor, entorno) {
+  if (!nombre %in% .FUNCIONES_REGLA_CERTIFICADAS_DERIVA ||
+      !exists(nombre, envir = baseenv(), inherits = FALSE) ||
+      !is.function(valor) || is.primitive(valor)) {
+    return(NULL)
+  }
+  if (.generica_s4_de_base_deriva(nombre, valor)) {
+    return(.dueno_por_lugar_deriva(nombre, valor, entorno))
+  }
+  ambiente <- environment(valor)
+  if (is.environment(ambiente) && isNamespace(ambiente) &&
+      !identical(ambiente, .BaseNamespaceEnv)) {
+    return(ambiente)
+  }
+  NULL
+}
+
+# Si `valor` es una generica S4 estandar derivada de la funcion de base
+# `nombre` (la de `setGeneric("match")`).
+.generica_s4_de_base_deriva <- function(nombre, valor) {
+  isS4(valor) && inherits(valor, "standardGeneric") &&
+    identical(tryCatch(as.vector(valor@generic), error = function(e) NULL), nombre) &&
+    identical(tryCatch(as.vector(valor@package), error = function(e) NULL), "base")
+}
+
+# El espacio de nombres del lugar donde una regla con entorno `entorno` ve
+# `nombre` como `valor`: un espacio de nombres, o el `package:` adjunto de uno
+# cargado que tiene el mismo objeto. `NULL` si lo ve en otro lugar (el global,
+# un entorno propio).
+.dueno_por_lugar_deriva <- function(nombre, valor, entorno) {
+  e <- if (is.environment(entorno)) entorno else globalenv()
+  while (!identical(e, emptyenv())) {
+    visto <- get0(nombre, envir = e, mode = "function", inherits = FALSE)
+    if (!is.null(visto)) {
+      if (!identical(visto, valor)) return(NULL)
+      if (isNamespace(e)) {
+        return(if (identical(e, .BaseNamespaceEnv)) NULL else e)
+      }
+      lugar <- attr(e, "name")
+      if (is.character(lugar) && length(lugar) == 1L &&
+          startsWith(lugar, "package:")) {
+        paquete <- substring(lugar, 9L)
+        if (isNamespaceLoaded(paquete) &&
+            identical(get0(nombre, envir = asNamespace(paquete), inherits = FALSE),
+                      valor)) {
+          return(asNamespace(paquete))
+        }
+      }
+      return(NULL)
+    }
+    e <- parent.env(e)
+  }
+  NULL
+}
+
+# El metodo S4 que la generica `f` elige para las clases de los argumentos de
+# la llamada: las de su clase (la primera) o las de un vector sin ella, y
+# `missing` para los que no se pasan. Se elige con `methods::selectMethod()`,
+# que esta cargado si hay una generica S4. `list(funcion, firma)`, o `NULL` si
+# no se sabe.
+.despacho_s4_deriva <- function(nombre, f, partes, medidas) {
+  if (!isNamespaceLoaded("methods")) return(NULL)
+  seleccionar <- get0("selectMethod", envir = asNamespace("methods"),
+                      mode = "function", inherits = FALSE)
+  if (is.null(seleccionar)) return(NULL)
+  argumentos <- tryCatch(as.character(f@signature), error = function(e) character())
+  if (!length(argumentos)) return(NULL)
+  nombres <- names(partes)
+  firma <- vapply(seq_along(argumentos), function(i) {
+    lugar <- if (!is.null(nombres)) match(argumentos[[i]], nombres) else NA_integer_
+    if (is.na(lugar) && (is.null(nombres) || !any(nzchar(nombres))) &&
+        i <= length(partes)) {
+      lugar <- i
+    }
+    if (is.na(lugar)) return("missing")
+    medida <- medidas[[lugar]]
+    if (is.null(medida)) return(NA_character_)
+    if (length(medida$clase)) return(medida$clase[[1L]])
+    switch(medida$tipo, character = "character", integer = "integer",
+           double = "numeric", logical = "logical", "NULL" = "NULL", NA_character_)
+  }, character(1L))
+  if (anyNA(firma)) return(NULL)
+  metodo <- tryCatch(seleccionar(nombre, signature = firma, optional = TRUE, fdef = f),
+                     error = function(e) NULL)
+  if (is.null(metodo)) return(NULL)
+  funcion <- tryCatch(metodo@.Data, error = function(e) NULL)
+  if (!is.function(funcion)) return(NULL)
+  list(funcion = funcion, firma = firma)
+}
+
+# La generica S3 que una funcion despacha con `UseMethod()`, o `NULL` si no
+# despacha.
+.generica_que_despacha_deriva <- function(f) {
+  buscar <- function(e) {
+    if (!is.call(e)) return(NULL)
+    if (identical(e[[1L]], as.name("UseMethod")) && length(e) >= 2L &&
+        is.character(e[[2L]]) && length(e[[2L]]) == 1L) {
+      return(e[[2L]])
+    }
+    for (parte in as.list(e)[-1L]) {
+      encontrada <- buscar(parte)
+      if (!is.null(encontrada)) return(encontrada)
+    }
+    NULL
+  }
+  buscar(body(f))
+}
+
+# Las identidades de una funcion enmascarada llamada como `nombre`, de paquete
+# `dueno`: la suya y la del metodo que elige. Una generica S4, el que elige
+# `selectMethod()` para las clases de sus argumentos (`.despacho_s4_deriva()`;
+# su metodo por omision derivado de la funcion de base no se anota). Una que
+# despacha con `UseMethod()`, el que elige para las clases de su primer
+# argumento -las de su clase, o las implicitas de un vector sin ella-, buscado
+# como lo busca `UseMethod()`: desde la regla, en la tabla de metodos del
+# paquete de la generica, y mas alla. `NA` si alguna no se puede certificar o
+# no se sabe que despacha.
+.despacho_enmascarada_deriva <- function(nombre, f, dueno, partes, medidas, entorno) {
+  propia <- .identidad_funcion_deriva(nombre, f, dueno)
+  if (is.na(propia) || !nzchar(propia)) return(NA_character_)
+  identidades <- paste0(nombre, "=", propia)
+  if (.generica_s4_de_base_deriva(nombre, f)) {
+    elegido <- .despacho_s4_deriva(nombre, f, partes, medidas)
+    if (is.null(elegido)) return(NA_character_)
+    suya <- .identidad_funcion_deriva(nombre, elegido$funcion)
+    if (is.na(suya)) return(NA_character_)
+    if (!nzchar(suya)) return(identidades)
+    return(c(identidades, paste0(nombre, "[", paste(elegido$firma, collapse = ","),
+                                 "]=", suya)))
+  }
+  generica <- .generica_que_despacha_deriva(f)
+  if (is.null(generica)) return(identidades)
+  primera <- if (length(medidas)) medidas[[1L]]
+  clases <- if (!is.null(primera)) {
+    if (length(primera$clase)) primera$clase else {
+      switch(primera$tipo, character = "character", integer = c("integer", "numeric"),
+             double = c("double", "numeric"), logical = "logical", NA_character_)
+    }
+  }
+  if (!length(clases) || anyNA(clases)) return(NA_character_)
+  tabla <- get0(".__S3MethodsTable__.", envir = environment(f), inherits = FALSE)
+  for (clase in c(clases, "default")) {
+    metodo <- paste0(generica, ".", clase)
+    elegido <- .metodo_efectivo_deriva(metodo, entorno, tabla)
+    if (!is.null(elegido)) {
+      return(c(identidades, .identidad_metodo_deriva(metodo, elegido)))
+    }
+  }
+  NA_character_
+}
+
+# Certifica una regla de aplicabilidad (los niveles se dicen en
+# `.huella_regla_aplicabilidad()`) y la lleva a su forma canonica. `tipos` son
+# los tipos de las columnas, con su nombre; `resolver(nombre, funcion)` da el
+# valor de un nombre que la regla toma de afuera. Devuelve `list(nivel,
+# forma)`; con nivel c, `forma` es `NULL`.
+.certificar_regla_deriva <- function(regla, tipos, resolver, con_clase = TRUE,
+                                     prototipo = NULL, datos = NULL) {
+  no <- list(nivel = "c", forma = NULL)
+  if (!inherits(regla, "formula") || length(regla) != 2L) return(no)
+  claves <- .nombres_para_operar(names(tipos))
+  tipo_de <- function(nombre) {
+    lugar <- match(.nombres_para_operar(nombre), claves)
+    if (is.na(lugar)) NA_character_ else unname(tipos[[lugar]])
+  }
+  tipo_crudo <- tipo_de
+  tipo_de <- function(nombre) .tipo_semantico_regla_deriva(tipo_crudo(nombre))
+  clases_columna <- function(nombre) .clases_tipo_regla_deriva(tipo_crudo(nombre))
+  entorno <- environment(regla)
+  nivel <- "a"
+  falla <- FALSE
+  columnas_leidas <- character()
+  enmascaradas <- list()
+  duenos <- list()
+  desde_base <- character()
+  # Lo que la regla resuelve como funcion tiene que ser de base y estar en la
+  # lista; un nombre de columna es esa columna, y uno de afuera tiene que valer
+  # un valor atomico sin clase.
+  recorrer <- function(x) {
+    if (falla) return(x)
+    if (is.symbol(x)) {
+      nombre <- as.character(x)
+      if (!nzchar(nombre)) { falla <<- TRUE; return(x) }
+      tipo <- tipo_de(nombre)
+      if (!is.na(tipo)) {
+        permitidos <- if (con_clase) {
+          .TIPOS_REGLA_SIMPLES_DERIVA
+        } else .TIPOS_REGLA_SIN_CLASE_DERIVA
+        # Una clase de un paquete, solo con la huella: sus metodos al comparar
+        # no son los de cuando se perfilo.
+        con_clase_de_paquete <- !is.null(.partes_tipo_clase_deriva(tipo_crudo(nombre)))
+        if (!tipo %in% permitidos || (con_clase_de_paquete && !con_clase)) {
+          falla <<- TRUE
+        }
+        columnas_leidas <<- c(columnas_leidas, nombre)
+        return(x)
+      }
+      valor <- resolver(nombre, FALSE)
+      if (is.null(valor) || !.valor_certificable_deriva(valor[[1L]])) {
+        falla <<- TRUE
+        return(x)
+      }
+      nivel <<- "b"
+      return(valor[[1L]])
+    }
+    if (is.atomic(x) && length(x) && !is.object(x)) {
+      if (.texto_segun_locale_deriva(x)) falla <<- TRUE
+      return(x)
+    }
+    if (!is.call(x)) { falla <<- TRUE; return(x) }
+    cabeza <- x[[1L]]
+    # `base::T` es el valor de base, sin buscarlo: una constante.
+    if (is.symbol(cabeza) && as.character(cabeza) %in% c("::", ":::") &&
+        length(x) == 3L && identical(as.character(x[[2L]]), "base")) {
+      valor <- get0(as.character(x[[3L]]), envir = baseenv(), inherits = FALSE)
+      if (is.null(valor) || !.valor_certificable_deriva(valor)) {
+        falla <<- TRUE
+        return(x)
+      }
+      nivel <<- "b"
+      return(valor)
+    }
+    de_base <- FALSE
+    if (is.call(cabeza) && is.symbol(cabeza[[1L]]) &&
+        as.character(cabeza[[1L]]) %in% c("::", ":::") && length(cabeza) == 3L &&
+        identical(as.character(cabeza[[2L]]), "base")) {
+      cabeza <- as.symbol(as.character(cabeza[[3L]]))
+      x[[1L]] <- cabeza
+      de_base <- TRUE
+      desde_base <<- unique(c(desde_base, as.character(cabeza)))
+    }
+    if (!is.symbol(cabeza)) { falla <<- TRUE; return(x) }
+    nombre <- as.character(cabeza)
+    # `base::f` es la de base aunque un paquete adjunto la tape.
+    valor <- if (de_base) {
+      if (exists(nombre, envir = baseenv(), inherits = FALSE)) {
+        list(get(nombre, envir = baseenv(), inherits = FALSE))
+      }
+    } else resolver(nombre, TRUE)
+    if (is.null(valor)) { falla <<- TRUE; return(x) }
+    if (!.funcion_certificada_deriva(nombre, valor[[1L]])) {
+      # La de un paquete que tapa a la de base se certifica por su identidad.
+      # El mismo nombre resuelto a dos funciones distintas en la misma regla no
+      # se escribe.
+      previa <- enmascaradas[[nombre]]
+      dueno <- .dueno_enmascarada_deriva(nombre, valor[[1L]], entorno)
+      if (is.null(dueno) || (!is.null(previa) && !identical(previa, valor[[1L]]))) {
+        falla <<- TRUE
+        return(x)
+      }
+      enmascaradas[[nombre]] <<- valor[[1L]]
+      duenos[[nombre]] <<- dueno
+    }
+    partes <- as.list(x)
+    for (i in seq_along(partes)[-1L]) {
+      if (identical(partes[[i]], quote(expr = ))) { falla <<- TRUE; return(x) }
+      partes[[i]] <- recorrer(partes[[i]])
+    }
+    llamada <- as.call(partes)
+    # Los argumentos, ligados como los liga R: `round(x, 2)` y
+    # `round(x, digits = 2)` son la misma llamada. Una primitiva se liga con
+    # sus argumentos de `args()`. Un operador queda como se escribio: sus
+    # lados no llevan nombre, y la forma canonica los ordena.
+    definicion <- get(nombre, envir = baseenv(), inherits = FALSE)
+    if (is.primitive(definicion)) definicion <- args(definicion)
+    if (is.function(definicion) && !nombre %in% .OPERADORES_REGLA_DERIVA) {
+      llamada <- tryCatch(match.call(definicion, llamada), error = function(e) NULL)
+      if (is.null(llamada)) { falla <<- TRUE; return(x) }
+    }
+    llamada
+  }
+  expr <- recorrer(regla[[2L]])
+  if (falla) return(no)
+  # La clase y el tipo de cada parte de la regla se miden: al perfilar, cada
+  # parte se evalua sobre un prototipo de los datos (`.medidor_regla_deriva()`)
+  # o, si sobre el no se puede -`y[[1200]]` con mil filas-, sobre los datos
+  # enteros, y lo que no se puede evaluar deja la regla en nivel c. Sin datos -al
+  # comparar un perfil sin huella, que solo admite columnas sin clase- se leen
+  # de la sintaxis. El mismo nombre como `base::f` y como una funcion de un
+  # paquete que la tapa no se puede evaluar parte por parte.
+  if (length(intersect(desde_base, names(enmascaradas)))) return(no)
+  medir <- if (is.null(prototipo)) {
+    .medidor_sintactico_deriva(tipo_de, clases_columna)
+  } else {
+    evaluar_en <- new.env(parent = if (is.environment(entorno)) entorno else globalenv())
+    for (nombre in desde_base) {
+      assign(nombre, get(nombre, envir = baseenv(), inherits = FALSE), envir = evaluar_en)
+    }
+    .medidor_regla_deriva(prototipo, evaluar_en, datos)
+  }
+  # Los metodos que la regla despacha sobre las clases de lo que lee y calcula:
+  # los de un paquete entran en la forma por su identidad, y uno escrito fuera
+  # de un paquete -en el global, en un `local()`- no se puede comparar.
+  despacho <- .metodos_despachados_deriva(expr, tipo_de, entorno, medir,
+                                         enmascaradas, duenos)
+  if (is.null(despacho)) return(no)
+  metodos <- despacho$identidades
+  # Ordenar textos depende del locale, y un numero que se compara con un texto
+  # se escribe como texto con `scipen` y `OutDec`: con las clases medidas
+  # (`despacho`), y ademas por la sintaxis, que distingue un texto escrito de
+  # una columna de texto contra una fecha. Sin datos, el orden de textos se lee
+  # de la sintaxis.
+  if (if (is.null(prototipo)) .ordena_textos_deriva(expr, tipo_de) else despacho$ordena_textos) {
+    return(no)
+  }
+  if (.mezcla_texto_numero_deriva(expr, tipo_de)$mezcla || isTRUE(despacho$mezcla)) return(no)
+  # Una fecha contra una fecha-hora bajo un metodo de un paquete -por la clase
+  # medida de cada lado: `fe + 1`, `trunc(fe)`, `h - 0`-: el de `lubridate`
+  # lleva la fecha a la zona de la fecha-hora, y sin zona es la de la sesion.
+  if (despacho$fecha_y_hora && despacho$fecha_con_metodo) return(no)
+  # `%in%`, `match()` o `is.element()` sobre algo con clase sin `mtfrm()`
+  # propio, salvo un factor, comparan textos: los que escribe `as.character()`
+  # -su metodo para esa clase entra en `metodos` por su identidad-. `scipen` y
+  # `OutDec`, que escriben los numeros, son los de la sesion, como en cualquier
+  # otra evaluacion de la regla; entran en la huella solo si cambian lo que
+  # elige (`.opciones_que_cambian_regla_deriva()`).
+  # Las reescrituras de la forma canonica -`!(x == y)` como `x != y`, `x > 0`
+  # como `0 < x`, `0L` como `0`- suponen que los metodos de los operadores que
+  # cambian son complementarios: los de R base, o uno de un paquete que es la
+  # misma funcion para las seis comparaciones (los de `lubridate`). Un paquete
+  # que registra `==.Date` sin su `!=` deja esa comparacion como se escribio.
+  forma <- tryCatch(.regla_canonica_deriva(expr, tipo_de, despacho$reescribir),
+                    error = function(e) NULL)
+  if (is.null(forma)) return(no)
+  list(nivel = nivel, forma = forma, metodos = metodos)
+}
+
+# Cuantas filas tiene el prototipo de los datos sobre el que se miden las partes
+# de una regla.
+.FILAS_PROTOTIPO_REGLA_DERIVA <- 1000L
+
+# El prototipo de los datos para medir las partes de una regla: las primeras
+# filas de cada columna, con sus atributos. No se toman con `[`: el de una
+# clase puede devolver otra (`[.foo` que da `bar`), y la clase que se mide
+# tiene que ser la de la columna. Una columna S4, una lista o una matriz van
+# enteras.
+.prototipo_regla_deriva <- function(datos) {
+  n <- .FILAS_PROTOTIPO_REGLA_DERIVA
+  lapply(datos, function(columna) {
+    if (isS4(columna) || !is.atomic(columna) || !is.null(dim(columna)) ||
+        length(columna) <= n) {
+      return(columna)
+    }
+    atributos <- attributes(columna)
+    parte <- unclass(columna)[seq_len(n)]
+    conservar <- atributos[setdiff(names(atributos), c("names", "dim", "dimnames"))]
+    attributes(parte) <- c(attributes(parte), conservar)
+    parte
+  })
+}
+
+# Lo que mide la clase y el tipo de una parte de una regla, evaluandola sobre
+# el prototipo `prototipo` en el entorno `entorno` y, si sobre el no se puede,
+# sobre los datos enteros `datos`. Devuelve `list(clase, tipo)` -`clase` es la
+# de `oldClass()`, vacia sin clase-, o `NULL` si no se puede evaluar. Cada
+# parte se evalua una vez. Una clase que depende de filas que el prototipo no
+# tiene no se ve: es un limite (la ayuda de `comparar_perfiles()`).
+.medidor_regla_deriva <- function(prototipo, entorno, datos = NULL) {
+  memoria <- new.env(parent = emptyenv())
+  fallo <- new.env(parent = emptyenv())
+  function(e) {
+    clave <- paste(.deparse_por_omision(e, width.cutoff = 500L,
+                                        control = .CONTROL_REGLA_DERIVA),
+                   collapse = " ")
+    guardada <- get0(clave, envir = memoria, inherits = FALSE)
+    if (!is.null(guardada)) return(if (isFALSE(guardada)) NULL else guardada)
+    previas <- .foto_opciones_sesion()
+    on.exit(.restaurar_opciones_sesion(previas), add = TRUE)
+    valor <- tryCatch(suppressWarnings(eval(e, prototipo, entorno)),
+                      error = function(err) fallo)
+    if (identical(valor, fallo) && !is.null(datos)) {
+      valor <- tryCatch(suppressWarnings(eval(e, datos, entorno)),
+                        error = function(err) fallo)
+    }
+    medida <- if (identical(valor, fallo)) NULL else {
+      list(clase = as.character(oldClass(valor)), tipo = typeof(valor))
+    }
+    assign(clave, if (is.null(medida)) FALSE else medida, envir = memoria)
+    medida
+  }
+}
+
+# Lo mismo sin datos: la clase de una columna, o la que conserva lo que se
+# calcula con ella (`.clases_expresion_deriva()`), y el tipo que se lee de la
+# sintaxis. Solo para reglas sobre columnas sin clase.
+.medidor_sintactico_deriva <- function(tipo_de, clases_columna) {
+  function(e) {
+    tipo <- switch(.mezcla_texto_numero_deriva(e, tipo_de)$clase,
+                   texto = , textocol = "character", entero = "integer",
+                   doble = , fecha = , fechahora = "double", logico = "logical",
+                   NA_character_)
+    list(clase = .clases_expresion_deriva(e, clases_columna), tipo = tipo)
+  }
+}
+
+# Un valor que una regla de nivel b puede tomar de afuera: atomico, sin clase y
+# de uno de los cuatro tipos con que se compara.
+.valor_certificable_deriva <- function(x) {
+  is.atomic(x) && length(x) > 0L && !is.object(x) &&
+    typeof(x) %in% c("logical", "integer", "double", "character") &&
+    !.texto_segun_locale_deriva(x)
+}
+
+# Si un texto, o sus nombres, tiene un valor no ASCII sin marca de
+# codificacion (`unknown`, el de `read.csv()` o `rawToChar()`): R lo lee con la
+# codificacion de la sesion (`LC_CTYPE`), asi que la misma regla compara
+# distinto en otra sesion. `perfilar()` marca las columnas de texto al entrar
+# (`.marcar_utf8_tabla()`), pero una constante de la regla no se toca: marcarla
+# cambiaria como se evalua.
+.texto_segun_locale_deriva <- function(x) {
+  una <- function(v) {
+    if (!is.character(v) || !length(v)) return(FALSE)
+    v <- v[!is.na(v) & Encoding(v) == "unknown"]
+    length(v) > 0L &&
+      any(vapply(v, function(e) any(charToRaw(e) > as.raw(127L)), logical(1L)))
+  }
+  una(x) || una(names(x))
+}
+
+# Las genericas S3 que despacha cada funcion de la lista sobre sus argumentos,
+# enumeradas por construccion: una clase de prueba define un metodo para cada
+# generica de R -las internas, las de grupo y las de base que llaman a
+# `UseMethod()`- que anota su nombre, sigue con `NextMethod()` y devuelve el
+# resultado con la clase de su argumento, para que se vea tambien lo que se
+# despacha despues sobre ese resultado (`rep()` y despues `[` en `ifelse()`,
+# `|` y despues `!` en `xor()`). La clase va sola y sobre las de base que la
+# conservan (`Date`, `POSIXct`, `difftime`, `factor`), con uno y con dos
+# argumentos con clase, y la tabla es la union en R 4.2.0 a 4.6.2. Una prueba
+# lo rehace en la R que corre y exige que lo que se despacha este aca. Las de
+# un grupo llevan tambien el grupo (`Ops`, `Math`), que despacha si la clase no
+# define la propia.
+.GENERICAS_FUNCIONES_REGLA_DERIVA <- list(
+  "!" = "!", "&" = "&", "|" = "|", xor = c("!", "&", "|"),
+  "+" = "+", "-" = c("-", "as.Date", "as.POSIXct"), "*" = "*", "/" = "/", "^" = "^",
+  "%%" = "%%", "%/%" = "%/%",
+  "%in%" = c("as.POSIXlt", "as.character", "as.vector", "length", "mtfrm"),
+  match = c("as.POSIXlt", "as.character", "as.vector", "length", "mtfrm"),
+  is.element = c("[", "as.POSIXlt", "as.character", "as.vector", "dim", "length",
+                 "levels", "mtfrm"),
+  is.na = "is.na", c = c("as.Date", "as.POSIXct", "as.character", "c", "levels"),
+  abs = "abs", round = "round",
+  ifelse = c("!", "[", "[<-", "length", "levels", "rep"),
+  isTRUE = c("is.na", "length"), isFALSE = c("!", "is.na", "length"),
+  as.numeric = c("as.double", "as.numeric", "as.vector"), as.integer = "as.integer",
+  "[" = "[", "[[" = "[[", names = "names", seq_along = "length",
+  is.finite = "is.finite", is.infinite = "is.infinite", is.nan = "is.nan",
+  length = "length", sign = "sign", sqrt = "sqrt", floor = "floor",
+  ceiling = "ceiling", trunc = c("-", "as.Date", "as.POSIXlt", "round", "trunc"),
+  exp = "exp", log = "log"
+)
+
+.genericas_de_funcion_deriva <- function(nombre) {
+  # Una comparacion, con las seis: la forma canonica escribe `x > 0` como
+  # `0 < x` y `!(x <= 50)` como `50 < x`, y las dos escrituras tienen que dar
+  # los mismos metodos.
+  if (nombre %in% c("==", "!=", "<", "<=", ">", ">=", "!")) {
+    return(c("==", "!=", "<", "<=", ">", ">=", "!", "Ops"))
+  }
+  propias <- .GENERICAS_FUNCIONES_REGLA_DERIVA[[nombre]]
+  if (is.null(propias)) return(character())
+  grupos <- c(
+    if (any(propias %in% c("!", "&", "|", "+", "-", "*", "/", "^", "%%", "%/%",
+                           "==", "!=", "<", "<=", ">", ">="))) "Ops",
+    if (any(propias %in% c("abs", "round", "sign", "sqrt", "floor", "ceiling",
+                           "trunc", "exp", "log"))) "Math"
+  )
+  unique(c(propias, grupos))
+}
+
+# El metodo que R despacha con el nombre `metodo` desde una regla con entorno
+# `entorno`: el que se ve desde la regla hasta su entorno de nivel superior; si
+# no, el registrado en la tabla de metodos de base (donde van los de un paquete
+# para una generica de base); si no, el que se ve mas alla. `NULL` si no hay.
+.metodo_efectivo_deriva <- function(metodo, entorno, tabla) {
+  if (!is.environment(entorno)) entorno <- globalenv()
+  tope <- topenv(entorno)
+  e <- entorno
+  repeat {
+    f <- get0(metodo, envir = e, mode = "function", inherits = FALSE)
+    if (!is.null(f)) return(f)
+    if (identical(e, tope) || identical(e, emptyenv())) break
+    e <- parent.env(e)
+  }
+  registrado <- if (is.environment(tabla)) get0(metodo, envir = tabla, inherits = FALSE)
+  if (!is.null(registrado)) return(registrado)
+  if (identical(tope, emptyenv())) return(NULL)
+  get0(metodo, envir = parent.env(tope), mode = "function", inherits = TRUE)
+}
+
+# La identidad de un metodo despachado: `""` si es el de R base (o no hay
+# ninguno), el paquete con su version y la huella de su codigo si viene de un
+# paquete, y `NA` si se escribio fuera de un paquete: su entorno puede cambiar
+# sin que cambie su codigo.
+.identidad_metodo_deriva <- function(metodo, f) {
+  identidad <- .identidad_funcion_deriva(metodo, f)
+  if (is.na(identidad) || !nzchar(identidad)) return(identidad)
+  paste0(metodo, "=", identidad)
+}
+
+# La identidad de una funcion que se ve con el nombre `nombre`: `""` si es la de
+# R base de ese nombre (o no hay ninguna), el paquete con su version y la huella
+# de su codigo si viene de un paquete, y `NA` si se escribio fuera de uno. La
+# misma funcion registrada con dos nombres tiene la misma identidad.
+.identidad_funcion_deriva <- function(nombre, f, ambiente = environment(f)) {
+  propio <- get0(nombre, envir = .BaseNamespaceEnv, mode = "function", inherits = FALSE)
+  if (is.null(f) || identical(f, propio)) return("")
+  if (is.primitive(f) || !is.environment(ambiente) || !isNamespace(ambiente)) {
+    return(NA_character_)
+  }
+  version <- tryCatch(as.character(getNamespaceVersion(ambiente)),
+                      error = function(e) "")
+  codigo <- paste(.deparse_por_omision(f), collapse = "\n")
+  paquete <- .codigo_paquete_deriva(ambiente)
+  if (is.na(paquete)) return(NA_character_)
+  paste0(getNamespaceName(ambiente), "@", version, ":", .md5_textos(codigo), ":",
+         paquete)
+}
+
+# La identidad de un paquete sale solo de lo instalado, nunca del estado de la
+# sesion, y solo de lo que su codigo puede ejecutar o leer: el md5 de esos
+# archivos de su carpeta (`.archivos_paquete_deriva()`) y la misma identidad de
+# cada paquete de `Depends` e `Imports` de su `DESCRIPTION` instalado, hasta el
+# final de la cadena (`.identidad_instalada_deriva()`). Los de R mismo
+# (prioridad `base`) no, como R. Lo que este cargado, las tablas de metodos que
+# otros paquetes llenan, el locale y los objetos que un paquete cambia mientras
+# corre no entran: dos sesiones con la misma instalacion dan la misma. Dos
+# instalaciones que se comportan distinto dan otra; reinstalar el mismo fuente
+# da la misma salvo el codigo compilado, si el compilador no lo reproduce (la
+# fila declara). Quedan afuera el estado de la sesion que un metodo lee, lo que
+# lee fuera de su carpeta y de las de sus dependencias declaradas -un paquete
+# solo de `Suggests` o que no declara, un archivo del sistema-, un metodo que
+# otro paquete registra para una generica que el metodo llama por dentro, una
+# funcion del paquete cambiada en la sesion, un paquete reinstalado mientras
+# la sesion lo tiene cargado y R mismo. Un espacio de nombres sin carpeta
+# (armado en la sesion) se identifica por su contenido
+# (`.contenido_paquete_deriva()`). Las identidades se calculan una vez por
+# perfil (`.olvidar_codigo_paquetes_deriva()`), y lo de cada paquete de la
+# cadena queda anotado (`.CADENA_PAQUETES_DERIVA`) para que la comparacion diga
+# cual cambio. El md5 de los archivos se guarda en la sesion mientras no
+# cambien sus nombres, fechas -la de modificacion y la de cambio, que
+# `Sys.setFileTime()` no fija- ni tamanos.
+.CODIGO_PAQUETES_DERIVA <- new.env(parent = emptyenv())
+.ARCHIVOS_PAQUETES_DERIVA <- new.env(parent = emptyenv())
+.CADENA_PAQUETES_DERIVA <- new.env(parent = emptyenv())
+
+.codigo_paquete_deriva <- function(ambiente) {
+  nombre <- tryCatch(unname(getNamespaceName(ambiente)), error = function(e) NA_character_)
+  if (length(nombre) != 1L || is.na(nombre)) return(NA_character_)
+  ruta <- tryCatch(getNamespaceInfo(ambiente, "path"), error = function(e) NULL)
+  if (is.character(ruta) && length(ruta) == 1L && !is.na(ruta) && dir.exists(ruta)) {
+    return(.identidad_instalada_deriva(nombre, ruta))
+  }
+  clave <- paste0("sin_carpeta:", nombre)
+  guardada <- get0(clave, envir = .CODIGO_PAQUETES_DERIVA, inherits = FALSE)
+  if (!is.null(guardada)) return(guardada)
+  huella <- tryCatch(.md5_textos(paste(.contenido_paquete_deriva(ambiente), collapse = "\n")),
+                     error = function(e) NA_character_)
+  if (length(huella) != 1L) huella <- NA_character_
+  assign(clave, huella, envir = .CODIGO_PAQUETES_DERIVA)
+  if (is.null(get0(nombre, envir = .CADENA_PAQUETES_DERIVA, inherits = FALSE))) {
+    version <- tryCatch(as.character(getNamespaceVersion(ambiente)), error = function(e) "")
+    assign(nombre, list(version = version, propia = huella, dependencias = character()),
+           envir = .CADENA_PAQUETES_DERIVA)
+  }
+  huella
+}
+
+# La identidad del paquete `nombre` instalado en la carpeta `ruta`: sus
+# archivos y la identidad de cada paquete de `Depends` e `Imports`, buscado
+# donde R lo cargaria (`find.package()`: el cargado, o el primero de
+# `.libPaths()`); uno que no esta instalado entra como tal. `camino` corta un
+# ciclo, que R no admite.
+.identidad_instalada_deriva <- function(nombre, ruta, camino = character()) {
+  carpeta <- normalizePath(ruta, winslash = "/", mustWork = FALSE)
+  clave <- paste0("instalado:", carpeta)
+  guardada <- get0(clave, envir = .CODIGO_PAQUETES_DERIVA, inherits = FALSE)
+  if (!is.null(guardada)) return(guardada)
+  if (carpeta %in% camino) return(paste0("ciclo:", nombre))
+  dependencias <- .dependencias_instaladas_deriva(carpeta, nombre)
+  textos <- vapply(names(dependencias), function(otro) {
+    lugar <- dependencias[[otro]]
+    paste0(otro, "=", if (is.na(lugar)) "no_instalado" else {
+      .identidad_instalada_deriva(otro, lugar, c(camino, carpeta))
+    })
+  }, character(1L))
+  propios <- .archivos_paquete_deriva(carpeta)
+  huella <- tryCatch(.md5_textos(paste(c(propios, textos), collapse = "\n")),
+                     error = function(e) NA_character_)
+  if (length(huella) != 1L) huella <- NA_character_
+  assign(clave, huella, envir = .CODIGO_PAQUETES_DERIVA)
+  if (is.null(get0(nombre, envir = .CADENA_PAQUETES_DERIVA, inherits = FALSE))) {
+    version <- tryCatch(
+      unname(read.dcf(file.path(carpeta, "DESCRIPTION"), fields = "Version")[1L, 1L]),
+      error = function(e) NA_character_
+    )
+    propia <- tryCatch(.md5_textos(paste(propios, collapse = "\n")),
+                       error = function(e) NA_character_)
+    assign(nombre, list(version = if (is.na(version)) "" else version, propia = propia,
+                        dependencias = names(dependencias)),
+           envir = .CADENA_PAQUETES_DERIVA)
+  }
+  huella
+}
+
+# Lo anotado de los paquetes de las cadenas de un perfil: `paquetes`, con
+# `<version>:<md5 de sus archivos>` por nombre, y `dependencias`, los de
+# `Depends` e `Imports` de cada uno.
+.cadena_registrada_deriva <- function() {
+  nombres <- .sort_por_bytes(ls(.CADENA_PAQUETES_DERIVA, all.names = TRUE))
+  datos <- lapply(nombres, function(n) get(n, envir = .CADENA_PAQUETES_DERIVA, inherits = FALSE))
+  list(
+    paquetes = stats::setNames(vapply(datos, function(x) paste0(x$version, ":", x$propia),
+                                      character(1L)), nombres),
+    dependencias = stats::setNames(lapply(datos, function(x) as.character(x$dependencias)),
+                                   nombres)
+  )
+}
+
+# Los archivos de la carpeta de un paquete que su codigo puede ejecutar o leer
+# (`.archivos_legibles_paquete_deriva()`), cada uno con su md5 y su ruta
+# relativa; el `DESCRIPTION` sin los campos que dicen cuando y como se
+# construyo o instalo (`.texto_descripcion_deriva()`). Lo que el paquete
+# escribe en su carpeta despues de instalado tambien entra: si lo lee, cambia
+# lo que hace, y la fila declara (medido: de las 422 carpetas instaladas de una
+# maquina de trabajo, 2 tenian archivos escritos adentro despues de
+# instalarse). Se guarda mientras no cambien los nombres, las fechas -la de
+# modificacion y la de cambio- ni los tamanos.
+.archivos_paquete_deriva <- function(carpeta) {
+  archivos <- .archivos_legibles_paquete_deriva(carpeta)
+  completos <- file.path(carpeta, archivos)
+  datos <- file.info(completos, extra_cols = FALSE)
+  firma <- paste(archivos, as.numeric(datos$mtime), as.numeric(datos$ctime), datos$size,
+                 sep = "|", collapse = "\n")
+  guardada <- get0(carpeta, envir = .ARCHIVOS_PAQUETES_DERIVA, inherits = FALSE)
+  if (!is.null(guardada) && identical(guardada$firma, firma)) return(guardada$textos)
+  md5 <- if (length(completos)) unname(tools::md5sum(completos)) else character()
+  descripcion <- archivos == "DESCRIPTION"
+  if (any(descripcion)) md5[descripcion] <- .texto_descripcion_deriva(completos[descripcion])
+  textos <- paste0(archivos, "=", md5)
+  assign(carpeta, list(firma = firma, textos = textos), envir = .ARCHIVOS_PAQUETES_DERIVA)
+  textos
+}
+
+# Los archivos de la carpeta de un paquete que su codigo puede ejecutar o leer,
+# con su ruta relativa y en orden de bytes. En una carpeta instalada (con
+# `Meta/package.rds`), todos, los ocultos tambien, menos lo que cambia cada vez
+# que se instala el mismo fuente (medido instalandolo dos veces en la misma
+# biblioteca, desde la carpeta y desde el paquete comprimido): la ayuda
+# (`help/`, que guarda la carpeta temporal de la instalacion), `Meta/package.rds`
+# (la fecha de construccion) y el `MD5` de un binario. `doc/`, `html/`,
+# `INDEX`, las noticias y el resto de `Meta/` salen iguales y entran. En una
+# carpeta de fuente (la de `pkgload::load_all()`), `R/`, `src/`, `data/` y
+# `inst/` -este con sus ocultos- y, arriba, `DESCRIPTION` y `NAMESPACE`: no la
+# historia de git ni la ayuda.
+.archivos_legibles_paquete_deriva <- function(carpeta) {
+  if (file.exists(file.path(carpeta, "Meta", "package.rds"))) {
+    todos <- list.files(carpeta, recursive = TRUE, all.files = TRUE, no.. = TRUE)
+    arriba <- sub("/.*$", "", todos)
+    fuera <- arriba == "help" | todos %in% c("Meta/package.rds", "MD5")
+    return(.sort_por_bytes(todos[!fuera]))
+  }
+  partes <- lapply(c("R", "src", "data", "inst"), function(sub) {
+    lugar <- file.path(carpeta, sub)
+    if (!dir.exists(lugar)) return(character())
+    file.path(sub, list.files(lugar, recursive = TRUE, all.files = identical(sub, "inst"),
+                              no.. = TRUE))
+  })
+  arriba <- c("DESCRIPTION", "NAMESPACE")
+  .sort_por_bytes(c(unlist(partes), arriba[file.exists(file.path(carpeta, arriba))]))
+}
+
+# El md5 de un `DESCRIPTION` sin los campos que dicen cuando y como se
+# construyo o instalo -`Built`, `Packaged`, `Date/Publication`, `Repository`,
+# los `Remote*` de una instalacion desde git-: reinstalar el mismo fuente, o
+# instalarlo desde otro repositorio, no lo cambia. Se lee por bytes, linea a
+# linea; una linea que empieza con espacio sigue al campo anterior.
+.texto_descripcion_deriva <- function(archivo) {
+  crudo <- tryCatch(readBin(archivo, "raw", n = file.info(archivo)$size),
+                    error = function(e) raw())
+  if (!length(crudo)) return(NA_character_)
+  lineas <- strsplit(rawToChar(crudo[crudo != as.raw(0L)]), "\n", fixed = TRUE,
+                     useBytes = TRUE)[[1L]]
+  lineas <- sub("\r$", "", lineas, useBytes = TRUE)
+  continua <- grepl("^[ \t]", lineas, useBytes = TRUE)
+  campo <- ifelse(continua, NA_character_, sub(":.*$", "", lineas, useBytes = TRUE))
+  # Cada linea de continuacion es del ultimo campo que empezo antes.
+  indice <- cumsum(!continua)
+  indice[indice == 0L] <- NA_integer_
+  campos <- campo[!continua][indice]
+  fuera <- !is.na(campos) & (campos %in% c("Built", "Packaged", "Date/Publication",
+                                            "Repository") | startsWith(campos, "Remote"))
+  .md5_textos(paste(lineas[!fuera], collapse = "\n"))
+}
+
+# Los paquetes de `Depends` e `Imports` del `DESCRIPTION` de la carpeta de un
+# paquete, con la carpeta donde R los cargaria (`NA` si no esta instalado), en
+# orden de bytes; sin R, sin el mismo y sin los de R mismo (prioridad `base`).
+.dependencias_instaladas_deriva <- function(carpeta, nombre) {
+  archivo <- file.path(carpeta, "DESCRIPTION")
+  campos <- if (file.exists(archivo)) {
+    tryCatch(read.dcf(archivo, fields = c("Depends", "Imports")), error = function(e) NULL)
+  }
+  if (is.null(campos)) return(character())
+  texto <- paste(campos[!is.na(campos)], collapse = ",")
+  paquetes <- trimws(sub("\\(.*$", "", strsplit(texto, ",", fixed = TRUE)[[1L]]))
+  paquetes <- .sort_por_bytes(unique(paquetes[nzchar(paquetes) &
+                                                !paquetes %in% c("R", nombre)]))
+  lugares <- vapply(paquetes, function(otro) {
+    lugar <- tryCatch(find.package(otro, quiet = TRUE), error = function(e) character())
+    if (length(lugar)) lugar[[1L]] else NA_character_
+  }, character(1L))
+  de_r <- vapply(lugares, function(lugar) {
+    if (is.na(lugar)) return(FALSE)
+    prioridad <- tryCatch(read.dcf(file.path(lugar, "DESCRIPTION"), fields = "Priority")[1L, 1L],
+                          error = function(e) NA_character_)
+    identical(unname(prioridad), "base")
+  }, logical(1L))
+  lugares[!de_r]
+}
+
+# El contenido de un espacio de nombres sin carpeta, como texto: el de sus
+# funciones y la huella de sus objetos que no son funciones
+# (`.huella_objeto_deriva()`). Sin sus tablas de metodos, que otros paquetes
+# llenan.
+.contenido_paquete_deriva <- function(ambiente) {
+  objetos <- .sort_por_bytes(ls(ambiente, all.names = TRUE))
+  textos <- vapply(objetos, function(objeto) {
+    if (startsWith(objeto, ".__")) return("")
+    valor <- tryCatch(get0(objeto, envir = ambiente, inherits = FALSE),
+                      error = function(e) NULL)
+    if (is.function(valor)) {
+      if (is.primitive(valor)) return("")
+      return(paste(c(objeto, .deparse_por_omision(valor)), collapse = "\n"))
+    }
+    if (is.environment(valor) || is.null(valor)) return("")
+    paste0(objeto, "=", .huella_objeto_deriva(valor))
+  }, character(1L))
+  textos[nzchar(textos)]
+}
+
+# La huella de un objeto que no es una funcion: el md5 de su serializacion con
+# las funciones de adentro escritas como texto y los entornos y punteros como
+# su tipo (`.objeto_normalizado_deriva()`), para que no dependa de lo que la
+# sesion compilo ni de direcciones de memoria.
+.huella_objeto_deriva <- function(x) {
+  normal <- tryCatch(.objeto_normalizado_deriva(x), error = function(e) "<objeto>")
+  crudo <- tryCatch(serialize(normal, NULL, version = 2L), error = function(e) NULL)
+  if (is.null(crudo)) return("<objeto>")
+  .md5_crudos(list(crudo))
+}
+
+.objeto_normalizado_deriva <- function(x, profundidad = 0L) {
+  if (profundidad > 30L) return("<profundo>")
+  if (is.function(x)) {
+    return(paste(c("<funcion>", .deparse_por_omision(x)), collapse = "\n"))
+  }
+  tipo <- typeof(x)
+  if (tipo %in% c("environment", "externalptr", "weakref", "bytecode", "promise",
+                  "...", "any", "char")) {
+    return(paste0("<", tipo, ">"))
+  }
+  if (tipo %in% c("symbol", "language", "expression")) {
+    return(paste(c("<lenguaje>", .deparse_por_omision(x)), collapse = "\n"))
+  }
+  atributos <- attributes(x)
+  normales <- if (length(atributos)) {
+    lapply(atributos, .objeto_normalizado_deriva, profundidad = profundidad + 1L)
+  }
+  if (isS4(x) || tipo == "S4") {
+    return(list("<S4>", normales))
+  }
+  if (tipo == "list") {
+    valores <- lapply(unclass(x), .objeto_normalizado_deriva,
+                      profundidad = profundidad + 1L)
+    return(list("<lista>", unname(valores), normales))
+  }
+  valores <- as.vector(unclass(x))
+  if (is.null(normales)) valores else list("<vector>", valores, normales)
+}
+
+.olvidar_codigo_paquetes_deriva <- function() {
+  rm(list = ls(.CODIGO_PAQUETES_DERIVA, all.names = TRUE),
+     envir = .CODIGO_PAQUETES_DERIVA)
+  rm(list = ls(.CADENA_PAQUETES_DERIVA, all.names = TRUE),
+     envir = .CADENA_PAQUETES_DERIVA)
+}
+
+# Los metodos que una regla despacha sobre las clases de las columnas que lee
+# (`clases_columna(nombre)`). Para cada llamada, las genericas de su funcion
+# (`.genericas_de_funcion_deriva()`) con cada clase de sus argumentos: la de
+# una columna, o la que conserva lo que se calcula con ella (`x[1]`, `c(x)`,
+# `x + 1` con una fecha); `as.numeric(x) > 0` compara un numero y no despacha
+# nada de la clase de `x`. Para una fecha contra un texto escrito,
+# `as.Date.character()`, con que `Ops.Date` lo lee. Y para una funcion de un
+# paquete que tapa a la de base (`enmascaradas`), su identidad y la del metodo
+# que despacha (`.despacho_enmascarada_deriva()`). Solo esos: que otro paquete
+# registre un metodo para otra clase o para otra funcion no cambia la regla.
+# Devuelve `NULL` si alguno se escribio fuera de un paquete; si no, una lista:
+# * `identidades`: las de los que no son de R base
+#   (`.identidad_metodo_deriva()`), en orden;
+# * `reescribir`: que reescrituras de la forma canonica valen
+#   (`.regla_canonica_deriva()`). Las de las comparaciones, si para cada clase
+#   comparada las seis comparaciones despachan la misma funcion -las de R base,
+#   o la misma de un paquete- y ningun paquete tapa una comparacion ni `!`; las
+#   de `&` y `|`, si despachan las de R base; el entero de `%in%`, si `%in%` es
+#   el de base, no despacha un `mtfrm()` de un paquete y no compara texto;
+# * `fecha_con_metodo`: si una fecha o una fecha-hora despacha un metodo de un
+#   paquete.
+.metodos_despachados_deriva <- function(expr, tipo_de, entorno, medir,
+                                        enmascaradas = list(), duenos = list()) {
+  comparaciones <- c("==", "!=", "<", "<=", ">", ">=")
+  es_fecha <- function(clases) "Date" %in% clases
+  es_hora <- function(clases) any(c("POSIXct", "POSIXt") %in% clases)
+  tabla <- get0(".__S3MethodsTable__.", envir = .BaseNamespaceEnv, inherits = FALSE)
+  fecha_y_hora <- FALSE
+  en_texto <- FALSE
+  ordena_textos <- FALSE
+  mezcla <- FALSE
+  # Como se compara lo que da una parte, por su clase y su tipo medidos.
+  como_se_compara <- function(medida) {
+    if (is.null(medida)) return("otro")
+    clases <- medida$clase
+    if ("factor" %in% clases) return(if ("ordered" %in% clases) "ordenado" else "texto")
+    if (es_fecha(clases)) return("fecha")
+    if (es_hora(clases)) return("fechahora")
+    switch(medida$tipo, character = "texto", double = "doble", integer = "entero",
+           logical = "logico", "otro")
+  }
+  metodos <- character()
+  propias <- character()
+  hay_texto <- FALSE
+  todas <- character()
+  comparadas <- list()
+  logicas <- list()
+  de_fecha <- character()
+  falla <- FALSE
+  # Devuelve la clase medida de lo que da `e`, y anota los metodos de sus
+  # llamadas con las clases medidas de sus argumentos.
+  clases_de <- function(e) {
+    if (falla) return(character())
+    if (is.character(e)) hay_texto <<- TRUE
+    medida <- medir(e)
+    if (is.null(medida)) {
+      falla <<- TRUE
+      return(character())
+    }
+    propia <- medida$clase
+    if (es_fecha(propia) || es_hora(propia)) de_fecha <<- unique(c(de_fecha, propia))
+    if (!is.call(e) || !is.symbol(e[[1L]])) return(propia)
+    nombre <- as.character(e[[1L]])
+    partes <- as.list(e)[-1L]
+    hijas <- lapply(partes, clases_de)
+    if (falla) return(character())
+    clases <- unique(unlist(hijas))
+    todas <<- unique(c(todas, clases))
+    genericas <- .genericas_de_funcion_deriva(nombre)
+    if (nombre %in% c(comparaciones, "!")) {
+      for (h in hijas) if (length(h)) comparadas[[length(comparadas) + 1L]] <<- h
+    }
+    if (nombre %in% c("&", "|")) {
+      for (h in hijas) if (length(h)) logicas[[length(logicas) + 1L]] <<- h
+    }
+    # Ordenar textos depende del locale -salvo contra una fecha, que lee el
+    # texto como fecha, o un factor ordenado-, y un texto junto a un doble o a
+    # una fecha-hora los escribe como texto (`scipen`, la zona), por lo que se
+    # mide de cada lado.
+    if (nombre %in% c(comparaciones, "%in%", "match", "is.element", "c", "ifelse")) {
+      lados <- if (identical(nombre, "ifelse")) partes[-1L] else partes
+      como <- vapply(lapply(lados, medir), como_se_compara, character(1L))
+      if (nombre %in% c("<", "<=", ">", ">=") &&
+          (("texto" %in% como && !any(c("fecha", "ordenado") %in% como)) ||
+             "otro" %in% como)) {
+        ordena_textos <<- TRUE
+      }
+      if ("texto" %in% como && any(c("doble", "fechahora") %in% como)) mezcla <<- TRUE
+    }
+    # Una fecha y una fecha-hora en la misma comparacion o en `c()`, por la
+    # clase medida de cada lado.
+    if (nombre %in% c(comparaciones, "c") &&
+        any(vapply(hijas, es_fecha, logical(1L))) &&
+        any(vapply(hijas, es_hora, logical(1L)))) {
+      fecha_y_hora <<- TRUE
+    }
+    # Algo con clase en `%in%`, `match()` o `is.element()` sin un `mtfrm()`
+    # propio se escribe como texto (`mtfrm.default()` llama a `as.character()`,
+    # que despacha por su clase), salvo un factor, que es su texto. Un objeto
+    # S4 no: sus metodos S4 no se revisan.
+    if (nombre %in% c("%in%", "match", "is.element")) {
+      for (i in seq_along(hijas)) {
+        h <- hijas[[i]]
+        if (!length(h) || "factor" %in% h) next
+        propio <- any(vapply(h, function(clase) {
+          !is.null(.metodo_efectivo_deriva(paste0("mtfrm.", clase), entorno, tabla))
+        }, logical(1L)))
+        if (propio) next
+        en_texto <<- TRUE
+        medida <- medir(partes[[i]])
+        if (is.null(medida) || identical(medida$tipo, "S4")) {
+          falla <<- TRUE
+          return(character())
+        }
+        metodos <<- c(metodos, paste0("as.character.", h))
+      }
+    }
+    if (length(clases) && length(genericas)) {
+      if ("Ops" %in% genericas && any(c("factor", "ordered") %in% clases)) {
+        genericas <- c(genericas, "levels")
+      }
+      metodos <<- c(metodos, as.vector(outer(genericas, clases, paste, sep = ".")))
+    }
+    f <- if (nombre %in% names(enmascaradas)) enmascaradas[[nombre]]
+    if (!is.null(f)) {
+      identidades <- .despacho_enmascarada_deriva(nombre, f, duenos[[nombre]], partes,
+                                                  lapply(partes, medir), entorno)
+      if (anyNA(identidades)) falla <<- TRUE
+      propias <<- c(propias, identidades)
+    }
+    propia
+  }
+  clases_de(expr)
+  if (falla) return(NULL)
+  if ("Date" %in% todas && hay_texto) metodos <- c(metodos, "as.Date.character")
+  identidades <- vapply(unique(metodos), function(metodo) {
+    .identidad_metodo_deriva(metodo, .metodo_efectivo_deriva(metodo, entorno, tabla))
+  }, character(1L))
+  identidades <- c(identidades, propias)
+  if (anyNA(identidades)) return(NULL)
+  # La funcion que despacha `op` para un lado de clase `clases`: el primer
+  # `op.clase` u `Ops.clase`, en el orden de la clase.
+  efectiva <- function(op, clases) {
+    for (clase in clases) {
+      for (metodo in c(paste0(op, ".", clase), paste0("Ops.", clase))) {
+        f <- .metodo_efectivo_deriva(metodo, entorno, tabla)
+        if (!is.null(f)) return(.identidad_funcion_deriva(metodo, f))
+      }
+    }
+    ""
+  }
+  de_base <- function(ops, clases) {
+    ids <- vapply(ops, efectiva, character(1L), clases = clases)
+    !anyNA(ids) && all(!nzchar(ids))
+  }
+  # Las clases comparadas cuyas seis comparaciones despachan las de R base.
+  comparadas_base <- Filter(function(clases) de_base(comparaciones, clases),
+                            unique(comparadas))
+  identidades <- unname(identidades[nzchar(identidades)])
+  # El nombre del metodo o de la funcion de cada identidad
+  # (`<nombre>=<paquete>@<version>:<huella>`).
+  nombres <- sub("=[A-Za-z0-9.]+@[^@=]*$", "", identidades)
+  tapadas <- names(enmascaradas)
+  comparaciones_tapadas <- any(c(comparaciones, "!") %in% tapadas)
+  # Una comparacion se reescribe si los dos lados, medidos, son sin clase o de
+  # una clase cuyas seis comparaciones despachan las de R base: que un paquete
+  # despache la misma funcion para las seis no prueba que `!=` sea la contraria
+  # de `==` (un `Ops` que decide por `.Generic`).
+  de_comparacion_base <- function(clases) {
+    any(vapply(comparadas_base, identical, logical(1L), clases))
+  }
+  comparacion <- function(lados) {
+    !comparaciones_tapadas && all(vapply(lados, function(lado) {
+      medida <- medir(lado)
+      !is.null(medida) && (!length(medida$clase) || de_comparacion_base(medida$clase))
+    }, logical(1L)))
+  }
+  # Donde `10L` y `10` comparan igual: contra un numero sin clase, o contra una
+  # fecha, una fecha-hora o una duracion que despachan las comparaciones de
+  # base (comparan numeros). Contra otra clase, no: una clase sobre enteros en
+  # `%in%` se escribe como texto, y `1e+05` no es `100000`.
+  numerica <- function(lado) {
+    medida <- medir(lado)
+    if (is.null(medida) || !medida$tipo %in% c("integer", "double")) return(FALSE)
+    if (!length(medida$clase)) return(TRUE)
+    any(vapply(list("Date", c("POSIXct", "POSIXt"), "difftime"), identical,
+               logical(1L), medida$clase)) &&
+      de_comparacion_base(medida$clase)
+  }
+  reescribir <- list(
+    comparaciones = comparacion,
+    numerica = numerica,
+    logicas = !any(c("&", "|") %in% tapadas) &&
+      all(vapply(unique(logicas), function(clases) de_base(c("&", "|"), clases),
+                 logical(1L))),
+    entero_en = !en_texto && !"%in%" %in% tapadas && !any(startsWith(nombres, "mtfrm."))
+  )
+  fecha_con_metodo <- length(de_fecha) > 0L &&
+    any(vapply(nombres, function(metodo) any(endsWith(metodo, paste0(".", de_fecha))),
+               logical(1L)))
+  list(identidades = .sort_por_bytes(unique(identidades)),
+       reescribir = reescribir, fecha_con_metodo = fecha_con_metodo,
+       fecha_y_hora = fecha_y_hora, en_texto = en_texto,
+       ordena_textos = ordena_textos, mezcla = mezcla)
+}
+
+# Lo que conserva la clase de sus argumentos: `x[1]`, `c(x)`, `x + 1` con una
+# fecha, `round(x)`.
+.CONSERVAN_CLASE_DERIVA <- c("(", "{", "[", "[[", "c", "+", "-", "round", "trunc",
+                             "floor", "ceiling", "rep")
+
+# La clase de lo que da una expresion de una regla: la de una columna, o la que
+# conserva lo que se calcula con ella (`.CONSERVAN_CLASE_DERIVA`); vacia si no
+# tiene.
+.clases_expresion_deriva <- function(e, clases_columna) {
+  if (is.symbol(e)) return(clases_columna(as.character(e)))
+  if (!is.call(e) || !is.symbol(e[[1L]]) ||
+      !as.character(e[[1L]]) %in% .CONSERVAN_CLASE_DERIVA) {
     return(character())
   }
-  partes <- as.list(e)
-  if (is.symbol(funcion) && as.character(funcion) %in% c("$", "@")) {
-    partes <- partes[seq_len(min(2L, length(partes)))]
-  }
-  salida <- character()
-  for (i in seq_along(partes)) {
-    if (!identical(partes[[i]], quote(expr = ))) {
-      salida <- c(salida, .simbolos_regla_deriva(partes[[i]]))
-    }
-  }
-  salida
+  unique(unlist(lapply(as.list(e)[-1L], .clases_expresion_deriva,
+                       clases_columna = clases_columna)))
 }
 
-# La forma canonica de una regla: sin los parentesis de sobra, con los lados de
-# `==` y `!=` y las partes de una cadena de `&` o de `|` en orden de bytes de
-# su texto, y `>`/`>=` escritos como `<`/`<=` con los lados al reves. Son
-# reescrituras que dan el mismo valor en cada fila, tambien con `NA`; `%in%`
-# no entra (`NA %in% "A"` es `FALSE` y `NA == "A"` es `NA`), ni `&&` o `||`,
-# que no evaluan el segundo lado.
-.regla_canonica_deriva <- function(e) {
-  if (!is.call(e)) return(e)
-  funcion <- e[[1L]]
-  nombre <- if (is.symbol(funcion)) as.character(funcion) else ""
-  partes <- as.list(e)[-1L]
-  for (i in seq_along(partes)) {
-    # Un argumento vacio -`x[, 1]`- queda como esta.
-    if (!identical(partes[[i]], quote(expr = ))) {
-      partes[[i]] <- .regla_canonica_deriva(partes[[i]])
+# Si la regla ordena textos: `<`, `<=`, `>` o `>=` con un lado que es una
+# columna de un tipo que no se ordena sin locale, o un texto. Un texto contra
+# un factor ordenado no: se compara por el orden de sus niveles. Ni contra una
+# fecha: `Ops.Date` lo lee como fecha (`as.Date.character()`, que entra en la
+# huella por su identidad) y compara numeros.
+.ordena_textos_deriva <- function(e, tipo_de) {
+  if (!is.call(e)) return(FALSE)
+  nombre <- if (is.symbol(e[[1L]])) as.character(e[[1L]]) else ""
+  if (nombre %in% c("<", "<=", ">", ">=")) {
+    lados <- as.list(e)[-1L]
+    ordenado <- any(vapply(lados, function(lado) {
+      is.symbol(lado) &&
+        isTRUE(tipo_de(as.character(lado)) %in% c("factor-ordenado", "fecha"))
+    }, logical(1L)))
+    for (lado in lados) {
+      if (is.character(lado) && !ordenado) return(TRUE)
+      if (is.symbol(lado)) {
+        tipo <- tipo_de(as.character(lado))
+        if (!is.na(tipo) && !tipo %in% .TIPOS_REGLA_ORDENABLES_DERIVA) return(TRUE)
+      }
+      if (is.call(lado) && !.lado_numerico_deriva(lado, tipo_de)) return(TRUE)
     }
   }
-  texto <- function(x) {
-    paste(.deparse_por_omision(x, width.cutoff = 500L), collapse = " ")
+  any(vapply(as.list(e)[-1L], .ordena_textos_deriva, logical(1L),
+             tipo_de = tipo_de))
+}
+
+# Si un lado calculado de una comparacion de orden da un numero: `match()`,
+# `as.numeric()`, `as.integer()`, `length()`, `seq_len()`, `seq_along()` o `:`, o aritmetica y funciones numericas de la lista sobre
+# columnas ordenables y constantes no textuales.
+.lado_numerico_deriva <- function(e, tipo_de) {
+  if (is.symbol(e)) {
+    tipo <- tipo_de(as.character(e))
+    return(!is.na(tipo) && tipo %in% .TIPOS_REGLA_ORDENABLES_DERIVA)
   }
-  if (identical(nombre, "(") && length(partes) == 1L) return(partes[[1L]])
-  if (nombre %in% c(">", ">=") && length(partes) == 2L) {
+  if (is.atomic(e)) return(!is.character(e))
+  if (!is.call(e) || !is.symbol(e[[1L]])) return(FALSE)
+  nombre <- as.character(e[[1L]])
+  # Dan un numero sea cual sea lo que reciben.
+  if (nombre %in% c("match", "as.numeric", "as.integer", "length",
+                    "seq_len", "seq_along", ":")) {
+    return(TRUE)
+  }
+  nombre %in% c("(", "+", "-", "*", "/", "^", "%%", "%/%", "abs", "round",
+                "sign", "sqrt", "floor", "ceiling", "trunc", "exp", "log") &&
+    all(vapply(as.list(e)[-1L], .lado_numerico_deriva, logical(1L),
+               tipo_de = tipo_de))
+}
+
+# Si la regla mezcla un texto con un numero no entero, o con una fecha-hora,
+# donde R convierte uno en el otro -una comparacion, `%in%`, `match()`,
+# `is.element()`, `c()`, `ifelse()`-, o redondea una fecha-hora o la pone en
+# `%in%` o `match()`: el texto de un doble depende de `scipen`
+# y de `OutDec` (`100000` es `"1e+05"` o `"100000"`), y una fecha-hora lee el
+# texto en la zona horaria de la sesion. El texto de un entero no depende de
+# nada (`100000L` es siempre `"100000"`). Una fecha (`Date`) lee el texto con
+# formatos numericos y sin zona, pero elige el formato con el primer valor no
+# ausente: contra una constante es uno solo, contra una columna depende del
+# orden de las filas. Un factor cuenta como texto. Devuelve `list(clase,
+# mezcla)`, con la clase de lo que da la expresion: "texto" (escrito en la
+# regla), "textocol" (de una columna), "entero", "doble", "logico", "fecha",
+# "fechahora" u "otro".
+.mezcla_texto_numero_deriva <- function(e, tipo_de) {
+  clase_columna <- function(tipo) {
+    if (is.na(tipo)) return("otro")
+    if (tipo %in% c("texto", "factor", "factor-ordenado")) return("textocol")
+    if (identical(tipo, "entero")) return("entero")
+    if (tipo %in% c("doble", "difftime")) return("doble")
+    if (identical(tipo, "logico")) return("logico")
+    if (identical(tipo, "fecha")) return("fecha")
+    if (identical(tipo, "fecha-hora")) return("fechahora")
+    "otro"
+  }
+  if (is.symbol(e)) return(list(clase = clase_columna(tipo_de(as.character(e))), mezcla = FALSE))
+  if (is.atomic(e)) {
+    clase <- if (is.character(e)) "texto" else if (is.logical(e)) "logico" else
+      if (is.integer(e)) "entero" else "doble"
+    return(list(clase = clase, mezcla = FALSE))
+  }
+  if (!is.call(e) || !is.symbol(e[[1L]])) return(list(clase = "otro", mezcla = FALSE))
+  nombre <- as.character(e[[1L]])
+  partes <- as.list(e)[-1L]
+  hijos <- lapply(partes, .mezcla_texto_numero_deriva, tipo_de = tipo_de)
+  if (any(vapply(hijos, function(h) h$mezcla, logical(1L)))) {
+    return(list(clase = "otro", mezcla = TRUE))
+  }
+  clases <- vapply(hijos, function(h) h$clase, character(1L))
+  # Una fecha-hora redondeada, o en `%in%` o `match()` -que la comparan escrita
+  # como texto-, depende de la zona horaria de la sesion.
+  if ("fechahora" %in% clases &&
+      nombre %in% c("round", "trunc", "%in%", "match", "is.element")) {
+    return(list(clase = "otro", mezcla = TRUE))
+  }
+  mezcla <- function(x) {
+    (any(c("texto", "textocol") %in% x) && any(c("doble", "fechahora") %in% x)) ||
+      ("textocol" %in% x && "fecha" %in% x)
+  }
+  combinada <- function(x) {
+    for (clase in c("textocol", "texto", "fechahora", "doble", "entero", "logico",
+                    "fecha")) {
+      if (clase %in% x) return(clase)
+    }
+    "otro"
+  }
+  if (nombre %in% c("==", "!=", "<", "<=", ">", ">=", "%in%", "match", "is.element")) {
+    return(list(clase = if (identical(nombre, "match")) "entero" else "logico",
+                mezcla = mezcla(clases[seq_len(min(2L, length(clases)))])))
+  }
+  if (identical(nombre, "c")) return(list(clase = combinada(clases), mezcla = mezcla(clases)))
+  if (identical(nombre, "ifelse")) {
+    ramas <- clases[-1L]
+    return(list(clase = combinada(ramas), mezcla = mezcla(ramas)))
+  }
+  if (identical(nombre, ":")) {
+    entero <- vapply(seq_along(partes), function(i) {
+      identical(clases[[i]], "entero") ||
+        (is.double(partes[[i]]) && length(partes[[i]]) == 1L && !is.na(partes[[i]]) &&
+           partes[[i]] == round(partes[[i]]) && abs(partes[[i]]) < .Machine$integer.max)
+    }, logical(1L))
+    return(list(clase = if (all(entero)) "entero" else "doble", mezcla = FALSE))
+  }
+  if (nombre %in% c("length", "seq_len", "seq_along", "as.integer")) {
+    return(list(clase = "entero", mezcla = FALSE))
+  }
+  if (nombre %in% c("[", "[[")) {
+    return(list(clase = if (length(clases)) clases[[1L]] else "otro", mezcla = FALSE))
+  }
+  if (identical(nombre, "names")) return(list(clase = "texto", mezcla = FALSE))
+  if (nombre %in% c("(", "{")) {
+    return(list(clase = if (length(clases)) clases[[length(clases)]] else "otro", mezcla = FALSE))
+  }
+  if (nombre %in% c("!", "&", "|", "xor", "is.na", "is.finite", "is.infinite",
+                    "is.nan", "isTRUE", "isFALSE")) {
+    return(list(clase = "logico", mezcla = FALSE))
+  }
+  list(clase = "doble", mezcla = FALSE)
+}
+
+# La forma canonica de una regla certificada. Son reescrituras que dan el mismo
+# valor en cada fila, tambien con `NA`, y valen porque todo lo que la regla
+# llama es de R base y todo lo que lee es una columna de un tipo de base o una
+# constante:
+# * sin los parentesis de sobra ni las llaves de una sola expresion;
+# * un entero escrito con `L` como numero, si es un lado de una comparacion o
+#   de `%in%` y el otro lado es una columna numerica;
+# * `!` de una comparacion, como la comparacion contraria (`!(x <= 50)` es
+#   `50 < x`);
+# * `>`/`>=` escritos como `<`/`<=` con los lados al reves, y los lados de `==`
+#   y `!=` y las partes de una cadena de `&` o de `|` en orden de bytes de su
+#   texto.
+# No entran `%in%` contra `==` (`NA %in% "A"` es `FALSE` y `NA == "A"` es
+# `NA`) ni una suma o un producto con los lados al reves: el `NA` o el `NaN`
+# que dan no es siempre el mismo. `reescribir` dice cuales de las demas valen
+# con los metodos que la regla despacha (`.metodos_despachados_deriva()`): las
+# de las comparaciones (`comparaciones`: `TRUE`, `FALSE` o una funcion de los
+# lados de cada una), el orden de `&` y `|` (`logicas`) y el entero de `%in%`
+# (`entero_en`); los parentesis se quitan siempre.
+.regla_canonica_deriva <- function(e, tipo_de = function(nombre) NA_character_,
+                                   reescribir = list(comparaciones = TRUE,
+                                                     logicas = TRUE,
+                                                     entero_en = TRUE)) {
+  if (!is.call(e)) return(e)
+  funcion <- e[[1L]]
+  nombre <- as.character(funcion)
+  partes <- as.list(e)[-1L]
+  for (i in seq_along(partes)) {
+    partes[[i]] <- .regla_canonica_deriva(partes[[i]], tipo_de, reescribir)
+  }
+  compara <- function(lados) {
+    regla <- reescribir$comparaciones
+    if (is.function(regla)) isTRUE(regla(lados)) else isTRUE(regla)
+  }
+  texto <- function(x) {
+    paste(.deparse_por_omision(x, width.cutoff = 500L,
+                               control = .CONTROL_REGLA_DERIVA),
+          collapse = " ")
+  }
+  if (nombre %in% c("(", "{") && length(partes) == 1L) return(partes[[1L]])
+  comparaciones <- c("==", "!=", "<", "<=", ">", ">=")
+  if (identical(nombre, "!") && length(partes) == 1L && is.call(partes[[1L]]) &&
+      length(partes[[1L]]) == 3L &&
+      as.character(partes[[1L]][[1L]]) %in% comparaciones &&
+      compara(as.list(partes[[1L]])[-1L])) {
+    interna <- partes[[1L]]
+    contraria <- c("==" = "!=", "!=" = "==", "<" = ">=", "<=" = ">",
+                   ">" = "<=", ">=" = "<")[[as.character(interna[[1L]])]]
+    return(.regla_canonica_deriva(as.call(list(as.symbol(contraria), interna[[2L]],
+                                               interna[[3L]])), tipo_de, reescribir))
+  }
+  entero <- (nombre %in% comparaciones && length(partes) == 2L && compara(partes)) ||
+    (identical(nombre, "%in%") && isTRUE(reescribir$entero_en))
+  if (entero && length(partes) == 2L) {
+    numerica <- function(x) {
+      regla <- reescribir$numerica
+      if (is.function(regla)) return(isTRUE(regla(x)))
+      is.symbol(x) &&
+        isTRUE(tipo_de(as.character(x)) %in% .TIPOS_REGLA_NUMERICOS_DERIVA)
+    }
+    for (i in 1:2) {
+      lado <- partes[[i]]
+      if (is.integer(lado) && length(lado) == 1L && is.null(attributes(lado)) &&
+          numerica(partes[[3L - i]])) {
+        partes[[i]] <- as.double(lado)
+      }
+    }
+  }
+  if (nombre %in% c(">", ">=") && length(partes) == 2L && compara(partes)) {
     funcion <- as.symbol(if (identical(nombre, ">")) "<" else "<=")
     partes <- rev(partes)
-  } else if (nombre %in% c("==", "!=") && length(partes) == 2L) {
+  } else if (nombre %in% c("==", "!=") && length(partes) == 2L && compara(partes)) {
     partes <- partes[.orden_por_bytes(vapply(partes, texto, character(1L)))]
-  } else if (nombre %in% c("&", "|") && length(partes) == 2L) {
+  } else if (isTRUE(reescribir$logicas) && nombre %in% c("&", "|") &&
+             length(partes) == 2L) {
     cadena <- function(x) {
       if (is.call(x) && identical(x[[1L]], funcion) && length(x) == 3L) {
         c(cadena(x[[2L]]), cadena(x[[3L]]))
@@ -6519,88 +9611,325 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   as.call(c(list(funcion), partes))
 }
 
+# La huella de las reglas de aplicabilidad de un perfil, para `meta`: por cada
+# regla, su nivel de certificacion y su forma canonica
+# (`.huella_regla_aplicabilidad()`). La comparacion compara estas huellas y no
+# vuelve a leer los entornos, que pueden haber cambiado despues: el valor que
+# decide una regla es el que tenia al perfilar.
+.huellas_aplicabilidad <- function(aplicabilidad, datos, mascaras = list(),
+                                   nombres = character()) {
+  # La identidad de los paquetes se calcula una vez en cada perfil.
+  .olvidar_codigo_paquetes_deriva()
+  reglas <- if (length(aplicabilidad)) {
+    tipos <- vapply(datos, .tipo_columna_regla_deriva, character(1L))
+    names(tipos) <- names(datos)
+    prototipo <- .prototipo_regla_deriva(datos)
+    # Por posicion: con un nombre en codificacion `bytes`, `[[` por nombre
+    # aborta al traducirlo.
+    lapply(seq_along(aplicabilidad), function(k) {
+      regla <- aplicabilidad[[k]]
+      columna <- names(aplicabilidad)[[k]]
+      entorno <- environment(regla)
+      lugar <- if (length(nombres)) .indice_nombre(columna, nombres) else NA_integer_
+      sesion <- if (!is.na(lugar) && length(mascaras) >= lugar) mascaras[[lugar]] else NULL
+      .huella_regla_aplicabilidad(regla, tipos, function(nombre, funcion) {
+        .valor_regla_deriva(nombre, entorno, funcion)
+      }, prototipo = prototipo, datos = datos,
+      opciones_cambian = .opciones_que_cambian_regla_deriva(regla, datos, columna, sesion))
+    })
+  } else list()
+  if (length(reglas)) names(reglas) <- names(aplicabilidad)
+  # Lo de cada paquete de las cadenas de los metodos: con que la comparacion
+  # dice cual cambio cuando la identidad de un metodo es otra.
+  cadena <- .cadena_registrada_deriva()
+  list(version = 2L, reglas = reglas, paquetes = cadena$paquetes,
+       dependencias = cadena$dependencias)
+}
+
+# La huella de una regla dice solo lo que se puede certificar:
+# * nivel a: la regla lee columnas de un tipo de base y constantes atomicas, y
+#   llama solo operadores y funciones de `.FUNCIONES_REGLA_CERTIFICADAS_DERIVA`
+#   que son los de R base;
+# * nivel b: ademas, nombres de afuera que valen un valor atomico sin clase, que
+#   se escriben en la forma como constantes;
+# * nivel c, todo lo demas: una funcion del usuario o de otro paquete, una
+#   formula o una funcion escrita dentro de la regla, una asignacion, `get()`,
+#   `eval()`, un metodo propio, el azar, un entorno, un puntero. Dos reglas de
+#   nivel c no se dan nunca por la misma, aunque se escriban igual.
+# Los metodos de un paquete que la regla despacha, y la funcion de un paquete
+# que tapa a una de base, no bajan el nivel: entran en el texto por su
+# identidad.
+# `texto` es la forma canonica con cada constante escrita como la huella de su
+# valor (`.huella_constante_regla_deriva()`), `NA` con nivel c.
+.huella_regla_aplicabilidad <- function(regla, tipos, resolver, con_clase = TRUE,
+                                       prototipo = NULL, datos = NULL,
+                                       opciones_cambian = FALSE) {
+  certificada <- tryCatch(.certificar_regla_deriva(regla, tipos, resolver, con_clase,
+                                                   prototipo, datos),
+                          error = function(e) list(nivel = "c", forma = NULL))
+  if (identical(certificada$nivel, "c")) {
+    return(list(nivel = "c", texto = NA_character_))
+  }
+  texto <- tryCatch(
+    paste(.deparse_por_omision(.constantes_como_huella_deriva(certificada$forma),
+                               width.cutoff = 500L, control = .CONTROL_REGLA_DERIVA),
+          collapse = " "),
+    error = function(e) NA_character_
+  )
+  if (is.na(texto)) return(list(nivel = "c", texto = NA_character_))
+  # Los metodos de un paquete que la regla despacha, por su identidad: la misma
+  # regla con otro metodo -otro paquete, otra version, o sin el- es otra.
+  if (length(certificada$metodos)) {
+    texto <- paste0(texto, " | metodos: ", paste(certificada$metodos, collapse = "; "))
+  }
+  # Las opciones de la sesion que escriben los numeros, siempre, y si con ellas
+  # la regla eligio sobre los datos de este perfil otras filas que con las
+  # neutras (`.opciones_que_cambian_regla_deriva()`). No entran en el texto: la
+  # identidad no sale de los datos. Al comparar, dos perfiles con las mismas
+  # opciones tienen la misma regla; con otras, solo si en alguno de los dos
+  # las opciones cambiaron lo que eligio (`.reglas_aplicabilidad_par_deriva()`).
+  list(nivel = certificada$nivel, texto = texto, opciones = .texto_opciones_numero_deriva(),
+       opciones_cambian = isTRUE(opciones_cambian))
+}
+
+# `scipen` y `OutDec` de la sesion, como se escriben en la fila: la marca
+# decimal tal cual si es un caracter imprimible, si no la huella de su valor.
+.texto_opciones_numero_deriva <- function() {
+  scipen <- getOption("scipen", 0)
+  decimal <- getOption("OutDec", ".")
+  texto_decimal <- if (is.character(decimal) && length(decimal) == 1L && !is.na(decimal) &&
+                       grepl("^[!-~]$", decimal, useBytes = TRUE)) {
+    decimal
+  } else .huella_constante_regla_deriva(decimal)
+  paste0("OutDec=", texto_decimal, "; scipen=",
+         suppressWarnings(sprintf("%.0f", as.numeric(scipen)[1L])))
+}
+
+# La regla se evalua como la escribio el usuario, con las opciones de su sesion.
+# `scipen` y `OutDec` escriben los numeros como texto (`100000` es `"1e+05"` o
+# `"100000"`, `1.5` es `"1,5"`). Si con las de la sesion la regla eligio sobre
+# los datos de este perfil otras filas que con las neutras (`scipen = 0`,
+# `OutDec = "."`). Con las neutras en la sesion, `FALSE` sin evaluar.
+.opciones_que_cambian_regla_deriva <- function(regla, datos, columna, sesion = NULL) {
+  scipen <- getOption("scipen", 0)
+  decimal <- getOption("OutDec", ".")
+  if (isTRUE(as.numeric(scipen) == 0) && identical(decimal, ".")) return(FALSE)
+  evaluar <- function() {
+    tryCatch(suppressWarnings(.evaluar_predicado_aplicabilidad(datos, columna, regla)),
+             error = function(e) e)
+  }
+  # Lo que eligio el perfil con las opciones de la sesion es su mascara, si se
+  # la pasa: una sola evaluacion de mas, con las neutras.
+  con_sesion <- if (is.logical(sesion)) {
+    indeterminadas <- attr(sesion, "indeterminados_por_fila")
+    valor <- as.vector(sesion)
+    attributes(valor) <- NULL
+    if (length(indeterminadas) == length(valor)) valor[indeterminadas] <- NA
+    valor
+  } else evaluar()
+  neutras <- options(scipen = 0, OutDec = ".")
+  con_neutras <- tryCatch(evaluar(), finally = options(neutras))
+  if (inherits(con_sesion, "condition") || inherits(con_neutras, "condition")) {
+    return(!identical(class(con_sesion), class(con_neutras)) ||
+             !identical(conditionMessage(con_sesion), conditionMessage(con_neutras)))
+  }
+  !identical(con_sesion, con_neutras)
+}
+
+# La forma de una regla con cada constante escrita como la huella de su valor.
+.constantes_como_huella_deriva <- function(e) {
+  if (is.atomic(e) && length(e)) {
+    return(as.name(paste0(".lupa_k:", .huella_constante_regla_deriva(e))))
+  }
+  if (is.call(e)) {
+    partes <- as.list(e)
+    for (i in seq_along(partes)[-1L]) {
+      partes[[i]] <- .constantes_como_huella_deriva(partes[[i]])
+    }
+    return(as.call(partes))
+  }
+  e
+}
+
+# La huella de un valor atomico, que distingue todo lo que una regla puede
+# distinguir: el tipo, los `NA` y `NaN`, los atributos y el signo del cero
+# (`0 == -0`, pero `1/0` es `Inf` y `1/-0` es `-Inf`). Un texto se lee por sus
+# bytes en UTF-8, para que el mismo texto en `latin1` sea el mismo valor (R lo
+# traduce al comparar), y con la marca `bytes`, que R no traduce: compara sus
+# bytes tal cual, y `"caf\xe9"` en `bytes` no es `"cafe"` con tilde en UTF-8.
+.huella_constante_regla_deriva <- function(x) {
+  normal <- function(v) {
+    if (!is.character(v)) return(v)
+    marcas <- Encoding(v)
+    v[marcas == "latin1"] <- enc2utf8(v[marcas == "latin1"])
+    list(crudos = lapply(v, function(e) if (is.na(e)) NULL else charToRaw(e)),
+         bytes = marcas == "bytes")
+  }
+  atributos <- attributes(x)
+  if (!is.null(atributos$names)) atributos$names <- normal(atributos$names)
+  crudo <- serialize(list(tipo = typeof(x), valores = normal(as.vector(x)),
+                          atributos = atributos), NULL, version = 2L)
+  .md5_crudos(list(crudo))
+}
+
 # Las columnas cuya regla de aplicabilidad no es la misma en los dos perfiles:
 # las que entraron o salieron de la declaracion, y las que siguen con otra
-# regla. Una regla que un perfil no guarda no se sabe si cambio.
+# regla o con una que no se puede certificar. Una regla que un perfil no guarda
+# no se sabe si cambio.
 .aplicabilidad_cambiada_deriva <- function(anterior, actual) {
-  a <- .reglas_aplicabilidad_deriva(anterior)
-  b <- .reglas_aplicabilidad_deriva(actual)
+  par <- .reglas_aplicabilidad_par_deriva(anterior, actual)
+  a <- par$a
+  b <- par$b
   if (is.null(a) || is.null(b)) return(NULL)
   ambas <- intersect(names(a), names(b))
   c(setdiff(union(names(a), names(b)), ambas), .reglas_distintas_deriva(a, b))
 }
 
-# Las columnas declaradas en los dos perfiles con otra regla. Sin la regla en
-# un solo lado no se sabe, y cuenta como distinta; sin ella en los dos, como
-# antes, se compara por la columna.
+# Las reglas de los dos perfiles (`.reglas_aplicabilidad_deriva()`), con las
+# opciones de la sesion de cada uno en su texto (`| opciones: OutDec=,;
+# scipen=999`) solo donde importan: las dos registran opciones, son otras, y en
+# alguno de los dos perfiles cambiaron lo que la regla eligio sobre sus datos.
+# Con las mismas opciones la regla es la misma, elija lo que elija cada
+# entrega: la identidad no sale de los datos. Con otras opciones y sin cambio
+# en ninguno de los dos, cada perfil eligio lo que habria elegido con las
+# neutras, y las dos se comparan.
+.reglas_aplicabilidad_par_deriva <- function(anterior, actual) {
+  a <- .reglas_aplicabilidad_deriva(anterior)
+  b <- .reglas_aplicabilidad_deriva(actual)
+  if (is.null(a) || is.null(b)) return(list(a = a, b = b))
+  ambas <- intersect(names(a), names(b))
+  oa <- attr(a, "opciones")[ambas]
+  ob <- attr(b, "opciones")[ambas]
+  ca <- attr(a, "opciones_cambian")[ambas]
+  cb <- attr(b, "opciones_cambian")[ambas]
+  importan <- !is.na(oa) & !is.na(ob) & oa != ob & (ca | cb) &
+    !is.na(a[ambas]) & !is.na(b[ambas])
+  # Por posicion: con un nombre en codificacion `bytes`, `[[` por nombre aborta.
+  for (k in which(importan)) {
+    ia <- .indice_nombre(ambas[[k]], names(a))
+    ib <- .indice_nombre(ambas[[k]], names(b))
+    a[ia] <- paste0(a[ia], " | opciones: ", oa[[k]])
+    b[ib] <- paste0(b[ib], " | opciones: ", ob[[k]])
+  }
+  list(a = a, b = b)
+}
+
+# Las columnas declaradas en los dos perfiles cuya regla no se da por la
+# misma: con nivel c en alguno -no se puede comparar- o certificadas con otra
+# forma. Sin la regla en un solo lado no se sabe, y cuenta como distinta; sin
+# ella en los dos, como antes, se compara por la columna. El atributo
+# `incomparables` dice cuales no se pudieron comparar.
 .reglas_distintas_deriva <- function(a, b) {
   ambas <- intersect(names(a), names(b))
+  nivel_a <- attr(a, "nivel")[ambas]
+  nivel_b <- attr(b, "nivel")[ambas]
+  incomparable <- !is.na(nivel_a) & !is.na(nivel_b) &
+    (nivel_a == "c" | nivel_b == "c")
   ra <- a[ambas]
   rb <- b[ambas]
-  distinta <- ifelse(is.na(ra) & is.na(rb), FALSE,
-                     is.na(ra) | is.na(rb) | ra != rb)
-  for (i in which(!distinta)) {
-    nombres <- union(attr(a, "libre")[[ambas[[i]]]], attr(b, "libre")[[ambas[[i]]]])
-    if (length(nombres) && !.misma_regla_libre_deriva(
-      attr(a, "regla")[[ambas[[i]]]], attr(b, "regla")[[ambas[[i]]]], nombres
-    )) {
-      distinta[[i]] <- TRUE
-    }
-  }
-  ambas[distinta]
+  distinta <- ifelse(is.na(nivel_a) & is.na(nivel_b), FALSE,
+                     is.na(nivel_a) | is.na(nivel_b) | incomparable |
+                       is.na(ra) | is.na(rb) | ra != rb)
+  distinta[is.na(distinta)] <- TRUE
+  salida <- ambas[distinta]
+  attr(salida, "incomparables") <- ambas[incomparable]
+  salida
 }
 
-# Si dos reglas con el mismo texto, que leen `nombres` de su entorno, son la
-# misma: cada nombre tiene el mismo valor en los entornos de las dos. Un
-# entorno propio -el de una funcion, el de `local()`- viaja con el perfil
-# guardado y conserva sus valores. El global no viaja: al leer el perfil es el
-# de la sesion que lee, y no dice que valor tenia el nombre al perfilar; un
-# nombre que se encuentra ahi, o que no se encuentra, no se sabe. Lo que esta
-# mas alla del global -las funciones de los paquetes adjuntos- es de la sesion
-# que lee para los dos lados.
-.misma_regla_libre_deriva <- function(a, b, nombres) {
-  if (is.null(a) || is.null(b)) return(FALSE)
-  entorno_a <- environment(a)
-  entorno_b <- environment(b)
-  if (!is.environment(entorno_a) || !is.environment(entorno_b)) return(FALSE)
-  valor <- function(nombre, entorno) {
-    while (!identical(entorno, emptyenv())) {
-      if (identical(entorno, globalenv())) return(NULL)
-      if (exists(nombre, envir = entorno, inherits = FALSE)) {
-        return(tryCatch(
-          list(get(nombre, envir = entorno, inherits = FALSE)),
-          error = function(e) NULL
-        ))
-      }
-      entorno <- parent.env(entorno)
+# Las partes de la huella de una regla (`.huella_regla_aplicabilidad()`): su
+# forma canonica (`forma`) y lo que lee aparte -las identidades de `metodos`
+# y las `opciones`-, cada una con su nombre (`nombres`: el metodo o la opcion).
+.partes_huella_deriva <- function(huella) {
+  trozos <- strsplit(huella, " | ", fixed = TRUE)[[1L]]
+  forma <- trozos[[1L]]
+  lecturas <- character()
+  opcion <- logical()
+  for (trozo in trozos[-1L]) {
+    etiqueta <- sub(": .*$", "", trozo)
+    if (!etiqueta %in% c("metodos", "opciones")) {
+      forma <- paste(forma, trozo, sep = " | ")
+      next
     }
-    NULL
+    nuevas <- strsplit(sub("^[a-z]+: ", "", trozo), "; ", fixed = TRUE)[[1L]]
+    lecturas <- c(lecturas, nuevas)
+    opcion <- c(opcion, rep(identical(etiqueta, "opciones"), length(nuevas)))
   }
-  # Mas alla del global se busca desde el global, como lo haria la regla.
-  valor_desde <- function(nombre, entorno) {
-    propio <- valor(nombre, entorno)
-    if (!is.null(propio)) return(propio)
-    if (!.nombre_llega_al_global_deriva(nombre, entorno)) return(NULL)
-    if (exists(nombre, envir = globalenv(), inherits = FALSE)) return(NULL)
-    tryCatch(list(get(nombre, envir = parent.env(globalenv()))),
-             error = function(e) NULL)
+  nombres <- sub("=[A-Za-z0-9.]+@[^@=]*$", "", lecturas)
+  nombres[opcion] <- sub("=.*$", "", lecturas[opcion])
+  list(forma = forma, lecturas = lecturas, nombres = nombres, opcion = opcion)
+}
+
+# Lo que lee la regla de huella `propia` y no la de huella `ajena`, con su
+# nombre: la identidad de este lado, o `<nombre> de R base` (un metodo que este
+# lado no despacha de un paquete) u `<opcion> sin efecto` (de este lado la regla
+# elige lo mismo con la opcion de la sesion que con la neutra). Un metodo con el mismo
+# codigo cuya cadena cambio no se nombra a si mismo: se nombran los paquetes de
+# su cadena que cambiaron, con su version y la huella de sus archivos de este
+# lado, si los dos perfiles anotan la cadena (atributos `paquetes` y
+# `dependencias` de `reglas_propias` y `reglas_ajenas`, de
+# `.reglas_aplicabilidad_deriva()`).
+.partes_huella_distintas_deriva <- function(propia, ajena, reglas_propias = NULL,
+                                            reglas_ajenas = NULL) {
+  a <- .partes_huella_deriva(propia)
+  b <- .partes_huella_deriva(ajena)
+  nombres <- .sort_por_bytes(unique(c(a$nombres[!a$lecturas %in% b$lecturas],
+                                     b$nombres[!b$lecturas %in% a$lecturas])))
+  if (!length(nombres)) return("nada")
+  paquetes_a <- attr(reglas_propias, "paquetes")
+  paquetes_b <- attr(reglas_ajenas, "paquetes")
+  dependencias <- c(attr(reglas_propias, "dependencias"), attr(reglas_ajenas, "dependencias"))
+  con_cadena <- length(paquetes_a) && length(paquetes_b)
+  # La cadena de un paquete, por lo que anotaron los dos perfiles.
+  cadena <- function(paquete) {
+    vistos <- character()
+    pendientes <- paquete
+    while (length(pendientes)) {
+      uno <- pendientes[[1L]]
+      pendientes <- pendientes[-1L]
+      if (uno %in% vistos) next
+      vistos <- c(vistos, uno)
+      pendientes <- c(pendientes, unlist(dependencias[names(dependencias) == uno],
+                                         use.names = FALSE))
+    }
+    vistos
   }
+  partes <- character()
+  cambiados <- character()
   for (nombre in nombres) {
-    va <- valor_desde(nombre, entorno_a)
-    vb <- valor_desde(nombre, entorno_b)
-    if (is.null(va) || is.null(vb) || !identical(va, vb)) return(FALSE)
+    lugar <- match(nombre, a$nombres)
+    otro <- match(nombre, b$nombres)
+    if (!is.na(lugar) && !is.na(otro) && con_cadena && !a$opcion[[lugar]]) {
+      # `<metodo>=<paquete>@<version>:<md5 de la funcion>:<identidad>`
+      ia <- strsplit(sub("^.*=([A-Za-z0-9.]+@[^@=]*)$", "\\1", a$lecturas[[lugar]]), ":",
+                     fixed = TRUE)[[1L]]
+      ib <- strsplit(sub("^.*=([A-Za-z0-9.]+@[^@=]*)$", "\\1", b$lecturas[[otro]]), ":",
+                     fixed = TRUE)[[1L]]
+      if (length(ia) == 3L && length(ib) == 3L && identical(ia[1:2], ib[1:2])) {
+        paquete <- sub("@.*$", "", ia[[1L]])
+        miembros <- cadena(paquete)
+        distintos <- miembros[!vapply(miembros, function(m) {
+          identical(unname(paquetes_a[m]), unname(paquetes_b[m]))
+        }, logical(1L))]
+        if (length(distintos)) {
+          cambiados <- c(cambiados, distintos)
+          next
+        }
+      }
+    }
+    partes <- c(partes, if (!is.na(lugar)) a$lecturas[[lugar]] else {
+      paste(nombre, if (nombre %in% b$nombres[b$opcion]) "sin efecto" else "de R base")
+    })
   }
-  TRUE
-}
-
-# Si buscar `nombre` desde `entorno` llega al global sin encontrarlo antes.
-.nombre_llega_al_global_deriva <- function(nombre, entorno) {
-  while (!identical(entorno, emptyenv())) {
-    if (identical(entorno, globalenv())) return(TRUE)
-    if (exists(nombre, envir = entorno, inherits = FALSE)) return(FALSE)
-    entorno <- parent.env(entorno)
-  }
-  FALSE
+  cambiados <- .sort_por_bytes(unique(cambiados))
+  paquetes <- vapply(cambiados, function(m) {
+    valor <- unname(paquetes_a[m])
+    if (is.na(valor) || !nzchar(valor)) return(paste(m, "sin registro"))
+    version <- sub(":.*$", "", valor)
+    paste0(m, "@", version, ":", substr(sub("^[^:]*:", "", valor), 1L, 8L))
+  }, character(1L), USE.NAMES = FALSE)
+  paste(c(partes, if (length(paquetes)) {
+    paste0("paquete de la cadena ", paste(paquetes, collapse = ", "))
+  }), collapse = ", ")
 }
 
 .alcance_aplicabilidad_deriva <- function(anterior, actual) {
@@ -6633,6 +9962,106 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   .con_las_que_leen_deriva(alcanzadas, perfiles)
 }
 
+# De las columnas que alcanza una politica de valores, aquellas donde puede
+# mover el rango; `NULL` si la politica no es de valores y mueve el de todas.
+.alcance_rango_deriva <- function(anterior, actual, alcances, columnas) {
+  if (is.null(columnas) || !length(alcances) ||
+      !all(alcances %in% c("sentinelas", "cadenas"))) return(NULL)
+  perfiles <- list(anterior, actual)
+  mueve <- vapply(columnas, function(columna) {
+    any(vapply(1:2, function(lado) {
+      originales <- as.character(perfiles[[lado]]$columnas$columna)
+      any(vapply(which(.nombres_para_operar(originales) %in% columna), function(i) {
+        any(vapply(alcances, function(cuales) .valores_mueven_rango_deriva(
+          perfiles[[lado]], perfiles[[3L - lado]], i, originales[[i]], columna, cuales
+        ), logical(1L)))
+      }, logical(1L)))
+    }, logical(1L)))
+  }, logical(1L))
+  columnas[mueve]
+}
+
+# Si una cadena declarada puede ser un extremo de una columna de fechas escritas
+# como texto. La que no tiene forma de fecha no mueve nada; una fecha ISO, solo si
+# es un extremo del perfil que no la declara o cae afuera del rango del que la
+# declara; otra escritura no se sabe que fecha es.
+.cadenas_mueven_fechas_deriva <- function(dejadas, sacadas, rango) {
+  con_forma <- function(x) {
+    x <- as.character(x)
+    x[grepl("[0-9][^0-9]+[0-9]|[0-9]{6}", x, useBytes = TRUE)]
+  }
+  dia <- function(x) {
+    x[!grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", x, useBytes = TRUE)] <- NA_character_
+    as.numeric(as.Date(x, format = "%Y-%m-%d")) * 86400
+  }
+  dejadas <- dia(con_forma(dejadas))
+  sacadas <- dia(con_forma(sacadas))
+  anyNA(dejadas) || anyNA(sacadas) ||
+    any(dejadas <= rango$minimo | dejadas + 86400 > rango$maximo) ||
+    any(sacadas < rango$minimo | sacadas > rango$maximo)
+}
+
+# Si con la lista del otro perfil el rango de la columna `indice` seria otro.
+# Un valor declarado sale del minimo y del maximo; uno de la lista por omision
+# se cuenta como faltante disfrazado y sigue en ellos. Entonces:
+# * Lo que este perfil dejo en la columna y el otro sacaria mueve un extremo solo
+#   si es el extremo.
+# * Lo que este perfil saco y el otro dejaria lo mueve solo si cae fuera del
+#   rango que este publica, que no lo muestra porque lo saco; y solo si estaba,
+#   si el perfil dice cuales conto.
+# Que un valor de adentro este o no en la columna da lo mismo. Medido: un
+# centinela 15 declarado en un solo perfil, que no estaba en la columna, hacia
+# `no_comparable` un rango que paso de [10, 700] a [10, 20]. Las fechas no
+# salen del rango por ninguna lista (medido). `TRUE` si no se sabe.
+.valores_mueven_rango_deriva <- function(perfil, otro, indice, original,
+                                         nombre, cuales) {
+  propia <- .lista_valores_columna_deriva(perfil, original, cuales)
+  otra <- .lista_valores_columna_deriva(otro, original, cuales)
+  if (is.null(propia) || is.null(otra)) return(TRUE)
+  if (isTRUE(.cifra_columna_deriva(
+    perfil, indice, "n_aplicabilidad_indeterminada") > 0)) return(TRUE)
+  # La muestra de una base no dice que valores tiene el resto de la tabla, y el
+  # rango puede ser el de la tabla.
+  muestra <- .informacion_muestra_deriva(perfil)
+  if (muestra$es_dbi && !isTRUE(.lectura_dbi_deriva(list(
+    perfil = perfil, muestra = muestra))$cubre)) return(TRUE)
+  rango <- .rango_perfil(perfil$columnas[indice, , drop = FALSE])
+  if (is.null(rango)) return(TRUE)
+  disfrazados <- .disfrazados_columna_deriva(perfil, indice, nombre)
+  if (identical(cuales, "sentinelas")) {
+    propia <- .sentinelas_numericos_declarados(propia)
+    otra <- .sentinelas_numericos_declarados(otra)
+    sacados <- setdiff(propia, otra)
+    if (disfrazados$contados_conocidos) {
+      sacados <- intersect(sacados, disfrazados$contados)
+    }
+    dejados <- setdiff(otra, propia)
+    if (identical(rango$tipo, "fecha")) {
+      escritos <- function(x) format(x, scientific = FALSE, trim = TRUE)
+      return(.cadenas_mueven_fechas_deriva(escritos(dejados), escritos(sacados), rango))
+    }
+  } else {
+    sacados <- setdiff(propia, otra)
+    if (disfrazados$marcas_enteras) sacados <- intersect(sacados, disfrazados$marcas)
+    if (identical(rango$tipo, "fecha")) {
+      return(.cadenas_mueven_fechas_deriva(setdiff(otra, propia), sacados, rango))
+    }
+    # Una cadena mueve el rango si la columna la lee como numero, con cualquiera
+    # de las convenciones.
+    leer <- function(x) {
+      leidos <- unlist(lapply(list(NULL, "decimal_coma", "decimal_punto"),
+                              function(convencion) .leer_numeros_texto(x, convencion)))
+      unique(leidos[is.finite(leidos)])
+    }
+    dejados <- leer(setdiff(otra, propia))
+    sacados <- leer(sacados)
+  }
+  margen <- function(x) 4 * .Machine$double.eps * pmax(1, abs(x))
+  any(abs(dejados - rango$minimo) <= margen(dejados) |
+        abs(dejados - rango$maximo) <= margen(dejados)) ||
+    any(sacados < rango$minimo | sacados > rango$maximo)
+}
+
 # La lista de una politica de valores que rige en una columna, como la aplica
 # el perfil: la propia de la columna si la declaro, la general si no
 # (`.ausencias_de_columna()`), con el pliegue de la deteccion -las cadenas sin
@@ -6642,6 +10071,8 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   meta <- perfil$meta
   if (!is.list(meta)) return(NULL)
   if (identical(cuales, "fechas")) {
+    # Sin el campo, el perfil no lo registra: no se sabe que fechas contaba.
+    if (!"centinelas_fecha" %in% names(meta)) return(NULL)
     return(.clave_centinelas_fecha_deriva(meta[["centinelas_fecha"]]))
   }
   campo <- if (identical(cuales, "sentinelas")) {
@@ -6658,9 +10089,11 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     if (anyNA(numeros)) return(NULL)
     return(unique(numeros))
   }
-  unique(.minusculas_para_comparar(
-    .texto_analizable(as.character(valores))$valores
-  ))
+  # La declaracion se pliega como la pliega la deteccion
+  # (`.cadenas_ausencia_columna()`): sin pasar por `.texto_analizable()`, que
+  # vuelve `NA` unos bytes que no son texto valido y la deteccion escribe con
+  # escapes.
+  unique(.minusculas_para_comparar(as.character(valores)))
 }
 
 # Lo que el perfil dice de los faltantes disfrazados de una columna: las marcas
@@ -6684,9 +10117,20 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
       .nombres_para_operar(as.character(h$columna)) %in% nombre
   )
   if (length(fila) != 1L) return(desconocido)
-  marcas <- .marcadores_de_ausencia(
-    NULL, as.character(h$evidencia[[fila]]), total
-  )
+  # Las marcas que el perfil decidio estan en la traza, enteras y escritas
+  # como las compara la deteccion; la evidencia las muestra recortadas y con
+  # los invisibles escritos como `<U+00A0>`, y queda para un perfil sin traza.
+  decididas <- if ("trazabilidad" %in% names(h)) {
+    .marcadores_decididos_de_traza(
+      h[fila, , drop = FALSE],
+      .cifra_columna_deriva(perfil, indice, "n_faltantes_disfrazados_textuales")
+    )
+  } else NULL
+  marcas <- if (!is.null(decididas)) {
+    list(marcadores = decididas$marcadores, completa = TRUE)
+  } else {
+    .marcadores_de_ausencia(NULL, as.character(h$evidencia[[fila]]), total)
+  }
   traza <- if ("trazabilidad" %in% names(h)) h$trazabilidad[[fila]] else NULL
   contados <- if (is.list(traza)) traza[["sentinelas_contados"]] else NULL
   conocidos <- is.numeric(contados) && !anyNA(contados)
@@ -6804,7 +10248,7 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
       # Un numero que no se conto, como valor de la columna: `NA` si el perfil
       # no lo dice.
       como_valor <- function(s) {
-        if (identical(declarada, "numero")) {
+        if (declarada %in% c("numero", "difftime")) {
           minimo <- cifra("minimo")
           maximo <- cifra("maximo")
           excluidos <- cifra("n_valores_excluidos_resumen")
@@ -6823,8 +10267,11 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
           convencion <- if ("numero_texto_convencion" %in% names(perfil$columnas)) {
             perfil$columnas$numero_texto_convencion[[indice]]
           } else NULL
-          numeros <- .leer_numeros_texto_centinela(vocabulario, convencion)
-          return(any(!is.na(numeros) & numeros == s))
+          # La misma identidad que cuenta el centinela en un texto: un numero
+          # de mas de quince cifras solo si se escribe exacto.
+          return(any(!is.na(.identidades_sentinelas_texto(
+            vocabulario, s, convencion
+          ))))
         }
         NA
       }
@@ -6969,50 +10416,210 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   unique(cambiadas)
 }
 
+# Lo que no decide una politica por decidir todo en una columna: dos columnas
+# iguales lo son por sus valores, y lo unico que los cambia es declarar una
+# ausencia, que los lee como `NA` (`.politicas_de_la_mascara_deriva()` nombra los
+# grupos que pudo cambiar). Frenarlo por la columna opcional de un miembro
+# callaba un grupo que se resolvio de verdad.
+.TIPOS_SIN_POLITICA_DERIVA <- "columnas_duplicadas"
+
 # La primera politica de `politicas` que decide el hallazgo `tipo` de
 # `columna`, o `NULL`. Un hallazgo de la tabla -sin columna- no lo decide
 # ninguna (ver `.ARGUMENTOS_PERFIL_DERIVA`): las filas repetidas, las vacias o
 # una clave repetida son las mismas con cualquier politica. Frenarlos callaba
 # un `filas_duplicadas aparecido / error` verdadero porque cambiaron los
 # centinelas de una tabla sin numeros.
-.politica_que_condiciona_deriva <- function(tipo, columna, politicas) {
+.politica_que_condiciona_deriva <- function(tipo, columna, politicas,
+                                            miembros = NULL, situacion = NULL) {
   tipo <- as.character(tipo)
   columna <- as.character(columna)
-  # Un hallazgo de la tabla entera (sin columna) lo frena solo una politica que
-  # lo nombra para la tabla (`condiciona_en_la_tabla`).
-  sin_columna <- !length(columna) || is.na(columna[[1L]])
+  # Salvo los que nombra un campo que un perfil no registra -la clave que se
+  # declaro o no (`.frenos_campos_no_registrados_deriva()`)- y los que la
+  # ausencia declarada pudo cambiar (`.politicas_de_la_mascara_deriva()`).
+  # Un corte decide en las columnas que registra y segun en que perfil esta el
+  # hallazgo (`.alcance_corte()`).
+  alcanza <- function(politica) {
+    .alcanza_corte_deriva(
+      politica$corte, tipo, columna, miembros,
+      if (!is.null(situacion)) situacion[[politica$lado]]
+    )
+  }
+  if (!length(columna) || is.na(columna[[1L]])) {
+    for (politica in politicas) {
+      if (isTRUE(politica$tabla) && tipo %in% politica$tipos &&
+          (is.null(politica$corte) || alcanza(politica))) return(politica)
+    }
+    return(NULL)
+  }
+  # Solo lo frena quien lo nombra, no quien decide todo en la columna.
+  if (tipo %in% .TIPOS_SIN_POLITICA_DERIVA) {
+    politicas <- Filter(function(p) tipo %in% p$tipos, politicas)
+  }
   for (politica in politicas) {
-    if (!identical(politica$tipos, "todos") && !tipo %in% politica$tipos) next
-    if (tipo %in% politica$excepto) next
-    if (sin_columna) {
-      if ((isTRUE(politica$tabla) || is.null(politica$columnas)) &&
-          !identical(politica$tipos, "todos")) {
-        return(politica)
-      }
+    if (!is.null(politica$corte)) {
+      if (alcanza(politica)) return(politica)
       next
     }
-    # La que frena todo hallazgo de la tabla entera no alcanza a los de una
-    # columna: esos los frena la politica con su alcance.
+    if (!identical(politica$tipos, "todos") && !tipo %in% politica$tipos) next
+    if (tipo %in% politica$excepto) next
     if (isTRUE(politica$solo_sin_columna)) next
+    if (identical(tipo, "rango") && !is.null(politica$rango) &&
+        !.columna_entre_deriva(columna, politica$rango)) next
     if (is.null(politica$columnas) ||
-        .columna_entre_deriva(columna, politica$columnas)) {
+        .columna_entre_deriva(columna, politica$columnas, miembros)) {
       return(politica)
     }
   }
   NULL
 }
 
+# Si una politica decide las medidas de una columna solo por el universo que
+# elige: una regla de aplicabilidad, la registrada (`aplicabilidad`) o la que un
+# perfil no registra (`declaradas`), y las columnas opcionales, cuyo universo
+# son las celdas con valor (`opcionales`).
+.alcance_de_universo_deriva <- function(alcances) {
+  length(alcances) > 0L &&
+    all(alcances %in% c("aplicabilidad", "declaradas", "opcionales"))
+}
+
+# Las columnas donde los dos perfiles prueban que el universo aplicable fue la
+# tabla entera: ninguna fila `no_aplica` ni indeterminada en ninguno, con las
+# dos cuentas registradas. Una columna homonima cuenta si lo prueban todas.
+#
+# Las celdas vacias de una columna opcional son `no_aplica`, y las de una que no
+# lo es, faltantes: la cuenta en cero del perfil que no la declara no dice que
+# no las haya. Si la declaracion de opcional difiere entre los dos -o uno no la
+# registra-, hace falta ademas que no haya vacias en ninguno. Medido: opcional
+# y sin vacias contra no declarada y con 20 de 100, la comparacion afirmaba
+# `faltantes` de 0 a 0,2, que con la declaracion en los dos no cambia.
+.universo_entero_en_los_dos_deriva <- function(anterior, actual) {
+  nombres_perfil <- function(perfil) {
+    .nombres_para_operar(as.character(perfil$columnas$columna))
+  }
+  con_vacias <- function(perfil) {
+    columnas <- perfil$columnas
+    vacias <- rep(FALSE, length(nombres_perfil(perfil)))
+    for (campo in c("n_faltantes", "n_faltantes_totales")) {
+      cuenta <- if (campo %in% names(columnas)) {
+        suppressWarnings(as.numeric(columnas[[campo]]))
+      } else NA_real_
+      vacias <- vacias | !cuenta %in% 0
+    }
+    nombres_perfil(perfil)[vacias]
+  }
+  opcionales <- lapply(list(anterior, actual), function(perfil) {
+    campo <- "columnas_opcionales"
+    if (!campo %in% names(perfil$meta)) return(NULL)
+    .nombres_para_operar(as.character(perfil$meta[[campo]]))
+  })
+  otra_declaracion <- if (any(vapply(opcionales, is.null, logical(1L)))) {
+    union(nombres_perfil(anterior), nombres_perfil(actual))
+  } else {
+    union(setdiff(opcionales[[1L]], opcionales[[2L]]),
+          setdiff(opcionales[[2L]], opcionales[[1L]]))
+  }
+  enteras <- function(perfil) {
+    columnas <- perfil$columnas
+    if (!is.data.frame(columnas) ||
+        !all(c("columna", "n_no_aplica", "n_aplicabilidad_indeterminada") %in%
+               names(columnas))) {
+      return(character())
+    }
+    cuenta <- function(campo) suppressWarnings(as.numeric(columnas[[campo]]))
+    entera <- cuenta("n_no_aplica") %in% 0 &
+      cuenta("n_aplicabilidad_indeterminada") %in% 0
+    nombres <- .nombres_para_operar(as.character(columnas$columna))
+    setdiff(unique(nombres[entera]), nombres[!entera])
+  }
+  candidatas <- intersect(enteras(anterior), enteras(actual))
+  if (!any(candidatas %in% otra_declaracion)) return(candidatas)
+  setdiff(candidatas, intersect(
+    otra_declaracion, union(con_vacias(anterior), con_vacias(actual))
+  ))
+}
+
+# Las politicas que deciden las medidas de una columna, para
+# `.frenar_medidas_columna_deriva()` y la deriva de su distribucion: las que no
+# deciden solo hallazgos. Una regla de aplicabilidad decide las medidas por las
+# filas que elige, y nada mas: donde los dos perfiles prueban que eligio la
+# tabla entera (`.universo_entero_en_los_dos_deriva()`), las medidas leyeron
+# las mismas filas con las dos reglas, y se comparan. Los mismos conteos no
+# alcanzan -otras filas con la misma cuenta son otro universo-; ninguna fila
+# afuera en los dos, si. Los hallazgos de la columna siguen la politica.
+.politicas_medidas_deriva <- function(politicas, anterior, actual) {
+  politicas <- Filter(function(p) !isTRUE(p$solo_hallazgos), politicas)
+  if (!any(vapply(politicas, function(p) isTRUE(p$universo), logical(1L)))) {
+    return(politicas)
+  }
+  enteras <- .universo_entero_en_los_dos_deriva(anterior, actual)
+  if (!length(enteras)) return(politicas)
+  todas <- unique(unlist(lapply(list(anterior, actual), function(perfil) {
+    .nombres_para_operar(as.character(perfil$columnas$columna))
+  }), use.names = FALSE))
+  lapply(politicas, function(p) {
+    if (!isTRUE(p$universo)) return(p)
+    p$columnas <- setdiff(if (is.null(p$columnas)) todas else p$columnas, enteras)
+    p
+  })
+}
+
+# Las filas de esas medidas, en las columnas que alcanza una politica distinta
+# que decide todo en ellas, salen `no_comparable` con sus dos valores: sobre la
+# misma tabla, otra regla de aplicabilidad u otra lista de centinelas mueven la
+# media, el rango y las categorias sin que cambien los datos. `politicas` son
+# las de `.politicas_medidas_deriva()`.
+.frenar_medidas_columna_deriva <- function(cambios, politicas) {
+  if (!length(politicas) || !length(cambios)) return(cambios)
+  lapply(cambios, function(x) {
+    aspecto <- as.character(x$aspecto[[1L]])
+    columna <- as.character(x$columna[[1L]])
+    if (!aspecto %in% .ASPECTOS_COLUMNA_POLITICA_DERIVA || is.na(columna) ||
+        as.character(x$cambio[[1L]]) %in% c("no_comparable", "no_evaluado")) {
+      return(x)
+    }
+    politica <- .politica_que_condiciona_deriva(aspecto, columna, politicas)
+    if (is.null(politica)) return(x)
+    x$cambio <- "no_comparable"
+    x$severidad <- "sospechoso"
+    x$descripcion <- paste0(
+      "La medida es otra en los dos perfiles, pero no se afirma que cambi\u00f3: ",
+      .motivo_politica_deriva(politica, "esta medida de la columna"), "."
+    )
+    x
+  })
+}
+
 # El motivo, para la descripcion, de no afirmar lo que decide una politica.
-.motivo_politica_deriva <- function(politica) {
+.motivo_politica_deriva <- function(politica, que = "este hallazgo") {
+  # Una politica de un corte (`.politicas_cortes_deriva()`) trae el suyo.
+  if (!is.null(politica$motivo)) return(politica$motivo)
   paste0(
     "los dos perfiles no se calcularon con la misma configuraci\u00f3n (la fila `",
     politica$fila, "`, de ",
     paste0("`", politica$argumentos, "`", collapse = ", "),
-    "), y esa configuraci\u00f3n decide este hallazgo"
+    "), y esa configuraci\u00f3n decide ", que
   )
 }
 
 # Hallazgos que aparecen, se resuelven, cambian de severidad o de conteo.
+# Sobre cuantas filas de la columna se cuenta un hallazgo: las que evaluo, mas
+# las que un corte dejo fuera del denominador y que no pueden tenerlo (`fuera`,
+# en la fila de ese corte; si pudieran, la cuenta no se afirma). 150 de los 500
+# valores cortos, con 500 largos limpios, son 150 de 1.000.
+.evaluados_columna_deriva <- function(perfil, hallazgos, indice) {
+  evaluados <- hallazgos$n_evaluados[[indice]]
+  cobertura <- perfil$cobertura_diagnosticos
+  if (!is.data.frame(cobertura) ||
+      !all(c("diagnostico", "columna") %in% names(cobertura))) return(evaluados)
+  filas <- which(
+    as.character(cobertura$diagnostico) %in% as.character(hallazgos$tipo_hallazgo[[indice]]) &
+      .nombres_para_operar(as.character(cobertura$columna)) %in%
+        .nombres_para_operar(as.character(hallazgos$columna[[indice]]))
+  )
+  fuera <- unlist(lapply(filas, function(i) .corte_de_cobertura(cobertura, i)$fuera))
+  evaluados + sum(as.numeric(fuera))
+}
+
 .comparar_hallazgos_deriva <- function(
     anterior, actual, mapa_a, mapa_b, aparecidas, desaparecidas,
     fecha_anterior, fecha_actual, columnas_tocadas,
@@ -7059,7 +10666,8 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     # saberse si es nuevo. Sus universos son los de cualquier fila de hallazgo.
     vista <- .otra_lectura_lo_habria_visto(
       x, lecturas$b, lecturas$a, "anterior",
-      compuerta_distinta = .columna_entre_deriva(x$columna, compuerta_distinta)
+      compuerta_distinta = .columna_entre_deriva(x$columna, compuerta_distinta,
+                                                 x$miembros)
     )
     if (!vista$afirma) {
       agregar(
@@ -7085,7 +10693,9 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     # anterior no lo busco como el nuevo. Lo que se encendio o se declaro
     # sigue su propia regla (`argumento_nuevo`, abajo).
     politica <- if (is.na(argumento_nuevo) && !length(unidas_por_tipo)) {
-      .politica_que_condiciona_deriva(x$tipo_hallazgo, x$columna, politicas)
+      .politica_que_condiciona_deriva(x$tipo_hallazgo, x$columna, politicas,
+                                      x$miembros,
+                                      c(anterior = "falta", nuevo = "sobra"))
     } else NULL
     if (!is.null(politica)) {
       agregar(
@@ -7136,6 +10746,7 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     .declinados_por_declaracion_retirada(anterior, actual),
     .declinados_por_cambio_de_tipo(anterior, actual)
   )
+  con_alcance <- .filas_con_alcance_deriva(actual)
   nombres_columnas_cambiadas <- c(
     if (length(aparecidas)) {
       paste0("aparecieron: ", paste(
@@ -7211,6 +10822,8 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     } else character()
     declinado <- .hallazgo_declinado_deriva(
       x$columna, componentes, x$tipo_hallazgo, declinados_ahora
+    ) || .declinado_por_corte_deriva(
+      con_alcance, x$columna, componentes, x$tipo_hallazgo, x$miembros
     )
     # Los dos motivos de no evaluacion mandan a lugares distintos, y decir el
     # equivocado es peor que no decir ninguno: quien busque en
@@ -7278,7 +10891,8 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     vista <- if (declinado) list(afirma = TRUE) else {
       .otra_lectura_lo_habria_visto(
         x, lecturas$a, lecturas$b, "nueva",
-        compuerta_distinta = .columna_entre_deriva(x$columna, compuerta_distinta)
+        compuerta_distinta = .columna_entre_deriva(x$columna, compuerta_distinta,
+                                                   x$miembros)
       )
     }
     if (!vista$afirma) {
@@ -7297,7 +10911,9 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     # perfiles: el nuevo no lo busco como el anterior. `sospechoso`, como lo
     # que la lectura no ve, porque no se sabe si el hallazgo sigue.
     politica <- if (!declinado) {
-      .politica_que_condiciona_deriva(x$tipo_hallazgo, x$columna, politicas)
+      .politica_que_condiciona_deriva(x$tipo_hallazgo, x$columna, politicas,
+                                      x$miembros,
+                                      c(anterior = "sobra", nuevo = "falta"))
     } else NULL
     if (!is.null(politica)) {
       agregar(
@@ -7366,11 +10982,13 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     # Salvo los diagnosticos que se miden igual con cualquier compuerta.
     frenado <- !as.character(hallazgos_b$tipo_hallazgo[[indice_b]]) %in%
       .TIPOS_HALLAZGO_SIN_COMPUERTA_DERIVA &&
-      .columna_entre_deriva(hallazgos_b$columna[[indice_b]], compuerta_distinta)
+      .columna_entre_deriva(hallazgos_b$columna[[indice_b]], compuerta_distinta,
+                            hallazgos_b$miembros[[indice_b]])
     # Ni si su severidad o su cuenta la decide una politica que cambio.
     politica <- .politica_que_condiciona_deriva(
       hallazgos_b$tipo_hallazgo[[indice_b]], hallazgos_b$columna[[indice_b]],
-      politicas
+      politicas, hallazgos_b$miembros[[indice_b]],
+      c(anterior = "cambia", nuevo = "cambia")
     )
     publicar <- function(columna, aspecto, cambio, severidad, valor_anterior,
                          valor_actual, descripcion, evidencia,
@@ -7456,8 +11074,10 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
       # Con la misma severidad el hallazgo sigue, pero puede afectar a muchas
       # mas filas: de 1 de 100 a 2 de 100 es ruido, de 50 % a 60 % de 10.000 no.
       conteo <- .cambio_conteo_hallazgo_deriva(
-        hallazgos_a$n_afectados[[indice_a]], hallazgos_a$n_evaluados[[indice_a]],
-        hallazgos_b$n_afectados[[indice_b]], hallazgos_b$n_evaluados[[indice_b]],
+        hallazgos_a$n_afectados[[indice_a]],
+        .evaluados_columna_deriva(anterior, hallazgos_a, indice_a),
+        hallazgos_b$n_afectados[[indice_b]],
+        .evaluados_columna_deriva(actual, hallazgos_b, indice_b),
         umbral_cambio, umbral_error
       )
       if (!is.null(conteo)) {
@@ -7485,15 +11105,8 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     marcas_a, marcas_b, campos_protegidos, cambios, bajables = NULL,
     sin_confirmar = NULL, sin_atribuir = NULL,
     lecturas = list(a = NULL, b = NULL),
-    compuertas = list(de_muestra = character(), distinta = character()),
-    politicas = list()) {
-  # Lo que decide una politica de ausencia que cambio y alcanza celdas: los
-  # aspectos de las columnas alcanzadas que leen sus valores no se afirman. La
-  # fila queda con sus dos valores y su severidad, como las demas que no se
-  # afirman.
-  cambios <- .juntar_frenos_lectura_ausencia_deriva(
-    .frenar_aspectos_por_politica_deriva(cambios, politicas)
-  )
+    compuertas = list(de_muestra = character(), distinta = character())) {
+  cambios <- .juntar_frenos_lectura_ausencia_deriva(cambios)
   # Un hallazgo sobre una marca del plan no describe los datos: el `NA` de
   # `.grupo_duplicado` es "la fila no esta en ningun grupo", y despues de
   # `aplicar()` la deriva publicaba sus "faltantes" como hallazgo aparecido con

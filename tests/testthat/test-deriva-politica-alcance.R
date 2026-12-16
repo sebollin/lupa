@@ -211,11 +211,12 @@ test_that("otra regla de aplicabilidad en la misma columna se declara y no afirm
   )
   expect_false(any(r$aspecto == "configuracion_aplicabilidad"))
   expect_identical(nrow(.alcance_afirmadas(r)), 0L)
-  # Una equivalente que la comparacion no reconoce: el texto no dice que sea la
-  # misma, y no se afirma que cambio ni lo que decide.
+  # Una equivalente que la comparacion no reconoce -`%in%` es `==` solo si la
+  # columna no tiene faltantes, y el texto no lo dice-: no se afirma que cambio
+  # ni lo que decide.
   r <- .alcance_comparar(
     .alcance_perfil(d, "2026-01-01", aplicabilidad = list(gasto = ~ tipo == "A")),
-    .alcance_perfil(d, "2026-02-01", aplicabilidad = list(gasto = ~ !(tipo != "A")))
+    .alcance_perfil(d, "2026-02-01", aplicabilidad = list(gasto = ~ tipo %in% "A"))
   )
   fila <- r[r$aspecto == "configuracion_aplicabilidad", , drop = FALSE]
   expect_identical(as.character(fila$cambio), "no_comparable")

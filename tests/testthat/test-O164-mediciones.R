@@ -543,14 +543,16 @@ test_that("B2: toda vara de perfilar() que cambia se declara en configuracion_um
     expect_true(grepl(paste0(vara, "="), fila$valor_anterior, fixed = TRUE),
                 info = vara)
   }
-  # Un perfil de una version que no registraba una vara no publica un cambio
-  # que no hubo.
+  # Un perfil que no registra una vara -todas las versiones publicadas las
+  # registran- no publica un cambio que no se sabe si hubo: lo declara.
   viejo <- base
   viejo$meta$umbral_aritmetica <- NULL
   r_viejo <- suppressWarnings(comparar_perfiles(
     viejo, suppressWarnings(perfilar(d, fecha = fecha + 120))
   ))
-  expect_false(any(r_viejo$aspecto == "configuracion_umbrales"))
+  fila_viejo <- r_viejo[r_viejo$aspecto == "configuracion_umbrales", , drop = FALSE]
+  expect_identical(as.character(fila_viejo$cambio), "no_comparable")
+  expect_match(fila_viejo$valor_anterior, "no_registrado (umbral_aritmetica)", fixed = TRUE)
 })
 
 # ---- Lo resuelto entre perfiles y la clase de cada argumento -----------------

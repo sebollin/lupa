@@ -713,6 +713,10 @@ detectar_dependencias <- function(datos, umbral = 0.995, muestra = 1e5,
         if (is.finite(max_comparaciones_efectivo) &&
             comparaciones >= max_comparaciones_efectivo) {
           presupuesto_agotado <- TRUE
+          sin_comparar <- list(
+            determinantes = nombres[seleccion[determinantes[determinantes >= i]]],
+            dependientes = nombres[seleccion[seq.int(j, length(seleccion))]]
+          )
           break
         }
         comparaciones <- comparaciones + 1
@@ -875,6 +879,10 @@ detectar_dependencias <- function(datos, umbral = 0.995, muestra = 1e5,
    attr(resultado, "unidad_trabajo") <- "fila-par"
    attr(resultado, "max_trabajo") <- max_trabajo
   attr(resultado, "presupuesto_agotado") <- presupuesto_agotado
+  # Los pares se recorren en el orden de las columnas, asi que el presupuesto
+  # deja afuera un final: el determinante donde se agoto, desde un dependiente,
+  # y todos los que venian despues.
+  if (presupuesto_agotado) attr(resultado, "sin_comparar") <- sin_comparar
   # Solo con muestra: sin ella no hay nada que verificar y el objeto queda como
   # siempre.
   if (isTRUE(muestreo$muestreado)) {
@@ -1070,6 +1078,21 @@ detectar_dependencias <- function(datos, umbral = 0.995, muestra = 1e5,
   if (length(filas)) do.call(rbind, filas) else pares[0, , drop = FALSE]
 }
 
+# Los pares de una busqueda que no se compararon, en el orden determinante,
+# dependiente: del primer determinante que el presupuesto corto, los
+# dependientes que faltaban; de los siguientes, todos (`NA`). Y los publicados
+# con las cifras de la muestra.
+.pares_sin_comparar_dependencias <- function(sin_comparar, determinante,
+                                             dependiente) {
+  primero <- utils::head(sin_comparar$determinantes, 1L)
+  siguientes <- sin_comparar$determinantes[-1L]
+  faltaban <- if (length(primero)) sin_comparar$dependientes
+  list(
+    primera = as.character(c(rep(primero, length(faltaban)), siguientes, determinante)),
+    segunda = as.character(c(faltaban, rep(NA_character_, length(siguientes)), dependiente))
+  )
+}
+
 # El recorte por cantidad de columnas quedaba solo en los atributos del objeto
 # de dependencias, mientras el recorte hermano de la busqueda aritmetica si
 # declaraba el suyo en `cobertura_diagnosticos`. Es el mismo hecho y el usuario
@@ -1209,14 +1232,72 @@ detectar_dependencias <- function(datos, umbral = 0.995, muestra = 1e5,
       "necesita cubrir m\u00e1s pares. El costo aproximado es O(columnas^2 x filas)."
     ))
   }
+  # Los topes que cortaron, como la dependencia (la comparacion de perfiles no
+  # afirma lo que no se recorrio entero), y las columnas que dejaron afuera:
+  # * las que no entraron por `max_columnas_dependencias`;
+  # * los determinantes que el presupuesto de pares no termino de comparar: el
+  #   menor de `max_comparaciones_dependencias` y `max_trabajo_dependencias`
+  #   sobre las filas;
+  # * las de una dependencia que `max_trabajo_dependencias` no dejo recalcular
+  #   sobre la tabla, cuyas cifras son las de la muestra.
+  # Las causas de los datos -tipos que no se agrupan, nombres repetidos- no
+  # nombran ninguno, y la muestra tiene su propia regla.
+  sin_comparar <- if (presupuesto_agotado) {
+    attr(dependencias, "sin_comparar", exact = TRUE)
+  }
+  sin_recalcular <- if (sin_verificar) which(!verificadas) else integer()
+  topes <- unique(c(
+    if (truncado_columnas) "max_columnas_dependencias",
+    if (presupuesto_agotado) {
+      if (isTRUE(attr(dependencias, "max_comparaciones_efectivo", exact = TRUE) ==
+                   attr(dependencias, "max_comparaciones", exact = TRUE))) {
+        "max_comparaciones_dependencias"
+      } else "max_trabajo_dependencias"
+    },
+    if (length(sin_recalcular)) "max_trabajo_dependencias"
+  ))
+  # Sin saber que quedo sin comparar -un objeto de otra version-, cualquiera
+  # de las analizadas.
+  afuera <- unique(c(
+    if (truncado_columnas) setdiff(omitidas, no_analizables),
+    if (presupuesto_agotado) {
+      if (is.null(sin_comparar)) analizadas else sin_comparar$determinantes
+    },
+    dependencias$determinante[sin_recalcular],
+    dependencias$dependiente[sin_recalcular]
+  ))
+  corte <- if (length(topes) && !(presupuesto_agotado && is.null(sin_comparar))) {
+    .corte_cobertura(
+      # Las que no entraron, en cualquier lugar de la relacion; y del
+      # presupuesto, los pares que no se compararon o no se recalcularon: una
+      # relacion `a -> b` comparada no depende de que `b -> a` no lo este.
+      decide = list(.alcance_corte(
+        "relacion_funcional_columnas",
+        columnas = if (truncado_columnas) {
+          setdiff(omitidas, no_analizables)
+        } else character(),
+        pares = .pares_sin_comparar_dependencias(
+          if (presupuesto_agotado) sin_comparar,
+          dependencias$determinante[sin_recalcular],
+          dependencias$dependiente[sin_recalcular]
+        )
+      )),
+      otras = unique(c(
+        no_analizables, repetidas,
+        if (nrow(por_muestra)) por_muestra$columna
+      ))
+    )
+  }
   .nuevo_diagnostico_no_evaluado(
     "dependencias_funcionales",
     diagnostico_columna,
     paste(motivos, collapse = " "),
     paste(soluciones, collapse = " "),
+    dependencia = if (length(topes)) paste(topes, collapse = ", ") else NA_character_,
     columnas = unique(c(
       omitidas, no_analizables, repetidas,
-      if (nrow(por_muestra)) por_muestra$columna else character()
-    ))
+      if (nrow(por_muestra)) por_muestra$columna else character(), afuera
+    )),
+    corte = corte
   )
 }

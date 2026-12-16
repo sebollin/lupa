@@ -367,13 +367,23 @@ test_that("sin unidad, sin politica de centinelas o con la universo redefinido n
   d <- .cdd_comparar(viejo, .cdd_perfil(data.frame(x = con_centinela + 50),
                                         .cdd_febrero))
   expect_false(any(d$aspecto %in% .cdd_aspectos))
-  # Columnas opcionales declaradas en un lado: el universo cambia por la regla.
+  # Columnas opcionales declaradas en un lado, con celdas vacias: el universo
+  # cambia por la regla.
+  con_vacias <- c(x[1:1900], rep(NA_real_, 100L))
+  d <- .cdd_comparar(
+    .cdd_perfil(data.frame(x = con_vacias), columnas_opcionales = "x"),
+    .cdd_perfil(data.frame(x = con_vacias + 40), .cdd_febrero)
+  )
+  expect_true("configuracion_columnas_opcionales" %in% d$aspecto)
+  expect_false(any(d$aspecto %in% .cdd_aspectos))
+  # Sin celdas vacias la declaracion no cambia el universo, que es la tabla
+  # entera en los dos: el corrimiento sale.
   d <- .cdd_comparar(
     .cdd_perfil(data.frame(x = x), columnas_opcionales = "x"),
     .cdd_perfil(data.frame(x = x + 40), .cdd_febrero)
   )
   expect_true("configuracion_columnas_opcionales" %in% d$aspecto)
-  expect_false(any(d$aspecto %in% .cdd_aspectos))
+  expect_true("deriva_media" %in% d$aspecto)
   # Y sin esa configuracion, el mismo corrimiento sale.
   d <- .cdd_comparar(.cdd_perfil(data.frame(x = x)),
                      .cdd_perfil(data.frame(x = x + 40), .cdd_febrero))

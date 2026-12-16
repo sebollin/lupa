@@ -479,10 +479,71 @@ retirada de \code{columnas_sin_ceros}, \code{columnas_no_negativas},
 \code{columnas_personales} o \code{aplicabilidad}, y \code{duplicados_aproximados} apagado o
 corrido sobre otras columnas —lo que corrió queda en
 \code{perfil$duplicados_aproximados}; si corrió sobre las mismas columnas con
-otros parámetros, la fila \code{configuracion_duplicados_aproximados} lo
-declara—; la descripción nombra el argumento. Al revés, un hallazgo que
+otros parámetros, también con otro \code{bloquear_por} o con las columnas en otro
+orden, la fila \code{configuracion_duplicados_aproximados} lo declara y lo que
+encontraron no se afirma—; la descripción nombra el argumento. Con la
+estrategia LSH, la que usa \code{"auto"} con más de 10.000 filas, un par cercano
+que no está puede ser uno que LSH no vio, y que lo vea depende de las demás
+filas: no se afirma que apareció ni que se resolvió contra un perfil que
+buscó así, aunque los dos hayan buscado igual. Al revés, un hallazgo que
 aparece porque el perfil nuevo encendió o declaró lo que lo habilita sigue
 saliendo \code{aparecido}, y su descripción dice que el anterior no lo evaluaba.
+Lo que un diagnóstico decide en una columna donde la cobertura de alguno de
+los dos perfiles dice que no recorrió todo su insumo —le faltaba un paquete
+opcional, como \code{stringdist}, o un tope lo cortó: \code{max_largo_valor_vocabulario},
+que deja afuera los textos más largos y forma los patrones sin ellos,
+\code{max_trabajo_vocabulario}, los topes de la búsqueda de dependencias
+funcionales, de las relaciones de orden y aritméticas, de la ausencia
+estructural y de la geometría (la lista, en \code{cobertura_diagnosticos} de
+\code{\link[=perfilar]{perfilar()}})— se afirma sólo si el perfil que no lo tiene prueba que
+tampoco estaba en lo que no miró. Sin esa prueba, un hallazgo que aparece, se
+resuelve o cambia, y los patrones de esa columna, salen \code{no_comparable} con
+el motivo, y uno que ya no está, \code{no_evaluado}; la cobertura nombra lo que
+faltó en \code{dependencia}. Que los dos perfiles hayan dejado afuera lo mismo no
+es una prueba: el mismo documento con \verb{&amp;} en las dos entregas esconde la
+misma entidad en las dos.
+De los textos más largos que \code{max_largo_valor_vocabulario} la prueba la da el
+perfil: guarda, por diagnóstico, si alguno puede tener un carácter de
+control, un salto de línea, una entidad HTML, texto mal decodificado, una
+forma Unicode partida o una variante de mayúsculas —con la misma búsqueda
+que usa el diagnóstico para descartar valores, que se equivoca sólo hacia
+«puede»—, y los patrones que tienen, sin decir ningún valor. Un documento
+limpio no frena nada. La proporción de un patrón es la de la columna entera,
+con los textos que no entraron: es la que se compara, y por eso puede no ser
+la que muestra el resumen del perfil; la cuenta de \code{patron_raro}, igual. Se
+guardan los cincuenta patrones más frecuentes de esos textos, de hasta cien
+caracteres, y de los demás una huella y cuántas filas los tienen: alcanza para
+saber si uno apareció, se fue o cambió su proporción, y la fila lo dice sin
+escribirlo (\verb{[patrón que el perfil no escribe]}). Si uno que se compara
+puede ser de los que no entraron en la lista o no se leyeron enteros, o quedó
+por debajo de un resumen lleno, se afirma lo menos que cambió, si alcanza el
+umbral, y si no sale \code{no_comparable}. Ningún cambio que alcance
+\code{umbral_cambio} queda sin una fila: si uno de los perfiles no guarda con qué
+comparar —una columna protegida, una versión anterior— y esos textos pesan lo
+bastante, una fila lo dice. En una
+columna protegida no se guarda nada que distinga un texto de otro: ni sus
+patrones ni qué puede haber en ellos, y lo que el corte decide no se afirma.
+No hay prueba de los duplicados aproximados en un texto largo, ni del
+vocabulario recortado por \code{max_trabajo_vocabulario}, ni
+de la geometría recortada por su presupuesto, ni en un perfil guardado por
+una versión que no la registraba. De los topes de la ausencia la prueba es
+correr lo que quedó afuera sin su p-valor, que es lo que cuesta: un par de
+columnas que no alcanza el efecto mínimo no puede dar el hallazgo, ni una
+columna sin ausencias suficientes, ni cambia un bloque de faltantes conjuntos
+una que no falta en sus filas; en una tabla muy grande no se prueba y no se
+afirma. Si a los dos perfiles les faltó el mismo paquete opcional, se compara
+lo que los dos buscaron.
+Un corte frena sólo lo que pudo esconder, inventar o contar mal. El
+presupuesto de geometrías decide las inválidas y las que caen fuera del
+dominio; el CRS sin declarar, los tipos mezclados y las vacías se leen de la
+columna entera y se comparan, salvo que la columna llegue como texto o WKB,
+donde deja valores sin leer. Un texto largo que aparece no frena el carácter
+de control, la entidad HTML o la variante de mayúsculas que se encontró en
+los otros valores. El presupuesto de pares de las dependencias frena los
+pares que no comparó, en el sentido en que no los comparó. Y el tope de un
+diagnóstico de la ausencia frena también los que corren después de él: una
+columna que no entró en los faltantes conjuntos se publica como ausencia
+estructural.
 Un hallazgo de varias columnas —un grupo de columnas duplicadas, una
 relación entre columnas— se compara por el contenido de sus columnas, no por
 sus posiciones en la tabla: reordenar columnas no hace aparecer ni
@@ -506,9 +567,39 @@ relaciones de orden y aritméticas entre columnas y de las dependencias
 funcionales, los del vocabulario y
 \code{datos_personales_permitidos}, \code{validadores_personales},
 \code{umbral_documento_verificado} y \code{muestra_validadores}—, tiene su propia fila
-de configuración, acota el trabajo y lo declara en \code{cobertura_diagnosticos},
-o no cambia los hallazgos. Una vara que uno de los dos perfiles no registra
-—un perfil de una versión anterior— no se compara.
+de configuración, acota el trabajo y lo declara en \code{cobertura_diagnosticos}
+—su cambio, en la fila \code{configuracion_limites}, si cortó en alguno de los dos
+perfiles—, o no cambia los hallazgos. Una vara que uno de los dos perfiles no registra
+—todas las versiones publicadas las registran— no se compara en esa fila: se
+declara en otra, \code{no_registrado}, y no se afirma ningún hallazgo (no se
+sabe cuál movió).
+Una política que decide todo en una columna decide también sus medidas, y
+las que puede mover salen \code{no_comparable} con sus dos valores si su fila se
+publica. La regla de aplicabilidad las mueve todas: el rango, la cardinalidad,
+los faltantes, el vocabulario, los patrones, el tipo inferido y la deriva de
+la distribución. Una lista de centinelas o de cadenas de ausencia, los
+faltantes, el alcance del resumen, el vocabulario, los patrones y la
+distribución; la cardinalidad y el tipo, no, porque se miden sobre la celda
+guardada. El rango, sólo si mueve un extremo: si el valor declarado es el
+mínimo o el máximo del perfil que no lo declara, o si cae fuera del rango del
+que lo declara, que no lo muestra porque lo sacó. Uno de adentro no lo mueve,
+esté o no en la columna. Una columna opcional mueve sólo los faltantes, y una
+fecha centinela, ninguna medida. Sobre la misma tabla,
+otra regla mueve la media y las categorías sin que cambien los datos. La
+regla de aplicabilidad, y una columna opcional, deciden las medidas sólo por
+las filas que eligen, y sin regla el universo es la tabla entera: en una
+columna donde los dos perfiles registran que no hubo filas \code{no_aplica} ni
+indeterminadas —con dos reglas, con una de un solo lado, o opcional en uno y
+sin celdas vacías en ninguno—, los dos leyeron la tabla entera, y las medidas
+y la deriva de su distribución se comparan; sus hallazgos siguen la política.
+La misma cantidad de filas afuera no alcanza, porque pueden ser otras. Que
+dos columnas sean iguales lo decide sólo una ausencia declarada que cambió en
+una de ellas, porque esas celdas se leen como \code{NA}. Es un
+límite que una lista de centinelas que cambia con un número dentro del rango
+de una columna, y ausente de sus datos, frene sus hallazgos y la deriva de su
+distribución: el perfil no dice qué valores hay entre el mínimo y el máximo, y
+un \code{outliers} que se resolvió de verdad sale \code{no_comparable}. Lo mismo con una
+fecha declarada y \code{fecha_centinela}.
 Una política con fila propia decide qué hallazgos se emiten, y que su fila
 avise no alcanza: si la fila se publica, un hallazgo que esa política decide
 en una columna que alcanza y que está en un solo perfil, o cuya severidad o
@@ -524,50 +615,234 @@ la normalización que se usa, la general o la propia de la columna
 columna vale para la columna que nombra: \code{list(ciudad = FALSE)} y
 \code{list(Ciudad = FALSE)} son dos políticas distintas); \code{dominios}, los
 hallazgos de dominio de las columnas cuya regla declarada cambió, también
-por el nombre de su columna (una regla que se infiere de los datos es parte
-de la lectura, y no frena nada); el umbral, el método y \code{p} de
-\code{duplicados_aproximados}, sus pares aproximados, y su largo máximo, también
-los exactos, salvo que el largo máximo de las dos lecturas no supere
-ninguno de los dos topes; \code{columnas_opcionales}, en las columnas que entraron o
-salieron de la declaración y tienen algún faltante, lo que se cuenta sobre
-las filas —los faltantes y lo que los explica, la constancia, los faltantes
-disfrazados, los espacios sobrantes—, no lo que se mide sobre los valores
-—atípicos, mayúsculas, patrones, cardinalidad, Benford—, y la ausencia
-conjunta de cualquier columna, porque la opcional sale del grupo;
+por el nombre de su columna, con los centinelas de la regla en cualquier
+orden; el umbral, el método y \code{p} de \code{duplicados_aproximados}, sus pares
+aproximados, y su largo máximo, también los exactos, salvo que el largo
+máximo de las dos lecturas no supere ninguno de los dos topes (con el tope
+en \code{Inf} el perfil no mide ese largo, y se acota con el largo de cada
+columna por lo más que su normalización alarga un carácter); \code{columnas_opcionales}, en las columnas que entraron o salieron de
+la declaración y tienen algún faltante, lo que se cuenta sobre las filas
+—los faltantes y lo que los explica, la constancia, los faltantes
+disfrazados, los espacios sobrantes, las fechas inválidas—, no lo que se
+mide sobre los valores —atípicos, mayúsculas, patrones, cardinalidad,
+Benford, dominio, ceros, negativos, fechas centinela o futuras—;
 \code{aplicabilidad}, todos los hallazgos de las columnas que entraron, salieron
-o siguen con otra regla, y la ausencia conjunta; y \code{sentinelas_numericos},
-\code{cadenas_ausencia} y \code{centinelas_fecha}, todos los hallazgos de las
-columnas donde puede estar uno de los valores que las dos listas tratan
-distinto. Ese valor se busca entero y con el pliegue de la detección —sin
-mayúsculas ni blancos en los bordes; \code{nana} no está en \code{banana}—: uno que el
-perfil contó como faltante disfrazado o centinela está; uno que su lista
-declara y no contó, no está; uno que no declara está si cae entre el mínimo
-y el máximo, entre las fechas extremas o en el vocabulario de la columna; y
-si el perfil no lo dice —el vocabulario no se guardó, la evidencia muestra
-sólo los más frecuentes—, la columna se alcanza. Una cadena incorporada
-(\code{N/D}) se cuenta con cualquier lista y no alcanza nada; un centinela que
-está en las dos listas alcanza sólo si una lo declara y la otra es la lista
-por omisión, que lo trata con otra reserva; y lo que está fuera del universo
-aplicable no entra en ninguna cifra. Dos reglas de aplicabilidad son la
-misma si lo son por su forma: sin paréntesis de sobra, con los lados de \code{==}
-y \code{!=} y las partes de \code{&} y \code{|} en cualquier orden, y \code{x > 0} igual a
-\code{0 < x}. Una regla que lee un valor de su entorno (\code{~ g <= k}) es la misma
-sólo si ese valor es el mismo en el entorno que guardó cada perfil; el del
-entorno global no viaja con el perfil, y no se sabe. Con las mismas columnas
-y otra regla, la fila sale \code{no_comparable} con severidad \code{error}: casi
-siempre es otro universo, pero el texto no lo prueba —dos reglas distintas
-pueden elegir las mismas filas—.
+o siguen con otra regla; y \code{sentinelas_numericos}, \code{cadenas_ausencia} y
+\code{centinelas_fecha}, los hallazgos de las columnas donde puede estar uno de
+los valores que las dos listas tratan distinto —todos para los centinelas;
+para las cadenas, todos salvo los espacios sobrantes y los invisibles, que
+se cuentan sobre el texto de cada celda; para las fechas, todos salvo los
+atípicos, las fechas futuras o inválidas, la cardinalidad, los casi
+duplicados y el tipo, que una fecha centinela no cambia—. Ese valor se
+busca entero y con el pliegue de la detección —sin mayúsculas ni blancos en
+los bordes; \code{nana} no está en \code{banana}—: uno que el perfil contó como faltante
+disfrazado o centinela está; uno que su lista declara y no contó, no está;
+uno que no declara está si cae entre el mínimo y el máximo, entre las fechas
+extremas o en el vocabulario de la columna (un número de más de quince
+cifras escrito como texto, sólo si se escribe exacto, como lo cuenta el
+perfil); y si el perfil no lo dice —el vocabulario no se guardó, la evidencia
+muestra sólo los más frecuentes—, la columna se alcanza. Una cadena
+incorporada (\code{N/D}) se cuenta con cualquier lista y no alcanza nada; un
+centinela que está en las dos listas alcanza sólo si una lo declara y la
+otra es la lista por omisión, que lo trata con otra reserva; y lo que está
+fuera del universo aplicable no entra en ninguna cifra. Dos listas de
+cadenas que la detección pliega igual (\code{"baja"} y \code{"BAJA"}) son la misma
+política y no publican la fila; fuera de eso, una política se compara exacta
+—un \code{maximo} de 100 contra uno de 100 + 1e-7 es otra—. Las columnas de un
+hallazgo de varias columnas se leen de su lista y no de su nombre, que las
+une con comas: una columna \code{"a "} o \code{"a,b"} es la que es.
+Las cinco políticas que deciden qué es una ausencia —columnas opcionales,
+aplicabilidad, centinelas, cadenas y fechas centinela— cambian también lo
+que relaciona la ausencia de varias columnas: contar \code{"baja"} como ausencia
+en \code{estado} mueve un grupo de faltantes conjuntos y quita la explicación de
+la ausencia de otra columna que dependía de \code{estado}. Fuera de las columnas
+que alcanzan, frenan la ausencia explicada (\code{posible_ausencia_estructural},
+\code{ausencia_dependiente}) de una columna cuya evidencia nombra una alcanzada, y
+todos los faltantes conjuntos si alguna de esas columnas puede entrar en la
+cuenta de grupos —puede tener suficientes ausencias en alguno de los dos
+perfiles, con su configuración o con la del otro—, y con ellos la ausencia
+explicada de las columnas de un grupo, que deja de explicarse aparte al
+entrar en él. Una columna opcional con una sola ausencia no frena ningún
+grupo. Los grupos se cuentan por patrón de filas, y el perfil no guarda las
+filas de lo que una política cuenta en el otro perfil: no se frena menos
+sin afirmar de más.
+Una regla de aplicabilidad sólo se da por la misma que otra si se puede
+certificar, y \code{\link[=perfilar]{perfilar()}} registra al perfilar, en
+\code{meta$huellas_aplicabilidad}, su nivel y su forma: nivel a si lee sólo
+columnas de un tipo de base y constantes atómicas y llama sólo operadores y
+funciones de R base puras —primitivas o sin \code{UseMethod()}, cuyo resultado
+depende sólo de sus argumentos y no del locale, de las opciones ni del azar:
+comparaciones, \code{!}, \code{&}, \code{|}, aritmética, \code{\%in\%}, \code{match()}, \code{is.na()},
+\code{is.finite()}, \code{c()}, \code{:}, \code{seq_len()}, \code{length()}, \code{abs()}, \code{round()},
+\code{sqrt()}, \code{ifelse()}, \code{[}, \code{names()} y pocas más—;
+nivel b si además toma de afuera nombres que al perfilar valían un valor
+atómico sin clase, que se escriben en la forma como constantes; nivel c todo
+lo demás —una función del usuario o de otro paquete, una fórmula o una
+función escrita dentro de la regla, una asignación, \code{get()}, un método
+propio, una columna de otra clase que no sea un vector atómico de base,
+ordenar textos (depende del locale; una fecha contra un texto escrito no:
+\code{Ops.Date} lo lee como fecha), un
+texto contra un número no entero (el número se escribe como texto según
+\code{scipen} y \code{OutDec}; un entero no), una fecha-hora contra un texto, una
+columna de texto o un factor, o en \code{\%in\%} (depende de la zona horaria), una
+fecha contra una columna de texto (\code{as.Date()} elige el formato con el
+primer valor, así que depende del orden de las filas), un texto no ASCII
+sin marca de codificación (R lo lee según la sesión), \code{nchar()} (depende de
+la codificación), una fecha contra una fecha-hora bajo un método de un
+paquete, también con una cuenta en un lado (\code{fe + 1 > h}, \code{trunc(fe) <= h}:
+el de \code{lubridate} lleva la fecha a la zona de la fecha-hora, que sin zona es
+la de la sesión)—. \code{\%in\%}, \code{match()} o \code{is.element()} sobre algo con clase
+sin \code{mtfrm()} propio, salvo un factor —una \code{difftime}, también dentro de
+\code{abs()}, una columna etiquetada de \code{haven}, una clase sobre enteros—
+comparan los textos que escribe \code{as.character()}: su método para esa clase
+entra por su identidad. La regla se evalúa como en R, con las opciones de la
+sesión —al perfilar, en la muestra de \code{\link[=perfilar_dbi]{perfilar_dbi()}}, en la remediación y
+al medir sus partes—, y lo que elige son sus valores: un lógico con clase se
+lee sin ella; lo que \code{\link[=perfilar]{perfilar()}} evalúa del usuario —una regla, un método
+de la clase de una columna— no deja cambiadas las opciones de la sesión, ni
+la zona horaria (\code{TZ}) ni el locale. Una opción que agrega se quita, salvo
+que en el medio se haya cargado un paquete, que puede agregar las suyas al
+cargarse y necesitarlas.
+\code{scipen} y \code{OutDec} escriben los números como texto: \code{\link[=perfilar]{perfilar()}} los
+registra con cada regla certificada, y si con ellos la regla eligió sobre
+sus datos otras filas que con los neutros (\code{scipen = 0}, \code{OutDec = "."}).
+La identidad no sale de los datos: dos perfiles con las mismas opciones
+tienen la misma regla, elija lo que elija cada entrega. Con otras opciones,
+la fila declara la regla con otra identidad (\verb{cambia: OutDec=,, scipen=999})
+sólo si en alguno de los dos perfiles cambiaron lo que eligió; si no, cada
+uno eligió lo que habría elegido con los neutros, y se comparan. Saberlo
+cuesta evaluar la regla una vez más con los neutros, sólo con otras opciones
+en la sesión. La clase y el tipo de cada parte de la regla no se
+deducen de cómo se escribe: al perfilar, cada parte se evalúa sobre las
+primeras mil filas de los datos (sin \code{[}, que en una clase puede devolver
+otra) y lo que se decide —los métodos, qué se reescribe, qué se compara
+como texto— se decide con la clase que da; una parte que sobre ellas no se
+puede evaluar (\code{x[[1200]]}) se evalúa sobre los datos enteros, y lo que
+tampoco así deja la regla en nivel c. Una clase que depende de filas
+posteriores a esas mil no se ve. Los métodos que la regla despacha sobre esas clases
+—los de cada función que llama y su grupo, y \code{as.Date.character()} para
+una fecha contra un texto escrito— entran en la forma por su identidad. Lo
+que despacha cada función no se escribe a mano: se enumeró por construcción,
+con una clase que define un método para cada genérica de R y conserva la
+clase en lo que devuelve, para ver también lo que se despacha después
+—\code{[} tras \code{rep()} en \code{ifelse()}, \code{!} tras \code{|} en \code{xor()}, \code{mtfrm()} y \code{[} en
+\code{is.element()}, \code{as.Date()} en \code{c()}—; sola y sobre \code{Date}, \code{POSIXct},
+\code{difftime} y \code{factor}, con uno y con dos argumentos con clase, en R 4.2.0 a
+4.6.2. Una prueba lo rehace. Uno
+de R base no se anota; uno de un paquete, con el paquete, su versión, la
+huella de su código y la identidad de la instalación del paquete: el md5 de
+los archivos de su carpeta instalada que su código puede ejecutar o leer
+—su base de código R con \code{sysdata.rda}, el compilado, \verb{data/} y lo que vino
+de \verb{inst/}, con sus archivos ocultos— y la misma identidad de cada paquete
+de \code{Depends} e \code{Imports} de su \code{DESCRIPTION}, hasta el final de la cadena.
+Entran también \verb{doc/}, \verb{html/}, \code{INDEX}, las noticias y lo que el paquete
+escribe en su carpeta después de instalado: el código puede leerlos, y si lo
+escrito cambia, la fila declara (de las 422 carpetas instaladas de una
+máquina de trabajo, 2 escriben adentro). No entra lo que cambia cada vez que
+se instala el mismo fuente —medido instalándolo dos veces—: la ayuda
+(\verb{help/}, que guarda la carpeta temporal de la instalación),
+\code{Meta/package.rds}, los campos del \code{DESCRIPTION} que dicen cuándo y cómo se
+construyó o instaló (\code{Built}, \code{Packaged}, \code{Date/Publication}, \code{Repository},
+los \verb{Remote*}) y el archivo \code{MD5}. Es un límite: un método que lea su ayuda o
+esos campos puede cambiar sin que cambie la identidad. Un archivo de más en la raíz de la carpeta instalada cuenta como
+lo que vino de \verb{inst/}, porque no se distingue de él y el código lo puede
+leer con \code{system.file()}. Sale sólo de
+lo instalado: lo que esté cargado en la sesión, un método que otro paquete
+registre para otra clase o el locale no la cambian; un método que otro
+paquete registre para la clase que la regla usa, sí. Dos instalaciones que
+se comportan distinto dan otra. Reinstalar el mismo fuente en la misma
+biblioteca da la misma identidad a la base de código R; el compilado sale
+igual si se compila en la misma carpeta, y distinto desde un paquete
+comprimido (la carpeta temporal donde se compila queda en el compilado). El
+mismo fuente instalado en otra biblioteca da otra base de código R, porque
+guarda la carpeta donde se instaló. En los dos casos la fila declara. No
+cubre el estado de la sesión que un método lee —otras opciones que \code{scipen} y
+\code{OutDec}, variables de entorno, la zona horaria, el idioma y el orden de los
+textos, la semilla—,
+lo que lea fuera de su carpeta y de las de sus dependencias declaradas —un
+paquete sólo de \code{Suggests} o que no declara, un archivo del sistema—, un
+método que otro paquete registre para una genérica que el método llama por
+dentro, una función del paquete cambiada en la sesión (con
+\code{assignInNamespace()}) que no sea el método mismo, un paquete reinstalado
+mientras la sesión lo tiene cargado (la identidad sale de los archivos y lo
+que corre, de lo cargado), ni R mismo
+(\code{lubridate}, por ejemplo, registra \verb{==.Date}); uno escrito fuera de un
+paquete deja la regla en nivel c, porque su entorno puede cambiar sin que
+cambie su código. Igual una función de la lista que un paquete adjunto tapa
+(\code{bit64} tapa \code{\%in\%}, \code{match()}, \code{is.element()} y \code{:}; \code{terra}, \code{\%in\%},
+\code{match()}, \code{isTRUE()} e \code{isFALSE()} con genéricas S4): entra por su
+identidad y por la del método que despacha para las clases de sus
+argumentos; \code{base::match()} es siempre la de base. Y una columna con una clase de un paquete sobre un vector
+atómico de base —\code{IDate} de \code{data.table}, una fecha sobre enteros; no un
+objeto S4, cuyos métodos S4 no se revisan— se lee
+como el tipo de base que hereda, con los métodos que la regla despacha para
+su clase. La misma regla con otro método —otro paquete, otra versión o sin
+él— es otra. Dos reglas certificadas son la misma si su forma canónica es
+el mismo texto: sin paréntesis ni llaves de sobra, con los lados de \code{==} y
+\code{!=} y las partes de \code{&} y \code{|} en cualquier orden, \code{x > 0} igual a \code{0 < x},
+\code{!(x <= 50)} igual a \code{50 < x}, y \code{x > 0L} igual a \code{x > 0} si \code{x} es
+numérica. Una comparación se reescribe sólo si sus dos lados despachan las
+comparaciones de R base: un método de un paquete puede decidir por la
+operación (que \code{!=} no sea la contraria de \code{==}), así que con \code{lubridate}
+cargado \code{fe > 20458} y \code{20458 < fe} son dos reglas. Cada constante entra como la huella de su valor, que distingue el
+tipo, \code{NA} de \code{NaN}, los atributos, el signo del cero (\code{1/0} no es \code{1/-0})
+y la marca \code{bytes} de un texto, que R compara byte a byte; \code{latin1} y UTF-8
+son el mismo texto, porque R los traduce al comparar. Una
+regla de nivel c no se compara nunca, aunque se escriba igual: la fila sale
+\code{no_comparable} con severidad \code{error} y dice que la regla usa algo que no se
+puede comparar, y lo que decide en su columna no se afirma. Un perfil de una
+versión anterior, sin la huella, sólo certifica el nivel a sobre columnas sin
+clase: lo que la regla tomó de su entorno, y los métodos de un factor, una
+fecha o una fecha-hora, no se pueden leer como eran al perfilar; si la regla
+se escribe igual en los dos, la fila sale \code{no_comparable} con severidad
+\code{sospechoso} y dice \code{huella: no_registrado} del lado que no la tiene, no que
+la regla cambió. Escrita igual y con la misma forma, si sólo cambia lo que
+lee —un método de un paquete con otra identidad u otra opción—, la fila sale
+\code{no_comparable} con severidad \code{sospechoso}, dice que la regla es la misma y
+pone en cada valor lo que cambió (\verb{cambia:}): el método con su identidad
+o, si su código es el mismo, el paquete de la cadena de sus dependencias
+que cambió, con su versión. Con las mismas
+columnas y otra regla certificada, la fila sale igual \code{no_comparable} con
+severidad \code{error}: casi siempre es otro universo, pero el texto no lo prueba
+—dos reglas distintas pueden elegir las mismas filas—.
 Ninguna decide un hallazgo de la tabla —filas repetidas o vacías, una clave
-repetida—, ni lo que pasa en columnas que no alcanza. \code{muestra} y sus topes
-sólo deciden qué filas se leen: lo que una lectura que muestreó no puede
-probar lo decide la regla de la lectura. La protección de datos personales y
-\code{max_patrones} no cambian qué hallazgos se emiten. Una política que uno de
-los dos perfiles no registra —un perfil de una versión que no guardaba ese
-campo de \code{meta}— no se sabe si cambió: su fila sale \code{no_comparable}, con
-\code{no_registrado} del lado que no la tiene, y lo que decide no se afirma.
-\code{\link[=perfilar]{perfilar()}} y \code{\link[=perfilar_dbi]{perfilar_dbi()}} registran los dominios aunque ninguna
-columna tenga uno: un perfil sin \code{meta$dominios} es de una versión anterior.
-Lo que se encendió o se declaró sigue saliendo \code{aparecido} como se dice
+repetida—, ni lo que pasa en columnas que no alcanza, salvo lo que relaciona
+ausencias. \code{muestra} y sus topes sólo deciden qué filas se leen: lo que una
+lectura que muestreó no puede probar lo decide la regla de la lectura. La
+protección de datos personales y \code{max_patrones} no cambian qué hallazgos se
+emiten. Una política que uno de los dos perfiles no registra —un perfil de
+una versión que no guardaba ese campo de \code{meta}— no se sabe si cambió: su
+fila sale \code{no_comparable}, con \code{no_registrado} del lado que no la tiene, y
+lo que decide no se afirma. \code{\link[=perfilar]{perfilar()}} y \code{\link[=perfilar_dbi]{perfilar_dbi()}} registran los
+dominios aunque ninguna columna tenga uno: un perfil sin \code{meta$dominios} es
+de una versión anterior. La fila de dominios compara la política —si se
+infieren y las reglas declaradas—; las reglas que se infirieron de los datos
+son parte de la lectura y no la publican. \code{\link[=perfilar]{perfilar()}} registra las fechas
+centinela siempre, vacías si no se declara ninguna: un perfil sin el campo
+es de una versión anterior —que sólo lo guardaba si se declaraba alguna— y
+su fila sale \code{no_comparable} con \code{no_registrado}, como la de los dominios.
+Lo mismo con la declaración por columna de \code{sentinelas_numericos} y
+\code{cadenas_ausencia} (\code{meta$ausencias_por_columna}), que se registra vacía si
+no se declaró nada por columna. Cada campo de \code{meta} que un perfil registra y
+el otro no frena exactamente lo que decide: lo de su política en las
+columnas que alcanza, y lo que habilitan \code{clave}, \code{columnas_sin_ceros},
+\code{columnas_no_negativas}, \code{ausencia_estructural}, \code{analizar_dependencias},
+\code{casi_duplicados_vocabulario}, \code{variantes_equifrecuentes_vocabulario} y
+\code{columnas_personales}, que se declaran en la fila \code{configuracion_declaraciones},
+cada vara, en la fila \code{configuracion_umbrales}, y \code{duplicados_aproximados},
+que el perfil guarda sólo si se pidió (un perfil con sus hallazgos y sin el
+registro no dice sobre qué columnas corrió). Guardado sin haber comparado
+todo lo pedido —sin \code{stringdist}, con una columna excluida porque un valor
+supera \code{max_largo_valor}, o sobre una muestra de filas, que es como corta el
+tope de pares— tampoco dice qué habría encontrado: en cualquiera de los dos
+perfiles, su fila dice \code{no_corrio} con la razón y sus hallazgos no se
+afirman. Las filas sin texto no cuentan como un corte. Un campo que todas las
+versiones publicadas registran —todos salvo los dominios, las fechas
+centinela, la declaración por columna de ausencias y la huella de las
+reglas— tampoco se sabe qué decía si falta en los dos perfiles. Sin la declaración por
+columna, alcanza las columnas donde ese perfil contó un faltante disfrazado
+que el otro no contaría con su lista; una entrada por columna que quitaba un
+valor de la lista no deja rastro en lo que se midió y no se frena. Lo que se encendió o se declaró sigue saliendo \code{aparecido} como se dice
 arriba, y lo que se apagó, \code{no_evaluado}.
 La ausencia declarada (\code{cadenas_ausencia}, \code{sentinelas_numericos}) se lee
 hoy como \code{NA} en toda la tabla, y cada perfil lo registra en
@@ -578,12 +853,6 @@ columna con una declaración guarda celdas declaradas
 \code{configuracion_lectura_ausencia} lo dice y lo que esas celdas deciden sale
 \code{no_comparable}, una fila por columna y aspecto; las demás columnas se comparan
 como siempre. Volver a perfilar los datos anteriores lo resuelve.
-En lo demás, la comparación no sabe de versiones: un perfil guardado por una
-versión que
-todavía no emitía un tipo de hallazgo no lo trae, y comparado con uno nuevo
-de los mismos datos ese hallazgo sale \code{aparecido}. Pasa con
-\code{relacion_funcional_columnas} frente a un perfil anterior a ese hallazgo: una
-fila \code{aparecido} por cada dependencia casi exacta, en cada sentido.
 
 Los hallazgos que cuentan filas de la tabla y no pertenecen a una columna
 concreta tampoco se declaran resueltos si aparecieron o desaparecieron

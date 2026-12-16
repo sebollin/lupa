@@ -177,6 +177,12 @@ test_that("la otra lectura alcanza a la columna cuya regla lee la celda declarad
   r <- comparar_lectura(sin_declarar, nuevo)
   expect_true("rango" %in% r$aspecto[r$columna %in% "y"])
   expect_false("y" %in% afirmadas(r)$columna)
+  # Tambien si se declara para la columna que la regla lee.
+  r <- comparar_lectura(
+    sin_declarar, perfil(datos, cadenas_ausencia = list(k = "s/d"))
+  )
+  expect_true("rango" %in% r$aspecto[r$columna %in% "y"])
+  expect_false("y" %in% afirmadas(r)$columna)
 })
 
 test_that("una declaracion que no encontro ninguna celda no frena nada", {
@@ -203,7 +209,14 @@ test_that("una declaracion que no encontro ninguna celda no frena nada", {
     datos, cadenas_ausencia = "no_existe", columnas_personales = "k",
     proteger_datos_personales = TRUE, ...
   )
-  r <- comparar_lectura(protegido(datos, viejo = TRUE), protegido(otros))
+  # Protegido, el perfil guarda en la traza las marcas que conto, sin mostrarlas.
+  tapado <- protegido(datos, viejo = TRUE)
+  r <- comparar_lectura(tapado, protegido(otros))
+  expect_false("configuracion_lectura_ausencia" %in% r$aspecto)
+  # Sin ellas no se sabe si la declarada estaba.
+  i <- which(tapado$hallazgos$tipo_hallazgo == "faltantes_disfrazados")
+  attr(tapado$hallazgos$trazabilidad[[i]], "ausencias_decididas") <- NULL
+  r <- comparar_lectura(tapado, protegido(otros))
   expect_true("configuracion_lectura_ausencia" %in% r$aspecto)
 })
 

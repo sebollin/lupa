@@ -147,3 +147,53 @@ test_that("la geometria declinada se mapea a los hallazgos que suprime", {
       "geometria_vacia", "tipos_geometria_mixtos")
   )
 })
+
+test_that("cada dependencia que escribe la cobertura es un paquete declarado o un tope", {
+  # La comparacion no afirma lo que un diagnostico decide en una columna donde
+  # la cobertura de alguno de los dos perfiles le pone una dependencia: le
+  # falto un paquete opcional o un tope corto su insumo
+  # (`.politicas_cortes_deriva()`). Se recorren las llamadas a los
+  # constructores de la cobertura y se lee su argumento `dependencia`: cada
+  # una es un paquete de DESCRIPTION, un tope -de `perfilar()`, de una opcion o
+  # interno- o la marca del texto largo, que es la de
+  # `max_largo_valor_vocabulario`.
+  skip_on_covr()
+  raiz <- .o05_raiz()
+  skip_if(is.null(raiz), "las fuentes del paquete no estan a la vista")
+  # La firma es la del constructor: con una copia a la que le faltara un
+  # argumento, las llamadas que lo usan no casaban y nadie las miraba.
+  forma <- lupa:::.nuevo_diagnostico_no_evaluado
+  constructores <- c(".nuevo_diagnostico_no_evaluado", "agregar_cobertura")
+  dependencias <- character()
+  llamadas <- 0L
+  recorrer <- function(e) {
+    if (!is.call(e)) return(invisible(NULL))
+    cabeza <- e[[1L]]
+    if (is.name(cabeza) && as.character(cabeza) %in% constructores) {
+      llamadas <<- llamadas + 1L
+      valor <- match.call(forma, e)$dependencia
+      if (is.character(valor)) dependencias <<- c(dependencias, valor)
+    }
+    for (parte in as.list(e)[-1L]) if (!missing(parte)) recorrer(parte)
+    invisible(NULL)
+  }
+  for (f in list.files(file.path(raiz, "R"), pattern = "[.]R$", full.names = TRUE)) {
+    for (e in parse(f, keep.source = FALSE, encoding = "UTF-8")) recorrer(e)
+  }
+  dependencias <- unique(dependencias[!is.na(dependencias)])
+  # Control de la busqueda.
+  expect_gt(llamadas, 20L)
+  expect_true(all(c("stringdist", "texto_largo_no_evaluado", "max_trabajo_vocabulario") %in%
+                    dependencias))
+  descripcion <- read.dcf(file.path(raiz, "DESCRIPTION"),
+                          fields = c("Imports", "Suggests"))
+  paquetes <- trimws(sub("\\(.*$", "", unlist(strsplit(
+    paste(descripcion[!is.na(descripcion)], collapse = ","), ","
+  ))))
+  # Los topes se llaman `max_*` (o `lupa.max_*`, los de una opcion); la tabla
+  # de chequeos y topes esta en `test-cobertura-topes-dependencia.R`.
+  topes <- dependencias[grepl("^(lupa[.])?max_", dependencias)]
+  expect_identical(
+    setdiff(dependencias, c(paquetes, topes, "texto_largo_no_evaluado")), character()
+  )
+})

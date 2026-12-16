@@ -787,11 +787,13 @@
   }
   internas <- lapply(seq_len(nrow(cobertura)), function(i) {
     partes <- if (length(existentes) >= i) existentes[[i]] else NULL
-    if (length(partes)) as.character(partes) else {
+    # El corte que registra la fila va con sus columnas (`.corte_cobertura()`).
+    corte <- attr(partes, "corte", exact = TRUE)
+    .con_corte_cobertura(if (length(partes)) as.character(partes) else {
       .separar_nombres_columnas(
         as.character(cobertura$columna[[i]]), nombres, sep = ","
       )
-    }
+    }, corte)
   })
   cobertura$columnas <- I(internas)
   attr(cobertura, "columnas_internas") <- NULL

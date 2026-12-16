@@ -126,8 +126,8 @@
 
 # Lo que el perfil guarda: los dos campos de siempre con el valor de las
 # columnas sin entrada propia -el vector declarado, o el por omision cuando se
-# declaro por columna- y, solo si hubo una lista, `ausencias_por_columna`. Con
-# vectores el perfil es el de antes, campo por campo.
+# declaro por columna- y, solo si hubo una lista, `ausencias_por_columna`
+# (`perfilar()` la registra vacia si no la hubo).
 .meta_ausencias <- function(sentinelas_numericos, cadenas_ausencia, nombres) {
   sent_pc <- .resolver_ausencias_columnas(
     sentinelas_numericos, nombres, "sentinelas_numericos"

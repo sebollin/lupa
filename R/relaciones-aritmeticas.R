@@ -647,6 +647,8 @@
       "Aumentar `max_columnas_aritmetica` o perfilar por bloques si las ",
       "columnas omitidas deben intervenir en el diagn\u00f3stico."
     ),
+    # El tope que corto la busqueda, como la dependencia.
+    dependencia = "max_columnas_aritmetica",
     columnas = omitidas
   )))
   do.call(rbind, filas)

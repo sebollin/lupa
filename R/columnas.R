@@ -3623,6 +3623,13 @@
   .codigos_control_invisible_set, .codigos_salto_linea_set
 ))
 
+# Cada grupo por separado, para saber que puede haber en los textos que el tope
+# de largo saca (`.mirar_textos_largos()`).
+.patron_bytes_control_invisible <- .patron_bytes_codigos(
+  .codigos_control_invisible_set
+)
+.patron_bytes_salto_linea <- .patron_bytes_codigos(.codigos_salto_linea_set)
+
 # Y las etiquetas solas, para que el hallazgo sepa si las hay.
 .patron_bytes_etiquetas_unicode <- .patron_bytes_codigos(
   .codigos_etiquetas_unicode
@@ -5014,8 +5021,10 @@
     # inferencia ya contaba.
     textos_fecha <- .recortar_borde_texto(x_analisis_diagnostico)
     presentes_fecha <- !is.na(textos_fecha) & nzchar(textos_fecha)
-    valores_fecha <- if (is.null(vocabulario_texto_caro)) NULL else {
-      unicos <- .recortar_borde_texto(vocabulario_texto_caro)
+    # El vocabulario entero: el resumen es una medida de la columna, y una fecha
+    # con diez mil espacios delante es la misma fecha.
+    valores_fecha <- if (is.null(vocabulario_texto)) NULL else {
+      unicos <- .recortar_borde_texto(vocabulario_texto)
       unique(unicos[!is.na(unicos) & nzchar(unicos)])
     }
     .vocabulario_texto(
@@ -5292,12 +5301,19 @@
   # tramo lleno sin repetir trae todos los largos por construccion, sea o no un
   # identificador -`c(1:2000, rep(500, 500))` no es numeracion por la moda que
   # sobresale y sus `1` a `9` tampoco son desvios-.
+  largo_esperado <- isTRUE(secuencia_entera$densa) ||
+    isTRUE(.decision_identificador_numerico(fila)$parece)
   attr(patrones, "desvios_patron_raro") <- .desvios_patron_raro_detectados(
-    patrones,
-    isTRUE(secuencia_entera$densa) ||
-      isTRUE(.decision_identificador_numerico(fila)$parece),
-    umbral_patron_raro
+    patrones, largo_esperado, umbral_patron_raro
   )
+  if (texto_largo$n_valores > 0L) {
+    entera <- as.character(x)
+    if (!all(aplicable)) entera[!aplicable] <- NA_character_
+    texto_largo$afuera <- .mirar_textos_largos(
+      entera, texto_largo$mascara, patrones, muestra, distinguir_mayusculas,
+      expandir, umbral_patron_raro, max_patrones, largo_esperado
+    )
+  }
   indices_muestra <- attr(muestra, "indices_muestra", exact = TRUE)
   total_muestra <- attr(muestra, "total_muestra", exact = TRUE)
 

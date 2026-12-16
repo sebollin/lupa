@@ -3270,6 +3270,17 @@ names(.ftfy_tablas_bytes) <- c(
   }, character(1L))
   paste(evidencias[!duplicated(origenes)], collapse = "; ")
 }
+# Los valores que el detector marca, antes de intentar repararlos: todo lo que
+# el diagnostico puede acusar.
+.codificacion_rota_candidata <- function(valores) {
+  presentes <- !is.na(valores)
+  detectados <- rep(FALSE, length(valores))
+  if (any(presentes)) {
+    detectados[presentes] <- .ftfy_mascara_mojibake(valores[presentes])
+  }
+  detectados | (presentes & grepl("\uFFFD", valores, fixed = TRUE))
+}
+
 .analizar_codificacion <- function(textos, max_iteraciones = 20L) {
   valores <- as.character(textos)
   reparados <- rep(NA_character_, length(valores))
@@ -3281,13 +3292,7 @@ names(.ftfy_tablas_bytes) <- c(
   # cubre toda celda que la reparacion cambia, que es lo que necesitan las
   # protecciones de `aplicar()`, pero no toda celda que el detector marca
   # ("\u0153 " es una).
-  presentes <- !is.na(valores)
-  detectados <- rep(FALSE, length(valores))
-  if (any(presentes)) {
-    detectados[presentes] <- .ftfy_mascara_mojibake(valores[presentes])
-  }
-  detectados <- detectados |
-    (presentes & grepl("\uFFFD", valores, fixed = TRUE))
+  detectados <- .codificacion_rota_candidata(valores)
   candidatos <- which(detectados)
   if (length(candidatos)) {
     unicos <- unique(valores[candidatos])

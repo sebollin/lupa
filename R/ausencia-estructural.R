@@ -680,11 +680,29 @@
   hallazgos
 }
 
-.cobertura_ausencia_estructural <- function(columna, motivo, como) {
+# Los tres diagnosticos de la ausencia se encadenan: una columna cubierta por un
+# bloque de faltantes conjuntos no se examina como ausencia estructural, ni una
+# explicada por esta como ausencia dependiente -ni de objetivo ni de
+# determinante-. Por eso el corte de uno decide tambien lo que publican los que
+# siguen, y en cualquier columna: el reparto de una que entro se puede completar
+# con una que quedo afuera. Medido: dos columnas que faltan juntas, con la
+# segunda fuera del tope, se publicaban como dos ausencias estructurales que
+# "se resolvian" contra la misma tabla sin el tope.
+.alcance_corte_ausencia <- function() {
+  .alcance_corte(c("posible_ausencia_estructural", "ausencia_dependiente"))
+}
+
+# `dependencia`: el tope que corto el examen, si lo corto uno (la comparacion
+# de perfiles no afirma lo que no recorrio entero).
+.cobertura_ausencia_estructural <- function(columna, motivo, como,
+                                            columnas = columna,
+                                            dependencia = NA_character_,
+                                            corte = NULL) {
+  columnas <- .con_corte_cobertura(as.character(columnas), corte)
   data.frame(
     diagnostico = "posible_ausencia_estructural",
     columna = columna, motivo = motivo, como_resolverlo = como,
-    dependencia = NA_character_, columnas = I(list(as.character(columna))),
+    dependencia = dependencia, columnas = I(list(columnas)),
     stringsAsFactors = FALSE
   )
 }
@@ -763,10 +781,14 @@
     }
     return(list(hallazgos = avisos, cobertura = cobertura))
   }
+  # Las filas de los topes se publican con lo que el corte pudo cambiar, que se
+  # sabe al final.
+  topes <- .cobertura_diagnosticos_vacia()
+  indices_todos <- indices
   if (length(indices) > .max_columnas_ausencia_estructural) {
-    recortadas <- nombres[indices[-seq_len(.max_columnas_ausencia_estructural)]]
+    recortadas <- nombres[.fuera_del_tope(indices, .max_columnas_ausencia_estructural)]
     indices <- indices[seq_len(.max_columnas_ausencia_estructural)]
-    cobertura <- rbind(cobertura, .cobertura_ausencia_estructural(
+    topes <- rbind(topes, .cobertura_ausencia_estructural(
       paste(recortadas, collapse = ", "),
       paste0(
         "No se busc\u00f3 ausencia estructural en ", length(recortadas),
@@ -775,12 +797,22 @@
         .max_columnas_ausencia_estructural,
         " para que el costo no crezca al cuadrado."
       ),
-      "Perfilar por subconjuntos de columnas si interesa examinarlas todas."
+      "Perfilar por subconjuntos de columnas si interesa examinarlas todas.",
+      columnas = recortadas,
+      dependencia = "max_columnas_ausencia_estructural"
     ))
   }
   # El reparto entre columnas necesita dos; la determinacion por otra columna
   # funciona con una sola, asi que el corte va aca y no antes.
   if (!length(indices)) {
+    # Con un tope de cero no se examino ninguna, y pudo haber cualquiera.
+    if (nrow(topes)) {
+      topes$columnas <- I(lapply(
+        topes$columnas, .con_corte_cobertura,
+        .corte_cobertura(decide = list(.alcance_corte_ausencia()))
+      ))
+      cobertura <- rbind(cobertura, topes)
+    }
     return(list(hallazgos = avisos, cobertura = cobertura))
   }
   if (length(no_atomicas) && length(indices)) {
@@ -801,9 +833,10 @@
 
   # Primero la determinacion, que es la senal accionable: entrega la formula.
   determinantes <- list()
+  sin_preparar <- integer()
   for (j in seq_along(nombres)) {
     if (length(determinantes) >= .max_determinantes_ausencia) {
-      cobertura <- rbind(cobertura, .cobertura_ausencia_estructural(
+      topes <- rbind(topes, .cobertura_ausencia_estructural(
         NA_character_,
         paste0(
           "Se examinaron ", .max_determinantes_ausencia,
@@ -811,8 +844,11 @@
             " columnas como posibles determinantes de la ausencia y el resto no ",
           "se prob\u00f3: el examen es de a pares y el tope acota el costo."
         ),
-        "Perfilar por subconjuntos de columnas si interesa probarlas todas."
+        "Perfilar por subconjuntos de columnas si interesa probarlas todas.",
+        columnas = character(),
+        dependencia = "max_determinantes_ausencia"
       ))
+      sin_preparar <- seq.int(j, length(nombres))
       break
     }
     preparado <- .preparar_determinante(datos[[j]], nombres[[j]], n)
@@ -824,6 +860,15 @@
 
   hallazgos <- list()
   explicadas <- character()
+  # Las marcas de `aplicar()` que se agregaron sobre una columna.
+  marcas_propias <- function(columna) {
+    if (!is.data.frame(marcas) || !nrow(marcas)) return(integer())
+    .posiciones_marcas_limpieza(marcas[
+      !is.na(marcas$columna) &
+        .nombres_para_operar(marcas$columna) %in% .nombres_para_operar(columna),
+      , drop = FALSE
+    ], nombres)
+  }
   for (k in seq_along(indices)) {
     columna <- nombres[[indices[[k]]]]
     mejor <- NULL
@@ -837,18 +882,11 @@
     # reconoce por el atributo que deja `aplicar()`, no por el nombre: una
     # columna del usuario llamada asi si es una estructura del dato, y callarla
     # era silenciar un hallazgo.
-    propias <- if (is.data.frame(marcas) && nrow(marcas)) {
-      .posiciones_marcas_limpieza(marcas[
-        !is.na(marcas$columna) &
-          .nombres_para_operar(marcas$columna) %in% .nombres_para_operar(columna),
-        , drop = FALSE
-      ], nombres)
-    } else integer()
+    propias <- marcas_propias(columna)
     for (det in determinantes) {
       if (det$indice == indices[[k]]) next
       if (det$indice %in% propias) next
-      ajuste <- .determinacion_ausencia(presentes[[k]], det)
-      if (is.null(ajuste)) ajuste <- .determinacion_umbral(presentes[[k]], det)
+      ajuste <- .ajuste_ausencia_estructural(presentes[[k]], det)
       if (is.null(ajuste)) next
       # Entre dos determinantes que explican lo mismo gana el de menos niveles:
       # la regla mas corta es la que el usuario puede leer y confirmar.
@@ -929,7 +967,80 @@
     }
   }
 
+  if (nrow(topes)) {
+    corte <- .corte_cobertura(decide = .estructural_fuera_del_tope(
+      ausentes, indices_todos, examinados = indices,
+      explicados = indices[nombres_operativos[indices] %in%
+                             .nombres_para_operar(explicadas)],
+      determinantes = determinantes, sin_preparar = lapply(
+        sin_preparar, function(j) {
+          preparado <- .preparar_determinante(datos[[j]], nombres[[j]], n)
+          if (!is.null(preparado)) preparado$indice <- j
+          preparado
+        }
+      ),
+      propias = function(i) marcas_propias(nombres[[i]]), nombres = nombres
+    ))
+    topes$columnas <- I(lapply(topes$columnas, .con_corte_cobertura, corte))
+    cobertura <- rbind(cobertura, topes)
+  }
+
   list(hallazgos = c(avisos, hallazgos), cobertura = cobertura)
+}
+
+# El ajuste de un determinante a la presencia de una columna, por sus niveles o
+# por un umbral.
+.ajuste_ausencia_estructural <- function(presente, determinante) {
+  .determinacion_ausencia(presente, determinante) %||%
+    .determinacion_umbral(presente, determinante)
+}
+
+# Lo que un tope deja afuera. Con `x[-seq_len(tope)]`, un tope de cero no dejaba
+# afuera nada: quitar ningun elemento de `x` es `x[integer()]`.
+.fuera_del_tope <- function(x, tope) x[seq_along(x) > tope]
+
+# Que pueden cambiar los topes de la ausencia estructural, para la fila de
+# cobertura. Se corre lo que quedo sin examinar: los determinantes omitidos
+# contra las columnas sin explicar, y las columnas recortadas contra todos. Si
+# ninguno explica nada y ninguna recortada puede repartirse las filas con otra,
+# los topes no cambiaron nada. Si algo aparece, puede armar o desarmar un
+# reparto entre columnas, y sacar o devolver objetivos y determinantes a la
+# dependencia: decide las dos.
+.estructural_fuera_del_tope <- function(ausentes, candidatos, examinados,
+                                        explicados, determinantes,
+                                        sin_preparar, propias, nombres) {
+  sin_explicar <- setdiff(candidatos, explicados)
+  # Otro determinante puede explicar mejor lo que ya esta explicado.
+  decide <- if (length(sin_preparar) && length(explicados)) {
+    list(.alcance_corte("posible_ausencia_estructural", nombres[explicados],
+                        si = "cambia"))
+  }
+  todo <- c(decide, list(
+    .alcance_corte("posible_ausencia_estructural", nombres[sin_explicar]),
+    .alcance_corte("ausencia_dependiente")
+  ))
+  if (!length(sin_explicar)) return(decide %||% list())
+  sin_preparar <- Filter(Negate(is.null), sin_preparar)
+  recortadas <- setdiff(sin_explicar, examinados)
+  n <- length(ausentes[[candidatos[[1L]]]])
+  trabajo <- as.numeric(n) * (
+    length(sin_explicar) * length(sin_preparar) +
+      length(recortadas) * (length(determinantes) + length(sin_explicar))
+  )
+  if (trabajo > .TRABAJO_FUERA_DEL_TOPE) return(todo)
+  for (i in sin_explicar) {
+    presente <- !ausentes[[i]]
+    dets <- c(sin_preparar, if (i %in% recortadas) determinantes)
+    for (det in dets) {
+      if (det$indice == i || det$indice %in% propias(i)) next
+      if (!is.null(.ajuste_ausencia_estructural(presente, det))) return(todo)
+    }
+  }
+  tope_solape <- floor(.max_solapamiento_ausencia * n)
+  for (i in recortadas) for (otra in setdiff(sin_explicar, i)) {
+    if (sum(!ausentes[[i]] & !ausentes[[otra]]) <= tope_solape) return(todo)
+  }
+  decide %||% list()
 }
 
 # ---------------------------------------------------------------------------
@@ -982,6 +1093,11 @@
 # cardinalidades acota la grilla y permite exigir soporte en cada celda.
 .max_pares_interaccion_ausencia <- 120L
 .min_celdas_interaccion_ausencia <- 4L
+# Celdas que se leen para saber si lo que un tope dejo sin examinar puede tener
+# un hallazgo (`.dependencia_fuera_del_tope()`, `.estructural_fuera_del_tope()`):
+# filas por pruebas por columnas. Alrededor de dos segundos; pasado eso no se
+# sabe, y la comparacion de dos perfiles no lo afirma.
+.TRABAJO_FUERA_DEL_TOPE <- 3e8
 .min_prop_celdas_interaccion_ausencia <- 0.50
 # El p ajustado debe ser muy pequeno porque la tabla elige una pareja extrema
 # entre muchas combinaciones; Bonferroni ya corrige la cantidad de pruebas, y
@@ -992,38 +1108,131 @@
 .min_v_cramer_interaccion_ausencia <- 0.23
 
 .cobertura_patron_ausencia <- function(diagnostico, columna, motivo, como,
-                                       columnas = NULL) {
+                                       columnas = NULL,
+                                       dependencia = NA_character_,
+                                       corte = NULL) {
   if (is.null(columnas)) columnas <- as.character(columna)
+  columnas <- .con_corte_cobertura(as.character(columnas), corte)
   data.frame(
     diagnostico = diagnostico,
     columna = if (length(columna)) as.character(columna) else NA_character_,
     motivo = motivo, como_resolverlo = como,
-    dependencia = NA_character_, columnas = I(list(as.character(columnas))),
+    dependencia = dependencia, columnas = I(list(columnas)),
     stringsAsFactors = FALSE
   )
 }
 
 # La tabla de patrones de ausencia, en la misma idea que `mice::md.pattern()`:
 # cada fila distinta de la matriz de indicadores es un patron, y se cuenta
-# cuantas filas lo comparten. No se usa `mice` ni se agrega a Suggests: con el
-# tope de columnas, cada patron cabe en los 53 bits exactos de un double y la
-# clave se arma con una multiplicacion de la matriz por potencias de dos.
+# cuantas filas lo comparten. No se usa `mice` ni se agrega a Suggests: cada
+# grupo de columnas es una suma de potencias de dos.
 .patrones_ausencia <- function(mascaras) {
   k <- length(mascaras)
   if (k < 2L) return(NULL)
   n <- length(mascaras[[1L]])
   if (!n) return(NULL)
-  matriz <- matrix(FALSE, nrow = n, ncol = k)
-  for (i in seq_len(k)) matriz[, i] <- mascaras[[i]]
-  claves <- drop(matriz %*% 2 ^ (seq_len(k) - 1L))
-  unicas <- unique(claves)
-  codigos <- match(claves, unicas)
+  codigos <- rep(1L, n)
+  # De a 25 columnas: la clave de cada grupo, junto al codigo de los de antes,
+  # entra exacta en un doble.
+  for (desde in seq.int(1L, k, by = 25L)) {
+    claves <- numeric(n)
+    for (i in seq.int(desde, min(desde + 24L, k))) {
+      claves <- claves + mascaras[[i]] * 2 ^ (i - desde)
+    }
+    claves <- claves + (codigos - 1) * 2 ^ 25
+    codigos <- match(claves, unique(claves))
+  }
   list(
-    matriz = matriz,
-    cuentas = tabulate(codigos, length(unicas)),
+    cuentas = tabulate(codigos, max(codigos)),
     codigos = codigos,
     primeras = which(!duplicated(codigos)),
     n = n, k = k
+  )
+}
+
+# Los bloques de columnas que faltan juntas: cada combinacion exacta de
+# ausencias con filas suficientes y mas frecuente que bajo independencia. Con
+# `indices`, los bloques que hay entre esas columnas.
+.bloques_faltantes_conjuntos <- function(ausentes, indices, n_ausentes, n, vacias) {
+  patrones <- .patrones_ausencia(ausentes[indices])
+  if (is.null(patrones)) return(list())
+  umbral_filas <- max(
+    .min_filas_patron_conjuntos, ceiling(n * .min_prop_patron_conjuntos)
+  )
+  publicables <- which(patrones$cuentas >= umbral_filas)
+  if (!length(publicables)) return(list())
+  es_vacia <- logical(n)
+  if (length(vacias)) es_vacia[vacias] <- TRUE
+  bloques <- lapply(publicables, function(g) {
+    primera <- patrones$primeras[[g]]
+    faltan <- vapply(ausentes[indices], function(m) m[[primera]], logical(1L))
+    indices_grupo <- indices[faltan]
+    if (length(indices_grupo) < 2L) return(NULL)
+    filas <- which(patrones$codigos == g)
+    interseccion <- patrones$cuentas[[g]]
+    # Si el patron es exactamente el conjunto de filas vacias, ya lo
+    # cuenta `filas_vacias`: publicar ademas un grupo de columnas que
+    # faltan juntas por esa causa repetiria el mismo hecho con otra forma.
+    if (all(es_vacia[filas])) return(NULL)
+    union <- sum(Reduce(`|`, ausentes[indices_grupo]))
+    jaccard <- if (union > 0L) interseccion / union else 0
+    log_esperada <- sum(log(n_ausentes[indices_grupo])) -
+      (length(indices_grupo) - 1L) * log(n)
+    esperada <- exp(log_esperada)
+    lift <- if (is.finite(esperada) && esperada > 0) {
+      interseccion / esperada
+    } else {
+      Inf
+    }
+    # La coincidencia de a pares no alcanza para distinguir un bloque
+    # comun de una casualidad; el `lift` si: mide el bloque contra lo que
+    # produciria la independencia entre las mismas columnas.
+    if (lift < .min_lift_conjuntos) return(NULL)
+    list(indices = indices_grupo, filas = filas, interseccion = interseccion,
+         jaccard = jaccard, lift = lift)
+  })
+  bloques[!vapply(bloques, is.null, logical(1L))]
+}
+
+# Las columnas con todas sus filas ausentes en alguno de los bloques. Solo esas
+# se sacan como objetivo de la dependencia: si el bloque explica solo una parte
+# de su ausencia, la dependencia sigue midiendo el resto.
+.cubiertas_por_bloques <- function(bloques, ausentes) {
+  columnas <- which(seq_along(ausentes) %in% unlist(lapply(bloques, `[[`, "indices")))
+  Filter(function(j) {
+    cubiertas <- logical(length(ausentes[[j]]))
+    for (bloque in bloques) if (j %in% bloque$indices) cubiertas[bloque$filas] <- TRUE
+    any(ausentes[[j]]) && all(cubiertas[ausentes[[j]]])
+  }, columnas)
+}
+
+# Que cambio el tope de los faltantes conjuntos, para su fila de cobertura: los
+# bloques que hay entre las columnas que entraron, contra los que hay entre
+# todas. Un bloque con una omitida que falta en las mismas filas esta incompleto;
+# una omitida que no tiene que ver no cambia ninguno. Las columnas que un bloque
+# cubre no se examinan en los otros dos diagnosticos de la ausencia: si no son
+# las mismas, deciden otra cosa.
+.conjuntos_fuera_del_tope <- function(bloques, completos, ausentes, nombres) {
+  clave <- function(b) paste(b$indices, collapse = ",")
+  claves <- vapply(bloques, clave, character(1L))
+  claves_completos <- vapply(completos, clave, character(1L))
+  columnas <- function(x) nombres[unique(unlist(lapply(x, `[[`, "indices")))]
+  otros <- c(bloques[!claves %in% claves_completos],
+             completos[!claves_completos %in% claves])
+  otra_cuenta <- Filter(function(b) {
+    k <- match(clave(b), claves_completos)
+    !is.na(k) && b$interseccion != completos[[k]]$interseccion
+  }, bloques)
+  c(
+    list(),
+    if (length(otros)) list(.alcance_corte("faltantes_conjuntos", columnas(otros))),
+    if (length(otra_cuenta)) {
+      list(.alcance_corte("faltantes_conjuntos", columnas(otra_cuenta), si = "cambia"))
+    },
+    if (!identical(.cubiertas_por_bloques(bloques, ausentes),
+                   .cubiertas_por_bloques(completos, ausentes))) {
+      list(.alcance_corte_ausencia())
+    }
   )
 }
 
@@ -1142,7 +1351,10 @@
 # completa se contrasta primero con una prueba global. Se usa Fisher cuando hay
 # esperados chicos y chi-cuadrado en el resto; V de Cramer queda basado en el
 # mismo estadistico de Pearson y no en el p-valor elegido.
-.prueba_global_ausencia <- function(n_ausentes, n_totales) {
+#
+# `con_p = FALSE` calcula todo menos el p-valor, que es lo que cuesta cuando hay
+# que armar el de Fisher: alcanza para descartar una prueba por su efecto.
+.prueba_global_ausencia <- function(n_ausentes, n_totales, con_p = TRUE) {
   if (length(n_ausentes) < 2L || length(n_ausentes) != length(n_totales)) {
     return(NULL)
   }
@@ -1154,8 +1366,7 @@
       any(n_totales <= 0)) {
     return(NULL)
   }
-  proporciones <- n_ausentes / n_totales
-  diferencia <- max(proporciones) - min(proporciones)
+  diferencia <- .diferencia_ausencia(n_ausentes, n_totales)
   # Una diferencia menor al efecto minimo no puede publicar un hallazgo,
   # aunque la tabla tenga un p-valor pequeno por su tamano. Se descarta antes
   # de armar la contingencia y de calcular esperados.
@@ -1178,7 +1389,9 @@
   p_chi <- stats::pchisq(estadistico, grados_libertad, lower.tail = FALSE)
   p_valor <- p_chi
   metodo <- "chi-cuadrado"
-  if (any(esperados < 5)) {
+  if (!con_p) {
+    p_valor <- NA_real_
+  } else if (any(esperados < 5)) {
     # Fisher solo se arma cuando el soporte esperado es chico; en el camino
     # habitual el chi-cuadrado usa las dos columnas vectorizadas de arriba.
     tabla <- cbind(
@@ -1217,12 +1430,13 @@
   c(alto = alto, bajo = bajo)
 }
 
-.ajuste_simple_ausencia <- function(ausente, determinante, candidato) {
+.ajuste_simple_ausencia <- function(ausente, determinante, candidato,
+                                    con_p = TRUE) {
   n_ausentes_grupo <- tabulate(
     candidato$codigos[ausente[determinante$usable]],
     length(candidato$n_por)
   )
-  prueba <- .prueba_global_ausencia(n_ausentes_grupo, candidato$n_por)
+  prueba <- .prueba_global_ausencia(n_ausentes_grupo, candidato$n_por, con_p)
   if (is.null(prueba)) return(NULL)
   proporciones <- n_ausentes_grupo / candidato$n_por
   extremos <- .extremos_proporcion_ausencia(proporciones)
@@ -1331,6 +1545,8 @@
       pares[[length(pares) + 1L]] <- list(
         primero = indices[[i]], segundo = indices[[j]],
         candidato_primero = nivel[[i]], candidato_segundo = nivel[[j]],
+        codigos_primero = codigos_completos[[i]],
+        codigos_segundo = codigos_completos[[j]],
         cardinalidad = n_celdas,
         clave = paste(nombres[[i]], nombres[[j]], sep = "\001"),
         cache = cache
@@ -1345,13 +1561,54 @@
   pares[orden]
 }
 
+# Cuantas ausencias tiene cada objetivo en cada celda de la pareja, una columna
+# por objetivo; `NULL` si la pareja no tiene soporte. `filas`, las de cada
+# objetivo donde falta: son las unicas que suman, y suelen ser pocas.
+.conteos_pareja_ausencia <- function(par, filas) {
+  if (!isTRUE(par$cache$soporte)) return(NULL)
+  n_segundo <- length(par$candidato_segundo$n_por)
+  n_celdas <- par$cache$n_celdas
+  vapply(filas, function(i) {
+    primero <- par$codigos_primero[i]
+    segundo <- par$codigos_segundo[i]
+    usable <- primero > 0L & segundo > 0L
+    as.numeric(tabulate(
+      (primero[usable] - 1L) * n_segundo + segundo[usable], nbins = n_celdas
+    ))
+  }, numeric(n_celdas))
+}
+
+# Cuanto separa la proporcion de ausencias de los grupos mas lejanos.
+.diferencia_ausencia <- function(n_ausentes, n_totales) {
+  proporciones <- n_ausentes / n_totales
+  max(proporciones) - min(proporciones)
+}
+
+# Que objetivos de una pareja separan lo que pide un hallazgo: la primera
+# pregunta de la prueba, hecha para todos antes de correrla.
+.separan_ausencia <- function(par, conteos) {
+  observadas <- par$cache$observadas
+  totales <- as.numeric(par$cache$por_celda[observadas])
+  vapply(seq_len(ncol(conteos)), function(k) {
+    .diferencia_ausencia(conteos[observadas, k], totales)
+  }, numeric(1L)) >= .min_diferencia_ausencia_dependiente
+}
+
+# El efecto que pide un hallazgo de dependencia, sin su p-valor.
+.efecto_elegible_ausencia <- function(ajuste) {
+  ajuste$diferencia >= .min_diferencia_ausencia_dependiente &&
+    ajuste$n_ausentes_alto >= .min_ausentes_grupo_dependiente &&
+    (!identical(ajuste$familia, "interaccion") ||
+       ajuste$v_cramer >= .min_v_cramer_interaccion_ausencia)
+}
+
 # Evalua una pareja sobre las filas donde ambos determinantes estan presentes.
 # Las celdas sin filas no se rellenan: una interaccion no puede sostenerse en un
 # nivel que no aparecio en la muestra.
 .determinacion_interaccion_ausencia <- function(presente, primero, segundo,
                                                 candidato_primero,
                                                 candidato_segundo,
-                                                cache = NULL) {
+                                                cache = NULL, con_p = TRUE) {
   n_niveles_primero <- length(candidato_primero$n_por)
   n_niveles_segundo <- length(candidato_segundo$n_por)
   if (is.null(cache)) {
@@ -1386,7 +1643,7 @@
     tabulate(celdas[!presente[usable]], nbins = n_celdas)
   }
   prueba <- .prueba_global_ausencia(
-    ausentes[observadas], por_celda[observadas]
+    ausentes[observadas], por_celda[observadas], con_p
   )
   if (is.null(prueba)) return(NULL)
   proporciones <- ausentes / por_celda
@@ -1613,6 +1870,124 @@
   )
 }
 
+# Que pueden cambiar los topes de la dependencia, para la fila de cobertura: los
+# objetivos que podrian tener el hallazgo en lo que no se examino, los que lo
+# tienen y podrian tener otro mejor, y los que con mas pruebas en la correccion
+# de Bonferroni lo perderian o tendrian el de otro determinante: se publica el de
+# mayor diferencia, no el de menor p-valor, y el que sigue puede pasar. A cada prueba omitida se le pregunta todo menos
+# el p-valor, que con celdas chicas es el de Fisher y es lo que el tope acota:
+# sin el efecto que se le pide no puede haber hallazgo. Una columna que no es
+# candidata -sin ausencias, o con muy pocas- no puede tenerlo nunca.
+#
+# `objetivos`, todos los candidatos; `examinados`, los que entraron;
+# `sin_preparar`, los determinantes que quedaron afuera (`NULL` los que no
+# sirven); `examina`, si un determinante cuenta; `publicados`, los ajustes que
+# se publicaron.
+.dependencia_fuera_del_tope <- function(ausentes, objetivos, examinados,
+                                        determinantes, sin_preparar, pares,
+                                        pares_omitidos, examina, publicados,
+                                        nombres) {
+  alcance <- function(cuales, si = NULL) {
+    if (length(cuales)) {
+      list(.alcance_corte("ausencia_dependiente", nombres[cuales], si = si))
+    }
+  }
+  sin_preparar <- Filter(Negate(is.null), sin_preparar)
+  n_todos <- length(determinantes) + length(sin_preparar)
+  trabajo <- as.numeric(length(ausentes[[objetivos[[1L]]]])) * length(objetivos) *
+    (length(pares_omitidos) + length(pares) * (length(objetivos) > length(examinados)) +
+       if (length(sin_preparar)) choose(n_todos, 2) else 0)
+  if (trabajo > .TRABAJO_FUERA_DEL_TOPE) return(alcance(objetivos))
+  if (length(sin_preparar)) {
+    clave <- function(par, dets) {
+      paste(dets[[par$primero]]$indice, dets[[par$segundo]]$indice)
+    }
+    vistas <- vapply(pares, clave, character(1L), determinantes)
+    todos <- c(determinantes, sin_preparar)
+    pares_todos <- .pares_interaccion_ausencia(todos)
+    de_antes <- vapply(pares_todos, clave, character(1L), todos) %in% vistas
+    pares <- pares_todos[de_antes]
+    pares_omitidos <- pares_todos[!de_antes]
+    determinantes <- todos
+  }
+  nuevos <- length(determinantes) - length(sin_preparar)
+  cuentan <- vapply(determinantes, examina, logical(1L))
+  cuenta_el_par <- function(par) cuentan[[par$primero]] && cuentan[[par$segundo]]
+  pares <- Filter(cuenta_el_par, pares)
+  pares_omitidos <- Filter(cuenta_el_par, pares_omitidos)
+
+  puede_simple <- function(objetivo, dets) {
+    for (det in determinantes[dets]) {
+      if (det$indice == objetivo) next
+      for (candidato in det$candidatos) {
+        ajuste <- .ajuste_simple_ausencia(ausentes[[objetivo]], det, candidato,
+                                          con_p = FALSE)
+        if (!is.null(ajuste) && .efecto_elegible_ausencia(ajuste)) return(TRUE)
+      }
+    }
+    FALSE
+  }
+  filas <- lapply(ausentes[objetivos], which)
+  por_pareja <- function(parejas, cuales) {
+    puede <- rep(FALSE, length(objetivos))
+    for (par in parejas) {
+      faltan <- which(cuales & !puede)
+      if (!length(faltan)) break
+      conteos <- .conteos_pareja_ausencia(par, filas[faltan])
+      if (is.null(conteos)) next
+      separan <- which(.separan_ausencia(par, conteos))
+      primero <- determinantes[[par$primero]]
+      segundo <- determinantes[[par$segundo]]
+      for (k in separan) {
+        objetivo <- objetivos[[faltan[[k]]]]
+        if (objetivo %in% c(primero$indice, segundo$indice)) next
+        cache <- par$cache
+        cache$ausentes <- conteos[, k]
+        ajuste <- .determinacion_interaccion_ausencia(
+          !ausentes[[objetivo]], primero, segundo, par$candidato_primero,
+          par$candidato_segundo, cache = cache, con_p = FALSE
+        )
+        if (is.null(ajuste)) next
+        ajuste$familia <- "interaccion"
+        if (.efecto_elegible_ausencia(ajuste)) puede[[faltan[[k]]]] <- TRUE
+      }
+    }
+    puede
+  }
+
+  afuera <- !objetivos %in% examinados
+  de_publicado <- vapply(publicados, function(x) as.integer(x$objetivo), integer(1L))
+  simples <- de_publicado[vapply(publicados, function(x) {
+    identical(x$familia, "simple")
+  }, logical(1L))]
+  puede <- vapply(seq_along(objetivos), function(k) {
+    dets <- if (afuera[[k]]) cuentan else cuentan & seq_along(cuentan) > nuevos
+    puede_simple(objetivos[[k]], which(dets))
+  }, logical(1L))
+  # Una interaccion no se publica si hay una dependencia simple.
+  mira <- !puede & !objetivos %in% simples
+  puede <- puede | por_pareja(pares_omitidos, mira)
+  if (any(afuera)) puede <- puede | por_pareja(pares, mira & afuera)
+
+  # Con todas las pruebas, la correccion es mayor.
+  n_simples <- sum(vapply(objetivos, function(objetivo) {
+    sum(vapply(determinantes[cuentan], function(det) {
+      if (det$indice == objetivo) 0L else length(det$candidatos)
+    }, integer(1L)))
+  }, numeric(1L)))
+  con_soporte <- sum(vapply(c(pares, pares_omitidos), function(par) {
+    isTRUE(par$cache$soporte)
+  }, logical(1L)))
+  total <- n_simples + con_soporte * length(objetivos)
+  se_pierde <- vapply(publicados, function(x) {
+    !is.finite(x$p_valor) ||
+      min(1, x$p_valor * total) > .max_p_ajustado_ausencia_dependiente
+  }, logical(1L))
+  # Una lista vacia, y no `NULL`, que seria no saber nada.
+  c(list(), alcance(objetivos[puede], c("falta", "cambia")),
+    alcance(unique(de_publicado[se_pierde]), c("sobra", "cambia")))
+}
+
 .diagnosticar_patrones_ausencia <- function(datos, nombres, resultados,
                                             aplicabilidad_resuelta,
                                             explicadas = character(),
@@ -1774,8 +2149,9 @@
 
   indices_extra <- integer()
   if (hacer_conjuntos && length(indices) > .max_columnas_conjuntos) {
-    indices_extra <- indices[-seq_len(.max_columnas_conjuntos)]
+    indices_extra <- .fuera_del_tope(indices, .max_columnas_conjuntos)
     recortadas <- nombres[indices_extra]
+    candidatas <- indices
     indices <- indices[seq_len(.max_columnas_conjuntos)]
     cobertura <- rbind(cobertura, .cobertura_patron_ausencia(
       "faltantes_conjuntos", paste(recortadas, collapse = ", "),
@@ -1789,99 +2165,39 @@
         .max_columnas_conjuntos,
         " para acotar el costo, y pueden compartir el patr\u00f3n de las examinadas."
       ),
-      "Perfilar por subconjuntos de columnas si interesa examinarlas todas."
+      "Perfilar por subconjuntos de columnas si interesa examinarlas todas.",
+      columnas = recortadas,
+      dependencia = "max_columnas_conjuntos",
+      corte = .corte_cobertura(decide = .conjuntos_fuera_del_tope(
+        .bloques_faltantes_conjuntos(ausentes, indices, n_ausentes, n, vacias),
+        .bloques_faltantes_conjuntos(ausentes, candidatas, n_ausentes, n, vacias),
+        ausentes, nombres
+      ))
     ))
   }
 
   # --- Faltantes conjuntos -------------------------------------------------
 
-  columnas_conjuntas <- character()
-  cobertura_conjunta <- vector("list", length(nombres))
-  if (hacer_conjuntos) {
-    patrones <- .patrones_ausencia(ausentes[indices])
-    if (!is.null(patrones)) {
-      umbral_filas <- max(
-        .min_filas_patron_conjuntos,
-        ceiling(n * .min_prop_patron_conjuntos)
-      )
-      publicables <- which(patrones$cuentas >= umbral_filas)
-      if (length(publicables)) {
-        filas_por_patron <- split(seq_len(n), patrones$codigos)
-        es_vacia <- logical(n)
-        if (length(vacias)) es_vacia[vacias] <- TRUE
-        for (g in publicables) {
-          columnas_grupo <- which(patrones$matriz[patrones$primeras[[g]], ])
-          if (length(columnas_grupo) < 2L) next
-          filas_patron <- filas_por_patron[[g]]
-          interseccion <- patrones$cuentas[[g]]
-          # Si el patron es exactamente el conjunto de filas vacias, ya lo
-          # cuenta `filas_vacias`: publicar ademas un grupo de columnas que
-          # faltan juntas por esa causa repetiria el mismo hecho con otra forma.
-          if (all(es_vacia[filas_patron])) next
-          indices_grupo <- indices[columnas_grupo]
-          mascaras <- ausentes[indices_grupo]
-          union <- sum(Reduce(`|`, mascaras))
-          jaccard <- if (union > 0L) interseccion / union else 0
-          n_ausentes_grupo <- n_ausentes[indices_grupo]
-          log_esperada <- sum(log(n_ausentes_grupo)) -
-            (length(columnas_grupo) - 1L) * log(n)
-          esperada <- exp(log_esperada)
-          lift <- if (is.finite(esperada) && esperada > 0) {
-            interseccion / esperada
-          } else {
-            Inf
-          }
-          # La coincidencia de a pares no alcanza para distinguir un bloque
-          # comun de una casualidad; el `lift` si: mide el bloque contra lo que
-          # produciria la independencia entre las mismas columnas.
-          if (lift < .min_lift_conjuntos) next
-          columnas_extra <- character()
-          if (length(indices_extra)) {
-            comparten <- vapply(
-              indices_extra,
-              function(j) all(ausentes[[j]][filas_patron]),
-              logical(1L)
-            )
-            columnas_extra <- nombres[indices_extra[comparten]]
-          }
-          nombres_grupo <- nombres[indices_grupo]
-          columnas_conjuntas <- c(columnas_conjuntas, nombres_grupo)
-          filas_logicas <- logical(n)
-          filas_logicas[filas_patron] <- TRUE
-          for (jj in indices_grupo) {
-            previo <- cobertura_conjunta[[jj]]
-            cobertura_conjunta[[jj]] <- if (is.null(previo)) {
-              filas_logicas
-            } else {
-              previo | filas_logicas
-            }
-          }
-          hallazgos[[length(hallazgos) + 1L]] <- .con_filas_de_ausencia(
-            .hallazgo_faltantes_conjuntos(
-              nombres_grupo, n_ausentes_grupo, interseccion, n,
-              jaccard, lift, nombres_texto[indices_grupo], columnas_extra
-            ),
-            filas_patron,
-            columnas = nombres_grupo
-          )
-        }
-      }
-    }
+  bloques <- if (hacer_conjuntos) {
+    .bloques_faltantes_conjuntos(ausentes, indices, n_ausentes, n, vacias)
+  } else list()
+  for (bloque in bloques) {
+    columnas_extra <- nombres[indices_extra[vapply(
+      indices_extra, function(j) all(ausentes[[j]][bloque$filas]), logical(1L)
+    )]]
+    nombres_grupo <- nombres[bloque$indices]
+    hallazgos[[length(hallazgos) + 1L]] <- .con_filas_de_ausencia(
+      .hallazgo_faltantes_conjuntos(
+        nombres_grupo, n_ausentes[bloque$indices], bloque$interseccion, n,
+        bloque$jaccard, bloque$lift, nombres_texto[bloque$indices],
+        columnas_extra
+      ),
+      bloque$filas,
+      columnas = nombres_grupo
+    )
   }
 
-  # Una columna queda cubierta por los bloques conjuntos cuando todas sus
-  # filas ausentes estan en alguno de ellos. Solo esas se sacan como objetivo de
-  # la dependencia: si el bloque explica solo una parte de su ausencia, la
-  # dependencia sigue midiendo el resto.
-  conjuntas_cubiertas <- character()
-  if (hacer_conjuntos && length(columnas_conjuntas)) {
-    cubierta <- vapply(seq_along(nombres), function(j) {
-      cob <- cobertura_conjunta[[j]]
-      ausente <- ausentes[[j]]
-      !is.null(cob) && !is.null(ausente) && any(ausente) && all(cob[ausente])
-    }, logical(1L))
-    conjuntas_cubiertas <- nombres[cubierta]
-  }
+  conjuntas_cubiertas <- nombres[.cubiertas_por_bloques(bloques, ausentes)]
 
   if (!hacer_dependencia) {
     return(list(
@@ -1900,14 +2216,18 @@
   indices_dependencia <- indices[
     !(nombres_operativos[indices] %in% excluidas_objetivo)
   ]
+  # Las filas de los topes se publican con lo que el corte pudo esconder, que se
+  # sabe al final.
+  topes <- .cobertura_diagnosticos_vacia()
+  objetivos_todos <- indices_dependencia
   if (length(indices_dependencia) > .max_columnas_dependiente) {
     recortadas <- nombres[
-      indices_dependencia[-seq_len(.max_columnas_dependiente)]
+      .fuera_del_tope(indices_dependencia, .max_columnas_dependiente)
     ]
     indices_dependencia <- indices_dependencia[
       seq_len(.max_columnas_dependiente)
     ]
-    cobertura <- rbind(cobertura, .cobertura_patron_ausencia(
+    topes <- rbind(topes, .cobertura_patron_ausencia(
       "ausencia_dependiente", paste(recortadas, collapse = ", "),
       paste0(
         "No se busc\u00f3 dependencia de la ausencia en ", length(recortadas),
@@ -1919,14 +2239,18 @@
         .max_columnas_dependiente,
         " para acotar el costo."
       ),
-      "Perfilar por subconjuntos de columnas si interesa examinarlas todas."
+      "Perfilar por subconjuntos de columnas si interesa examinarlas todas.",
+      columnas = recortadas,
+      # El tope interno que corto el examen, como la dependencia.
+      dependencia = "max_columnas_dependiente"
     ))
   }
 
   determinantes <- list()
+  sin_preparar <- integer()
   for (j in seq_along(nombres)) {
     if (length(determinantes) >= .max_determinantes_dependiente) {
-      cobertura <- rbind(cobertura, .cobertura_patron_ausencia(
+      topes <- rbind(topes, .cobertura_patron_ausencia(
         "ausencia_dependiente", NA_character_,
         paste0(
           "Se examinaron ", .max_determinantes_dependiente,
@@ -1936,8 +2260,11 @@
             " columnas como posibles determinantes de la ausencia y el resto no se prob\u00f3."
           }
         ),
-        "Perfilar por subconjuntos de columnas si interesa probarlas todas."
+        "Perfilar por subconjuntos de columnas si interesa probarlas todas.",
+        columnas = character(),
+        dependencia = "max_determinantes_dependiente"
       ))
+      sin_preparar <- seq.int(j, length(nombres))
       break
     }
     preparado <- .preparar_dependencia_ausencia(
@@ -1978,9 +2305,10 @@
   # cuentan todas las parejas con soporte, aunque luego solo se publique una si
   # ninguna dependencia simple pasa los dos filtros.
   pares <- .pares_interaccion_ausencia(determinantes)
+  pares_omitidos <- list()
   if (length(pares) > .max_pares_interaccion_ausencia) {
     omitidas <- length(pares) - .max_pares_interaccion_ausencia
-    cobertura <- rbind(cobertura, .cobertura_patron_ausencia(
+    topes <- rbind(topes, .cobertura_patron_ausencia(
       "ausencia_dependiente", NA_character_,
       paste0(
         "Se examinaron ", .max_pares_interaccion_ausencia,
@@ -1989,26 +2317,21 @@
         " parejas posibles para acotar el costo; el orden prioriza las grillas ",
         "con menos combinaciones."
       ),
-      "Perfilar por subconjuntos de columnas si interesa probar todas las parejas."
+      "Perfilar por subconjuntos de columnas si interesa probar todas las parejas.",
+      columnas = character(),
+      dependencia = "max_pares_interaccion_ausencia"
     ))
+    pares_omitidos <- .fuera_del_tope(pares, .max_pares_interaccion_ausencia)
     pares <- pares[seq_len(.max_pares_interaccion_ausencia)]
   }
   if (length(pares) && length(indices_dependencia)) {
-    ausentes_dependencia <- do.call(cbind, lapply(
-      ausentes[indices_dependencia], as.integer
-    ))
-    conteos_pares <- lapply(pares, function(par) {
-      if (!isTRUE(par$cache$soporte)) return(NULL)
-      conteos <- rowsum(
-        ausentes_dependencia[par$cache$usable, , drop = FALSE],
-        par$cache$celdas, reorder = FALSE
-      )
-      conteos_completos <- matrix(
-        0, nrow = par$cache$n_celdas,
-        ncol = length(indices_dependencia)
-      )
-      conteos_completos[as.integer(rownames(conteos)), ] <- conteos
-      conteos_completos
+    conteos_pares <- lapply(
+      pares, .conteos_pareja_ausencia, lapply(ausentes[indices_dependencia], which)
+    )
+    separan <- lapply(seq_along(pares), function(k) {
+      if (!is.null(conteos_pares[[k]])) {
+        .separan_ausencia(pares[[k]], conteos_pares[[k]])
+      }
     })
     for (objetivo in indices_dependencia) {
       ausente_objetivo <- ausentes[[objetivo]]
@@ -2029,10 +2352,10 @@
         # celdas y probarla solo repite una tabulacion vacia.
         if (objetivo == primero$indice || objetivo == segundo$indice) next
         if (!isTRUE(par$cache$soporte)) next
+        cual <- match(objetivo, indices_dependencia)
+        if (!isTRUE(separan[[indice_par]][[cual]])) next
         cache <- par$cache
-        cache$ausentes <- conteos_pares[[indice_par]][
-          , match(objetivo, indices_dependencia)
-        ]
+        cache$ausentes <- conteos_pares[[indice_par]][, cual]
         ajuste <- .determinacion_interaccion_ausencia(
           !ausente_objetivo, primero, segundo,
           par$candidato_primero, par$candidato_segundo,
@@ -2063,10 +2386,7 @@
   elegible <- function(ajuste) {
     is.finite(ajuste$p_ajustado) &&
       ajuste$p_ajustado <= .max_p_ajustado_ausencia_dependiente &&
-      ajuste$diferencia >= .min_diferencia_ausencia_dependiente &&
-      ajuste$n_ausentes_alto >= .min_ausentes_grupo_dependiente &&
-      (!identical(ajuste$familia, "interaccion") ||
-       ajuste$v_cramer >= .min_v_cramer_interaccion_ausencia)
+      .efecto_elegible_ausencia(ajuste)
   }
   mejor_ajuste <- function(candidatos) {
     candidatos <- candidatos[vapply(candidatos, elegible, logical(1L))]
@@ -2089,9 +2409,11 @@
   }
 
   explicadas_dependencia <- character()
+  publicados <- list()
   for (objetivo in indices_dependencia) {
     mejor <- mejor_ajuste(de_objetivo(objetivo, "simple"))
     if (is.null(mejor)) next
+    publicados[[length(publicados) + 1L]] <- mejor
     explicadas_dependencia <- c(explicadas_dependencia, nombres[[objetivo]])
     filas <- which(ausentes[[objetivo]] & mejor$detalle$usable)
     hallazgos[[length(hallazgos) + 1L]] <- .con_filas_de_ausencia(
@@ -2111,6 +2433,7 @@
   for (objetivo in objetivos_interaccion) {
     mejor <- mejor_ajuste(de_objetivo(objetivo, "interaccion"))
     if (is.null(mejor)) next
+    publicados[[length(publicados) + 1L]] <- mejor
     primero <- determinantes[[mejor$par$primero]]
     segundo <- determinantes[[mejor$par$segundo]]
     hallazgo <- .hallazgo_ausencia_interaccion(
@@ -2127,6 +2450,29 @@
     hallazgo$trazabilidad[[1L]]$columna_objetivo <- nombres[[objetivo]]
     hallazgo$trazabilidad[[1L]]$tipo_dependencia <- "interaccion"
     hallazgos[[length(hallazgos) + 1L]] <- hallazgo
+  }
+
+  if (nrow(topes)) {
+    examina <- function(det) {
+      !nombres_operativos[[det$indice]] %in% excluidas_determinante &&
+        !posicion_marca[[det$indice]]
+    }
+    corte <- .corte_cobertura(decide = .dependencia_fuera_del_tope(
+      ausentes, objetivos_todos, examinados = indices_dependencia,
+      determinantes = determinantes, sin_preparar = lapply(
+        sin_preparar, function(j) {
+          preparado <- .preparar_dependencia_ausencia(
+            datos[[j]], nombres[[j]], n, resultados[[j]]
+          )
+          if (!is.null(preparado)) preparado$indice <- j
+          preparado
+        }
+      ),
+      pares = pares, pares_omitidos = pares_omitidos, examina = examina,
+      publicados = publicados, nombres = nombres
+    ))
+    topes$columnas <- I(lapply(topes$columnas, .con_corte_cobertura, corte))
+    cobertura <- rbind(cobertura, topes)
   }
 
   list(

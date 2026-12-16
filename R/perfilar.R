@@ -53,14 +53,18 @@
 # Los diagnosticos que leen la vista con los textos largos afuera. Los usan
 # `perfilar()` y la muestra del motor, que trae esos valores como largo y
 # resumen: los dos declaran las mismas filas dependientes, y `comparar_perfiles()`
-# dice `no_evaluado` y no `resuelto` en las dos vias. `personales`: si la
-# clasificacion de datos personales recibio la columna sin esos valores
-# (`.datos_para_clasificar()`).
+# dice `no_evaluado` y no `resuelto` en las dos vias. `sin_contenido`: los
+# valores largos no llegaron (el motor mando su largo y un resumen). Con el
+# valor a la vista, los espacios del borde se cuentan en la columna entera.
+# `duplicados` y `personales`: si los duplicados aproximados y la clasificacion de
+# datos personales recibieron la columna sin esos valores
+# (`.datos_para_duplicados()`, `.datos_para_clasificar()`).
 .diagnosticos_afectados_texto_largo <- function(
-    nombres, normalizacion = NULL, duplicados_aproximados = FALSE,
-    personales = TRUE) {
+    nombres, normalizacion = NULL, duplicados = FALSE, personales = TRUE,
+    sin_contenido = FALSE) {
   c(
-    "patron_raro", "espacios_sobrantes", "controles_invisibles",
+    "patron_raro", if (sin_contenido) "espacios_sobrantes",
+    "controles_invisibles",
     "entidades_html", "separadores_en_campo",
     "mayusculas_inconsistentes",
     "codificacion_rota", if (personales) "dato_personal_posible",
@@ -68,15 +72,52 @@
         .normalizacion_tiene_pasos_resuelta(normalizacion, nombres)) {
       "normalizacion_unicode"
     },
-    if (isTRUE(duplicados_aproximados)) {
+    if (isTRUE(duplicados)) {
       c("duplicados_aproximados", "duplicados_exactos_normalizados")
-    } else if (is.list(duplicados_aproximados)) {
-      c("duplicados_aproximados", "duplicados_exactos_normalizados")
-    } else character()
+    }
   )
 }
 
-.filas_dependientes_texto_largo <- function(columna, diagnosticos) {
+# La tabla para los duplicados aproximados, sin los textos que pasan su tope:
+# el suyo, si se declaro uno mas alto que el del vocabulario. Una columna con
+# un valor que lo pasa quedaria entera afuera, asi que se saca el valor.
+# `cortadas`: las columnas donde falta alguno.
+.datos_para_duplicados <- function(datos, datos_texto_caro, resultados, nombres,
+                                   duplicados_aproximados, max_largo) {
+  con_largos <- which(vapply(resultados, function(resultado) {
+    isTRUE(resultado$texto_largo$n_valores > 0L)
+  }, logical(1L)))
+  propio <- if (is.list(duplicados_aproximados)) duplicados_aproximados$max_largo_valor
+  # Los de una columna que no se compara no dejan nada sin comparar.
+  comparadas <- if (is.list(duplicados_aproximados)) duplicados_aproximados$columnas
+  if (is.character(comparadas)) {
+    comparadas <- c(comparadas, as.character(duplicados_aproximados$bloquear_por))
+    con_largos <- con_largos[.nombres_para_operar(nombres[con_largos]) %in%
+                               .nombres_para_operar(comparadas)]
+  }
+  if (isFALSE(duplicados_aproximados) || !length(con_largos)) {
+    return(list(datos = datos_texto_caro, cortadas = character(), propia = FALSE))
+  }
+  if (!is.numeric(propio) || length(propio) != 1L || is.na(propio) ||
+      propio <= max_largo) {
+    return(list(datos = datos_texto_caro, cortadas = nombres[con_largos], propia = FALSE))
+  }
+  cortadas <- character()
+  for (i in con_largos) {
+    mascara <- .texto_largo(datos[[i]], propio)$mascara
+    mascara <- if (is.null(mascara)) logical(length(datos[[i]])) else {
+      mascara & resultados[[i]]$texto_largo$mascara
+    }
+    valores <- as.character(datos[[i]])
+    valores[mascara] <- NA_character_
+    datos_texto_caro[[i]] <- valores
+    if (any(mascara)) cortadas <- c(cortadas, nombres[[i]])
+  }
+  list(datos = datos_texto_caro, cortadas = cortadas, propia = TRUE)
+}
+
+# `afuera`: lo que se sabe de esos valores (`.mirar_textos_largos()`).
+.filas_dependientes_texto_largo <- function(columna, diagnosticos, afuera = NULL) {
   lapply(diagnosticos, function(diagnostico) {
     .nuevo_diagnostico_no_evaluado(
       diagnostico, columna,
@@ -88,20 +129,32 @@
         "Subir `max_largo_valor_vocabulario` si `", diagnostico,
       "` debe incluir esos valores, o usar `Inf` expl\u00edcitamente."
       ),
-      dependencia = "texto_largo_no_evaluado", columnas = columna
+      dependencia = "texto_largo_no_evaluado", columnas = columna,
+      corte = .corte_texto_largo(diagnostico, columna, afuera)
     )
   })
 }
 
 .cobertura_texto_largo_perfil <- function(
     resultados, nombres, max_largo, normalizacion = NULL,
-    duplicados_aproximados = FALSE) {
-  diagnosticos_afectados <- .diagnosticos_afectados_texto_largo(
-    nombres, normalizacion, duplicados_aproximados, personales = FALSE
-  )
+    cortadas_duplicados = character(),
+    proteger = FALSE, umbral_patron_raro = 0.05, umbral_patron_dominante = 0.5) {
   filas <- lapply(seq_along(resultados), function(i) {
     largo <- resultados[[i]]$texto_largo
     if (is.null(largo) || !isTRUE(largo$n_valores > 0L)) return(NULL)
+    if (!is.null(largo$afuera)) {
+      largo$afuera$puede[["patron_raro"]] <- .largos_cambian_patron_raro(
+        resultados[[i]]$patrones, largo$afuera, umbral_patron_raro,
+        umbral_patron_dominante
+      )
+    }
+    if (isTRUE(proteger) && !is.null(largo$afuera$patrones)) {
+      largo$afuera$patrones <- .sin_patrones_de_correo(largo$afuera$patrones)
+    }
+    diagnosticos_afectados <- .diagnosticos_afectados_texto_largo(
+      nombres, normalizacion, nombres[[i]] %in% cortadas_duplicados,
+      personales = FALSE
+    )
     base <- .nuevo_diagnostico_no_evaluado(
       "texto_largo_no_evaluado", nombres[[i]],
       paste0(
@@ -120,10 +173,16 @@
       paste0(
         "Subir `max_largo_valor_vocabulario` si esos valores deben entrar",
       " en los diagn\u00f3sticos textuales, o usar `Inf` expl\u00edcitamente."
-      ), columnas = nombres[[i]]
+      ),
+      # El tope que corto, como la dependencia: los patrones se formaron sin
+      # esos valores. Sus filas dependientes llevan la marca del texto largo.
+      dependencia = "max_largo_valor_vocabulario",
+      columnas = nombres[[i]],
+      corte = .corte_texto_largo("texto_largo_no_evaluado", nombres[[i]],
+                                 largo$afuera, diagnosticos_afectados)
     )
     c(list(base), .filas_dependientes_texto_largo(
-      nombres[[i]], diagnosticos_afectados
+      nombres[[i]], diagnosticos_afectados, largo$afuera
     ))
   })
   filas <- unlist(filas[!vapply(filas, is.null, logical(1L))], recursive = FALSE)
@@ -2148,6 +2207,14 @@
 #'   correcto. El `aplicabilidad` de [marco_calidad()] es otra cosa: dice si un
 #'   factor aplica a datos temporales o geométricos, no qué filas entran al
 #'   universo.
+#'
+#'   El perfil guarda también, en `meta$huellas_aplicabilidad`, lo que se
+#'   puede certificar de cada regla: su nivel y su forma canónica, con los
+#'   valores atómicos que tomó de su entorno escritos como constantes y cada
+#'   constante escrita como una huella, no como valor. [comparar_perfiles()]
+#'   compara esas huellas: lo que cambie en el entorno de la fórmula después de
+#'   perfilar no cambia la regla perfilada, y una regla que no se puede
+#'   certificar no se da por la misma que ninguna.
 #' @param ausencia_estructural Si se busca evidencia de que la ausencia de una
 #'   columna es por diseño. `lupa` no infiere el universo ni lo cambia por su
 #'   cuenta, pero declarar `aplicabilidad` exige saber que existe: quien perfila
@@ -2507,7 +2574,7 @@
 #'   perfilarla sola con ese vector; las relaciones entre columnas, el plan de
 #'   [planificar_limpieza()] y la deriva de [comparar_perfiles()] usan la
 #'   entrada de cada una, y el perfil la guarda en `meta$ausencias_por_columna`
-#'   (con vectores, `meta` es la de siempre). Un nombre que la tabla no tiene es
+#'   (con vectores, vacía). Un nombre que la tabla no tiene es
 #'   un error, y también uno que la tabla repite: no dice a cuál de las
 #'   columnas se refiere, y hay que renombrarlas. Con la lista no se expresa «un vector para todas y excepciones»:
 #'   se escribe cada columna, por ejemplo
@@ -3418,6 +3485,17 @@
 #'   las columnas `diagnostico`,
 #'   `columna`, `motivo`, `como_resolverlo` y `dependencia`. Incluye la falta de
 #'   `stringdist`, `stringi` o `sf` y las zonas horarias POSIXt sin declarar.
+#'   `dependencia` nombra lo que faltó para recorrer todo el insumo: el paquete
+#'   opcional, o el tope que lo cortó —`max_trabajo_vocabulario`,
+#'   `max_largo_valor_vocabulario` (en las filas que dependen del texto largo,
+#'   `texto_largo_no_evaluado`), `max_proporcion_grupo_vocabulario`,
+#'   `max_columnas_dependencias`, `max_comparaciones_dependencias`,
+#'   `max_trabajo_dependencias`, `max_columnas_orden`, `max_columnas_aritmetica`,
+#'   `options(lupa.max_geometrias)` y los topes internos de la ausencia
+#'   estructural y de las fechas partidas; si cortaron dos, los dos, separados
+#'   por coma—. Lo que se decide sobre una muestra
+#'   (`muestra` y sus topes) no la escribe: lo decide la regla de la lectura de
+#'   [comparar_perfiles()].
 #'   Sin `bit64` una columna `integer64` no deja una fila acá: el perfil se
 #'   detiene con `lupa_error_integer64`.
 #'   Los patrones de frecuencia intermedia no se consideran desvios
@@ -3523,6 +3601,11 @@ perfilar <- function(datos,
                      centinelas_fecha = NULL,
                      periodos = NULL,
                      resumen_fechas = FALSE) {
+  # Lo que el perfil evalua del usuario -una regla, un metodo de la clase de
+  # una columna- no deja cambiadas las opciones de la sesion, `TZ` ni el
+  # locale (`.foto_opciones_sesion()`).
+  opciones_sesion <- .foto_opciones_sesion()
+  on.exit(.restaurar_opciones_sesion(opciones_sesion), add = TRUE)
   # Una matriz de dos dimensiones es una tabla, y rechazarla obligaba a escribir
   trazador_tiempos <- attr(
     datos, "lupa_trazador_tiempos_dbi", exact = TRUE
@@ -3962,18 +4045,25 @@ perfilar <- function(datos,
     omitir_ilegibles = omitir_periodos_ilegibles
   )
   resultados <- dominios_evaluados$resultados
-  cobertura_texto_largo <- .cobertura_texto_largo_perfil(
-    resultados, nombres, max_largo_valor_vocabulario,
-    normalizacion = normalizacion_resuelta,
-    duplicados_aproximados = duplicados_aproximados
-  )
   # Como el tope de casi duplicados, este se declara en la cobertura y no con
   # un aviso: una columna de documentos largos es un dato legitimo, y avisar en
   # cada perfil seria ruido. La fila dice cuantos valores quedaron fuera.
   # Las dependencias y las lecturas baratas necesitan los valores enteros.
   # Solo las operaciones textuales costosas reciben la copia con largos fuera.
   datos_texto_caro <- .datos_sin_textos_largos(datos, resultados)
+  para_duplicados <- .datos_para_duplicados(
+    datos, datos_texto_caro, resultados, nombres, duplicados_aproximados,
+    max_largo_valor_vocabulario
+  )
   datos_para_clasificar <- .datos_para_clasificar(datos, datos_texto_caro, resultados)
+  cobertura_texto_largo <- .cobertura_texto_largo_perfil(
+    resultados, nombres, max_largo_valor_vocabulario,
+    normalizacion = normalizacion_resuelta,
+    cortadas_duplicados = para_duplicados$cortadas,
+    proteger = proteger_datos_personales,
+    umbral_patron_raro = umbral_patron_raro,
+    umbral_patron_dominante = umbral_patron_dominante
+  )
 
   # Los nombres de fila se descartan abajo: ver `.apilar_filas()`.
   # La fila publicada de una columna con ausencia declarada lleva las cuentas
@@ -4187,6 +4277,8 @@ perfilar <- function(datos,
           "Aumentar `max_columnas_orden` si las columnas omitidas deben",
           " intervenir en el diagn\u00f3stico."
         ),
+        # El tope que corto la busqueda, como la dependencia.
+        dependencia = "max_columnas_orden",
         columnas = omitidas
       )
     )
@@ -4425,10 +4517,10 @@ perfilar <- function(datos,
         .detectar_duplicados_aproximados,
         c(
           list(
-            datos = datos_texto_caro, clasificacion = datos_personales,
+            datos = para_duplicados$datos, clasificacion = datos_personales,
             normalizar = normalizacion_resuelta,
             proteger_datos_personales = proteger_datos_personales,
-            fusiones_precomputadas = normalizacion_fusiones
+            fusiones_precomputadas = if (!para_duplicados$propia) normalizacion_fusiones
           ),
           configuracion
         )
@@ -4495,6 +4587,12 @@ perfilar <- function(datos,
     # `.evaluar_predicado_aplicabilidad()`, la misma funcion que usa el perfil,
     # asi que la regla vive en un solo lugar.
     reglas_aplicabilidad = if (is.null(aplicabilidad)) list() else aplicabilidad,
+    # Y lo que cada regla resolvio de su entorno al evaluarse, como huella: el
+    # entorno viaja con la formula, pero lo que vale despues puede no ser lo
+    # que la regla uso (ver `.huellas_aplicabilidad()`).
+    huellas_aplicabilidad = .huellas_aplicabilidad(
+      aplicabilidad, datos, aplicabilidad_resuelta$mascaras, nombres
+    ),
     declaracion_aplicabilidad = if (is.null(aplicabilidad)) {
       character()
     } else {
@@ -4601,8 +4699,13 @@ perfilar <- function(datos,
   if (!is.null(dominios_evaluados$meta)) {
     meta$dominios <- dominios_evaluados$meta
   }
-  # Solo cuando se declaran: sin ellos el perfil es el de siempre.
-  if (length(centinelas_fecha)) meta$centinelas_fecha <- centinelas_fecha
+  # Siempre, vacia si no se declara ninguna: asi la falta del campo dice que el
+  # perfil no lo registra -una version anterior, que solo lo guardaba si se
+  # declaraba algo-, y `comparar_perfiles()` no la confunde con una lista vacia
+  # (lo mismo que `meta$dominios`).
+  meta$centinelas_fecha <- if (length(centinelas_fecha)) {
+    centinelas_fecha
+  } else character()
   if (!is.null(periodos_resueltos)) {
     meta$declaracion_periodos <- periodos_resueltos
     general$periodos <- periodos_evaluados$tabla
@@ -4628,10 +4731,14 @@ perfilar <- function(datos,
   if (!is.null(benford$meta)) {
     meta$benford <- benford$meta
   }
-  # Solo si se declaro por columna: con vectores, `meta` es la de siempre.
-  if (!is.null(meta_ausencias$ausencias_por_columna)) {
-    meta$ausencias_por_columna <- meta_ausencias$ausencias_por_columna
-  }
+  # Siempre, vacia si no se declaro nada por columna: asi la falta del campo
+  # dice que el perfil no lo registra -una version anterior, que solo lo
+  # guardaba si se declaraba algo-, y `comparar_perfiles()` no la confunde con
+  # una declaracion vacia (lo mismo que `meta$centinelas_fecha`).
+  meta$ausencias_por_columna <- meta_ausencias$ausencias_por_columna %||% list(
+    sentinelas_numericos = stats::setNames(list(), character()),
+    cadenas_ausencia = stats::setNames(list(), character())
+  )
   # Tambien cuando se descarto una relacion, por escala o por la cota del
   # cuanto: la ayuda promete el conteo en `identidades_descartadas_escala`, y si
   # la unica candidata era esa el campo no existia y "no habia candidatas" no se

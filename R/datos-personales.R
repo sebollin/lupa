@@ -5522,7 +5522,7 @@
         "log10(max/min) [valor protegido]",
         as.character(cobertura$motivo[afectadas])
       )
-      perfil$cobertura_diagnosticos <- cobertura
+      perfil$cobertura_diagnosticos <- .cobertura_sin_distinguir(cobertura, afectadas)
     }
   }
   perfil

@@ -42,15 +42,18 @@ test_that("la fila de una columna declarada es la de esa columna con el vector",
   expect_identical(fila_columna(lista, "y")$n_faltantes_disfrazados, 0L)
 })
 
-test_that("el perfil guarda la declaracion por columna y nada nuevo con vectores", {
+test_that("el perfil guarda la declaracion por columna, vacia con vectores", {
   d <- datos_por_columna()
   lista <- perfilar(d, sentinelas_numericos = list(x = c(99, 98)), fecha = fecha_fija)
   expect_identical(
     lista$meta$ausencias_por_columna$sentinelas_numericos, list(x = c(98, 99))
   )
   expect_identical(lista$meta$sentinelas_numericos, c(-9999, -999, -99, -9, 999))
+  # Con vectores la declaracion por columna se registra vacia: un perfil sin el
+  # campo es de una version que no lo registraba.
   vector <- perfilar(d, sentinelas_numericos = 99, fecha = fecha_fija)
-  expect_false("ausencias_por_columna" %in% names(vector$meta))
+  expect_identical(lengths(vector$meta$ausencias_por_columna),
+                   c(sentinelas_numericos = 0L, cadenas_ausencia = 0L))
   expect_identical(vector$meta$sentinelas_numericos, 99)
 })
 

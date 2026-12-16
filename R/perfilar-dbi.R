@@ -29622,6 +29622,8 @@ print.plan_perfilado_dbi <- function(x, ...) {
     largos_largos <- extraidos$bytes[extraidos$es_largo &
                                       is.finite(extraidos$bytes)]
     if (length(largos_largos)) {
+      # El motor mando su largo y un resumen: no se sabe que hay en ellos.
+      afectados <- .diagnosticos_afectados_texto_largo(columna, sin_contenido = TRUE)
       cobertura <- rbind(cobertura, .nuevo_diagnostico_no_evaluado(
         "texto_largo_no_evaluado", columna,
         paste0(
@@ -29637,10 +29639,12 @@ print.plan_perfilado_dbi <- function(x, ...) {
         paste0(
           "Subir `max_largo_valor_vocabulario` si esos valores deben entrar",
           " en los diagn\u00f3sticos textuales, o usar `Inf` expl\u00edcitamente."
-        ), dependencia = NA_character_, columnas = columna
+        ), dependencia = "max_largo_valor_vocabulario", columnas = columna,
+        corte = .corte_texto_largo("texto_largo_no_evaluado", columna,
+                                   dependientes = afectados)
       ))
       cobertura <- do.call(rbind, c(list(cobertura), .filas_dependientes_texto_largo(
-        columna, .diagnosticos_afectados_texto_largo(columna)
+        columna, afectados
       )))
     }
   }
@@ -36060,6 +36064,10 @@ perfilar_dbi <- function(conexion, tabla,
   argumentos_originales <- captura_argumentos$argumentos
   argumentos_declarados <- captura_argumentos$declarados
   argumentos_muestra <- .argumentos_para_perfilar(captura_argumentos$puntos)
+  # Lo que el perfil evalua del usuario no deja cambiadas las opciones de la
+  # sesion, `TZ` ni el locale (ver `perfilar()`).
+  opciones_sesion <- .foto_opciones_sesion()
+  on.exit(.restaurar_opciones_sesion(opciones_sesion), add = TRUE)
   # La forma de las declaraciones no depende de la tabla: se valida antes de
   # abrir la corrida, sin mandar nada al motor (ver
   # `.validar_columnas_declaradas_dbi()`).
