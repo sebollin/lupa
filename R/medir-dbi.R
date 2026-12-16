@@ -5183,9 +5183,27 @@
                                           aplicabilidad, id_medicion, fecha,
                                           proteger_datos_personales,
                                           columnas_personales,
-                                          validadores_personales) {
+                                          validadores_personales,
+                                          vigia = NULL) {
   bloque <- .normalizar_columnas_texto(bloque)
   n_bloque <- nrow(bloque)
+  # Una regla que mira otras filas elige sobre un bloque otras que sobre la tabla:
+  # lo que se mide en su columna no se puede medir asi.
+  if (is.function(vigia) && length(aplicabilidad)) {
+    otras <- vigia(bloque, aplicabilidad)
+    for (k in seq_along(acum)) {
+      atributos <- as.character(unlist(acum[[k]]$item$instancia[["atributos"]]))
+      regla <- match(TRUE, .nombres_presentes(otras$columna, atributos))
+      if (is.na(regla) || !isTRUE(acum[[k]]$ok)) next
+      acum[[k]]$ok <- FALSE
+      acum[[k]]$error_metodo <- paste0(
+        "no se sabe en qu\u00e9 filas se aplica `", otras$columna[[regla]], "` (`",
+        otras$regla[[regla]], "`): ", .MOTIVO_REGLA_OTRAS_FILAS,
+        ". Medir con la tabla en memoria, o guardar el resultado de la regla en",
+        " una columna y declararla sobre ella"
+      )
+    }
+  }
   tablas_b <- stats::setNames(list(bloque), ent_nombre)
   aplic_b <- .mascaras_aplicabilidad_medicion(tablas_b, aplicabilidad)
   for (k in seq_along(acum)) {
@@ -5278,6 +5296,7 @@
                                                columnas_personales,
                                                validadores_personales,
                                                contador, registro = NULL) {
+  vigia <- .vigia_reglas_por_bloques()
   cols <- unique(unlist(lapply(items, `[[`, "columnas_bloque"), use.names = FALSE))
   cols <- intersect(cols, esq$campos)
   if (!length(cols)) {
@@ -5437,7 +5456,8 @@
       if (!is.data.frame(bloque) || !nrow(bloque)) break
       acum <- .absorber_bloque_medicion_dbi(
         bloque, acum, ent_nombre, aplicabilidad, id_medicion, fecha,
-        proteger_datos_personales, columnas_personales, validadores_personales
+        proteger_datos_personales, columnas_personales, validadores_personales,
+        vigia = vigia
       )
       rm(bloque)
       if (isTRUE(tryCatch(
@@ -5490,7 +5510,8 @@
           if (is.data.frame(bloque) && nrow(bloque) > 0L) {
             acum <- .absorber_bloque_medicion_dbi(
               bloque, acum, ent_nombre, aplicabilidad, id_medicion, fecha,
-              proteger_datos_personales, columnas_personales, validadores_personales
+              proteger_datos_personales, columnas_personales, validadores_personales,
+              vigia = vigia
             )
           }
           rm(bloque)
@@ -5535,7 +5556,8 @@
       if (!is.data.frame(bloque) || !nrow(bloque)) break
       acum <- .absorber_bloque_medicion_dbi(
         bloque, acum, ent_nombre, aplicabilidad, id_medicion, fecha,
-        proteger_datos_personales, columnas_personales, validadores_personales
+        proteger_datos_personales, columnas_personales, validadores_personales,
+        vigia = vigia
       )
       n_leidas <- nrow(bloque)
       rm(bloque)
@@ -5635,7 +5657,9 @@
 #'   tablas físicas (vector de texto, lista con nombre o [DBI::Id()]). Si es
 #'   `NULL`, cada entidad se busca por su nombre (o en `coleccion()`).
 #' @param aplicabilidad Lista con nombre de fórmulas de un solo lado por
-#'   columna, igual que en [medir()].
+#'   columna, igual que en [medir()]. Una regla que mira otras filas
+#'   (`~ !duplicated(g)`) elige sobre un bloque otras que sobre la tabla: leídas
+#'   por bloques, las métricas de su columna quedan `no_medible`.
 #' @param estrategia_no_sql Cómo resolver las métricas que no se compilan a SQL:
 #'   `"no_medible"` (por omisión, no lee filas) o `"bloques"` (lee por bloques
 #'   sólo las columnas necesarias para las métricas separables por fila). Una

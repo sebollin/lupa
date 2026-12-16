@@ -3071,6 +3071,12 @@
       .aviso_aplicabilidad_no_logica_dbi(reglas_no_logicas)
     )
   }
+  # La que mira otras filas no se puede decidir por bloques: la columna quedo sin
+  # cifras. La muestra la decide con las filas que lea ella.
+  otras_filas <- if (is.null(ausencia)) NULL else ausencia$otras_filas()
+  if (NROW(otras_filas)) {
+    .avisar_otras_filas_dbi(otras_filas)
+  }
   # Los valores que entraron en las magnitudes de cada columna, aunque
   # `validos` no se haya pedido: los usa y los quita
   # `.declarar_afirmados_sin_valor_dbi()`.
@@ -3092,6 +3098,7 @@
   resumen <- list(columnas = columnas, sql = sql, cobertura = cobertura,
                   meta = meta, tiempos = .resumen_tiempos_dbi(NULL),
                   hechos_columnas = hechos_columnas)
+  resumen <- .resumen_sin_otras_filas_dbi(resumen, otras_filas)
   if (identical(preparacion$bloque_muestra, "solo_agregados")) {
     perfil_muestra <- NULL
   } else if (!isTRUE(fuente$disponible) || !is.null(recorrido$error)) {
@@ -3124,7 +3131,8 @@
         preparacion$orden_muestra,
       fuente$orden_expresiones, preparacion$dialecto, n_total,
       preparacion$presupuesto, .info_conexion_dbi(conexion),
-      argumentos_muestra, muestreo = NULL, prototipo = preparacion$prototipo,
+      argumentos_muestra, otras_filas_avisadas = NROW(otras_filas) > 0L,
+      muestreo = NULL, prototipo = preparacion$prototipo,
       tipos_declarados = preparacion$tipos,
       tipos_motor = preparacion$esquema$tipos_motor,
       trazador = trazador, max_celdas_muestra = max_celdas_muestra,

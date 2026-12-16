@@ -39,7 +39,9 @@ tablas físicas (vector de texto, lista con nombre o \code{\link[DBI:Id]{DBI::Id
 \item{fecha}{Fecha de la corrida (UTC).}
 
 \item{aplicabilidad}{Lista con nombre de fórmulas de un solo lado por
-columna, igual que en \code{\link[=medir]{medir()}}.}
+columna, igual que en \code{\link[=medir]{medir()}}. Una regla que mira otras filas
+(\code{~ !duplicated(g)}) elige sobre un bloque otras que sobre la tabla: leídas
+por bloques, las métricas de su columna quedan \code{no_medible}.}
 
 \item{estrategia_no_sql}{Cómo resolver las métricas que no se compilan a SQL:
 \code{"no_medible"} (por omisión, no lee filas) o \code{"bloques"} (lee por bloques

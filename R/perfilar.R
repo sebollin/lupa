@@ -4619,7 +4619,8 @@ perfilar <- function(datos,
     # planificar ni al aplicar sobre otra entrega. Se evalua con
     # `.evaluar_predicado_aplicabilidad()`, la misma funcion que usa el perfil,
     # asi que la regla vive en un solo lugar.
-    reglas_aplicabilidad = if (is.null(aplicabilidad)) list() else aplicabilidad,
+    reglas_aplicabilidad = if (is.null(aplicabilidad)) list() else
+      .reglas_sin_marca(aplicabilidad),
     # Y lo que cada regla resolvio de su entorno al evaluarse, como huella: el
     # entorno viaja con la formula, pero lo que vale despues puede no ser lo
     # que la regla uso (ver `.huellas_aplicabilidad()`).

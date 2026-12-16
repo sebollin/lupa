@@ -5962,6 +5962,49 @@
   resultados
 }
 
+# Lo que el resumen no puede decir de una columna cuya regla mira otras filas
+# (`reglas`, de `.reglas_que_miran_otras_filas()`): ni en cuantas se aplica ni
+# ninguna cifra sobre ellas. El motivo dice que hacer, que no es lo que se
+# aconseja para una regla que solo no se tradujo.
+.resumen_sin_otras_filas_dbi <- function(resumen, reglas) {
+  if (!NROW(reglas) || !is.data.frame(resumen$columnas)) return(resumen)
+  motivo <- paste0(.MOTIVO_REGLA_OTRAS_FILAS, ". ", .REMEDIO_REGLA_OTRAS_FILAS)
+  for (campo in reglas$columna) {
+    i <- .indice_nombre(campo, as.character(resumen$columnas$columna))
+    if (is.na(i)) next
+    campos <- intersect(c(
+      .CAMPOS_UNIVERSO_RESUMEN_DBI, "n_aplicables", "n_no_aplica",
+      "n_aplicabilidad_indeterminada", "n_valores_excluidos_resumen",
+      "n_faltantes_disfrazados"
+    ), names(resumen$columnas))
+    for (k in campos) resumen$columnas[[k]][i] <- NA
+    sql <- resumen$sql
+    if (is.data.frame(sql) && nrow(sql)) {
+      filas <- .nombres_presentes(as.character(sql$columna), campo) &
+        as.character(sql$metrica) %in% campos & as.character(sql$estado) %in%
+          c(.ESTADOS_MEDIDOS_DBI, "sin_valores", "no_disponible")
+      resumen$sql$estado[filas] <- "no_disponible"
+      resumen$sql$motivo[filas] <- motivo
+    }
+    politica <- resumen$meta[["politica_ausencia"]]
+    if (is.list(politica)) {
+      politica$aplicabilidad <- setdiff(politica$aplicabilidad, campo)
+      otras <- politica$sin_aplicar
+      if (is.data.frame(otras)) {
+        otras <- otras[!(as.character(otras$politica) == "aplicabilidad" &
+                           as.character(otras$columna) == campo), , drop = FALSE]
+      }
+      politica$sin_aplicar <- rbind(otras, data.frame(
+        politica = "aplicabilidad", columna = campo,
+        motivo = .MOTIVO_REGLA_OTRAS_FILAS, stringsAsFactors = FALSE
+      ))
+      rownames(politica$sin_aplicar) <- NULL
+      resumen$meta[["politica_ausencia"]] <- politica
+    }
+  }
+  resumen
+}
+
 # La expresion de una columna con su regla de `aplicabilidad` adentro: fuera
 # de las filas donde la regla se cumple la columna es `NULL`, y todo agregado
 # sobre ella -validos, distintos, moda, magnitudes- cuenta solo esas filas.
@@ -6331,7 +6374,15 @@
     politica <- as.character(sin_aplicar$politica[[i]])
     columna <- as.character(sin_aplicar$columna[[i]])
     motivo <- as.character(sin_aplicar$motivo[[i]])
-    if (identical(politica, "aplicabilidad")) {
+    if (identical(motivo, .MOTIVO_REGLA_OTRAS_FILAS)) {
+      .registro_cobertura_dbi(
+        "resumen_tabla", paste0(columna, "::", politica), "no_disponible",
+        paste0(
+          "No se sabe en qu\u00e9 filas se aplica `", columna, "`: ", motivo, "."
+        ),
+        .REMEDIO_REGLA_OTRAS_FILAS
+      )
+    } else if (identical(politica, "aplicabilidad")) {
       .registro_cobertura_dbi(
         "resumen_tabla", paste0(columna, "::", politica), "degradado",
         paste0(
@@ -6399,11 +6450,15 @@
 # leidas: sin las reglas de `aplicabilidad` que sobre ellas no dan un valor
 # logico, que no se aplican en ningun bloque. No declara nada: lo hace quien
 # perfila esas filas.
-.argumentos_ausencia_sobre_datos_dbi <- function(datos, argumentos) {
+.argumentos_ausencia_sobre_datos_dbi <- function(datos, argumentos,
+                                                 parcial = FALSE,
+                                                 filas_tabla = NA_real_) {
   if (!is.data.frame(datos) || !is.list(argumentos[["aplicabilidad"]])) {
     return(argumentos)
   }
-  .aplicabilidad_sobre_datos_dbi(datos, argumentos)$argumentos
+  .aplicabilidad_sobre_datos_dbi(
+    datos, argumentos, parcial, filas_tabla
+  )$argumentos
 }
 
 # La politica de ausencia de una corrida cuyo resumen sale de `perfilar()`
@@ -6571,7 +6626,9 @@
 # haber leido filas con la regla en pie -una columna cuyo tipo el motor no
 # declara llega como logica mientras sus filas son todas `NULL`-, lo acumulado
 # de esa columna ya mezcla las dos lecturas: `mascaras()` lo marca con `fallo`
-# y la columna queda sin cifras, con ese motivo.
+# y la columna queda sin cifras, con ese motivo. Lo mismo una regla que mira otras
+# filas (`.vigia_reglas_por_bloques()`): sobre un bloque elige otras que sobre la
+# tabla.
 # La ausencia declarada de cada celda de un bloque, con la mascara de la
 # entrada de `perfilar()` (`.mascara_ausencia_declarada_entrada()`: centinelas
 # en numericos, cadenas y centinelas escritos en textos). Devuelve una funcion
@@ -6616,7 +6673,9 @@
   estado$aplicabilidad <- aplicabilidad
   estado$no_logicas <- .reglas_aplicabilidad_no_logicas(NULL, NULL)
   estado$tardias <- character()
+  estado$otras_filas <- .reglas_que_miran_otras_filas(NULL, NULL)
   estado$filas_leidas <- 0
+  vigia <- .vigia_reglas_por_bloques()
   declarados <- stats::setNames(lapply(campos, function(campo) {
     if (is.null(sentinelas)) return(numeric())
     tryCatch(
@@ -6663,6 +6722,15 @@
             argumentos[["cadenas_ausencia"]]
           )
         }
+        otras <- vigia(
+          .datos_sin_ausencia_declarada(datos, ausencias), estado$aplicabilidad
+        )
+        if (nrow(otras)) {
+          estado$otras_filas <- rbind(estado$otras_filas, otras)
+          estado$aplicabilidad <- .quitar_reglas_aplicabilidad_dbi(
+            estado$aplicabilidad, otras
+          )
+        }
         .resolver_aplicabilidad(
           datos, names(datos), columnas_opcionales = opcionales,
           aplicabilidad = estado$aplicabilidad, ausencias = ausencias
@@ -6700,6 +6768,11 @@
       if (!is.na(.indice_nombre(campo, estado$tardias))) {
         salida[[campo]]$fallo <- .MOTIVO_REGLA_NO_LOGICA_TARDIA_DBI
       }
+      if (!is.na(.indice_nombre(campo, estado$otras_filas$columna))) {
+        salida[[campo]]$fallo <- paste0(
+          .MOTIVO_REGLA_OTRAS_FILAS, ". ", .REMEDIO_REGLA_OTRAS_FILAS
+        )
+      }
     }
     salida
   }
@@ -6735,11 +6808,13 @@
     # Las reglas que sobre las filas leidas no dieron un valor logico: no se
     # aplicaron y quien recorre los bloques las declara.
     no_logicas = function() estado$no_logicas,
+    # Las que miran otras filas, que por bloques no se pueden decidir.
+    otras_filas = function() estado$otras_filas,
     campos = base$campos,
     meta = function() {
       meta <- base$meta
       meta$aplicabilidad <- meta$aplicabilidad[is.na(.indice_nombre(
-        meta$aplicabilidad, estado$no_logicas$columna
+        meta$aplicabilidad, c(estado$no_logicas$columna, estado$otras_filas$columna)
       ))]
       if (!is.null(estado$error)) {
         meta$sin_aplicar <- data.frame(

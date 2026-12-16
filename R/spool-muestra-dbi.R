@@ -1662,8 +1662,13 @@
   # La politica de ausencia que vale sobre estas filas: sin la regla de
   # `aplicabilidad` que sobre ellas no da un valor logico, que `perfilar()` no
   # recibe (ver `.aplicabilidad_sobre_datos_dbi()`, que la declara mas abajo).
+  # Y una regla que mira otras filas no se decide sobre una parte de la tabla, ni
+  # sobre la tabla en el orden en que el motor la eligio.
+  parcial <- function(datos) {
+    if (is.finite(n_total) && nrow(datos) == n_total) "orden" else TRUE
+  }
   argumentos_ausencia <- .argumentos_ausencia_sobre_datos_dbi(
-    conversion_muestra$datos, argumentos
+    conversion_muestra$datos, argumentos, parcial(conversion_muestra$datos), n_total
   )
   # La media, la mediana y el desvio de un decimal que llego como texto y
   # quedo en doble se publican del texto, no de los dobles.
@@ -1800,8 +1805,14 @@
       if (any(sacar)) datos <- .seleccionar_columnas(datos, which(!sacar))
       # La regla de `aplicabilidad` que sobre estas filas no da un valor logico
       # no se aplica y se declara (ver `.aplicabilidad_sobre_datos_dbi()`).
-      resuelto <- .aplicabilidad_sobre_datos_dbi(datos, args)
+      resuelto <- .aplicabilidad_sobre_datos_dbi(datos, args, parcial(datos), n_total)
       args <- resuelto$argumentos
+      if (nrow(resuelto$otras_filas)) {
+        cobertura <- rbind(
+          cobertura, .cobertura_otras_filas_dbi(resuelto$otras_filas)
+        )
+        .avisar_otras_filas_dbi(resuelto$otras_filas)
+      }
       if (nrow(resuelto$reglas)) {
         cobertura <- rbind(
           cobertura, .cobertura_aplicabilidad_no_logica_dbi(resuelto$reglas)
@@ -1873,7 +1884,7 @@
         # materializacion completa: la muestra recortada puede no tener las
         # filas que hacen que la regla deje de ser logica.
         resuelto_completo <- .aplicabilidad_sobre_datos_dbi(
-          datos_completos, argumentos
+          datos_completos, argumentos, parcial(datos_completos), n_total
         )
         args_completos <- args
         args_completos["aplicabilidad"] <-
@@ -2586,6 +2597,9 @@
       datos = list(fallas = fallas_consultas)
     )
   }
+  resumen <- .resumen_sin_otras_filas_dbi(
+    resumen, .reglas_marcadas(argumentos_ausencia[["aplicabilidad"]])
+  )
   columnas_decimal <- .columnas_decimal_doble_muestra_dbi(
     datos_completos, campos, preparacion$tipos, politica = argumentos_ausencia
   )

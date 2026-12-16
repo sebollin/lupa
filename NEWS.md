@@ -116,7 +116,11 @@ que siguen.
     se compara por bytes y un lógico es un número, como en R.
   - Una regla que no se traduce ya no deja cifras de todas las filas: salen de
     `perfil_muestra` si lee la tabla entera, como por omisión, y si no quedan `NA` con
-    el motivo. `bloque_filas` y `universo = "muestra_motor"` aplican cualquier regla.
+    el motivo. `bloque_filas` y `universo = "muestra_motor"` la aplican.
+  - Una regla que mira otras filas (`~ !duplicated(g)`, `~ rank(x) <= 10`, o una función
+    propia que lo haga) vale sólo con la tabla leída entera de una vez. Si se lee por
+    partes, la columna queda sin cifras y dice por qué, también en `perfil_muestra` y en
+    `medir_dbi(..., estrategia_no_sql = "bloques")`.
   - El resumen gana `n_valores_excluidos_resumen` y, con universo declarado,
     `n_aplicables`, `n_no_aplica` y `n_aplicabilidad_indeterminada`.
     `meta$politica_ausencia` dice a qué columnas se aplicó cada política. La fila

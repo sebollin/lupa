@@ -1826,7 +1826,19 @@ servidor que no se comprobó, como \code{TIMESTAMP} de MySQL— no se aplica a
 medias: las cifras de esa columna salen de \code{perfil_muestra} si lee la tabla
 entera (\code{muestra = Inf}, el valor por omisión) y, si lee una parte, quedan
 \code{NA} y \code{no_disponible}, con el motivo. \code{bloque_filas} y
-\code{universo = "muestra_motor"} aplican cualquier regla.
+\code{universo = "muestra_motor"} aplican cualquier regla que decida cada fila
+por sí sola.
+La que mira otras filas —\code{~ !duplicated(g)}, \code{~ rank(x) <= 10},
+\code{~ ave(x, g) > 100} o una función propia que lo haga— da otro resultado
+según cuáles se lean juntas, y vale sólo si se lee la tabla entera de una
+vez. Con \code{bloque_filas}, una \code{muestra} parcial o \code{muestra_motor} la columna
+queda sin cifras: \code{no_disponible} en el resumen y, en \code{perfil_muestra}, con
+todas sus filas en \code{n_aplicabilidad_indeterminada}. No se reconoce por el
+nombre de las funciones: se evalúa sobre las filas leídas en otro orden, por
+partes, repetidas y junto a otras, sin consultas de más. Una que sólo
+difiere de un modo que esas pruebas no provocan se aplica como cualquiera.
+Con \code{muestra_motor}, si la muestra trae la tabla entera, sólo importa la que
+depende del orden.
 La regla que no da un valor lógico (ver \code{aplicabilidad}) no se aplica por
 ningún camino y no figura en \code{meta$politica_ausencia}: tiene una sola fila
 en \code{resumen_tabla$cobertura}, la de su columna en el bloque

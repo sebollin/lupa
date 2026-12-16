@@ -359,6 +359,11 @@
 # exige, y la via DBI, que pregunta si la regla da un valor logico antes de
 # aplicarla (`.reglas_aplicabilidad_no_logicas()`).
 .valor_predicado_aplicabilidad <- function(datos, columna, f) {
+  # Mira otras filas y no estan todas: no se sabe en cual se cumple
+  # (`.reglas_que_miran_otras_filas()`).
+  if (isTRUE(attr(f, .MARCA_REGLA_SIN_DECIDIR, exact = TRUE))) {
+    return(rep(NA, nrow(datos)))
+  }
   if (!.aplicabilidad_es_predicado_fila(f[[2L]])) {
     .detener(
       "aplicabilidad_no_fila:", .formula_a_texto(f),
@@ -481,6 +486,232 @@
   salida <- do.call(rbind, filas)
   rownames(salida) <- NULL
   salida
+}
+
+# Cuantas filas compara cada prueba de `.regla_mira_otras_filas()`, y hasta cuantas
+# repite para las que imitan el largo de la tabla: mas alla de 100.000 solo si la
+# regla compara con un numero que las pasa (`rank(x) <= 200000`).
+.FILAS_PRUEBA_REGLA <- 1000L
+.FILAS_PRUEBA_REGLA_LARGA <- c(100000L, 1000000L)
+
+.largo_prueba_regla <- function(expr, filas_tabla) {
+  mayor <- 0
+  recorrer <- function(x) {
+    if (is.numeric(x)) mayor <<- max(mayor, abs(x), na.rm = TRUE)
+    if (is.call(x)) for (parte in as.list(x)[-1L]) recorrer(parte)
+  }
+  tryCatch(recorrer(expr), error = function(e) NULL)
+  topes <- .FILAS_PRUEBA_REGLA_LARGA
+  min(filas_tabla, topes[[if (mayor > topes[[1L]]) 2L else 1L]], na.rm = TRUE)
+}
+
+# Los conjuntos de filas con que se prueba una regla de `aplicabilidad`, sobre `n`
+# filas: al reves, cada una repetida, salteadas, partes y algunas solas. Sin azar:
+# la misma tabla da siempre la misma respuesta.
+.conjuntos_prueba_regla <- function(n) {
+  todas <- seq_len(n)
+  paso <- max(1, floor(n * 0.618))
+  mcd <- function(a, b) if (b == 0) a else mcd(b, a %% b)
+  while (mcd(n, paso) != 1) paso <- paso + 1
+  salteadas <- (as.numeric(todas - 1L) * paso) %% n + 1
+  mitad <- ceiling(n / 2)
+  conjuntos <- c(
+    list(rev(todas), rep(todas, each = 2L), salteadas, todas[todas <= mitad],
+         todas[todas > mitad]),
+    as.list(unique(round(seq(1, n, length.out = 5L))))
+  )
+  conjuntos[lengths(conjuntos) > 0L]
+}
+
+# Filas inventadas para acompanar a las leidas en una prueba: las mismas con los
+# numeros y las fechas enormes (`signo = 1`) o muy chicos (`-1`) y los textos
+# corridos al final o al principio del orden, o ausentes (`0`). De la misma clase
+# que cada columna: lo que no se sabe correr, como un factor, va al reves. Solo
+# cambian las `columnas` pedidas: lo que una regla calcula por grupo se nota si
+# los grupos son los mismos.
+.compania_prueba_regla <- function(datos, signo, columnas) {
+  datos[columnas] <- lapply(datos[columnas], function(x) {
+    if (!signo) {
+      x[] <- NA
+      return(x)
+    }
+    if (is.factor(x) || is.list(x)) return(rev(x))
+    if (is.character(x)) {
+      return(ifelse(is.na(x), x, paste0(if (signo > 0) "~" else "!", x)))
+    }
+    if (is.logical(x)) return(!x)
+    if (inherits(x, "Date")) return(x + signo * 40000)
+    if (inherits(x, "POSIXt")) return(x + signo * 40000 * 86400)
+    if (is.integer(x) || inherits(x, "integer64")) return(x + signo * 1000000000L)
+    if (is.numeric(x)) return(x + signo * (abs(x) + 1) * 1e6)
+    rev(x)
+  })
+  datos
+}
+
+# Si una regla de `aplicabilidad` mira otras filas para decidir una: lo que da en
+# una fila cambia segun con cuales se la evalua. Una regla por fila da lo mismo en
+# cualquier orden, con una parte, con las filas repetidas y al lado de otras
+# cualesquiera; `order(x)`, `!duplicated(g)`, `cumsum(x)` o una funcion del usuario
+# que los llame, no. Es una propiedad de la regla y no una lista de funciones: se
+# comprueba sobre las filas leidas, sin consultas.
+#
+# Repetir las filas descubre lo que ningun recorte ve -sin repetidas,
+# `!duplicated(g)` da `TRUE` en cualquier parte-, y las filas inventadas
+# (`.compania_prueba_regla()`), lo que no se nota entre filas parecidas, como las
+# de un bloque de una tabla ordenada. Repetirlas hasta el largo de la tabla
+# (`filas_tabla`) descubre lo que compara con una cantidad (`rank(x) <= 5000`); va
+# de a pasos, para que una regla que recorre la tabla por cada fila se descubra
+# antes de que cueste.
+#
+# Un conjunto donde la regla falla no dice nada: si falla tambien al aplicarla,
+# su error lo da quien la aplica. `datos` ya viene sin la ausencia declarada. Con
+# `solo_orden`, las filas estan todas y solo importa si las lee en otro orden.
+.regla_mira_otras_filas <- function(datos, columna, f, filas_tabla = NA_real_,
+                                    solo_orden = FALSE) {
+  if (!NROW(datos)) return(FALSE)
+  leidas <- .indice_nombre(all.names(f[[2L]], functions = FALSE), names(datos))
+  leidas <- unique(leidas[!is.na(leidas)])
+  # Sin columnas, la regla es una constante o un objeto de afuera.
+  if (!length(leidas)) return(FALSE)
+  datos <- .seleccionar_columnas(datos, leidas, unique(round(seq(
+    1, nrow(datos), length.out = min(nrow(datos), .FILAS_PRUEBA_REGLA)
+  ))))
+  evaluar <- function(tabla) {
+    tryCatch(
+      suppressMessages(suppressWarnings(
+        .evaluar_predicado_aplicabilidad(tabla, columna, f)
+      )),
+      error = function(e) NULL
+    )
+  }
+  n <- nrow(datos)
+  base <- evaluar(datos)
+  if (is.null(base)) return(FALSE)
+  distinta <- function(filas) {
+    tabla <- lapply(datos, function(x) x[filas])
+    attr(tabla, "row.names") <- .set_row_names(length(filas))
+    class(tabla) <- "data.frame"
+    valor <- evaluar(tabla)
+    !is.null(valor) && !identical(valor, base[filas])
+  }
+  conjuntos <- .conjuntos_prueba_regla(n)
+  if (solo_orden) conjuntos <- conjuntos[c(1L, 3L)]
+  for (filas in conjuntos) if (distinta(filas)) return(TRUE)
+  if (solo_orden) return(FALSE)
+  cuales <- seq_along(datos)
+  for (columnas in c(list(cuales), if (length(cuales) > 1L) as.list(cuales))) {
+    for (signo in c(1, -1, 0)) for (antes in c(TRUE, FALSE)) {
+      valor <- tryCatch({
+        compania <- suppressWarnings(.compania_prueba_regla(datos, signo, columnas))
+        evaluar(if (antes) rbind(compania, datos) else rbind(datos, compania))
+      }, error = function(e) NULL)
+      if (!is.null(valor) &&
+          !identical(valor[seq_len(n) + if (antes) n else 0L], base)) return(TRUE)
+    }
+  }
+  tope <- .largo_prueba_regla(f[[2L]], filas_tabla)
+  largo <- n
+  while (largo < tope) {
+    largo <- min(largo * 4, tope)
+    if (distinta(rep(seq_len(n), length.out = largo))) return(TRUE)
+  }
+  FALSE
+}
+
+# La marca de una regla que no se puede decidir sobre estas filas: todas quedan
+# indeterminadas. Viaja con la regla y no se publica (`.reglas_sin_marca()`).
+.MARCA_REGLA_SIN_DECIDIR <- "lupa_sin_decidir"
+
+.reglas_sin_marca <- function(aplicabilidad) {
+  lapply(aplicabilidad, function(f) {
+    attr(f, .MARCA_REGLA_SIN_DECIDIR) <- NULL
+    f
+  })
+}
+
+# Las que la llevan, como las devuelve `.reglas_que_miran_otras_filas()`.
+.reglas_marcadas <- function(aplicabilidad) {
+  marcadas <- vapply(aplicabilidad, function(f) {
+    isTRUE(attr(f, .MARCA_REGLA_SIN_DECIDIR, exact = TRUE))
+  }, logical(1L))
+  data.frame(
+    columna = as.character(names(aplicabilidad)[marcadas]),
+    regla = vapply(.reglas_sin_marca(aplicabilidad[marcadas]),
+                   .formula_a_texto, character(1L)),
+    stringsAsFactors = FALSE, row.names = NULL
+  )
+}
+
+.MOTIVO_REGLA_OTRAS_FILAS <- paste(
+  "la regla mira otras filas, da otro resultado seg\u00fan con cu\u00e1les se la",
+  "eval\u00faa, y esta lectura no las tiene todas juntas"
+)
+.REMEDIO_REGLA_OTRAS_FILAS <- paste(
+  "Leer la tabla entera de una vez (`muestra = Inf`, sin `bloque_filas` ni",
+  "`universo = \"muestra_motor\"`), o guardar el resultado de la regla en una",
+  "columna de la tabla o de una vista y declarar la regla sobre ella."
+)
+
+# Las reglas de `aplicabilidad` que sobre una lectura por partes darian otra cosa
+# que sobre la tabla, una fila por regla (`.regla_mira_otras_filas()`). En memoria,
+# o con la tabla leida entera, esas reglas valen y nadie pregunta.
+.reglas_que_miran_otras_filas <- function(datos, aplicabilidad,
+                                          filas_tabla = NA_real_,
+                                          solo_orden = FALSE) {
+  miran <- vapply(seq_along(aplicabilidad), function(k) {
+    f <- aplicabilidad[[k]]
+    inherits(f, "formula") && length(f) == 2L &&
+      !isTRUE(attr(f, .MARCA_REGLA_SIN_DECIDIR, exact = TRUE)) &&
+      isTRUE(tryCatch(
+        .regla_mira_otras_filas(
+          datos, names(aplicabilidad)[[k]], f, filas_tabla, solo_orden
+        ),
+        error = function(e) FALSE
+      ))
+  }, logical(1L))
+  data.frame(
+    columna = as.character(names(aplicabilidad)[miran]),
+    regla = vapply(aplicabilidad[miran], .formula_a_texto, character(1L)),
+    stringsAsFactors = FALSE, row.names = NULL
+  )
+}
+
+# La misma pregunta mientras la tabla se lee por bloques: una funcion que recibe
+# cada bloque y devuelve las reglas que recien se descubren. El primero puede ser
+# la tabla entera: se guardan filas suyas y se pregunta en el segundo, el cuarto,
+# el octavo..., con filas de los anteriores, porque en los primeros de una tabla
+# ordenada todas se parecen.
+.vigia_reglas_por_bloques <- function() {
+  estado <- new.env(parent = emptyenv())
+  estado$bloque <- 0
+  estado$guardadas <- NULL
+  repartidas <- function(tabla, n) {
+    .seleccionar_columnas(tabla, seq_along(tabla), unique(round(seq(
+      1, nrow(tabla), length.out = min(nrow(tabla), n)
+    ))))
+  }
+  function(datos, aplicabilidad) {
+    vacia <- .reglas_que_miran_otras_filas(NULL, NULL)
+    if (!length(aplicabilidad)) return(vacia)
+    estado$bloque <- estado$bloque + 1
+    # Antes de mirar `datos`, que llega sin evaluar.
+    if (log2(estado$bloque) %% 1 != 0 || !NROW(datos)) return(vacia)
+    leidas <- unlist(lapply(aplicabilidad, function(f) {
+      all.names(f[[length(f)]], functions = FALSE)
+    }), use.names = FALSE)
+    leidas <- intersect(seq_along(datos), .indice_nombre(leidas, names(datos)))
+    if (!length(leidas)) return(vacia)
+    mitad <- .FILAS_PRUEBA_REGLA %/% 2L
+    nuevas <- repartidas(.seleccionar_columnas(datos, leidas), mitad)
+    juntas <- if (is.null(estado$guardadas)) nuevas else tryCatch(
+      rbind(estado$guardadas, nuevas), error = function(e) nuevas
+    )
+    primero <- is.null(estado$guardadas)
+    estado$guardadas <- repartidas(juntas, mitad)
+    if (primero) return(vacia)
+    .reglas_que_miran_otras_filas(juntas, aplicabilidad)
+  }
 }
 
 # `datos` es la tabla tal como llego. La ausencia declarada (`ausencias`, las

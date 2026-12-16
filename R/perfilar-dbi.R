@@ -11736,7 +11736,12 @@
 # el motor no declara -una columna de SQLite sin tipo, la expresion de una
 # vista- y solo las filas dicen que llega. Devuelve los argumentos de
 # `perfilar()` sin esas reglas, y las reglas, para declararlas.
-.aplicabilidad_sobre_datos_dbi <- function(datos, argumentos) {
+#
+# Si `datos` no es la tabla entera (`parcial`), una regla que mira otras filas no
+# se puede decidir: va marcada, sus filas quedan indeterminadas y se declara
+# (`otras_filas`). Con `"orden"` estan todas, en un orden que no es el de la tabla.
+.aplicabilidad_sobre_datos_dbi <- function(datos, argumentos, parcial = FALSE,
+                                           filas_tabla = NA_real_) {
   reglas <- .reglas_aplicabilidad_no_logicas(
     datos, argumentos[["aplicabilidad"]],
     sentinelas_numericos = argumentos[["sentinelas_numericos"]],
@@ -11747,7 +11752,52 @@
       argumentos[["aplicabilidad"]], reglas
     ))
   }
-  list(argumentos = argumentos, reglas = reglas)
+  otras <- .reglas_que_miran_otras_filas(NULL, NULL)
+  vigentes <- argumentos[["aplicabilidad"]]
+  if (!isFALSE(parcial) && is.data.frame(datos) && length(vigentes)) {
+    otras <- .reglas_que_miran_otras_filas(
+      tryCatch(
+        .datos_sin_ausencia_declarada(datos, .ausencias_declaradas_reglas(
+          datos, names(datos), vigentes, argumentos[["sentinelas_numericos"]],
+          argumentos[["cadenas_ausencia"]]
+        )), error = function(e) datos
+      ), vigentes, .numero_dbi(filas_tabla), solo_orden = identical(parcial, "orden")
+    )
+    for (k in match(otras$columna, names(vigentes))) {
+      attr(vigentes[[k]], .MARCA_REGLA_SIN_DECIDIR) <- TRUE
+    }
+    argumentos["aplicabilidad"] <- list(vigentes)
+  }
+  list(argumentos = argumentos, reglas = reglas, otras_filas = otras)
+}
+
+# La declaracion de las reglas que miran otras filas en la muestra que no las pudo
+# aplicar, y el aviso.
+.cobertura_otras_filas_dbi <- function(reglas) {
+  if (!NROW(reglas)) return(.cobertura_dbi_vacia())
+  do.call(rbind, lapply(seq_len(nrow(reglas)), function(k) {
+    .registro_cobertura_dbi(
+      "perfil_muestra", reglas$columna[[k]], "no_disponible",
+      paste0(
+        "No se sabe en qu\u00e9 filas se aplica `", reglas$columna[[k]], "` (`",
+        reglas$regla[[k]], "`): ", .MOTIVO_REGLA_OTRAS_FILAS, "."
+      ),
+      .REMEDIO_REGLA_OTRAS_FILAS
+    )
+  }))
+}
+
+.avisar_otras_filas_dbi <- function(reglas) {
+  if (!NROW(reglas)) return(invisible(NULL))
+  n <- nrow(reglas)
+  .avisar_muestra_motor_dbi(paste0(
+    if (n == 1L) "Una regla de `aplicabilidad` mira otras filas y no se puede aplicar" else
+      paste0(n, " reglas de `aplicabilidad` miran otras filas y no se pueden aplicar"),
+    " a una lectura por partes: ",
+    paste0("`", reglas$columna, "` (`", reglas$regla, "`)", collapse = ", "),
+    if (n == 1L) ". Esa columna queda" else ". Esas columnas quedan",
+    " sin cifras; el resto del perfil sale igual. Ver `resumen_tabla$cobertura`."
+  ))
 }
 
 # La `aplicabilidad` resuelta con el tipo de las columnas, antes de leer: las
@@ -30435,7 +30485,8 @@ print.plan_perfilado_dbi <- function(x, ...) {
                                 almacenamiento_sqlite,
                                 columnas_escrituras = character(),
                                 columnas_pendientes = character(),
-                                filas_desde_muestra = FALSE) {
+                                filas_desde_muestra = FALSE,
+                                otras_filas_avisadas = FALSE) {
   cobertura <- .cobertura_dbi_vacia()
   # Una columna enmascarada (DDM de SQL Server) no entra en la muestra: sus
   # valores son la mascara -`xxxx`, `1900-01-01`, `0`- y la muestra publicaba
@@ -31540,8 +31591,17 @@ print.plan_perfilado_dbi <- function(x, ...) {
   # La regla de `aplicabilidad` que sobre estas filas no da un valor logico no
   # se aplica y se declara: `perfilar()` la rechazaria y la tabla quedaria sin
   # `perfil_muestra`.
-  resuelto <- .aplicabilidad_sobre_datos_dbi(datos_muestra, argumentos)
+  resuelto <- .aplicabilidad_sobre_datos_dbi(
+    datos_muestra, argumentos, filas_tabla = n_total,
+    parcial = !isTRUE(muestreo_meta$tabla_completa)
+  )
   argumentos <- resuelto$argumentos
+  if (nrow(resuelto$otras_filas)) {
+    cobertura <- rbind(
+      cobertura, .cobertura_otras_filas_dbi(resuelto$otras_filas)
+    )
+    if (!isTRUE(otras_filas_avisadas)) .avisar_otras_filas_dbi(resuelto$otras_filas)
+  }
   if (nrow(resuelto$reglas)) {
     cobertura <- rbind(
       cobertura, .cobertura_aplicabilidad_no_logica_dbi(resuelto$reglas)
@@ -31577,7 +31637,8 @@ print.plan_perfilado_dbi <- function(x, ...) {
       sql_muestra
     ))
     return(list(perfil = NULL, cobertura = cobertura, muestreo = muestreo_meta,
-                aplicabilidad_no_logica = resuelto$reglas))
+                aplicabilidad_no_logica = resuelto$reglas,
+                aplicabilidad_otras_filas = resuelto$otras_filas))
   }
   periodos_omitidos <- attr(perfil, "lupa_periodos_omitidos_dbi", exact = TRUE)
   attr(perfil, "lupa_periodos_omitidos_dbi") <- NULL
@@ -31773,6 +31834,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
          instantes_escritos, tipos_motor, tipos_declarados, argumentos
        ),
        aplicabilidad_no_logica = resuelto$reglas,
+       aplicabilidad_otras_filas = resuelto$otras_filas,
        desglose_sin_utilizables = tryCatch(
          .desglose_sin_utilizables_perfil_dbi(
            perfil$columnas, datos_muestra, argumentos
@@ -35680,7 +35742,19 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #'   medias: las cifras de esa columna salen de `perfil_muestra` si lee la tabla
 #'   entera (`muestra = Inf`, el valor por omisión) y, si lee una parte, quedan
 #'   `NA` y `no_disponible`, con el motivo. `bloque_filas` y
-#'   `universo = "muestra_motor"` aplican cualquier regla.
+#'   `universo = "muestra_motor"` aplican cualquier regla que decida cada fila
+#'   por sí sola.
+#'   La que mira otras filas —`~ !duplicated(g)`, `~ rank(x) <= 10`,
+#'   `~ ave(x, g) > 100` o una función propia que lo haga— da otro resultado
+#'   según cuáles se lean juntas, y vale sólo si se lee la tabla entera de una
+#'   vez. Con `bloque_filas`, una `muestra` parcial o `muestra_motor` la columna
+#'   queda sin cifras: `no_disponible` en el resumen y, en `perfil_muestra`, con
+#'   todas sus filas en `n_aplicabilidad_indeterminada`. No se reconoce por el
+#'   nombre de las funciones: se evalúa sobre las filas leídas en otro orden, por
+#'   partes, repetidas y junto a otras, sin consultas de más. Una que sólo
+#'   difiere de un modo que esas pruebas no provocan se aplica como cualquiera.
+#'   Con `muestra_motor`, si la muestra trae la tabla entera, sólo importa la que
+#'   depende del orden.
 #'   La regla que no da un valor lógico (ver `aplicabilidad`) no se aplica por
 #'   ningún camino y no figura en `meta$politica_ausencia`: tiene una sola fila
 #'   en `resumen_tabla$cobertura`, la de su columna en el bloque
@@ -40144,6 +40218,15 @@ perfilar_dbi <- function(conexion, tabla,
     resumen, bloque$aplicabilidad_no_logica
   )
   resumen <- .completar_desde_perfil_dbi(resumen, bloque, preparacion, tabla)
+  # El SQL no aplico la regla y la muestra parcial dice por que no alcanza con
+  # leer por partes. Una que si entro en el SQL vale sobre la tabla entera.
+  otras_filas <- bloque$aplicabilidad_otras_filas
+  if (NROW(otras_filas)) {
+    resumen <- .resumen_sin_otras_filas_dbi(resumen, otras_filas[
+      otras_filas$columna %in%
+        resumen$meta[["politica_ausencia"]][["sin_universo"]], , drop = FALSE
+    ])
+  }
   resumen <- .texto_numerico_desde_perfil_dbi(
     resumen, bloque, preparacion,
     por_lo_leido = .es_sqlite_tipo_mixto_dbi(conexion)
