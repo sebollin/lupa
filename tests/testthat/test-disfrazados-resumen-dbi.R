@@ -179,3 +179,38 @@ test_that("un entero ancho se compara con su centinela sin pasar por el doble", 
   expect_equal(.dsr_cuenta(r), c(x = 2))
   expect_equal(r$columnas$n_valores_excluidos_resumen, 2)
 })
+
+test_that("una fecha cuenta 0, y un centinela mas ancho que 64 bits es sus cifras", {
+  skip_on_cran()
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(duckdb::duckdb(shared_home = FALSE))
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbExecute(con, paste(
+    "CREATE TABLE t AS SELECT i AS id, DATE '2024-01-01' + CAST(i AS INTEGER) AS f,",
+    "TIMESTAMP '2024-01-01 10:00:00' + i * INTERVAL 1 HOUR AS h,",
+    "CASE WHEN i < 2 THEN 9223372036854775808::HUGEINT",
+    "WHEN i < 5 THEN 9223372036854775809::HUGEINT ELSE i::HUGEINT END AS w",
+    "FROM range(20) r(i)"
+  ))
+  r <- suppressWarnings(suppressMessages(perfilar_dbi(
+    con, "t", muestra = 4L, sentinelas_numericos = 2^63
+  )))$resumen_tabla
+  expect_equal(r$columnas$n_faltantes_disfrazados, c(0, 0, 0, 2))
+  cuenta <- r$sql[r$sql$metrica == "n_faltantes_disfrazados", ]
+  expect_true(all(cuenta$estado == "calculado"))
+})
+
+test_that("una regla sin aplicar no le quita el 0 a una columna sin valores", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbExecute(con, "CREATE TABLE t (id INTEGER, x REAL)")
+  for (filas in 1:2) {
+    r <- suppressWarnings(suppressMessages(perfilar_dbi(
+      con, "t", muestra = 100L, aplicabilidad = list(x = ~ nchar(id) == 1)
+    )))$resumen_tabla$columnas
+    expect_equal(r$frecuencia_moda[r$columna == "x"], 0)
+    DBI::dbExecute(con, "INSERT INTO t VALUES (1, NULL), (2, NULL)")
+  }
+})

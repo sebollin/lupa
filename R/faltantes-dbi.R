@@ -2470,10 +2470,13 @@
         clase = if (es_texto) "textual" else "numerica",
         candidatos = numeric(), textuales = character(), numericos = numeric(),
         # Nada que contar, y no algo que no se pudo: una columna numerica sin
-        # ningun centinela aplicable, o una logica, que no tiene centinelas.
-        # SQLite no tiene tipo logico: un prototipo logico sin filas es una
-        # columna sin tipo.
-        sin_candidatas = !es_fecha && (
+        # ningun centinela aplicable, una logica o una que llega como fecha, que
+        # no tienen centinelas. SQLite no tiene tipo logico: un prototipo logico
+        # sin filas es una columna sin tipo. En MySQL y MariaDB una fecha con
+        # `0000-00-00` llega como texto, y esa cadena se puede declarar.
+        sin_candidatas = (inherits(prototipo_campo, c("Date", "POSIXt")) &&
+                            !.es_mysql_dbi(senas)) ||
+          !es_fecha && (
           (es_numero && !length(sentinelas)) ||
             (is.logical(prototipo_campo) &&
                !grepl("sqlite", senas, fixed = TRUE, useBytes = TRUE) &&
@@ -2751,7 +2754,10 @@
       # entero; SQLite ademas puede guardar reales en la misma columna y ahi
       # el literal de siempre compara exacto. En un decimal la fraccion se
       # compara con las cifras con que se escribe: `-9.1` y no su doble.
-      entero <- is.finite(valor) && valor == trunc(valor) && abs(valor) < 2^63
+      # Uno mas ancho -2^63 en un `HUGEINT` o un `DECIMAL(38, 0)`- tambien va con
+      # sus cifras, salvo en SQLite, que lo lee como un real.
+      tope <- if (grepl("sqlite", senas, useBytes = TRUE)) 2^63 else 1e38
+      entero <- is.finite(valor) && valor == trunc(valor) && abs(valor) < tope
       literal <- if (entero) {
         sprintf("%.0f", valor)
       } else if (grepl("sqlite", senas, useBytes = TRUE)) {
@@ -5924,7 +5930,7 @@
   for (i in seq_along(resultados)) {
     campo <- campos[[i]]
     if (!campo %in% sin_universo) next
-    fila <- resultados[[i]]$fila
+    fila <- previa <- resultados[[i]]$fila
     for (k in intersect(.CAMPOS_UNIVERSO_RESUMEN_DBI, names(fila))) {
       fila[[k]] <- fila[[k]][NA_integer_]
     }
@@ -5951,6 +5957,12 @@
           (concluido & campo %in% names(ausencia$por_comprobar)) |
           (estado == "no_disponible" & campo %in% ausencia$fallidas)
       )
+      # Lo concluido que se queda, se queda con su cifra: la frecuencia de la moda
+      # de una columna sin valores es 0.
+      for (k in intersect(
+        as.character(sql$metrica)[estado == "sin_valores" & !filas],
+        intersect(.CAMPOS_UNIVERSO_RESUMEN_DBI, names(fila))
+      )) resultados[[i]]$fila[[k]] <- previa[[k]]
       sql$estado[filas] <- "no_disponible"
       sql$motivo[filas] <- paste0(
         .PREFIJO_SIN_UNIVERSO_DBI, " (", motivo[1L],

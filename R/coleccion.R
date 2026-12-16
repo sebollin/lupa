@@ -795,12 +795,13 @@ print.coleccion_lupa <- function(x, ...) {
   )
 }
 
-.como_resolver_metrica <- function(estado) {
+.como_resolver_metrica <- function(estado, motivo = NA_character_) {
   salidas <- c(
     no_disponible = paste(
-      "El motor rechaz\u00f3 la consulta. Comprobar si el agregado existe en este",
-      "motor y si la credencial puede ejecutarlo; el SQL exacto queda en",
-      "`resumen_tabla$sql` del perfil (`conservar_perfiles = TRUE`)."
+      "El motivo dice qu\u00e9 falt\u00f3. Si el motor rechaz\u00f3 la consulta, comprobar",
+      "si el agregado existe en este motor y si la credencial puede ejecutarlo;",
+      "el SQL exacto queda en `resumen_tabla$sql` del perfil",
+      "(`conservar_perfiles = TRUE`)."
     ),
     no_aplica = paste(
       "No corresponde: el tipo con que el driver expone la columna no admite",
@@ -813,7 +814,7 @@ print.coleccion_lupa <- function(x, ...) {
     )
   )
   salida <- unname(salidas[estado])
-  ifelse(
+  salida <- ifelse(
     is.na(salida),
     paste(
       "Revisar el estado y el motivo del registro por m\u00e9trica en",
@@ -821,6 +822,14 @@ print.coleccion_lupa <- function(x, ...) {
     ),
     salida
   )
+  # La columna cuya regla de `aplicabilidad` no se aplico no tiene nada que
+  # corregir en el motor.
+  motivo <- rep_len(as.character(motivo), length(salida))
+  sin_regla <- startsWith(ifelse(is.na(motivo), "", motivo), .PREFIJO_SIN_UNIVERSO_DBI)
+  otras <- startsWith(ifelse(is.na(motivo), "", motivo), .MOTIVO_REGLA_OTRAS_FILAS)
+  salida[sin_regla] <- .COMO_APLICAR_REGLA_DBI
+  salida[otras] <- .REMEDIO_REGLA_OTRAS_FILAS
+  salida
 }
 
 # Resumen por metrica de UNA tabla. Es lo que se sube al nivel coleccion antes
@@ -1847,7 +1856,9 @@ perfilar_coleccion <- function(coleccion, muestra = Inf,
           motivo = as.character(seleccion$motivo),
           como_resolverlo = ifelse(
             is.na(seleccion$como_resolverlo),
-            .como_resolver_metrica(as.character(seleccion$estado)),
+            .como_resolver_metrica(
+              as.character(seleccion$estado), as.character(seleccion$motivo)
+            ),
             as.character(seleccion$como_resolverlo)
           ),
           stringsAsFactors = FALSE

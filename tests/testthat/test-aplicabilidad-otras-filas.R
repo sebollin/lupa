@@ -202,4 +202,14 @@ test_that("medir_dbi() y perfilar_coleccion() no miden por partes con esa regla"
   ))
   columnas <- x$perfiles[[1L]]$resumen_tabla$columnas
   expect_true(is.na(columnas$media[columnas$columna == "x"]))
+  # El consejo es de la regla y no de los permisos de la credencial.
+  k <- x$cobertura_metricas
+  k <- k[k$columna %in% "x" & k$metrica %in% "media", ]
+  expect_match(k$como_resolverlo, "Leer la tabla entera", fixed = TRUE)
+  sin_traducir <- .aof_callar(perfilar_coleccion(
+    coleccion(con, "t"), aplicabilidad = list(x = ~ nchar(g) == 1), muestra = 10L
+  ))$cobertura_metricas
+  sin_traducir <- sin_traducir[sin_traducir$columna %in% "x" &
+                                 sin_traducir$metrica %in% "media", ]
+  expect_match(sin_traducir$como_resolverlo, "La aplican en R", fixed = TRUE)
 })
