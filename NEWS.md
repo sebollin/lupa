@@ -28,9 +28,15 @@ que siguen.
     `detectar_duplicados_aproximados()` y `proponer_modelo()` cuando reciben ese perfil;
   - el plan de limpieza convierte más columnas por omisión: ver «Limpieza».
 
-  Sin declaraciones el perfil es el mismo, y la lista de centinelas por omisión sigue
-  sin excluir nada.
+  Sin declaraciones nada de esto cambia el perfil, y la lista de centinelas por omisión
+  sigue sin excluir nada.
 
+- **Un `999` que se repite como sus vecinos ya no es un faltante disfrazado.** Vale
+  para la lista de centinelas por omisión en columnas de enteros: el cliente 999 de una
+  tabla de pedidos, un `-9` entre temperaturas. De 4.640 claves con un `999` legítimo se
+  acusaba el 85 % y ahora el 3,1 %; un `999` entre edades o importes se sigue viendo
+  (`benchmark/medir_vecinos_centinela.R`). Si uno que no se acusa es un faltante, se
+  declara con `sentinelas_numericos`.
 - **El `NULL` de una columna de lista o de BLOB es un faltante**, en `perfilar()`,
   `medir()` y `perfilar_dbi()`. Antes era un valor más. Cambian sus faltantes, sus
   distintos y sus hallazgos, y `NoNulo` da 0 en esas filas. Todas las formas de un BLOB

@@ -507,6 +507,122 @@
   max(0, distintos - vistos)
 }
 
+# Los centinelas por omision que un perfil no conto en una columna por ser un valor
+# mas de ella, con sus filas (`meta$centinelas_con_vecinos`). `NULL` si el perfil no
+# lo registra: es de una version que los contaba.
+.centinelas_con_vecinos_deriva <- function(meta, columna) {
+  tabla <- meta[["centinelas_con_vecinos", exact = TRUE]]
+  if (!is.data.frame(tabla)) return(NULL)
+  de_ella <- .nombres_para_operar(as.character(tabla$columna)) %in%
+    .nombres_para_operar(columna)
+  stats::setNames(tabla$n[de_ella], tabla$valor[de_ella])
+}
+
+# Los que hay que sumarle a un lado para leerlo con la regla del otro: los que el
+# otro conto, o pudo contar. Si el otro no conto ninguno, su cuenta es cero con las
+# dos reglas y no se suma nada: los pedidos nuevos del cliente 999 no son faltantes.
+.centinelas_a_sumar_deriva <- function(propios, del_otro, el_otro_conto) {
+  if (!length(propios) || !isTRUE(el_otro_conto)) return(numeric())
+  propios[!(names(propios) %in% names(del_otro))]
+}
+
+# Los faltantes de los dos lados con la misma regla para los centinelas por omision.
+# La regla de los vecinos (`.es_un_valor_mas_conteos()`) es posterior a la 0.1.2, y
+# entre dos perfiles que la tienen puede contestar distinto si a una columna le
+# crecen los vecinos. Los `999` que un lado conto y el otro no estan contados en los
+# dos, asi que se suman: la comparacion es exacta y no pierde ningun cambio.
+.misma_regla_de_vecinos_deriva <- function(a, b, lado_a, lado_b, nombre_a,
+                                           nombre_b, fila_a, fila_b) {
+  leer <- function(x, lado, nombre, fila) {
+    del_motor <- !is.null(x$filas)
+    meta <- if (del_motor) lado$resumen$meta else lado$perfil$meta
+    list(
+      propios = .centinelas_con_vecinos_deriva(meta, nombre),
+      conto = if (del_motor) x$disfrazados > 0 else {
+        .valor_columna_deriva(fila, "n_faltantes_disfrazados") > 0
+      },
+      filas = if (del_motor) x$filas else .valor_columna_deriva(fila, "n_aplicables")
+    )
+  }
+  de_a <- leer(a, lado_a, nombre_a, fila_a)
+  de_b <- leer(b, lado_b, nombre_b, fila_b)
+  sumar <- function(x, propio, otro) {
+    faltan <- .centinelas_a_sumar_deriva(propio$propios, otro$propios, otro$conto)
+    mas <- sum(faltan) / propio$filas
+    if (!length(faltan) || !is.finite(mas)) return(list(x = x, aviso = character()))
+    for (campo in intersect(c("valor", "disfrazados", "cotas"), names(x))) {
+      x[[campo]] <- x[[campo]] + mas
+    }
+    list(x = x, aviso = paste0(names(faltan), " (", .texto_numero_deriva(faltan), ")"))
+  }
+  con_a <- sumar(a, de_a, de_b)
+  con_b <- sumar(b, de_b, de_a)
+  avisos <- c(
+    if (length(con_a$aviso)) paste0(paste(con_a$aviso, collapse = ", "), " en el anterior"),
+    if (length(con_b$aviso)) paste0(paste(con_b$aviso, collapse = ", "), " en el nuevo")
+  )
+  list(
+    a = con_a$x, b = con_b$x,
+    aviso = if (length(avisos)) paste0(
+      "Se suman, para leer los dos perfiles con la misma regla, los centinelas que ",
+      "uno no cont\u00f3 por ser un valor m\u00e1s de la columna: ",
+      paste(avisos, collapse = "; "), "."
+    )
+  )
+}
+
+# Los hallazgos que esa regla decide, en la forma de `.politicas_cortes_deriva()`:
+# `faltantes_disfrazados`; `casi_clave`, que no cuenta lo que falta; y `faltantes` solo
+# si esos centinelas lo hacen cruzar uno de sus umbrales. Medido con la regla y sin ella sobre
+# las mismas tablas: no mueve otro.
+.politicas_vecinos_deriva <- function(anterior, actual, mapa_a, mapa_b, comunes) {
+  perfiles <- list(anterior, actual)
+  if (!any(vapply(perfiles, function(p) {
+    NROW(p$meta[["centinelas_con_vecinos", exact = TRUE]]) > 0L
+  }, logical(1L)))) return(list())
+  mapas <- list(mapa_a, mapa_b)
+  salida <- lapply(comunes, function(clave) {
+    lados <- lapply(1:2, function(k) {
+      lugar <- match(clave, mapas[[k]]$clave)
+      nombre <- mapas[[k]]$original[[lugar]]
+      fila <- as.list(perfiles[[k]]$columnas[mapas[[k]]$indice[[lugar]], ])
+      list(
+        nombre = nombre, fila = fila,
+        propios = .centinelas_con_vecinos_deriva(perfiles[[k]]$meta, nombre),
+        conto = .valor_columna_deriva(fila, "n_faltantes_disfrazados") > 0,
+        umbrales = suppressWarnings(as.numeric(unlist(
+          perfiles[[k]]$meta[c("umbral_faltantes_sospechoso", "umbral_faltantes_error")]
+        )))
+      )
+    })
+    faltan <- lapply(1:2, function(k) .centinelas_a_sumar_deriva(
+      lados[[k]]$propios, lados[[3L - k]]$propios, lados[[3L - k]]$conto
+    ))
+    if (!any(lengths(faltan))) return(NULL)
+    cruza <- any(vapply(1:2, function(k) {
+      propio <- .valor_columna_deriva(lados[[k]]$fila, "prop_faltantes_totales")
+      mas <- sum(faltan[[k]]) / .valor_columna_deriva(lados[[k]]$fila, "n_aplicables")
+      umbrales <- lados[[k]]$umbrales
+      length(faltan[[k]]) > 0L &&
+        any((propio > umbrales) != (propio + mas > umbrales), na.rm = TRUE)
+    }, logical(1L)))
+    list(
+      argumentos = "version", fila = NA_character_,
+      tipos = c("faltantes_disfrazados", "casi_clave", if (cruza) "faltantes"),
+      excepto = character(),
+      columnas = .nombres_para_operar(c(lados[[1L]]$nombre, lados[[2L]]$nombre)),
+      solo_hallazgos = TRUE,
+      motivo = paste0(
+        "uno de los dos perfiles no cuenta ",
+        paste(unique(unlist(lapply(faltan, names))), collapse = ", "),
+        " como faltante en esta columna, porque es un valor m\u00e1s de ella, y el ",
+        "otro s\u00ed"
+      )
+    )
+  })
+  salida[!vapply(salida, is.null, logical(1L))]
+}
+
 # Si cambio la proporcion de faltantes de la tabla entre dos lados de
 # `.faltantes_lado_deriva()`: las cotas de uno y otro no se tocan. Con las dos
 # cifras contadas enteras, siempre. Si se tocan, pero los `NULL` que el motor conto

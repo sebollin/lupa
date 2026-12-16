@@ -338,8 +338,16 @@ evaluando por separado.
 reserva}: un valor de esa lista que aparece \strong{una sola vez} y cae
 \strong{dentro} del rango de los demás valores de la columna no se señala,
 porque una aparición única es un número y no una convención de ausencia.
-Un \code{999} suelto dentro de un catálogo de \code{1} a \code{3000} no se acusa; el mismo
-\code{999} repetido, o un \code{-9} fuera del rango, sí.
+Tampoco se señala el que se repite \strong{como sus vecinos}: en una columna de
+enteros, si dentro de ese rango hay al menos 10 valores distintos a 200 o
+menos del candidato —de su mismo signo, sin contar los múltiplos de 5 ni los
+otros valores de la lista— y el candidato aparece hasta cuatro veces lo que
+aparece uno de ellos en promedio, es un valor más. El cliente \code{999} de una
+tabla de pedidos no se acusa; un \code{999} entre edades, uno que se repite mucho
+más que el \code{998} y el \code{1001}, o un \code{-9} fuera del rango, sí. También se sigue
+señalando si es el número más alto de la columna. Los que no se contaron por
+sus vecinos quedan en \code{meta$centinelas_con_vecinos}. Si alguno es de verdad
+un faltante, hay que declararlo acá.
 
 La reserva \strong{sólo} rige para la lista por omisión. Si usted declara sus
 propios valores —o pide \link{sentinelas_naniar}, que es optar por una
@@ -2347,7 +2355,9 @@ cumple también una magnitud entera acotada cuando se cargan filas
 suficientes, y con esa condición sola el veredicto dependería de cuántas
 filas se leyeron; una
 numeración que se repite —un código de catálogo, una clave foránea— no se
-distingue por su forma de esa magnitud y no se trata como numeración. Esa
+distingue por su forma de esa magnitud y no se trata como numeración: en ella
+un centinela de la lista se compara con sus vecinos (ver
+\code{sentinelas_numericos}). Esa
 condición de no repetirse es la misma en todas las reglas de numeración del
 perfil, y dentro de la fila la pregunta «¿es una numeración?» tiene una sola
 respuesta: una columna de enteros —guardada como entero, doble, \code{integer64}

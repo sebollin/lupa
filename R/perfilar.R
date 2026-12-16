@@ -1725,7 +1725,9 @@
 #' suficientes, y con esa condición sola el veredicto dependería de cuántas
 #' filas se leyeron; una
 #' numeración que se repite —un código de catálogo, una clave foránea— no se
-#' distingue por su forma de esa magnitud y no se trata como numeración. Esa
+#' distingue por su forma de esa magnitud y no se trata como numeración: en ella
+#' un centinela de la lista se compara con sus vecinos (ver
+#' `sentinelas_numericos`). Esa
 #' condición de no repetirse es la misma en todas las reglas de numeración del
 #' perfil, y dentro de la fila la pregunta «¿es una numeración?» tiene una sola
 #' respuesta: una columna de enteros —guardada como entero, doble, `integer64`
@@ -2544,8 +2546,16 @@
 #'   reserva**: un valor de esa lista que aparece **una sola vez** y cae
 #'   **dentro** del rango de los demás valores de la columna no se señala,
 #'   porque una aparición única es un número y no una convención de ausencia.
-#'   Un `999` suelto dentro de un catálogo de `1` a `3000` no se acusa; el mismo
-#'   `999` repetido, o un `-9` fuera del rango, sí.
+#'   Tampoco se señala el que se repite **como sus vecinos**: en una columna de
+#'   enteros, si dentro de ese rango hay al menos 10 valores distintos a 200 o
+#'   menos del candidato —de su mismo signo, sin contar los múltiplos de 5 ni los
+#'   otros valores de la lista— y el candidato aparece hasta cuatro veces lo que
+#'   aparece uno de ellos en promedio, es un valor más. El cliente `999` de una
+#'   tabla de pedidos no se acusa; un `999` entre edades, uno que se repite mucho
+#'   más que el `998` y el `1001`, o un `-9` fuera del rango, sí. También se sigue
+#'   señalando si es el número más alto de la columna. Los que no se contaron por
+#'   sus vecinos quedan en `meta$centinelas_con_vecinos`. Si alguno es de verdad
+#'   un faltante, hay que declararlo acá.
 #'
 #'   La reserva **sólo** rige para la lista por omisión. Si usted declara sus
 #'   propios valores —o pide [sentinelas_naniar], que es optar por una
@@ -4708,6 +4718,13 @@ perfilar <- function(datos,
     # Que hallazgos sabe buscar esta version, para que la comparacion no de por
     # nuevo uno que el otro perfil no buscaba (`.hallazgos_buscados_por()`).
     hallazgos_buscados = .hallazgos_que_busca(),
+    # Los centinelas por omision que no se contaron por ser un valor mas de su
+    # columna (`.es_un_valor_mas_conteos()`). Vacia si no hubo ninguno: que falte
+    # el campo dice que el perfil los conto.
+    centinelas_con_vecinos = .tabla_centinelas_con_vecinos(stats::setNames(
+      lapply(resultados, function(x) x$faltantes_disfrazados$con_vecinos),
+      nombres
+    )),
     datos_personales_permitidos = datos_personales_permitidos,
     proteger_datos_personales = proteger_datos_personales,
     validadores_personales = names(validadores_personales),

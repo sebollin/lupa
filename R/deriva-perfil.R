@@ -3638,7 +3638,7 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
         !isFALSE(en_su_universo)) {
       return(list(
         valor = (nulos + disfrazados) / n_total,
-        universo = "tabla_completa",
+        universo = "tabla_completa", filas = n_total,
         nulos = nulos / n_total,
         disfrazados = disfrazados / n_total,
         cotas = rep((nulos + disfrazados) / n_total, 2L)
@@ -5474,6 +5474,13 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' El `NULL` de una columna de lista se cuenta hoy como un faltante, y cada perfil lo
 #' registra en `meta$lectura_listas`. Contra un perfil que no lo registra, lo que
 #' cambió en una columna que ése leyó como lista sale `no_comparable`.
+#' Un centinela de la lista por omisión que un perfil no contó por ser un valor
+#' más de su columna (ver `sentinelas_numericos` en [perfilar()]) queda en
+#' `meta$centinelas_con_vecinos`. Contra un perfil que lo contaba —todos los de la
+#' 0.1.2— se suma, para leer los dos con la misma regla: que los faltantes bajen
+#' sólo por eso no es un cambio, y los hallazgos que esa cuenta decide salen
+#' `no_comparable`.
+#'
 #' Cada perfil registra además, en `meta$hallazgos_buscados`, qué tipos de
 #' hallazgo sabe buscar la versión que lo hizo. Uno que está en un perfil y que
 #' la versión del otro no buscaba sale `no_comparable` y la descripción lo dice:
@@ -5816,7 +5823,8 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     .politicas_que_condicionan_deriva(acumulador$obtener(), anterior, actual),
     .politicas_cortes_deriva(anterior, actual),
     .politicas_duplicados_deriva(anterior, actual),
-    .politicas_otro_tipo_deriva(anterior, actual, mapa_a, mapa_b, comunes)
+    .politicas_otro_tipo_deriva(anterior, actual, mapa_a, mapa_b, comunes),
+    .politicas_vecinos_deriva(anterior, actual, mapa_a, mapa_b, comunes)
   )
   # La otra lectura de la ausencia va primero: lo que ella decide tiene una sola
   # razon, que junta sus filas (`.juntar_frenos_lectura_ausencia_deriva()`).
@@ -6227,6 +6235,7 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
       universo <- NULL
       partes <- NULL
       prueba <- NULL
+      misma <- NULL
       usar_sql_faltantes <- identical(aspecto, "faltantes") && (
         muestra_no_comparable ||
           (!is.null(lado_a$resumen) && !is.null(lado_b$resumen))
@@ -6234,9 +6243,14 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
       if (usar_sql_faltantes) {
         faltantes_a <- .faltantes_lado_deriva(lado_a, a, nombre_a)
         faltantes_b <- .faltantes_lado_deriva(lado_b, b, nombre_b)
+        universo <- c(faltantes_a$universo, faltantes_b$universo)
+        misma <- .misma_regla_de_vecinos_deriva(
+          faltantes_a, faltantes_b, lado_a, lado_b, nombre_a, nombre_b, a, b
+        )
+        faltantes_a <- misma$a
+        faltantes_b <- misma$b
         valor_a <- faltantes_a$valor
         valor_b <- faltantes_b$valor
-        universo <- c(faltantes_a$universo, faltantes_b$universo)
         if ("mixto" %in% universo) partes <- list(faltantes_a, faltantes_b)
         prueba <- .cambio_de_faltantes_deriva(faltantes_a, faltantes_b, umbral_cambio)
         # Los `NULL` los cuenta el motor en las dos entregas, y ese cambio es de
@@ -6246,6 +6260,14 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
           valor_b <- faltantes_b$nulos
           universo <- c("tabla_completa", "tabla_completa")
         }
+      }
+      if (identical(aspecto, "faltantes") && !usar_sql_faltantes) {
+        misma <- .misma_regla_de_vecinos_deriva(
+          list(valor = valor_a), list(valor = valor_b), lado_a, lado_b,
+          nombre_a, nombre_b, a, b
+        )
+        valor_a <- misma$a$valor
+        valor_b <- misma$b$valor
       }
       if (capa_tabla && identical(aspecto, "cardinalidad")) {
         tasa_a <- .cifra_tabla_lado_deriva(lado_a, nombre_a, "tasa_distintos", a)
@@ -6335,6 +6357,7 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
             }
           }
         }
+        if (!is.null(misma$aviso)) evidencia <- paste(evidencia, misma$aviso)
         agregar(
           columna, aspecto, if (afirma) "modificado" else "no_comparable",
           cambio$severidad, valor_a, valor_b,

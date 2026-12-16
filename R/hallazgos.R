@@ -5721,7 +5721,12 @@
         "Hay valores que representan ausencia sin estar codificados como NA.",
         resultado$faltantes_disfrazados$evidencia,
         if (solo_numericos) {
-          "Confirmar que los sentinelas num\u00e9ricos representan ausencia antes de normalizarlos."
+          paste(
+            "Confirmar que los sentinelas num\u00e9ricos representan ausencia antes",
+            "de normalizarlos: se se\u00f1alan porque no est\u00e1n entre valores",
+            "vecinos que se repitan como ellos. Si lo son, declararlos con",
+            "`sentinelas_numericos`."
+          )
         } else {
           "Normalizar estas representaciones a NA conservando su significado si fuera necesario."
         }

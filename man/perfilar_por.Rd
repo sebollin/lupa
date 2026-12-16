@@ -154,7 +154,10 @@ completa: un \code{999} dentro de \code{1:2000} es un código de la numeración 
 se cuenta ni en \code{faltantes_disfrazados} ni en \code{faltantes}, aunque dentro
 del grupo la numeración tenga huecos. Lo que así se deja de contar se
 declara en esta cobertura, con el diagnóstico \code{centinelas_numericos}, y el
-motivo dice si contado habría hecho cruzar el umbral de \code{faltantes}. Las
+motivo dice si contado habría hecho cruzar el umbral de \code{faltantes}. Vale lo
+mismo para un centinela que en la tabla completa es un valor más porque se
+repite como sus vecinos (ver \code{sentinelas_numericos} en \code{\link[=perfilar]{perfilar()}}): un
+grupo de pocas filas no alcanza para verlo. Las
 ausencias escritas con texto —un \code{"0"} declarado en \code{cadenas_ausencia},
 por ejemplo— son del grupo y se siguen contando.
 

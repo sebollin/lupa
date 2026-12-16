@@ -1104,8 +1104,84 @@
     candidatos = candidatos,
     frecuencias_candidatos = as.numeric(frecuencias_candidatos),
     rango_sin = rango_sin,
+    vecinos = if (length(distintos) &&
+                  length(frecuencias) == length(distintos)) {
+      .vecinos_de_centinelas(candidatos, distintos, frecuencias, lista)
+    } else if (all(is.finite(valores[presentes & !is.na(valores)]))) {
+      .vecinos_de_centinelas(candidatos, valores_con, NULL, lista)
+    } else NULL,
     moda_sobresale = moda_sobresale
   )
+}
+
+# Los vecinos de un candidato: los valores distintos de la columna a
+# `.VENTANA_VECINOS_CENTINELA` o menos, del mismo signo. Con ellos se decide si un
+# `999` repetido es un valor mas -el cliente 999 en una tabla de pedidos- o un
+# codigo de ausencia (`.es_un_valor_mas_conteos()`).
+#
+# No cuentan los multiplos de 5 ni los otros centinelas de la lista. Los sueldos
+# y los importes se cargan redondeados: con 990 y 1000 de vecinos, un `999` de
+# verdad entre sueldos terminados en cero no se veia nunca, ni al 2 %.
+.VENTANA_VECINOS_CENTINELA <- 200
+.MIN_VECINOS_CENTINELA <- 10L
+.FACTOR_FRECUENCIA_VECINOS <- 4
+
+.ventana_vecinos_centinela <- function(candidato) {
+  desde <- candidato - .VENTANA_VECINOS_CENTINELA
+  hasta <- candidato + .VENTANA_VECINOS_CENTINELA
+  if (candidato < 0) c(desde, min(hasta, -1)) else c(max(desde, 0), hasta)
+}
+
+# Cuantos vecinos distintos tiene cada candidato y cuantas filas suman, o `NULL`
+# si la columna no es entera. `frecuencias = NULL`: `valores` trae las filas.
+.vecinos_de_centinelas <- function(candidatos, valores, frecuencias, lista) {
+  if (!length(candidatos) || any(valores != floor(valores))) return(NULL)
+  cuentas <- vapply(candidatos, function(candidato) {
+    ventana <- .ventana_vecinos_centinela(candidato)
+    cerca <- valores >= ventana[[1L]] & valores <= ventana[[2L]] &
+      valores != 5 * floor(valores / 5) & !(valores %in% lista)
+    if (is.null(frecuencias)) {
+      c(length(unique(valores[cerca])), sum(cerca))
+    } else {
+      c(sum(cerca), sum(frecuencias[cerca]))
+    }
+  }, numeric(2L))
+  list(distintos = cuentas[1L, ], filas = cuentas[2L, ])
+}
+
+# Los candidatos repetidos que la regla de los vecinos dejo de contar, con sus
+# filas: `c("999" = 3)`. Van a `meta$centinelas_con_vecinos`, para que
+# `comparar_perfiles()` los sume donde el otro perfil los conto. El que aparece una
+# vez no va: no lo contaba ninguna version.
+.contados_sin_vecinos <- function(candidatos, frecuencias, efectivos) {
+  fuera <- !(candidatos %in% efectivos) & frecuencias > 1
+  stats::setNames(as.numeric(frecuencias[fuera]), candidatos[fuera])
+}
+
+.tabla_centinelas_con_vecinos <- function(por_columna) {
+  por_columna <- por_columna[lengths(por_columna) > 0L]
+  data.frame(
+    columna = rep(as.character(names(por_columna)), lengths(por_columna)),
+    valor = as.numeric(unlist(lapply(por_columna, names), use.names = FALSE)),
+    n = as.numeric(unlist(por_columna, use.names = FALSE)),
+    stringsAsFactors = FALSE
+  )
+}
+
+# Un candidato con vecinos de sobra y que no se repite mucho mas que ellos es un
+# valor mas de la columna. Los dos lados se comparan en enteros, sin dividir, para
+# que la memoria y SQL contesten igual en el borde.
+#
+# Medido en 4.640 claves sanas con un 999 legitimo, de 1.000 a 100.000 filas, con
+# entre el 10 y el 100 % de los numeros presentes: se acusaba el 85 % y queda el
+# 3,1 %. De los centinelas de verdad se ven todos al 2 y al 10 %, y al 0,5 % el
+# 84 % en 1.000 filas y el 99,7 % en 10.000. Se compara con el promedio y no con
+# el vecino mas frecuente porque un solo `1001` muy repetido tapaba al 999.
+.es_un_valor_mas_conteos <- function(frecuencias_candidatos, vecinos) {
+  if (is.null(vecinos)) return(rep(FALSE, length(frecuencias_candidatos)))
+  vecinos$distintos >= .MIN_VECINOS_CENTINELA &
+    frecuencias_candidatos * vecinos$distintos <=
+      .FACTOR_FRECUENCIA_VECINOS * vecinos$filas
 }
 
 # La guarda se decide POR CANDIDATO, no por columna. Decidirla por columna fue
@@ -1169,7 +1245,7 @@
   } else if (!length(sentinelas_declarados)) {
     .sentinelas_sin_apariciones_unicas_conteos(
       candidatos, estadisticos$frecuencias_candidatos, rango,
-      sentinelas_numericos
+      sentinelas_numericos, estadisticos$vecinos
     )
   } else {
     sentinelas_numericos
@@ -1178,6 +1254,12 @@
     candidatos = candidatos,
     rango = rango,
     sentinelas_efectivos = efectivos,
+    con_vecinos = if (isTRUE(secuencia_entera$densa) ||
+                      length(sentinelas_declarados)) numeric() else {
+      .contados_sin_vecinos(
+        candidatos, estadisticos$frecuencias_candidatos, efectivos
+      )
+    },
     detectar_sentinelas = length(sentinelas_declarados) > 0L ||
       !isTRUE(secuencia_entera$densa) || length(efectivos) > 0L,
     guarda_cerrada = isTRUE(secuencia_entera$densa) &&
@@ -1433,16 +1515,19 @@
 }
 
 .sentinelas_sin_apariciones_unicas_conteos <- function(
-    candidatos, frecuencias_candidatos, rango, sentinelas_numericos) {
+    candidatos, frecuencias_candidatos, rango, sentinelas_numericos,
+    vecinos = NULL) {
   if (!identical(.numeros_na(sentinelas_numericos),
                  .numeros_na(.numeros_na_locales))) {
     return(sentinelas_numericos)
   }
   if (!length(candidatos) || is.null(rango)) return(sentinelas_numericos)
-  unicos_en_rango <- candidatos >= rango[[1L]] &
-    candidatos <= rango[[2L]] & frecuencias_candidatos == 1L
-  if (!any(unicos_en_rango)) return(sentinelas_numericos)
-  descartados <- candidatos[unicos_en_rango]
+  valores_de_la_columna <- candidatos >= rango[[1L]] &
+    candidatos <= rango[[2L]] &
+    (frecuencias_candidatos == 1L |
+       .es_un_valor_mas_conteos(frecuencias_candidatos, vecinos))
+  if (!any(valores_de_la_columna)) return(sentinelas_numericos)
+  descartados <- candidatos[valores_de_la_columna]
   normalizados <- .numeros_na(sentinelas_numericos)
   normalizados[!(normalizados %in% descartados)]
 }
@@ -4546,6 +4631,7 @@
   # Los centinelas que la traza publica salen de la mascara ya decidida, la
   # misma que cuenta: tambien dentro de `perfilar_por()`.
   faltantes_disfrazados <- .con_sentinelas_contados(faltantes_disfrazados)
+  faltantes_disfrazados$con_vecinos <- guarda$con_vecinos
   # Y los marcadores textuales, de la misma mascara.
   faltantes_disfrazados <- .con_marcadores_contados(
     faltantes_disfrazados, x_analisis

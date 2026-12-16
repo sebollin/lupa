@@ -240,6 +240,14 @@ R_LIBS=<biblioteca de la version> Rscript benchmark/medir_texto_numerico.R <etiq
 Agrega una fila por tabla a `benchmark/datos/medir-texto-numerico.csv`, con la
 versión, la fecha de armado del paquete medido, la etiqueta y la corrida.
 
+`medir_vecinos_centinela.R` mide los dos errores de la regla que decide si un
+centinela por omisión (`999`, `-9`) es un valor más de una columna entera: las
+claves sanas que se acusan y los centinelas de verdad que se dejan de ver, sin
+mirar los vecinos y mirándolos. Usa las funciones del paquete sobre columnas
+sorteadas con semilla fija, así que otra corrida da las mismas cifras. Es la
+medición que cita la entrada de `NEWS.md`, tarda un minuto y deja
+`benchmark/datos/medir-vecinos-centinela.csv`.
+
 `medir_costo_huella.R` mide el tiempo y el pico de memoria de `perfilar()`,
 `analizar()`, `descubrir_patrones()` y `perfilar_dbi()` sobre tablas que se
 leen enteras y sobre tablas que superan `muestra`, donde la selección por huella

@@ -184,7 +184,10 @@
 #'   se cuenta ni en `faltantes_disfrazados` ni en `faltantes`, aunque dentro
 #'   del grupo la numeración tenga huecos. Lo que así se deja de contar se
 #'   declara en esta cobertura, con el diagnóstico `centinelas_numericos`, y el
-#'   motivo dice si contado habría hecho cruzar el umbral de `faltantes`. Las
+#'   motivo dice si contado habría hecho cruzar el umbral de `faltantes`. Vale lo
+#'   mismo para un centinela que en la tabla completa es un valor más porque se
+#'   repite como sus vecinos (ver `sentinelas_numericos` en [perfilar()]): un
+#'   grupo de pocas filas no alcanza para verlo. Las
 #'   ausencias escritas con texto —un `"0"` declarado en `cadenas_ausencia`,
 #'   por ejemplo— son del grupo y se siguen contando.
 #'
@@ -732,10 +735,18 @@ perfilar_por <- function(datos, por, clave = NULL, min_filas = 30L, ...) {
     # Lo que la guarda de la columna entera deja contar, si la columna es una
     # numeracion densa: ver `.disfrazados_con_la_columna_entera()`. Con la guarda
     # cerrada no deja contar ninguno; abierta, solo los candidatos que la abren.
-    if (!is.null(contexto$guarda) && isTRUE(secuencia$densa)) {
+    #
+    # Tampoco deja contar un candidato que en la columna entera es un valor mas
+    # (`.es_un_valor_mas_conteos()`): un grupo de pocas filas no tiene con que
+    # verlo, y acusaba al cliente 999 de una tabla de pedidos que la tabla entera
+    # no acusa.
+    if (!is.null(contexto$guarda) &&
+        (isTRUE(secuencia$densa) || length(contexto$guarda$con_vecinos))) {
       columnas_numeracion <<- c(columnas_numeracion, nombre_columna)
-      efectivos_numeracion[[length(efectivos_numeracion) + 1L]] <<-
-        .numeros_na(contexto$guarda$sentinelas_efectivos)
+      efectivos_numeracion[[length(efectivos_numeracion) + 1L]] <<- structure(
+        .numeros_na(contexto$guarda$sentinelas_efectivos),
+        densa = isTRUE(secuencia$densa)
+      )
     }
     invisible(NULL)
   }
@@ -1709,6 +1720,7 @@ perfilar_por <- function(datos, por, clave = NULL, min_filas = 30L, ...) {
   sin_protegidos$mascara_grupo <- disfrazados$mascara
   .CONTEXTO_POR$protegidos[[length(.CONTEXTO_POR$protegidos) + 1L]] <- list(
     columna = nombre, n = n_protegidos,
+    densa = !isFALSE(attr(de_la_columna, "densa", exact = TRUE)),
     valores = quitados[quitados %in% candidatos]
   )
   sin_protegidos
@@ -1725,8 +1737,13 @@ perfilar_por <- function(datos, por, clave = NULL, min_filas = 30L, ...) {
                        collapse = ", "), ")")
   } else ""
   motivo <- paste0(
-    "La columna es una secuencia entera densa en la tabla completa, y ah\u00ed ",
-    "sus valores son c\u00f3digos de la numeraci\u00f3n, no faltantes disfrazados: ",
+    if (isFALSE(registro$densa)) paste0(
+      "En la tabla completa estos valores se repiten como sus vecinos, y ah\u00ed ",
+      "son un valor m\u00e1s de la columna, no faltantes disfrazados: "
+    ) else paste0(
+      "La columna es una secuencia entera densa en la tabla completa, y ah\u00ed ",
+      "sus valores son c\u00f3digos de la numeraci\u00f3n, no faltantes disfrazados: "
+    ),
     n, if (n == 1L) " valor del grupo" else " valores del grupo", valores,
     if (n == 1L) " no se cuenta" else " no se cuentan",
     " ni en `faltantes_disfrazados` ni en `faltantes`."

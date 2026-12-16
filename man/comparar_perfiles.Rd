@@ -943,6 +943,13 @@ como siempre. Volver a perfilar los datos anteriores lo resuelve.
 El \code{NULL} de una columna de lista se cuenta hoy como un faltante, y cada perfil lo
 registra en \code{meta$lectura_listas}. Contra un perfil que no lo registra, lo que
 cambió en una columna que ése leyó como lista sale \code{no_comparable}.
+Un centinela de la lista por omisión que un perfil no contó por ser un valor
+más de su columna (ver \code{sentinelas_numericos} en \code{\link[=perfilar]{perfilar()}}) queda en
+\code{meta$centinelas_con_vecinos}. Contra un perfil que lo contaba —todos los de la
+0.1.2— se suma, para leer los dos con la misma regla: que los faltantes bajen
+sólo por eso no es un cambio, y los hallazgos que esa cuenta decide salen
+\code{no_comparable}.
+
 Cada perfil registra además, en \code{meta$hallazgos_buscados}, qué tipos de
 hallazgo sabe buscar la versión que lo hizo. Uno que está en un perfil y que
 la versión del otro no buscaba sale \code{no_comparable} y la descripción lo dice:
