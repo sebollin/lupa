@@ -572,6 +572,120 @@
   )
 }
 
+# Las cuentas de pares de `duplicados_aproximados`, por tipo de hallazgo. El perfil
+# muestra a lo sumo `max_resultados` pares, los mas cercanos, con un hallazgo por
+# par; `alcance` cuenta todos los que hallo.
+.CUENTAS_DE_PARES_DERIVA <- c(
+  duplicados_exactos_columnas = "n_pares_exactos",
+  duplicados_exactos_normalizados = "n_pares_exactos_normalizados",
+  duplicados_aproximados = "n_pares_aproximados"
+)
+
+# Cuantos pares de un tipo hallo el perfil, entre cuantas filas y entre cuantos
+# pares posibles, y si los eligio con LSH, que puede no ver alguno. `NULL` si el
+# perfil no lo dice o la busqueda no miro todas las filas.
+.pares_del_perfil_deriva <- function(perfil, tipo) {
+  x <- if (is.list(perfil)) perfil[["duplicados_aproximados", exact = TRUE]]
+  campo <- .CUENTAS_DE_PARES_DERIVA[[tipo]]
+  if (!is.list(x) || !.duplicados_corrio_entero_deriva(x)) return(NULL)
+  alcance <- x[["alcance", exact = TRUE]]
+  campos <- c(campo, "n_filas_validas", "n_pares_posibles", "estrategia")
+  if (!is.data.frame(alcance) || nrow(alcance) != 1L ||
+      !all(campos %in% names(alcance))) return(NULL)
+  cifras <- suppressWarnings(as.numeric(unlist(alcance[campos[1:3]], use.names = FALSE)))
+  if (anyNA(cifras)) return(NULL)
+  list(
+    pares = cifras[[1L]], filas = cifras[[2L]], posibles = cifras[[3L]],
+    lsh = identical(as.character(alcance$estrategia[[1L]]), "lsh_min_hash")
+  )
+}
+
+# Los hallazgos del perfil, con una fila por cada tipo de par que hallo y no
+# muestra: con 150 pares iguales y diez parecidos, los cien que se muestran son
+# iguales, y los parecidos salian `resuelto` contra un perfil que los mostraba.
+.con_los_pares_sin_mostrar_deriva <- function(hallazgos, perfil) {
+  par <- match("par", as.character(hallazgos$unidad_conteo))
+  if (is.na(par)) return(hallazgos)
+  for (tipo in names(.CUENTAS_DE_PARES_DERIVA)) {
+    if (tipo %in% as.character(hallazgos$tipo_hallazgo)) next
+    hallados <- .pares_del_perfil_deriva(perfil, tipo)
+    if (is.null(hallados) || hallados$pares < 1) next
+    de_los_pares <- which(as.character(hallazgos$tipo_hallazgo) %in%
+                            names(.CUENTAS_DE_PARES_DERIVA))
+    if (!length(de_los_pares)) next
+    fila <- hallazgos[de_los_pares[[1L]], , drop = FALSE]
+    fila$tipo_hallazgo <- tipo
+    fila$evidencia <- paste0(
+      .texto_numero_deriva(hallados$pares), if (hallados$pares == 1) " par" else " pares",
+      " que el perfil no muestra: los que muestra (`max_resultados`) son los m\u00e1s",
+      " cercanos."
+    )
+    hallazgos <- rbind(hallazgos, fila)
+  }
+  hallazgos
+}
+
+# El cambio de la cantidad de pares de filas parecidas. Cada par es un hallazgo,
+# asi que la cuenta de ninguno cambia: de 10 pares a 70 no habia fila. Se comparan
+# los pares por fila, y como con la misma distribucion mas filas son mas
+# coincidencias (los pares posibles crecen con el cuadrado), el cambio tiene que
+# superar ademas lo que explica el tamanio de la tabla: los pares por par
+# posible, en el mismo sentido. Las dos diferencias, al nivel del resto de la
+# deriva, dados los pares de las dos entregas. `NULL` si no es material.
+.cambio_pares_deriva <- function(antes, ahora, umbral_cambio, umbral_error,
+                                 tipo = "duplicados_aproximados") {
+  if (is.null(antes) || is.null(ahora) || antes$filas < 1 || ahora$filas < 1 ||
+      antes$posibles < 1 || ahora$posibles < 1) {
+    return(NULL)
+  }
+  por_fila <- c(antes$pares / antes$filas, ahora$pares / ahora$filas)
+  delta <- por_fila[[2L]] - por_fila[[1L]]
+  if (!.alcanza_umbral_deriva(delta, umbral_cambio)) return(NULL)
+  agrava <- delta > 0
+  total <- antes$pares + ahora$pares
+  raro <- vapply(c("filas", "posibles"), function(base) {
+    parte <- ahora[[base]] / (antes[[base]] + ahora[[base]])
+    cola <- if (agrava) {
+      stats::pbinom(ahora$pares - 1, total, parte, lower.tail = FALSE)
+    } else stats::pbinom(ahora$pares, total, parte)
+    cola < stats::pnorm(-.Z_RUIDO_DERIVA)
+  }, logical(1L))
+  if (!all(raro)) return(NULL)
+  fmt <- function(x) .formatear_decimal_publicado(x, 4L)
+  texto <- function(x) {
+    paste0(.texto_numero_deriva(x$pares), if (x$pares == 1) " par" else " pares",
+           " en ", .texto_numero_deriva(x$filas), " filas")
+  }
+  # Con LSH del lado que tiene menos, los que faltan pudo no verlos.
+  no_vistos <- if (agrava) antes$lsh else ahora$lsh
+  list(
+    cambio = if (no_vistos) "no_comparable" else if (agrava) "agravado" else "atenuado",
+    severidad = if (!agrava) "ok" else if (.alcanza_umbral_deriva(delta, umbral_error)) {
+      "error"
+    } else "sospechoso",
+    anterior = texto(antes), actual = texto(ahora), delta = delta,
+    descripcion = if (no_vistos) {
+      paste0(
+        "No se afirma que cambi\u00f3 la cantidad de pares de `", tipo, "`: el",
+        " perfil ", if (agrava) "anterior" else "nuevo", " eligi\u00f3 los pares con",
+        " LSH (`duplicados_aproximados$alcance`), que puede no ver un par cercano."
+      )
+    } else {
+      paste0(
+        "Cambi\u00f3 la cantidad de pares de filas de un hallazgo persistente (`",
+        tipo, "`), m\u00e1s de lo que explica el tama\u00f1o de la tabla."
+      )
+    },
+    evidencia = paste0(
+      "Pares por fila: ", fmt(por_fila[[1L]]), " -> ", fmt(por_fila[[2L]]),
+      " (cambio de ", fmt(delta), "; umbral ", fmt(umbral_cambio),
+      "); pares por cada millar de pares posibles: ",
+      fmt(1000 * antes$pares / antes$posibles), " -> ",
+      fmt(1000 * ahora$pares / ahora$posibles), "."
+    )
+  )
+}
+
 # El cambio de conteo de un hallazgo que sigue con la misma severidad. Compara
 # la proporcion de filas afectadas. `NULL` si no es material o si cabe en el
 # ruido de muestreo.

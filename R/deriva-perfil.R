@@ -2499,6 +2499,7 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
       stringsAsFactors = FALSE
     ))
   }
+  x <- .con_los_pares_sin_mostrar_deriva(x, perfil)
   columna <- as.character(x$columna)
   # Un hallazgo `columnas_duplicadas` se identifica por TODAS sus columnas, sin
   # importar el orden: la primera del grupo cambia si se reordenan las columnas
@@ -4679,6 +4680,13 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #'   la corrida). Tampoco se compara un conteo si cambió su universo: los
 #'   faltantes de la columna (o de cualquiera, en un hallazgo de la tabla) o la
 #'   resolución de una columna numérica, que cambia los repetidos.
+#'   De los pares de `duplicados_aproximados` —cada uno es un hallazgo— se
+#'   compara cuántos hay: los pares por fila, con los mismos umbrales, y sólo si
+#'   el cambio también supera el que explica el tamaño de la tabla (los pares
+#'   por par posible). Cuentan todos los que halló la búsqueda, no los que el
+#'   perfil muestra (`max_resultados`): que los más cercanos dejen a los demás
+#'   fuera de los que se muestran no los hace `resuelto`. Con LSH del lado que
+#'   tiene menos, la fila sale `no_comparable`.
 #'
 #' Nada de esto se publica si cambió el tipo declarado o la unidad de la
 #' columna, si la comparación ya publica para esa columna una fila
@@ -10945,6 +10953,11 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     argumento_nuevo <- if (clave_habilitada %in% habilitados_ahora) {
       names(habilitados_ahora)[match(clave_habilitada, habilitados_ahora)]
     } else NA_character_
+    # Un tipo de par que el perfil nuevo hallo y no muestra
+    # (`.con_los_pares_sin_mostrar_deriva()`) no aparece porque se haya prendido
+    # la busqueda.
+    if (!is.na(argumento_nuevo) && !as.character(x$tipo_hallazgo) %in%
+        as.character(actual$hallazgos$tipo_hallazgo)) next
     # Que el perfil anterior no lo traiga solo dice que no estaba si su lectura
     # lo habria visto. Si no, la fila queda con los dos valores y sin afirmar
     # que aparecio. Su severidad es la del hallazgo: lo que la lectura nueva
@@ -11413,6 +11426,21 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
           evidencia = paste0(
             hallazgos_b$tipo_hallazgo[[indice_b]], ": ", conteo$evidencia
           )
+        )
+      }
+    } else if (as.character(hallazgos_b$tipo_hallazgo[[indice_b]]) %in%
+                 names(.CUENTAS_DE_PARES_DERIVA)) {
+      tipo <- as.character(hallazgos_b$tipo_hallazgo[[indice_b]])
+      pares <- .cambio_pares_deriva(
+        .pares_del_perfil_deriva(anterior, tipo), .pares_del_perfil_deriva(actual, tipo),
+        umbral_cambio, umbral_error, tipo
+      )
+      if (!is.null(pares)) {
+        publicar(
+          hallazgos_b$columna[[indice_b]], "conteo_hallazgo", pares$cambio,
+          pares$severidad, pares$anterior, pares$actual, delta = pares$delta,
+          descripcion = pares$descripcion,
+          evidencia = paste0(tipo, ": ", pares$evidencia)
         )
       }
     }

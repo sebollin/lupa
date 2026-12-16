@@ -1489,6 +1489,13 @@
   distinta (al menos `umbral_cambio` y por encima del ruido). Quedan fuera los
   hallazgos que dependen de la fecha de la corrida, de cómo están escritos los
   valores o del tamaño de la tabla (duplicados, concentración).
+- `comparar_perfiles()` compara cuántos pares de filas parecidas encontró
+  `duplicados_aproximados` en cada entrega. Cada par es un hallazgo, así que de
+  10 pares a 70 no salía ninguna fila. Ahora sale `conteo_hallazgo`, si los
+  pares por fila cambian al menos `umbral_cambio` y más de lo que explica el
+  tamaño de la tabla. Además, un tipo de par que el perfil halló pero no muestra
+  ya no sale `resuelto`: con 150 pares iguales, los cien que se muestran
+  (`max_resultados`) dejaban afuera a los diez parecidos, que seguían ahí.
 - `comparar_perfiles()` acepta objetos de `perfilar_dbi()`. Antes había que
   pasar `$perfil_muestra`, y lo que la muestra no leía no se comparaba: un
   aumento de faltantes en filas fuera de la muestra no aparecía, y dos muestras

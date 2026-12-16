@@ -519,6 +519,15 @@ test_that("M4: apagar un diagnostico o retirar su declaracion no publica sus hal
                 info = argumento)
   }
   esperados <- intersect(tipos, presentes)
+  # Y los tipos de par que el perfil hallo y no muestra: los cien que muestra
+  # (`max_resultados`) son los mas cercanos.
+  alcance <- encendido$duplicados_aproximados$alcance
+  hallados <- c(
+    duplicados_exactos_columnas = alcance$n_pares_exactos,
+    duplicados_exactos_normalizados = alcance$n_pares_exactos_normalizados,
+    duplicados_aproximados = alcance$n_pares_aproximados
+  )
+  esperados <- union(esperados, names(hallados)[hallados %in% seq_len(1e6)])
   # Los mismos datos: nada se resolvio.
   r <- suppressWarnings(comparar_perfiles(encendido, apagado))
   h <- r[r$aspecto == "hallazgo" & r$valor_anterior %in% tipos, , drop = FALSE]

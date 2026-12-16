@@ -206,7 +206,9 @@
   si <- list(probado = TRUE, motivo = NA_character_)
   if (is.null(lecturas$a) || is.null(lecturas$b)) return(si)
   tipo <- as.character(b$tipo_hallazgo)
-  if (tipo %in% .TIPOS_HALLAZGO_COLUMNA_ENTERA_DERIVA) return(si)
+  # La cuenta de pares sale de la tabla entera (`.pares_del_perfil_deriva()`).
+  if (tipo %in% c(.TIPOS_HALLAZGO_COLUMNA_ENTERA_DERIVA,
+                  names(.CUENTAS_DE_PARES_DERIVA))) return(si)
   hallazgos <- list(a, b)
   lados <- lapply(1:2, function(i) {
     lectura <- lecturas[[c("a", "b")[[i]]]]

@@ -343,6 +343,13 @@ cuando las dos corridas tienen fechas distintas (cuenta contra la fecha de
 la corrida). Tampoco se compara un conteo si cambió su universo: los
 faltantes de la columna (o de cualquiera, en un hallazgo de la tabla) o la
 resolución de una columna numérica, que cambia los repetidos.
+De los pares de \code{duplicados_aproximados} —cada uno es un hallazgo— se
+compara cuántos hay: los pares por fila, con los mismos umbrales, y sólo si
+el cambio también supera el que explica el tamaño de la tabla (los pares
+por par posible). Cuentan todos los que halló la búsqueda, no los que el
+perfil muestra (\code{max_resultados}): que los más cercanos dejen a los demás
+fuera de los que se muestran no los hace \code{resuelto}. Con LSH del lado que
+tiene menos, la fila sale \code{no_comparable}.
 }
 
 Nada de esto se publica si cambió el tipo declarado o la unidad de la
