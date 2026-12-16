@@ -1984,6 +1984,27 @@
   resultado
 }
 
+# `[NULL]` en una lista de DuckDB es una celda con un elemento nulo, y no una celda
+# nula. Llega como un `NA` suelto, que en una columna de lista es el faltante: va
+# envuelto, para que se cuente como lo cuenta el motor.
+.listas_con_nulo_duckdb_dbi <- function(conexion, datos) {
+  if (!is.data.frame(datos) || !identical(.controlador_dbi(conexion), "duckdb")) {
+    return(datos)
+  }
+  for (i in which(vapply(datos, function(x) is.list(x) && !is.data.frame(x),
+                         logical(1L)))) {
+    x <- .subset2(datos, i)
+    nulas <- which(lengths(x) == 1L)
+    nulas <- nulas[vapply(x[nulas], function(celda) {
+      is.atomic(celda) && is.na(celda)
+    }, logical(1L), USE.NAMES = FALSE)]
+    if (!length(nulas)) next
+    x[nulas] <- lapply(x[nulas], list)
+    datos[[i]] <- x
+  }
+  datos
+}
+
 .traer_consulta_dbi <- function(conexion, sql, presupuesto = NULL) {
   .exigir_sentencia_representable_dbi(conexion, sql)
   if (!inherits(conexion, "OdbcConnection")) {
@@ -2005,7 +2026,9 @@
       conexion, .texto_del_controlador_dbi(
         conexion, .armar_bits_logicos_dbi(.armar_fechas_marcadas_dbi(
           .separar_marcas_juntas_dbi(
-            conexion, .armar_tipo_mixto_sqlite_dbi(conexion, valor)
+            conexion, .armar_tipo_mixto_sqlite_dbi(
+              conexion, .listas_con_nulo_duckdb_dbi(conexion, valor)
+            )
           )
         ))
       )
@@ -2275,7 +2298,9 @@
   .normalizar_blob_ausentes(.texto_del_controlador_dbi(
     conexion, .armar_bits_logicos_dbi(.armar_fechas_marcadas_dbi(
       .separar_marcas_juntas_dbi(
-        conexion, .armar_tipo_mixto_sqlite_dbi(conexion, datos)
+        conexion, .armar_tipo_mixto_sqlite_dbi(
+          conexion, .listas_con_nulo_duckdb_dbi(conexion, datos)
+        )
       )
     ))
   ), por_partes = TRUE)

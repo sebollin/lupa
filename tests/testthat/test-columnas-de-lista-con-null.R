@@ -117,3 +117,26 @@ test_that("dos filas que difieren en un NULL y un NA no son un hallazgo nuevo", 
     expect_identical(de_filas$cambio, "no_comparable")
   }
 })
+
+test_that("una lista de DuckDB con un nulo adentro no es una celda vacia", {
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(.duckdb_prueba(), dbdir = ":memory:")
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  DBI::dbExecute(con, "CREATE TABLE t (id INTEGER, v INTEGER[], w VARCHAR[])")
+  DBI::dbExecute(con, paste(
+    "INSERT INTO t VALUES (1, [NULL], [NULL]), (1, [NULL], [NULL]), (2, NULL, NULL),",
+    "(3, [1, NULL], ['a']), (4, [1], ['NULL'])"
+  ))
+  for (via in list(list(), list(universo = "muestra_motor", muestra_motor = 100))) {
+    r <- suppressWarnings(suppressMessages(do.call(perfilar_dbi, c(list(con, "t"), via))))
+    for (parte in c("resumen_tabla", "perfil_muestra")) {
+      z <- r[[parte]]$columnas
+      z <- z[z$columna %in% c("v", "w"), , drop = FALSE]
+      info <- paste(parte, length(via))
+      expect_equal(as.numeric(z$n_faltantes), c(1, 1), info = info)
+      expect_equal(as.numeric(z$n_distintos), c(3, 3), info = info)
+    }
+    expect_equal(r$perfil_muestra$general$filas_duplicadas, 1)
+    expect_false("divergencia" %in% r$resumen_tabla$cobertura$estado)
+  }
+})
