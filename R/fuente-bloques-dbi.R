@@ -1867,6 +1867,9 @@
   })
 }
 
+# Cuantos bytes de bloques ya leidos se juntan antes de pedir una recoleccion.
+.BYTES_ENTRE_RECOLECCIONES_BLOQUES <- 64 * 2^20
+
 .recorrer_fuente_bloques_dbi <- function(conexion, fuente, metricas,
                                          prototipo, tipos, bloque_filas,
                                          vigilante = NULL,
@@ -1936,6 +1939,11 @@
   }
   on.exit(.limpiar_consulta_dbi(resultado, conexion), add = TRUE)
   ordinal <- 0
+  bytes_sin_recolectar <- 0
+  familias <- lapply(
+    strsplit(names(acumuladores), "\u001f", fixed = TRUE), `[[`, 2L
+  )
+  names(familias) <- names(acumuladores)
   repeat {
     bloque <- tryCatch(
       .vigilar_fecha_cero_dbi(
@@ -2010,20 +2018,27 @@
       acumuladores, bloque, inicio, fin, ausencia = ausencia,
       declarada = declarada
     )
-    if (!is.null(vigilante)) {
-      # La medicion ocurre entre bloques, despues de soltar la referencia de
-      # entrada; cada familia conserva su propio tamano retenido.
-      rm(bloque)
+    # La medicion ocurre entre bloques, despues de soltar la referencia de
+    # entrada; cada familia conserva su propio tamano retenido. R recolecta solo
+    # cuando le hace falta: pedirlo en cada bloque costaba lo mismo con diez filas
+    # que con cien mil, y era casi todo el tiempo de una lectura en bloques chicos.
+    rm(bloque)
+    bytes_sin_recolectar <- bytes_sin_recolectar + bytes_bloque
+    recolectar <- bytes_sin_recolectar >= .BYTES_ENTRE_RECOLECCIONES_BLOQUES
+    if (recolectar) {
       gc(verbose = FALSE)
+      bytes_sin_recolectar <- 0
+    }
+    if (!is.null(vigilante)) {
+      # Entre un acumulador y otro no se pide memoria: una lectura vale para todos.
+      rss <- .rss_proceso_lsh()
       for (nombre in names(acumuladores)) {
         .registrar_barrera_vigilante(
-          vigilante, "bloque", strsplit(nombre, "\u001f", fixed = TRUE)[[1L]][[2L]],
-          bloques$recorridos, acumuladores[[nombre]]
+          vigilante, "bloque", familias[[nombre]],
+          bloques$recorridos, acumuladores[[nombre]], recolectado = recolectar,
+          rss = rss
         )
       }
-    } else {
-      rm(bloque)
-      gc(verbose = FALSE)
     }
     completado <- tryCatch(
       .dbi("dbHasCompleted", conexion, DBI::dbHasCompleted(resultado)),
@@ -2050,8 +2065,8 @@
     bytes = list(max_bloque = bytes_max, entrada = bytes_entrada,
                  texto = 0,
                  retenidos = retenidos,
-                 rss_maximo = if (!is.null(vigilante) && nrow(vigilante$eventos)) {
-                   lecturas <- vigilante$eventos$lectura_proceso
+                 rss_maximo = if (length(vigilante$registro)) {
+                   lecturas <- .eventos_vigilante(vigilante)$lectura_proceso
                    if (any(is.finite(lecturas))) {
                      max(lecturas[is.finite(lecturas)])
                    } else NA_real_

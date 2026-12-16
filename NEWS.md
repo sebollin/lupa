@@ -1865,6 +1865,11 @@
 
 ## Correcciones
 
+- `perfilar_dbi()` con `bloque_filas` es más rápido: pedía una recolección de memoria
+  completa en cada bloque. Con el paquete instalado, en SQLite, 2.000.000 de filas en
+  bloques de 10.000 pasan de 31 a 11 segundos de procesador, y 200.000 en bloques de 1.000,
+  de 27 a 2,5. El pico de memoria sube entre 1 y 45 MB, según el tamaño del bloque.
+
 - `perfilar_dbi()` no afirma filas repetidas, completas ni vacías si a la lectura le falta
   una columna: sin permiso, enmascarada o de un tipo que el controlador no trae.
   `perfil_muestra` daba el hallazgo `filas_duplicadas`, con gravedad `error`, donde las

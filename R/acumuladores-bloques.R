@@ -3611,20 +3611,17 @@
   class(vigilante) <- c("vigilante_bloques", "environment")
   vigilante$corrida_id <- as.character(corrida_id)
   vigilante$tope_bytes <- tope_bytes
-  vigilante$eventos <- data.frame(
-    corrida_id = character(), fase = character(), familia = character(),
-    bloque_id = integer(), bytes_retenidos = numeric(), bytes_resultado = numeric(),
-    gc = logical(), lectura_proceso = numeric(), factor_pico = numeric(),
-    memoria_max_intervalo = numeric(), sonda_proceso = character(),
-    residentes_lsh = I(list()), evento_id = character(),
-    tipo_evento = character(), motivo = character(),
-    stringsAsFactors = FALSE
-  )
+  # Una lista por evento: hay uno por columna y familia en cada bloque, y agregarle
+  # cada vez una fila a la tabla copiaba todas las anteriores. La tabla la arma
+  # `.eventos_vigilante()`.
+  vigilante$registro <- list()
   vigilante
 }
 
 .registrar_barrera_vigilante <- function(vigilante, fase, familia, bloque_id,
-                                         acumulador, resultado = NULL) {
+                                         acumulador, resultado = NULL,
+                                         recolectado = TRUE,
+                                         rss = .rss_proceso_lsh()) {
   if (!inherits(vigilante, "vigilante_bloques")) {
     .detener("`vigilante` no es un vigilante de bloques.", call. = FALSE)
   }
@@ -3638,17 +3635,15 @@
   residentes_lsh <- if (!is.null(estado_lsh)) {
     estado_lsh$residentes_lsh %||% list()
   } else list()
-  rss <- if (exists(".rss_proceso_lsh", mode = "function")) {
-    .rss_proceso_lsh()
-  } else NA_real_
   en_presion <- is.finite(vigilante$tope_bytes) &&
     (bytes + bytes_resultado > vigilante$tope_bytes)
-  evento_id <- paste0(vigilante$corrida_id, "-", nrow(vigilante$eventos) + 1L)
-  fila <- data.frame(
+  posicion <- length(vigilante$registro) + 1L
+  evento_id <- paste0(vigilante$corrida_id, "-", posicion)
+  evento <- list(
     corrida_id = vigilante$corrida_id, fase = as.character(fase),
     familia = as.character(familia), bloque_id = as.integer(bloque_id),
     bytes_retenidos = bytes, bytes_resultado = bytes_resultado,
-    gc = TRUE, lectura_proceso = rss,
+    gc = isTRUE(recolectado), lectura_proceso = rss,
     factor_pico = if (is.null(estado_lsh)) NA_real_ else {
       estado_lsh$factor_pico %||% NA_real_
     },
@@ -3656,19 +3651,34 @@
       estado_lsh$maximo_intervalo %||% 0
     },
     sonda_proceso = if (is.finite(rss)) "rss" else "no_disponible",
-    residentes_lsh = I(list(residentes_lsh)),
+    residentes_lsh = residentes_lsh,
     evento_id = evento_id,
     tipo_evento = if (en_presion) .EVENTO_PRESION_MEMORIA else NA_character_,
-    motivo = if (en_presion) "tope_artificial" else NA_character_,
-    stringsAsFactors = FALSE
+    motivo = if (en_presion) "tope_artificial" else NA_character_
   )
-  vigilante$eventos <- rbind(vigilante$eventos, fila)
-  invisible(fila)
+  vigilante$registro[[posicion]] <- evento
+  invisible(evento)
 }
 
 .eventos_vigilante <- function(vigilante) {
   if (!inherits(vigilante, "vigilante_bloques")) return(NULL)
-  vigilante$eventos
+  registro <- vigilante$registro
+  campo <- function(nombre, tipo) {
+    vapply(registro, function(evento) evento[[nombre]], tipo)
+  }
+  data.frame(
+    corrida_id = campo("corrida_id", ""), fase = campo("fase", ""),
+    familia = campo("familia", ""), bloque_id = campo("bloque_id", 0L),
+    bytes_retenidos = campo("bytes_retenidos", 0),
+    bytes_resultado = campo("bytes_resultado", 0),
+    gc = campo("gc", TRUE), lectura_proceso = campo("lectura_proceso", 0),
+    factor_pico = campo("factor_pico", 0),
+    memoria_max_intervalo = campo("memoria_max_intervalo", 0),
+    sonda_proceso = campo("sonda_proceso", ""),
+    residentes_lsh = I(lapply(registro, function(evento) evento$residentes_lsh)),
+    evento_id = campo("evento_id", ""), tipo_evento = campo("tipo_evento", ""),
+    motivo = campo("motivo", ""), stringsAsFactors = FALSE
+  )
 }
 
 # ---------------------------------------------------------------------------
