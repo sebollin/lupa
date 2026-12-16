@@ -14,7 +14,8 @@ que siguen.
     los patrones, la caja, los espacios, los formatos de fecha, `minimo_fecha`,
     `valor_concentrado`, `valores_no_finitos`, las unidades y las monedas mezcladas, y
     los hallazgos que salen de ellos;
-  - `filas_duplicadas` puede subir: una celda declarada ausente es igual a un `NA`;
+  - `filas_duplicadas` puede subir y `general$filas_completas`, bajar: una celda
+    declarada ausente es igual a un `NA`;
   - una clave declarada con un centinela repetido sale `clave_con_ausentes` y no
     `clave_no_unica`;
   - una regla de `aplicabilidad` que lee una celda declarada queda indeterminada en esa
@@ -258,10 +259,13 @@ que siguen.
   columna que el grupo retiró ya no se recorta: con la de control toda ausente en un
   grupo, se acusaban como `faltantes` las celdas que `perfilar()` declara
   indeterminadas.
-- Un número con una unidad de medida pegada (`4197.38ml`) se lee como número escrito
-  como texto y no como identificador. Su conversión se ofrece sin marcar, salvo que el
-  resto de la columna tenga la misma unidad. Con un espacio (`120 kcal`) se marca si la
-  unidad está en una lista de las comunes.
+- Un número decimal con una unidad de medida pegada (`4197.38ml`) se lee como número
+  escrito como texto y no como identificador. Un entero (`5ml`) sigue teniendo la forma
+  de un código: si son ocho de cada diez y casi no se repiten, la columna es
+  `identificador`, y los decimales bajan su `proporcion_tipo_inferido`, que antes era 1.
+  La conversión se ofrece sin marcar, salvo que el resto de la columna tenga la misma
+  unidad. Con un espacio (`120 kcal`) se marca si la unidad está en una lista de las
+  comunes.
 - El código de moneda (`USD 35`) acepta un espacio duro o fino antes del número, y un
   espacio duro dentro de un importe ya no se acusa como control invisible. Un importe
   con ceros a la izquierda (`USD 000101`) ofrece su conversión sin marcar, salvo que
@@ -581,7 +585,7 @@ que siguen.
   `detectar_duplicados_aproximados()` daba por iguales dos celdas que sólo tienen
   caracteres que no se ven.
 - El rango y los atípicos de una columna de fechas escritas como texto no contaban las
-  que tienen miles de espacios delante.
+  que tienen un espacio duro delante.
 - Un centinela declarado como `integer64`, o escrito con más de 15 cifras, se compara
   por su valor exacto en el perfil, el plan, `aplicar()`, `perfilar_por()` y
   `perfilar_dbi()`. Declarar `9007199254740993` contaba también a su vecino
