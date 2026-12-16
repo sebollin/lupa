@@ -34840,6 +34840,15 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #' que convierte un texto sucio— no deja nada abortado.
 #'
 #' @section Muestra y aproximaciones:
+#' `resumen_tabla$columnas` trae `n_faltantes_disfrazados` sólo con una `muestra`
+#' finita o con `universo = "muestra_motor"`, y nunca con `bloque_filas`. Con
+#' `muestra = Inf`, el valor por omisión, la columna no está: la cifra es la de
+#' `perfil_muestra$columnas`, que ya leyó la tabla entera. Si
+#' `max_celdas_muestra` o `max_bytes_muestra` cortaron esa lectura, es la de las
+#' filas leídas, y con `bloque_muestra = "solo_agregados"` no hay ninguna. En
+#' esos dos casos, una `muestra` finita hace que el motor los cuente en la tabla
+#' entera.
+#'
 #' La cuenta de faltantes disfrazados de la tabla completa se publica separada
 #' del perfil de muestra: `resumen_tabla$columnas$n_faltantes_disfrazados` y la
 #' fila homonima de `resumen_tabla$sql` describen el universo que figura en

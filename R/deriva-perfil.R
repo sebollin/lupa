@@ -5439,9 +5439,10 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' sobre la tabla completa en los dos lados; del lado de un perfil en memoria,
 #' de ese perfil. Los faltantes conservan su definición —los `NULL` y los
 #' disfrazados—, y los dos los cuenta el motor sobre la tabla entera: uno que
-#' entra en filas que la muestra no lee también se ve. Si el resumen no pudo
-#' contar los disfrazados de una columna, se estiman sobre la muestra y se suman
-#' a los `NULL` del motor. En una columna con `aplicabilidad` o de
+#' entra en filas que la muestra no lee también se ve. Si el resumen no trae los
+#' disfrazados de una columna —porque no los pudo contar, o porque con
+#' `muestra = Inf` un tope cortó la lectura—, se estiman sobre la muestra y se
+#' suman a los `NULL` del motor. En una columna con `aplicabilidad` o de
 #' `columnas_opcionales` queda la proporción de la muestra, rotulada `muestra`.
 #' En esos dos casos **un faltante disfrazado que entra en filas que la muestra
 #' no lee no aparece**, y la fila `muestra` lo dice. Los patrones, los hallazgos y el

@@ -972,9 +972,10 @@ cardinalidad salen del resumen SQL cuando la cifra tiene estado \code{calculado}
 sobre la tabla completa en los dos lados; del lado de un perfil en memoria,
 de ese perfil. Los faltantes conservan su definición —los \code{NULL} y los
 disfrazados—, y los dos los cuenta el motor sobre la tabla entera: uno que
-entra en filas que la muestra no lee también se ve. Si el resumen no pudo
-contar los disfrazados de una columna, se estiman sobre la muestra y se suman
-a los \code{NULL} del motor. En una columna con \code{aplicabilidad} o de
+entra en filas que la muestra no lee también se ve. Si el resumen no trae los
+disfrazados de una columna —porque no los pudo contar, o porque con
+\code{muestra = Inf} un tope cortó la lectura—, se estiman sobre la muestra y se
+suman a los \code{NULL} del motor. En una columna con \code{aplicabilidad} o de
 \code{columnas_opcionales} queda la proporción de la muestra, rotulada \code{muestra}.
 En esos dos casos \strong{un faltante disfrazado que entra en filas que la muestra
 no lee no aparece}, y la fila \code{muestra} lo dice. Los patrones, los hallazgos y el
