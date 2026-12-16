@@ -4789,8 +4789,9 @@
   # En una lista cerca del tope del motor no hay lugar, y pegada detras de una
   # marca le impediria a `.lista_select_dbi()` juntarlas: no se piden, y lo que
   # el doble no distingue queda sin publicar.
-  if (length(campos) + NROW(marcadas) + length(columnas) >
-      .tope_lista_select_dbi(conexion)) {
+  minimos <- attr(marcadas, "minimos", exact = TRUE)
+  if (length(campos) + NROW(marcadas) + length(columnas) +
+        length(unique(minimos$auxiliar)) > .tope_lista_select_dbi(conexion)) {
     return(list(expresiones = expresiones, alias = alias))
   }
   for (campo in columnas) {

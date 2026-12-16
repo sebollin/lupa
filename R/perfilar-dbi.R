@@ -13934,7 +13934,7 @@
     if (isTRUE(resumen$meta$proteccion_personal$aplicada)) {
       clasificadas
     } else character(),
-    parcial$columnas, resumen$meta$entero_minimo_duckdb
+    parcial$columnas
   ))
   comparado <- resumen
   if (is.data.frame(utilizables) && is.data.frame(comparado$columnas)) {
@@ -30280,11 +30280,12 @@ print.plan_perfilado_dbi <- function(x, ...) {
           is.na(convertido) |
             (convertido >= -2147483648 & convertido <= 2147483647)
         )
-        datos[[posicion]] <- con_nan(if (isTRUE(cabe_entero)) {
-          as.integer(convertido)
-        } else {
+        # El entero -2^31 es el faltante de los enteros de R: con el, un doble.
+        datos[[posicion]] <- con_nan(if (!isTRUE(cabe_entero)) {
           convertido
-        })
+        } else if (any(convertido == -2147483648, na.rm = TRUE)) {
+          as.numeric(convertido)
+        } else as.integer(convertido))
         next
       }
       texto_no_entero <- !is.na(texto) &
@@ -32551,94 +32552,58 @@ print.plan_perfilado_dbi <- function(x, ...) {
   "publica como calculada."
 )
 
-# DuckDB entrega el entero -2^31 de una columna `INTEGER` como `NA` (es el
-# faltante de los enteros de R), tanto en el resumen -el `MIN` de una columna
-# que lo guarda es ese valor, siempre- como en la muestra. Una columna
-# `INTEGER` de DuckDB cuyo minimo llega sin valor con valores no nulos no tiene
-# otra explicacion entre los valores de 32 bits: se declara en la cobertura, y
-# lo que la muestra calcula sobre esa lectura no se publica como calculado. Solo
-# actua con el resumen leido por SQL y el motivo generico de la ausencia: una
-# consulta que fallo, o un presupuesto agotado, traen el suyo.
-.TIPOS_ENTERO_32_DUCKDB_DBI <- c("INTEGER", "INT", "INT4", "INT32", "SIGNED")
-
-.MOTIVO_ENTERO_MINIMO_DUCKDB_DBI <- paste(
-  "La columna es `INTEGER` de DuckDB y el m\u00ednimo de sus valores no nulos",
-  "lleg\u00f3 sin valor: el cliente de R entrega el entero -2^31 como faltante,",
-  "y es el \u00fanico valor de 32 bits que lo explica. Las cifras que dependen de",
-  "ese valor no se publican como calculadas."
-)
-
-.declarar_entero_minimo_duckdb_dbi <- function(resultado, preparacion,
-                                              conexion) {
+# El entero -2^31 es el faltante de los enteros de R: el minimo de una columna entera de
+# 32 bits que lo guarda llega sin valor, y con el el maximo si es el unico y la moda si es
+# el mas repetido. Con valores no nulos y la consulta terminada no hay otra explicacion
+# entre los enteros de 32 bits: es ese. Solo actua sobre el motivo generico de la
+# ausencia; una consulta que fallo, o un presupuesto agotado, traen el suyo. La muestra y
+# la lectura por bloques lo leen aparte (`.enteros_minimos_dbi()`).
+#
+# `meta$entero_minimo` nombra las columnas que lo guardan: un perfil de una version que
+# lo contaba como faltante no se compara con las cifras de uno que lo lee
+# (`.entero_minimo_deriva()`).
+.publicar_entero_minimo_dbi <- function(resultado, preparacion, conexion) {
   resumen <- resultado$resumen_tabla
+  # SQLite lo mide aparte, y una columna entera suya guarda cualquier cosa.
+  sqlite <- identical(.controlador_dbi(conexion), "RSQLite")
   if (!is.list(preparacion) || !is.list(resumen) ||
-      !grepl("duckdb", .senas_conexion_dbi(conexion), fixed = TRUE,
-             useBytes = TRUE) ||
-      !is.data.frame(resumen$sql) || !nrow(resumen$sql) ||
       !is.data.frame(resumen$columnas) || !nrow(resumen$columnas) ||
-      !all(c("columna", "n_validos", "minimo") %in% names(resumen$columnas)) ||
-      !all(c("columna", "metrica", "estado", "motivo") %in% names(resumen$sql))) {
+      !all(c("columna", "minimo") %in% names(resumen$columnas))) {
     return(resultado)
   }
-  tipos <- preparacion$tipos
-  columnas <- as.character(resumen$columnas$columna)
-  tipo_de <- vapply(seq_along(columnas), function(i) {
-    t <- .atributo_columna_dbi(tipos, columnas[[i]], i) %||% NA_character_
-    .mayusculas_ascii(trimws(as.character(t)))
-  }, character(1L))
-  validos <- suppressWarnings(as.numeric(resumen$columnas$n_validos))
-  minimo_na <- is.na(resumen$columnas$minimo)
-  candidatas <- minimo_na & is.finite(validos) & validos > 0 &
-    tipo_de %in% .TIPOS_ENTERO_32_DUCKDB_DBI
-  if (!any(candidatas)) return(resultado)
+  columnas <- resumen$columnas
+  nombres <- as.character(columnas$columna)
+  enteras <- vapply(seq_along(nombres), function(i) {
+    x <- .atributo_columna_dbi(preparacion$prototipo, nombres[[i]], i)
+    is.integer(x) && !is.object(x)
+  }, logical(1L))
   sql <- resumen$sql
-  afectadas <- character()
-  for (columna in columnas[candidatas]) {
-    k <- .nombres_presentes(sql$columna, columna) &
-      as.character(sql$metrica) == "minimo" &
-      as.character(sql$estado) == "no_disponible" &
-      as.character(sql$motivo) == .MOTIVO_SIN_VALOR_DBI
-    if (!any(k)) next
-    sql$motivo[k] <- .MOTIVO_ENTERO_MINIMO_DUCKDB_DBI
-    otras <- .nombres_presentes(sql$columna, columna) &
-      as.character(sql$metrica) %in% c("maximo", "moda") &
-      as.character(sql$estado) == "no_disponible" &
-      as.character(sql$motivo) == .MOTIVO_SIN_VALOR_DBI
-    sql$motivo[otras] <- .MOTIVO_ENTERO_MINIMO_DUCKDB_DBI
-    afectadas <- c(afectadas, columna)
-  }
-  if (!length(afectadas)) return(resultado)
-  resumen$sql <- sql
-  # La corroboracion de la muestra con el resumen no compara estas columnas: ya
-  # se declaran, con su causa.
-  resumen$meta$entero_minimo_duckdb <- afectadas
-  resumen$cobertura <- rbind(
-    if (is.null(resumen$cobertura)) .cobertura_dbi_vacia() else resumen$cobertura,
-    do.call(rbind, lapply(afectadas, function(columna) {
-      .registro_cobertura_dbi(
-        "resumen_tabla", columna, "degradado", .MOTIVO_ENTERO_MINIMO_DUCKDB_DBI,
-        paste(
-          "Leer la columna como `BIGINT` desde una vista",
-          "(`CAST(columna AS BIGINT)`), o guardar el valor ausente como `NULL`."
-        )
-      )
-    }))
-  )
-  resultado$resumen_tabla <- resumen
-  perfil <- resultado$perfil_muestra
-  if (is.list(perfil) && is.data.frame(perfil$columnas) &&
-      nrow(perfil$columnas) && "columna" %in% names(perfil$columnas)) {
-    filas <- .nombres_presentes(perfil$columnas$columna, afectadas)
-    for (campo in intersect(
-      c(.CAMPOS_MAGNITUD_MUESTRA_DBI, "n_faltantes", "prop_faltantes",
-        "n_validos", "n_distintos", "tasa_distintos", "moda",
-        "frecuencia_moda"),
-      names(perfil$columnas)
-    )) {
-      perfil$columnas[[campo]][filas] <- NA
+  if (!sqlite && any(enteras) && is.data.frame(sql) && nrow(sql) && "n_validos" %in% names(columnas) &&
+      all(c("columna", "metrica", "estado", "motivo") %in% names(sql))) {
+    sin_valor <- function(i, metrica) {
+      which(.nombres_presentes(as.character(sql$columna), nombres[[i]]) &
+              sql$metrica %in% metrica & sql$estado %in% "no_disponible" &
+              sql$motivo %in% .MOTIVO_SIN_VALOR_DBI)
     }
-    resultado$perfil_muestra <- perfil
+    validos <- suppressWarnings(as.numeric(columnas$n_validos))
+    for (i in which(enteras & is.na(columnas$minimo) & validos %in% validos[validos > 0])) {
+      if (!length(sin_valor(i, "minimo"))) next
+      for (metrica in c("minimo", "maximo", "moda")) {
+        filas <- sin_valor(i, metrica)
+        if (!length(filas) || !metrica %in% names(columnas)) next
+        columnas[[metrica]][[i]] <- if (is.character(columnas[[metrica]])) {
+          "-2147483648"
+        } else -2^31
+        sql$estado[filas] <- "calculado"
+        sql$motivo[filas] <- NA_character_
+      }
+    }
+    resumen$columnas <- columnas
+    resumen$sql <- sql
   }
+  guardan <- nombres[enteras & columnas$minimo %in% -2^31]
+  if (length(guardan)) resumen$meta$entero_minimo <- guardan
+  resultado$resumen_tabla <- resumen
   resultado
 }
 
@@ -38280,9 +38245,7 @@ perfilar_dbi <- function(conexion, tabla,
   resultado <- .declarar_afirmados_sin_valor_dbi(
     resultado, preparacion, columnas_codigo = columnas_codigo
   )
-  resultado <- .declarar_entero_minimo_duckdb_dbi(
-    resultado, preparacion, conexion
-  )
+  resultado <- .publicar_entero_minimo_dbi(resultado, preparacion, conexion)
   # El spool ya materializo los datos y aplica estas guardas antes de la
   # corroboracion; se repite aqui para cubrir un adaptador que devuelva un
   # resultado armado por una via de respaldo.
@@ -38415,9 +38378,7 @@ perfilar_dbi <- function(conexion, tabla,
   resultado <- .declarar_afirmados_sin_valor_dbi(
     resultado, preparacion, columnas_codigo = columnas_codigo
   )
-  resultado <- .declarar_entero_minimo_duckdb_dbi(
-    resultado, preparacion, conexion
-  )
+  resultado <- .publicar_entero_minimo_dbi(resultado, preparacion, conexion)
   fuente_bloques <- resultado$resumen_tabla$meta$fuente_bloques
   if (is.list(fuente_bloques) && isFALSE(fuente_bloques$disponible)) {
     .avisar_muestra_motor_dbi(
@@ -40332,9 +40293,7 @@ perfilar_dbi <- function(conexion, tabla,
   estructura <- .declarar_afirmados_sin_valor_dbi(
     estructura, preparacion, columnas_codigo = columnas_codigo
   )
-  estructura <- .declarar_entero_minimo_duckdb_dbi(
-    estructura, preparacion, conexion
-  )
+  estructura <- .publicar_entero_minimo_dbi(estructura, preparacion, conexion)
   estructura <- .declarar_enmascaradas_dbi(estructura, preparacion)
   estructura <- .sin_cifras_de_fila_entera_dbi(
     estructura, preparacion, as.character(bloque$con_perdida)

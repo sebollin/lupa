@@ -1294,13 +1294,14 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
         names(fila)) || !is.null(.rango_perfil(fila))
 }
 
-# Si un lado declara la columna con el entero -2^31 de DuckDB leido como
-# faltante (`meta$entero_minimo_duckdb` del resumen, ver
-# `.declarar_entero_minimo_duckdb_dbi()`): las cifras de su muestra no son de
-# los datos y no se comparan.
-.entero_minimo_duckdb_deriva <- function(lado, nombre) {
-  declaradas <- lado$resumen$meta$entero_minimo_duckdb
-  length(declaradas) > 0L && length(nombre) == 1L && !is.na(nombre) &&
+# Si un lado guarda en la columna el entero -2^31 (`meta$entero_minimo` del resumen, ver
+# `.publicar_entero_minimo_dbi()`) y el otro es de una version que lo contaba como
+# faltante en la muestra: sus cifras no son de los mismos valores y no se comparan. Esa
+# version no registraba tampoco como lee las listas.
+.entero_minimo_deriva <- function(lado, otro, nombre) {
+  declaradas <- lado$resumen$meta$entero_minimo
+  length(declaradas) > 0L && is.null(otro$perfil$meta[["lectura_listas"]]) &&
+    length(nombre) == 1L && !is.na(nombre) &&
     .nombres_para_operar(as.character(nombre)) %in%
       .nombres_para_operar(as.character(declaradas))
 }
@@ -5553,11 +5554,11 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' cifra y, si un lado no la pidió, la métrica de `perfilar_dbi()` que falta
 #' (por ejemplo `basicos` para el rango). La que la protección omitió se declara
 #' en `campos_protegidos`.
-#' Una columna `INTEGER` de DuckDB que un perfil declara con el entero `-2^31`
-#' leído como faltante (`resumen_tabla$meta$entero_minimo_duckdb`) no publica
-#' las cifras de su muestra: en cualquiera de los dos lados, su faltantes, su
-#' cardinalidad y su rango no se comparan, y una fila `no_comparable` por
-#' aspecto lo dice con el motivo `entero_minimo_duckdb`.
+#' Hasta la 0.1.2, `perfilar_dbi()` contaba como faltante el entero `-2^31`, que es
+#' el faltante de los enteros de R. Contra un perfil de esas versiones, los
+#' faltantes, la cardinalidad y el rango de una columna que lo guarda
+#' (`resumen_tabla$meta$entero_minimo`) no se comparan, y una fila
+#' `no_comparable` por aspecto lo dice con el motivo `entero_minimo`.
 #'
 #' El rango y la cardinalidad del resumen SQL se comparan sólo entre columnas de
 #' la misma familia de tipo —número, texto, fecha, lógico—: un booleano contra un
@@ -6200,13 +6201,12 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     }
     nombre_a <- mapa_a$original[match(columna, mapa_a$clave)]
     nombre_b <- mapa_b$original[match(columna, mapa_b$clave)]
-    # Una columna que un lado declara con el entero -2^31 leido como faltante no
-    # publica las cifras de su muestra como calculadas: leerlas como un cambio
-    # de los datos seria afirmar lo que el perfil ya dijo que no midio.
-    sin_cifras_muestra <- .entero_minimo_duckdb_deriva(lado_a, nombre_a) ||
-      .entero_minimo_duckdb_deriva(lado_b, nombre_b)
+    # El entero -2^31, que un lado lee y el otro contaba como faltante: no es un
+    # cambio de los datos.
+    sin_cifras_muestra <- .entero_minimo_deriva(lado_a, lado_b, nombre_a) ||
+      .entero_minimo_deriva(lado_b, lado_a, nombre_b)
     motivo_sin_cifras <- paste0(
-      nombre_a, ": entero_minimo_duckdb:cifras_de_la_muestra_no_publicadas"
+      nombre_a, ": entero_minimo:el_otro_perfil_lo_contaba_como_faltante"
     )
     for (especificacion in list(
       c(campo = "prop_faltantes_totales", aspecto = "faltantes"),

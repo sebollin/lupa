@@ -121,10 +121,27 @@
 # entero sin signo, en cambio, solo lo dice el tipo del motor (`clase`). Para
 # comparar valores entre tablas (`comparar`), la columna que guarda alguno que el
 # controlador da vuelta se lee con sus cifras, como texto, y no como un doble.
+#
+# En `attr(, "minimos")` van las columnas enteras de la tabla, que llevan una sola
+# auxiliar entre todas: ver `.enteros_minimos_dbi()`.
 .fechas_marcadas_dbi <- function(conexion, campos, prototipo,
                                  tipos_motor = NULL, nombres_tabla = campos,
                                  comparar = FALSE) {
   if (is.null(prototipo) || !length(campos)) return(NULL)
+  marcadas <- .columnas_marcadas_dbi(
+    conexion, campos, prototipo, tipos_motor, nombres_tabla, comparar
+  )
+  minimos <- .enteros_minimos_dbi(
+    conexion, campos, prototipo, tipos_motor, nombres_tabla, comparar
+  )
+  if (is.null(minimos)) return(marcadas)
+  if (is.null(marcadas)) marcadas <- data.frame(columna = character())
+  attr(marcadas, "minimos") <- minimos
+  marcadas
+}
+
+.columnas_marcadas_dbi <- function(conexion, campos, prototipo, tipos_motor,
+                                   nombres_tabla, comparar) {
   motor <- .motor_fecha_marcada_dbi(conexion)
   if (is.na(motor)) return(NULL)
   campos <- as.character(campos)
@@ -162,6 +179,157 @@
                       perl = TRUE),
     comparar = comparar, auxiliar = auxiliar, stringsAsFactors = FALSE
   )
+}
+
+# ---- El menor entero -------------------------------------------------------
+#
+# El entero -2^31 es el faltante de los enteros de R, y -2^63 el de `integer64`: en
+# una columna que lo guarda, el controlador entrega un ausente donde hay un valor. El
+# perfil de la muestra, y todo el de la lectura por bloques y el de la muestra del
+# motor, contaban un faltante de mas y un distinto de menos, con otro minimo y otra
+# media. Lo leido no alcanza para saberlo, y lo dice el motor: una sola auxiliar
+# para todas las columnas enteras, con un bit por columna, que vale 0 en toda fila sin
+# ese valor. Donde aparece, la columna se lee como un doble.
+#
+# En SQLite lo decide la medicion de los tipos guardados (`entero_minimo` de
+# `.detectar_tipo_mixto_sqlite_dbi()`).
+#
+# La lectura por bloques lleva ademas un bit por columna de instantes (`ancho` 0), de las
+# celdas que el doble de R no distingue: con fraccion de segundo lejos de 1970, o mas
+# finas que el microsegundo. Ahi no hay valor que reponer: queda dicho en
+# `.CONTEXTO_MOTOR$instantes_inexactos`, y quien cuenta en R sabe si puede.
+.PREFIJO_ENTERO_MINIMO_DBI <- "__lupa_entero_minimo_"
+
+# Un doble guarda exactos 53 bits: de ahi en mas, otra auxiliar.
+.ENTEROS_POR_AUXILIAR_DBI <- 50L
+
+# Los enteros que no llegan a -2^31.
+.TIPOS_ENTERO_CHICO_DBI <- c(
+  "tinyint", "smallint", "mediumint", "year", "int2", "smallserial", "utinyint",
+  "usmallint", "tinyint unsigned", "smallint unsigned", "mediumint unsigned"
+)
+
+.enteros_minimos_dbi <- function(conexion, campos, prototipo, tipos_motor,
+                                 nombres_tabla, comparar) {
+  controlador <- .controlador_dbi(conexion)
+  if (!controlador %in% c("RPostgres", "RMariaDB", "RMySQL", "duckdb") &&
+      !(identical(controlador, "odbc") && grepl(
+        "sql server|microsoft sql|sqlserver|mssql", .senas_conexion_dbi(conexion),
+        perl = TRUE
+      ))) return(NULL)
+  campos <- as.character(campos)
+  posicion <- match(
+    .nombres_para_operar(campos), .nombres_para_operar(names(prototipo))
+  )
+  ancho <- vapply(seq_along(campos), function(i) {
+    if (is.na(posicion[[i]])) return(NA_integer_)
+    x <- prototipo[[posicion[[i]]]]
+    tipo <- .atributo_columna_dbi(tipos_motor, campos[[i]], i) %||% NA_character_
+    tipo <- .minusculas_ascii(trimws(as.character(tipo)[1L]))
+    # En la lectura sin filas, RMariaDB da un `BIGINT` por un doble.
+    if (inherits(x, "integer64") ||
+        (identical(controlador, "RMariaDB") && tipo %in% "bigint")) return(64L)
+    if (inherits(x, "POSIXct") && controlador != "duckdb" &&
+        (controlador != "odbc" || .es_tipo_submicro_dbi(tipo))) return(0L)
+    if (!is.integer(x) || is.object(x) || tipo %in% .TIPOS_ENTERO_CHICO_DBI) {
+      return(NA_integer_)
+    }
+    32L
+  }, integer(1L))
+  indices <- which(!is.na(ancho))
+  if (!length(indices)) return(NULL)
+  grupo <- (seq_along(indices) - 1L) %/% .ENTEROS_POR_AUXILIAR_DBI + 1L
+  data.frame(
+    columna = campos[indices], ancho = ancho[indices],
+    bit = 2^((seq_along(indices) - 1L) %% .ENTEROS_POR_AUXILIAR_DBI),
+    auxiliar = .nombres_auxiliares_tipo_mixto_dbi(
+      .PREFIJO_ENTERO_MINIMO_DBI, max(grupo), c(as.character(nombres_tabla), campos)
+    )[grupo],
+    comparar = comparar, stringsAsFactors = FALSE
+  )
+}
+
+# La condicion de una celda que se marca, por columna citada.
+.condicion_minimo_dbi <- function(conexion, x, ancho) {
+  if (ancho == 32L) return(paste0(x, " = (-2147483647 - 1)"))
+  if (ancho == 64L) return(paste0(x, " = (-9223372036854775807 - 1)"))
+  lejos <- paste0("(", x, " < '1698-01-01' OR ", x, " >= '2242-01-01')")
+  switch(
+    .controlador_dbi(conexion),
+    odbc = paste0(
+      "DATEPART(NANOSECOND, ", x, ") % 1000 <> 0 OR (", lejos,
+      " AND DATEPART(NANOSECOND, ", x, ") <> 0)"
+    ),
+    RPostgres = paste0(
+      lejos, " AND CAST(EXTRACT(MICROSECONDS FROM ", x, ") AS BIGINT) % 1000000 <> 0"
+    ),
+    paste0(lejos, " AND MICROSECOND(", x, ") <> 0")
+  )
+}
+
+# Esas auxiliares, para el final de la lista SELECT: las de las columnas que se leen
+# tal como estan en la tabla.
+.auxiliares_minimos_dbi <- function(conexion, expresiones, marcadas,
+                                    instantes = FALSE) {
+  minimos <- attr(marcadas, "minimos", exact = TRUE)
+  if (is.null(minimos)) return(character())
+  expresiones <- as.character(expresiones)
+  citadas <- vapply(minimos$columna, function(columna) {
+    as.character(.citar_identificador_dbi(conexion, columna))
+  }, character(1L), USE.NAMES = FALSE)
+  # Un instante puede llevar detras su propia auxiliar.
+  presentes <- (instantes | minimos$ancho > 0L) & vapply(citadas, function(citada) {
+    any(expresiones == citada | startsWith(expresiones, paste0(citada, ", ")))
+  }, logical(1L), USE.NAMES = FALSE)
+  vapply(unique(minimos$auxiliar[presentes]), function(auxiliar) {
+    k <- which(presentes & minimos$auxiliar == auxiliar)
+    paste0(
+      paste0("CASE WHEN ", vapply(k, function(j) {
+        .condicion_minimo_dbi(conexion, citadas[[j]], minimos$ancho[[j]])
+      }, character(1L)), " THEN ", sprintf("%.0f", minimos$bit[k]), " ELSE 0 END",
+      collapse = " + "), " AS ", .citar_identificador_dbi(conexion, auxiliar)
+    )
+  }, character(1L), USE.NAMES = FALSE)
+}
+
+# Consume esas auxiliares: la columna que guarda el menor entero sale como un doble, con
+# el valor en su lugar. Un entero de 64 bits sigue desde ahi las reglas de uno que el
+# controlador entrega como doble, o va con sus cifras si es para comparar.
+.armar_enteros_minimos_dbi <- function(datos) {
+  minimos <- attr(.CONTEXTO_MOTOR$fechas_marcadas, "minimos", exact = TRUE)
+  if (is.null(minimos) || !is.data.frame(datos)) return(datos)
+  nombres <- as.character(names(datos))
+  quitar <- which(nombres %in% minimos$auxiliar)
+  if (!length(quitar)) return(datos)
+  for (p in quitar) {
+    bits <- as.numeric(datos[[p]])
+    hay <- any(bits > 0, na.rm = TRUE)
+    for (k in which(minimos$auxiliar == nombres[[p]])) {
+      if (!hay && minimos$ancho[[k]] > 0L) next
+      filas <- which(bits %/% minimos$bit[[k]] %% 2 == 1)
+      if (minimos$ancho[[k]] == 0L) {
+        columna <- minimos$columna[[k]]
+        .CONTEXTO_MOTOR$instantes_inexactos[[columna]] <- length(filas) > 0L ||
+          isTRUE(.CONTEXTO_MOTOR$instantes_inexactos[[columna]])
+        next
+      }
+      i <- match(
+        .nombres_para_operar(minimos$columna[[k]]), .nombres_para_operar(nombres)
+      )
+      if (!length(filas) || is.na(i)) next
+      ancho <- minimos$ancho[[k]] == 64L
+      con_cifras <- ancho && isTRUE(minimos$comparar[[k]])
+      valores <- if (con_cifras) as.character(datos[[i]]) else as.numeric(datos[[i]])
+      valores[filas] <- if (con_cifras) "-9223372036854775808" else
+        if (ancho) -2^63 else -2^31
+      datos[[i]] <- valores
+    }
+  }
+  tipos <- attr(datos, "lupa_tipos_odbc", exact = TRUE)
+  if (length(tipos) == length(nombres)) tipos <- tipos[-quitar]
+  datos <- datos[-quitar]
+  if (!is.null(tipos)) attr(datos, "lupa_tipos_odbc") <- tipos
+  datos
 }
 
 # Las de una lista de auxiliares que son de fechas, sin las de enteros.
@@ -249,7 +417,10 @@
 # que este aca, y una del usuario que se llame parecido se lee como cualquiera.
 .fijar_fechas_marcadas_dbi <- function(marcadas) {
   previas <- .CONTEXTO_MOTOR$fechas_marcadas
-  .CONTEXTO_MOTOR$fechas_marcadas <- if (NROW(marcadas)) marcadas else NULL
+  .CONTEXTO_MOTOR$instantes_inexactos <- list()
+  .CONTEXTO_MOTOR$fechas_marcadas <- if (
+    NROW(marcadas) || !is.null(attr(marcadas, "minimos", exact = TRUE))
+  ) marcadas else NULL
   invisible(previas)
 }
 
@@ -289,8 +460,17 @@
 # `escritas`, los nombres de las auxiliares de texto, que ocupan un elemento cada
 # una. Devuelve la lista que hay que escribir.
 .lista_select_dbi <- function(conexion, expresiones, marcadas = NULL,
-                              escritas = character()) {
-  tope <- .tope_lista_select_dbi(conexion)
+                              escritas = character(), instantes = FALSE) {
+  # Con las marcas juntas entran siempre: son una cada cincuenta columnas.
+  minimos <- .auxiliares_minimos_dbi(conexion, expresiones, marcadas, instantes)
+  tope <- .tope_lista_select_dbi(conexion) - length(minimos)
+  if (length(expresiones) > tope && is.null(.corrida_dbi(conexion))) {
+    minimos <- character()
+  }
+  c(.lista_con_marcas_dbi(conexion, expresiones, marcadas, escritas, tope), minimos)
+}
+
+.lista_con_marcas_dbi <- function(conexion, expresiones, marcadas, escritas, tope) {
   if (length(expresiones) + NROW(marcadas) <= tope) return(expresiones)
   # Como se juntaron lo guarda la corrida, para separarlas al leer, y se va con
   # ella.
@@ -434,8 +614,9 @@
 # (`.columnas_fecha_cero_dbi()`)- y el texto del motor en un atributo, para quien
 # puede escribir la columna (`.fecha_cero_a_texto_dbi()`).
 .armar_fechas_marcadas_dbi <- function(datos) {
+  datos <- .armar_enteros_minimos_dbi(datos)
   marcadas <- .CONTEXTO_MOTOR$fechas_marcadas
-  if (is.null(marcadas) || !is.data.frame(datos) || ncol(datos) < 2L) {
+  if (!NROW(marcadas) || !is.data.frame(datos) || ncol(datos) < 2L) {
     return(datos)
   }
   nombres <- as.character(names(datos))
