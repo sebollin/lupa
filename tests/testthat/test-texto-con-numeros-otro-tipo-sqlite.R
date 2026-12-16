@@ -103,3 +103,28 @@ test_that("el motor no suma los textos de una columna numerica", {
     expect_equal(r$columnas$media[r$columnas$columna == "n"], 3, info = info)
   }
 })
+
+test_that("lo que guarda la columna decide, y no una lista de tipos", {
+  # `ANY` no tiene una afinidad conocida, y SQLite promediaba sus textos: 2,4.
+  for (tabla in c("(id INTEGER PRIMARY KEY, v ANY)", "(id INTEGER PRIMARY KEY, v ANY) STRICT",
+                  "(id INTEGER PRIMARY KEY, v RARO)", "(id INTEGER PRIMARY KEY, v)")) {
+    con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+    creada <- tryCatch(DBI::dbExecute(con, paste("CREATE TABLE t", tabla)),
+                       error = function(e) NULL)
+    if (is.null(creada)) {
+      DBI::dbDisconnect(con)
+      next
+    }
+    DBI::dbExecute(con, paste("INSERT INTO t VALUES", paste0(
+      "(", 1:100, ", '", rep(c("3,5", "S/D"), c(80, 20)), "')", collapse = ", "
+    )))
+    for (valores in c(FALSE, TRUE)) {
+      r <- .tos_callar(perfilar_dbi(
+        con, "t", cadenas_ausencia = "S/D", incluir_valores = valores
+      ))$resumen_tabla$columnas
+      expect_equal(unlist(r[r$columna == "v", c("media", "desvio")]), c(3.5, 0),
+                   ignore_attr = TRUE, info = paste(tabla, valores))
+    }
+    DBI::dbDisconnect(con)
+  }
+})

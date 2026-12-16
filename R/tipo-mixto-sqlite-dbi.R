@@ -1181,12 +1181,19 @@
 # Las de afinidad numerica que guardan algun valor de una clase: 4 texto, 8 BLOB.
 .numericas_que_guardan_sqlite_dbi <- function(almacenamiento, clase) {
   if (!is.data.frame(almacenamiento)) return(character())
+  intersect(.columnas_que_guardan_sqlite_dbi(almacenamiento, clase), as.character(
+    almacenamiento$columna[
+      almacenamiento$afinidad %in% .AFINIDADES_NUMERICAS_SQLITE_DBI
+    ]
+  ))
+}
+
+# Las que guardan algun valor de una clase, cualquiera sea su tipo declarado.
+.columnas_que_guardan_sqlite_dbi <- function(almacenamiento, clase) {
+  if (!is.data.frame(almacenamiento)) return(character())
   mascara <- as.integer(almacenamiento$mascara)
   mascara[is.na(mascara)] <- 0L
-  as.character(almacenamiento$columna[
-    almacenamiento$afinidad %in% .AFINIDADES_NUMERICAS_SQLITE_DBI &
-      bitwAnd(mascara, clase) > 0L
-  ])
+  as.character(almacenamiento$columna[bitwAnd(mascara, clase) > 0L])
 }
 
 # Las magnitudes que calcula el motor sobre una columna numerica de SQLite que guarda
@@ -1196,18 +1203,19 @@
 # `incluir_valores = FALSE`, que no pide el maximo y no lo ve, 10, 20, 30, 'S/D' y
 # '1,5' daban una media de 12,2. La muestra y los bloques leen esas columnas como lo
 # que guardan; esto es para el resumen del motor. Cual guarda que se midio al preparar
-# (`.almacenamiento_sqlite_dbi()`). Las que salen de los textos leidos en R (metodo
-# `texto_numerico`) no son del motor y quedan.
+# (`.almacenamiento_sqlite_dbi()`), y no el tipo declarado: una `ANY` no tiene una
+# afinidad conocida y el motor la promediaba igual. Las que salen de los textos leidos
+# en R (metodo `texto_numerico`) no son del motor y quedan.
 .sin_magnitudes_de_no_numeros_dbi <- function(resumen, almacenamiento) {
   resumen <- .retirar_magnitudes_dbi(
-    resumen, .numericas_que_guardan_sqlite_dbi(almacenamiento, 8L), paste(
+    resumen, .columnas_que_guardan_sqlite_dbi(almacenamiento, 8L), paste(
       "La columna es num\u00e9rica y guarda valores BLOB (medido en el motor con",
       "`typeof()`), que no son n\u00fameros: SQLite los suma como 0 y los ordena",
       "despu\u00e9s de todos. No se publica como calculada."
     )
   )
   .retirar_magnitudes_dbi(
-    resumen, .numericas_que_guardan_sqlite_dbi(almacenamiento, 4L), paste(
+    resumen, .columnas_que_guardan_sqlite_dbi(almacenamiento, 4L), paste(
       "La columna es num\u00e9rica y guarda textos (medido en el motor con",
       "`typeof()`): SQLite suma cada uno como 0, o por las cifras con que empieza.",
       "No se publica como calculada."
