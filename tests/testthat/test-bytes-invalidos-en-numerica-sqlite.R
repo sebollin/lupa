@@ -15,7 +15,8 @@ testthat::skip_on_cran()
   ))
   vias <- list(
     omision = list(), bloques = list(bloque_filas = 2L),
-    muestra = list(universo = "muestra_motor", muestra_motor = 100)
+    muestra = list(universo = "muestra_motor", muestra_motor = 100),
+    agregados = list(bloque_muestra = "solo_agregados")
   )
   lapply(vias, function(via) suppressWarnings(suppressMessages(do.call(
     perfilar_dbi, c(list(con, "t", fecha = "2026-01-15"), via)
@@ -32,10 +33,20 @@ test_that("un texto con bytes invalidos en una columna numerica no aborta", {
           info <- paste(tipo, celda, via)
           expect_equal(as.numeric(z$n_validos), c(4, 4), info = info)
           expect_equal(as.numeric(z$media[[1L]]), 2.5, info = info)
-          expect_true(is.data.frame(r[[via]]$perfil_muestra$columnas), info = info)
+          if (via != "agregados") {
+            expect_true(is.data.frame(r[[via]]$perfil_muestra$columnas), info = info)
+          }
         }
-        # Por omision el motor lo cuenta en los extremos: no son de numeros.
-        z <- r$omision$resumen_tabla
+        # La celda no se lee como texto ni como numero, y las otras tres son
+        # numeros: las cifras son las de `perfilar()`.
+        z <- r$omision
+        expect_identical(
+          as.numeric(z$resumen_tabla$columnas$maximo[[2L]]),
+          as.numeric(z$perfil_muestra$columnas$maximo[[2L]])
+        )
+        expect_equal(as.numeric(z$resumen_tabla$columnas$maximo[[2L]]), 30)
+        # Sin leer valores el motor la cuenta en los extremos: no son de numeros.
+        z <- r$agregados$resumen_tabla
         expect_identical(as.numeric(z$columnas$maximo[[2L]]), NA_real_)
         motivos <- z$sql$motivo[z$sql$columna == "x"]
         # El motivo lo cita por sus bytes y se puede imprimir.
