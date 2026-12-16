@@ -11920,8 +11920,16 @@
     n_usables = usables, n_excl_disfrazados = NA_real_,
     n_excl_no_finitos = NA_real_, n_excl_ilegibles = NA_real_,
     estado_memoria = NA_character_,
-    texto_numerico = FALSE, stringsAsFactors = FALSE
+    texto_numerico = FALSE, protegida = FALSE, stringsAsFactors = FALSE
   )
+  # La marca la trae el resumen o, si sale de una muestra del motor, el perfil.
+  for (tabla in list(columnas, resultado$perfil_muestra$columnas)) {
+    if (is.data.frame(tabla) && "dato_personal_protegido" %in% names(tabla)) {
+      hechos$protegida <- hechos$protegida | nombres %in% as.character(
+        tabla$columna[tabla$dato_personal_protegido %in% TRUE]
+      )
+    }
+  }
   # La clase de la via vale para lo que el esquema lee como no numerico (un
   # texto con numeros); las cuentas publicadas, cuando estan, son las de la
   # via.
@@ -12136,6 +12144,9 @@
   disfrazados <- if ("n_faltantes_disfrazados" %in% names(columnas)) {
     suppressWarnings(as.numeric(columnas$n_faltantes_disfrazados))
   } else rep(NA_real_, length(h))
+  # La proteccion tapa estas cifras, y por eso faltan: no es que la consulta no las
+  # trajera.
+  protegida <- hechos$protegida[h] %in% TRUE
   # Lo que hay entre los no nulos de una columna sin valores utilizables, en
   # clases disjuntas (`.desglose_sin_utilizables_texto_dbi()`): la via lo
   # cuenta para el texto. Una columna numerica del motor no tiene textos, y sus
@@ -12280,6 +12291,10 @@
       next
     }
     if (e == "no_disponible" && !is.na(m_motivo)) next
+    if (protegida[[j]] && m %in% .MAGNITUDES_CON_VALOR_DBI) {
+      poner(k, "omitido_por_privacidad", .MOTIVO_COLUMNA_PROTEGIDA_DBI)
+      next
+    }
     # Un texto que la via lee como numero y no trae la cifra: la de la memoria
     # que no se publica, con su estado.
     nuevo <- if (identical(m_motivo, conservar)) {
@@ -32339,6 +32354,9 @@ print.plan_perfilado_dbi <- function(x, ...) {
   "(`detalle_proteccion_personal`)."
 )
 
+# Las magnitudes que dicen un valor de la columna, y no cuantos hay.
+.MAGNITUDES_CON_VALOR_DBI <- c("minimo", "maximo", "media", "mediana", "desvio")
+
 .CAMPOS_VALOR_MUESTRA_DBI <- c(
   "moda", "minimo", "maximo", "mediana", "minimo_exacto",
   "maximo_exacto", "minimo_fecha", "maximo_fecha", "media_fecha",
@@ -39679,6 +39697,10 @@ perfilar_dbi <- function(conexion, tabla,
       } else if (sin_utilizables) {
         sql$estado[[k]] <- "sin_valores"
         sql$motivo[[k]] <- .MOTIVO_SIN_NO_NULOS_DBI
+      } else if (metrica %in% .MAGNITUDES_CON_VALOR_DBI &&
+                 isTRUE(fila[["dato_personal_protegido"]])) {
+        sql$estado[[k]] <- "omitido_por_privacidad"
+        sql$motivo[[k]] <- .MOTIVO_COLUMNA_PROTEGIDA_DBI
       } else if (identical(metrica, "desvio") && length(estado) == 1L &&
                  !is.na(estado) && startsWith(estado, "calculado")) {
         # Sin la cifra de la memoria; la regla del desvio con menos de dos

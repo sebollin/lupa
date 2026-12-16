@@ -1835,6 +1835,10 @@
 
 ## Correcciones
 
+- En una muestra del motor, las magnitudes de una columna protegida como dato personal
+  decían en `resumen_tabla$sql` que la consulta terminó sin un valor. Ahora son
+  `omitido_por_privacidad`, como por la tabla entera. El valor no se publicaba.
+
 - La corroboración entre `resumen_tabla` y `perfil_muestra` ya no da tres divergencias
   por un decimal de más de quince cifras: R junta celdas que el motor distingue, y
   `resumen_tabla$cobertura` dice que fue eso. Y con una muestra parcial, un conteo
