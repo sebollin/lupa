@@ -225,6 +225,9 @@ test_that("PostgreSQL: el resumen aplica la regla de `aplicabilidad` como `perfi
     `double precision` = c("0.30000000000000004", "0.3"),
     real = c("0.1", "0.10000001")
   ))
+  for (tipo in c("BIGINT", "NUMERIC(38,2)")) {
+    .rgs_comprobar_ancho(con, "lupa_aus_regla", tipo)
+  }
 })
 
 test_that("SQL Server: el resumen aplica la regla de `aplicabilidad` como `perfilar()`", {
@@ -253,6 +256,9 @@ test_that("SQL Server: el resumen aplica la regla de `aplicabilidad` como `perfi
     `nchar(5)` = c("'a'", "'b'"), float = c("0.30000000000000004", "0.3"),
     real = c("0.1", "0.10000001")
   ))
+  for (tipo in c("BIGINT", "DECIMAL(38,2)")) {
+    .rgs_comprobar_ancho(con, "lupa_aus_regla", tipo)
+  }
 })
 
 test_that("el texto de una regla viaja a cada servidor sin depender de su sesion", {

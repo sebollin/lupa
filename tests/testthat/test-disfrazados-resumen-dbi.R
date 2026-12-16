@@ -160,3 +160,22 @@ test_that("una columna que llega como doble no presta la cuenta de un centinela 
   expect_identical(contar(2^53), c(x = NA, h = 1))
   expect_equal(contar(5), c(x = 1, h = 1))
 })
+
+test_that("un entero ancho se compara con su centinela sin pasar por el doble", {
+  con <- .dsr_conectar("duckdb")
+  on.exit(.dsr_cerrar(con), add = TRUE)
+  for (tipo in c("BIGINT", "HUGEINT", "UBIGINT", "DECIMAL(38,2)")) {
+    .rgs_comprobar_ancho(con, "t", tipo)
+  }
+  # En un decimal, un centinela con fraccion junto a uno ancho sigue siendo el
+  # numero que se escribio.
+  DBI::dbExecute(con, "DROP TABLE IF EXISTS t")
+  DBI::dbExecute(con, "CREATE TABLE t (x DECIMAL(38,2))")
+  DBI::dbExecute(con, paste(
+    "INSERT INTO t VALUES (-9.10), (-9.11), (9007199254740992),",
+    "(9007199254740993), (5)"
+  ))
+  r <- .dsr_resumen(con, sentinelas_numericos = c(2^53, -9.1), muestra = 1)
+  expect_equal(.dsr_cuenta(r), c(x = 2))
+  expect_equal(r$columnas$n_valores_excluidos_resumen, 2)
+})

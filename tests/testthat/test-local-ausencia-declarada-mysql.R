@@ -188,5 +188,8 @@ test_that("MySQL y MariaDB: el resumen aplica la regla de `aplicabilidad` como `
     expect_false(.controlador_fiel_dbi(con, "datetime"))
     if (motor == "mariadb") vecinos$float <- c("0.1", "0.10000001")
     .rgs_comprobar_tipos(con, "lupa_aus_regla", vecinos)
+    for (tipo in c("BIGINT", "DECIMAL(38,2)")) {
+      .rgs_comprobar_ancho(con, "lupa_aus_regla", tipo)
+    }
   })
 })

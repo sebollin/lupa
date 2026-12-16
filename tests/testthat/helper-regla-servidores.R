@@ -167,3 +167,24 @@
     }
   }
 }
+
+# Un centinela y su vecino mas alla de 2^53, donde el doble los junta; la lista
+# por omision, y una numeracion densa que la apaga. La muestra es de una fila:
+# cuenta el motor.
+.rgs_comprobar_ancho <- function(con, tabla, tipo) {
+  leer <- function(valores, ...) {
+    try(DBI::dbExecute(con, paste("DROP TABLE", tabla)), silent = TRUE)
+    DBI::dbExecute(con, paste0("CREATE TABLE ", tabla, " (x ", tipo, ")"))
+    DBI::dbExecute(con, paste0("INSERT INTO ", tabla, " VALUES ",
+                               paste0("(", valores, ")", collapse = ", ")))
+    r <- suppressWarnings(suppressMessages(perfilar_dbi(
+      con, tabla, analizar_dependencias = FALSE, muestra = 1, ...
+    )))$resumen_tabla$columnas
+    as.numeric(c(r$n_faltantes_disfrazados, r$n_valores_excluidos_resumen))
+  }
+  vecinos <- c("9007199254740992", "9007199254740993", "9007199254740993", "5", "7")
+  testthat::expect_equal(leer(vecinos, sentinelas_numericos = 2^53), c(1, 1),
+                         info = tipo)
+  testthat::expect_equal(leer(c(1:60, rep(999, 6))), c(6, 0), info = tipo)
+  testthat::expect_equal(leer(990:1040), c(0, 0), info = tipo)
+}

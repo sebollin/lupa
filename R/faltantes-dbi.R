@@ -2296,10 +2296,9 @@
   # `.expresion_texto_guardado_dbi()`.
   # `para_exclusion`: la politica que saca los centinelas declarados de las
   # magnitudes del resumen (ver `.condicion_centinelas_declarados_dbi()`). Es la
-  # misma regla que la cuenta, con dos diferencias: una regla de
-  # `aplicabilidad` que el motor no cuenta (`sin_universo`) no la declina, porque
-  # la exclusion vale dentro de ella; y un entero de 64 bits con centinelas declarados se compara exacto,
-  # entero contra entero, en vez de quedar estimado.
+  # misma regla que la cuenta, salvo que una regla de `aplicabilidad` que el
+  # motor no cuenta (`sin_universo`) no la declina: la exclusion vale dentro de
+  # ella.
   # La forma por columna se selecciona dentro del bucle: cada campo con la suya.
   declaracion_sentinelas <- sentinelas_numericos
   declaracion_cadenas <- cadenas_ausencia
@@ -2401,7 +2400,8 @@
     # Un centinela desde 2^53 no se puede comparar pasando la columna a doble:
     # `9007199254740993` redondea a `9007199254740992` y contaba como centinela
     # (medido en SQLite: 4 celdas donde `perfilar()` cuenta 1). Ahi la
-    # comparacion es entre enteros, sin conversion. SQLite compara un entero con
+    # comparacion es entre enteros, sin conversion; en un entero de 64 bits,
+    # siempre. SQLite compara un entero con
     # un real sin perder cifras, asi que vale para toda columna numerica suya.
     # El entero de 64 bits se reconoce tambien por su tipo: MySQL y MariaDB lo
     # leen como texto en esta via y su prototipo no lo dice (medido: con `2^53`
@@ -2412,14 +2412,23 @@
         useBytes = TRUE
       )
     }
-    entera <- length(sentinelas) && any(abs(sentinelas) >= 2^53) && (
-      grepl("sqlite", senas, useBytes = TRUE) ||
-        inherits(prototipo_campo, "integer64") || isTRUE(integer64) ||
-        (.es_mysql_dbi(senas) && (de_64_bits(tipo) || de_64_bits(tipo_motor)))
-    )
-    declina_integer64 <- integer64 &&
-      !(isTRUE(para_exclusion) && length(declarados) > 0L) &&
-      !(isTRUE(entera) && grepl("sqlite", senas, useBytes = TRUE))
+    # Un entero de mas de 64 bits y un decimal tampoco pasan por el doble: el
+    # vecino del centinela es otro numero.
+    mas_ancho <- function(x) {
+      length(x) == 1L && !is.na(x) && grepl(
+        "^u?hugeint|^u?int128|^ubigint|^uint64", .minusculas_ascii(as.character(x)),
+        perl = TRUE
+      )
+    }
+    decimal <- .tipo_decimal_o_moneda_dbi(tipo_motor) ||
+      .tipo_decimal_o_moneda_dbi(tipo)
+    entera <- length(sentinelas) && (isTRUE(integer64) || (
+      any(abs(sentinelas) >= 2^53) && (
+        grepl("sqlite", senas, useBytes = TRUE) ||
+          mas_ancho(tipo) || mas_ancho(tipo_motor) || decimal ||
+          (.es_mysql_dbi(senas) && (de_64_bits(tipo) || de_64_bits(tipo_motor)))
+      )
+    ))
     # Un tipo de 4 bytes con centinelas declarados se compara con el `float32`
     # del centinela: la celda guarda ese numero (`-9.9` es
     # `-9.8999996185302734`), y contra el doble declarado no coincide. Es la
@@ -2431,13 +2440,8 @@
       grepl("duckdb", senas, fixed = TRUE, useBytes = TRUE) ||
         .es_mysql_dbi(senas) || .es_transact_sql_dbi(senas)
     ) && (.tipo_real_dbi(tipo_motor, senas) || .tipo_real_dbi(tipo, senas))
-    if (!es_numero || es_fecha || declina_integer64 || !length(sentinelas)) {
-      motivo <- if (declina_integer64) {
-        paste(
-          "La columna integer64 queda estimada: la conversion a doble no",
-          "garantiza la misma comparacion que en R."
-        )
-      } else if (es_fecha) {
+    if (!es_numero || es_fecha || !length(sentinelas)) {
+      motivo <- if (es_fecha) {
         "Date y POSIXt no cuentan centinelas numericos en R."
       } else if (!es_numero && !es_texto) {
         es_difftime <- inherits(prototipo_campo, "difftime") ||
@@ -2482,6 +2486,7 @@
       candidatos = sentinelas, textuales = character(), numericos = sentinelas,
       declarados = length(declarados) > 0L,
       tipo = tipo,
+      decimal = decimal,
       comparacion = if (isTRUE(entera)) "entera" else if (isTRUE(real)) {
         "real"
       } else "doble",
@@ -2738,7 +2743,8 @@
       # Entero contra entero: el literal son las cifras exactas del centinela.
       # Uno con fraccion, o fuera del entero de 64 bits, no coincide con ningun
       # entero; SQLite ademas puede guardar reales en la misma columna y ahi
-      # el literal de siempre compara exacto.
+      # el literal de siempre compara exacto. En un decimal la fraccion se
+      # compara con las cifras con que se escribe: `-9.1` y no su doble.
       entero <- is.finite(valor) && valor == trunc(valor) && abs(valor) < 2^63
       literal <- if (entero) {
         sprintf("%.0f", valor)
@@ -2746,6 +2752,8 @@
         .faltantes_dbi_literal_numerico(
           valor, senas = senas, conexion = conexion
         )
+      } else if (isTRUE(policy$decimal) && is.finite(valor)) {
+        format(valor, digits = 15, scientific = FALSE, trim = TRUE)
       } else NA_character_
       return(list(
         valor = valor, literal = literal, exacto = FALSE, doble = FALSE
