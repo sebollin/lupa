@@ -1398,64 +1398,36 @@
   mismo para el paquete y para la comparación.
 
 - `comparar_perfiles()`, con dos perfiles en memoria de `perfilar()`, ya no
-  afirma lo que una muestra no puede probar. Cuando una lectura no cubre su
-  tabla (`meta$muestra_efectiva` menor que `meta$filas_totales`), un valor que
-  esa muestra no leyó no es un valor que se fue ni uno que llegó. Lo que no se
-  afirma tampoco se quita: sale `no_comparable` con sus dos valores, el motivo
-  en la descripción y de qué filas salió cada lado (`universo_anterior`,
-  `universo_actual`). Dos lecturas que cubren su tabla comparan como antes.
-  - **Un hallazgo que está en un solo perfil.** Sale `resuelto` o `aparecido`
+  afirma lo que una muestra no prueba. Una muestra prueba que lo que leyó existe;
+  nunca que algo falta; y de una proporción, sólo lo que vale para todas las
+  tablas de las que pudo salir, al nivel 0,001. La 0.1.2 comparaba las filas
+  leídas como si fueran la tabla: con las mismas 2.000 filas en otro orden,
+  leídas de a 200, afirmaba un cambio de formato en 17 de 20 pares. Una tabla
+  de hasta 100.000 filas y un millón de celdas se lee entera por omisión, y en
+  ella nada de esto cambia.
+  - **Lo que está en un solo perfil.** Un hallazgo sale `resuelto` o `aparecido`
     sólo si la otra lectura cubrió las filas sobre las que se calcula su
-    diagnóstico: leyó su tabla entera, o el diagnóstico se calcula sobre la
-    columna entera aunque el perfil muestree (la mayoría: faltantes, atípicos,
-    duplicados, vocabulario). Los que leen la muestra —el dominio, los
-    patrones, los formatos de fecha, el tipo inferido— y los que no se midieron
-    salen `no_comparable`: el del perfil nuevo conserva su severidad, y el del
-    anterior queda `sospechoso`. Vale con cualquier cantidad de filas leídas:
-    una tabla que crece con la misma `muestra` ya no publica `resuelto` un
-    valor fuera de dominio que sigue ahí.
-  - **Un patrón que está en un solo perfil.** Sale `aparecido` sólo si la
-    lectura anterior cubría su tabla, y `desaparecido` sólo si la cubre la
-    nueva. También con la misma cantidad de filas leídas: dos muestras del
-    mismo tamaño no son las mismas filas cuando la tabla cambió. La fila que
-    no se afirma conserva su severidad: un formato que desaparece de toda la
-    columna sigue siendo un `error`.
-  - **La proporción de un patrón que está en los dos.** Sale `modificado` sólo
-    si la diferencia no cabe en lo que cambia una muestra de las mismas filas a
-    otra, al nivel 0,001: con las cuentas de cada lectura, las proporciones que
-    puede tener una tabla y las que puede tener la otra no se tocan. La misma
-    tabla de 40 filas en otro orden, con `muestra = 13`, publicaba patrones
-    `modificado` en 17 de 20 pruebas. Si cabe, la fila sale `no_comparable` con
-    su `delta`, su severidad y entre qué proporciones puede estar cada tabla.
-  - **Un tipo inferido que no es el de la columna entera.** Dos muestras pueden
-    inferir lo mismo y la tabla no: con el 79 % de una columna de texto en
-    números, las dos infieren `doble`. Las cuentas del resumen, que se calcula
-    sobre la columna entera, lo dicen, y lo que sólo existe con ese tipo (rango,
-    alcance del resumen, media, dispersión, atípicos, fechas y horas inválidas)
-    sale `no_comparable`.
-  - **Lo que el perfil decide sobre la muestra.** En una columna cuyo tipo se
-    infiere de sus valores —texto o factor, también con otra clase encima,
-    como `glue`—, el tipo inferido y los formatos de fecha detectados, cada uno
-    con su estado (`candidato` o `confirmado`), salen de la muestra y
-    condicionan qué diagnósticos corren y cómo se leen las fechas. Si no son
-    los mismos en los dos perfiles, lo que condicionan no se afirma aunque se
-    calcule sobre la columna entera, ni aunque la otra lectura cubra su tabla
-    —un hallazgo que nace de lo que decidió una muestra puede no estar en su
-    tabla entera—: los hallazgos de esa columna —los que
-    están en un solo perfil, y el cambio de severidad o de cuenta de los que
-    están en los dos—, su rango, el alcance del resumen, la deriva, la
-    proporción de faltantes y el propio cambio de tipo. Una columna de texto
-    con el 80 % de números ya no publica `resuelto` unos atípicos que siguen
-    ahí, ni una de fechas el centinela `0000-00-00`, las fechas imposibles de
-    un formato que la otra muestra no vio o un rango que sólo cambió porque una
-    muestra confirmó el formato y la otra no. Los hallazgos que se midieron
-    iguales con cualquiera de esas decisiones —espacios, caracteres invisibles,
-    codificación, mayúsculas, columnas duplicadas— se comparan como siempre.
-  - **Otra cantidad de filas leídas.** Si las dos lecturas no leyeron la misma
-    cantidad y alguna es una muestra (otra `muestra`, otro
-    `max_celdas_muestra`, otra cantidad de columnas, una tabla que cruzó el
-    tope), la salida agrega la fila `muestra / no_comparable`, con las filas
-    leídas y el total de cada tabla.
+    diagnóstico: leyó su tabla entera, o el diagnóstico lee la columna entera
+    aunque el perfil muestree (la mayoría: faltantes, atípicos, duplicados,
+    vocabulario). Un patrón, sólo si la otra lectura cubría su tabla.
+  - **Lo que sale de una proporción.** El cambio de la de un patrón, y el de la
+    severidad o la cuenta de un hallazgo que lee la muestra (un valor fuera de
+    dominio, una fecha futura), se afirman si no caben en lo que cambia una
+    muestra de las mismas filas a otra. Que un patrón sea raro también es una
+    proporción: uno que es el 4 % de la muestra puede ser el 6 % de la tabla.
+  - **El tipo de una columna de texto.** Sale de las filas leídas, con los
+    formatos de fecha, y condiciona el rango, el alcance del resumen, la deriva y
+    los diagnósticos de números y de fechas. No se afirman si los dos perfiles no
+    infirieron lo mismo, ni si las cuentas de la columna entera dicen que ese no
+    es su tipo: con el 79 % de una columna en números, dos muestras pueden
+    inferir `doble` y la tabla es de texto.
+
+  Lo que no se afirma no se quita: sale `no_comparable` con sus dos valores, su
+  severidad —el hallazgo que sólo estaba en el perfil anterior queda
+  `sospechoso`—, el motivo y de qué filas salió cada lado (`universo_anterior`,
+  `universo_actual`). Si las dos lecturas no leyeron la misma cantidad de filas,
+  la salida agrega la fila `muestra / no_comparable`, con las filas leídas y el
+  total de cada tabla.
 - `comparar_perfiles()` compara por separado dos hallazgos del mismo tipo que
   cuentan filas en una columna (un `valor_fuera_dominio` por filas y otro de
   columna, o dos centinelas de fecha), cada uno con su par de la otra entrega, y

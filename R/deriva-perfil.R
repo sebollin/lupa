@@ -4528,11 +4528,12 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' `meta$filas_totales`), una parte de sus diagnósticos —el dominio, los
 #' patrones, los formatos de fecha, el tipo inferido— lee sólo las filas
 #' elegidas, y el resto sigue leyendo la columna entera. Lo que una lectura no
-#' vio no es algo que se fue ni algo que llegó. La regla es una sola: una muestra
-#' prueba que lo que leyó existe; nunca prueba una ausencia; y de una proporción,
-#' o de lo que el perfil decide con ella —una severidad, un tipo, que un patrón
-#' sea raro—, prueba sólo lo que vale para todas las tablas de las que pudo
-#' salir. Lo que sigue vale entre dos perfiles en memoria y entre un objeto
+#' vio no es algo que se fue ni algo que llegó.
+#'
+#' **Una muestra prueba que lo que leyó existe, nunca que algo falta, y de una
+#' proporción —o de lo que el perfil decide con ella: una severidad, un tipo, que
+#' un patrón sea raro— sólo lo que vale para todas las tablas de las que pudo
+#' salir.** Lo que sigue vale entre dos perfiles en memoria y entre un objeto
 #' de [perfilar_dbi()] y un perfil en memoria: el de la base entra con su
 #' perfil de muestra, que leyó `meta$muestra_efectiva` de las
 #' `filas_totales_fuente` de su tabla. Con dos perfiles en memoria, un hallazgo que está en uno solo sale
