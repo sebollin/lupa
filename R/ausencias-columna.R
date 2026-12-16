@@ -341,12 +341,13 @@
   }
 }
 
-# En una coleccion `columnas_opcionales`, `aplicabilidad`, `clave`, `dominios` y
-# `periodos` llegan iguales a todas las tablas, y no todas tienen las columnas
-# que nombran. Una tabla que no tiene la columna no es un error: ahi la
-# declaracion no se aplica y se dice. Si ninguna tabla la tiene, es un nombre mal escrito, y se rechaza antes
-# de leer. Devuelve `NULL` si no hay nada declarado -la coleccion sigue como
-# siempre-, o una lista:
+# En una coleccion los argumentos que nombran columnas llegan iguales a todas las
+# tablas, y no todas tienen esas columnas. Una tabla que no tiene la columna no es
+# un error: ahi la declaracion no se aplica y se dice. Si ninguna tabla la tiene,
+# es un nombre mal escrito, y se rechaza antes de leer. `columnas_sin_ceros`,
+# `columnas_no_negativas` y `normalizar` no estan: `perfilar()` no rechaza en ellos
+# un nombre que la tabla no tiene. Devuelve `NULL` si no hay nada declarado -la
+# coleccion sigue como siempre-, o una lista:
 # * `argumentos(identificador, base)`: los argumentos de una tabla, con las
 #   declaraciones reducidas a lo que esa tabla tiene.
 # * `omitidas(identificador)`: lo que no se aplico en esa tabla y por que.
@@ -367,11 +368,14 @@
   opcionales <- de("columnas_opcionales")
   aplicabilidad <- de("aplicabilidad")
   # Las demas se reparten con la regla de una columna ilegible
-  # (`.depurar_argumento_columnas_dbi()`): de `dominios` y `periodos` quedan las
-  # entradas de columnas de la tabla; una clave a la que le falta una no sirve.
+  # (`.depurar_argumento_columnas_dbi()`): de una lista o un vector de columnas
+  # quedan las de la tabla; una clave o un orden a los que les falta una no sirven.
   otras <- Filter(function(valor) length(valor) && (
     is.character(valor) || (is.list(valor) && !is.data.frame(valor))
-  ), extras[names(extras) %in% c("clave", "dominios", "periodos")])
+  ), extras[names(extras) %in% c(
+    "clave", "dominios", "periodos", "columnas_codigo", "orden_muestra",
+    "columnas_personales"
+  )])
   nombradas_en <- Filter(
     function(x) length(x) && !anyNA(x) && all(nzchar(x)),
     Map(.columnas_nombradas_dbi, names(otras), otras)
@@ -434,6 +438,9 @@
   otras_en <- lapply(campos_de, function(campos) {
     if (!length(campos)) return(otras)
     Map(function(argumento, valor) {
+      if (argumento == "columnas_personales") {
+        return(.personales_de_tabla(valor, campos))
+      }
       .depurar_argumento_columnas_dbi(argumento, valor, campos)$valor
     }, names(otras), otras)
   })
@@ -502,6 +509,10 @@
     for (argumento in names(otras)) {
       faltan <- unique(nombradas_en[[argumento]])
       faltan <- faltan[!.nombres_presentes(faltan, campos_de[[k]])]
+      if (argumento == "columnas_personales") {
+        faltan <- faltan[!.plegar_para_comparar(faltan) %in%
+                           .plegar_para_comparar(campos_de[[k]])]
+      }
       if (length(faltan)) filas[[length(filas) + 1L]] <- data.frame(
         politica = argumento, columna = faltan,
         motivo = "la tabla no tiene esa columna", stringsAsFactors = FALSE
@@ -583,6 +594,26 @@
     },
     avisos = avisos
   )
+}
+
+# Las columnas personales declaradas que una tabla tiene. La que no esta con ese
+# nombre pero si con otra caja o sin la tilde se protege igual: antes la tabla se
+# quedaba sin muestra, y ahora `NOMBRE` se habria publicado sin decir que se habia
+# declarado `nombre`.
+.personales_de_tabla <- function(valor, campos) {
+  nombradas <- .columnas_nombradas_dbi("columnas_personales", valor)
+  plegados <- .plegar_para_comparar(campos)
+  quedan <- unlist(lapply(seq_along(nombradas), function(i) {
+    propia <- .indice_nombre(nombradas[[i]], campos)
+    suyas <- if (!is.na(propia)) campos[[propia]] else {
+      campos[plegados == .plegar_para_comparar(nombradas[[i]])]
+    }
+    if (identical(nombradas, as.character(valor))) suyas else {
+      stats::setNames(rep(as.character(valor[[i]]), length(suyas)), suyas)
+    }
+  }))
+  columna <- if (is.null(names(quedan))) quedan else names(quedan)
+  if (length(quedan)) quedan[!duplicated(columna)] else NULL
 }
 
 # La fila de `cobertura_coleccion` de una tabla donde una declaracion de la

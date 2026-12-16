@@ -129,9 +129,8 @@ mismo que en una tabla sola:
 - Por omisión `muestra = Inf`: cada tabla se trae entera si entra en los topes de
   lectura. En una base grande conviene `muestra = n` o
   `bloque_muestra = "solo_agregados"`.
-- Las declaraciones por columna, como `columnas_codigo`, también valen para todas
-  las tablas. La ayuda de `perfilar_coleccion()` explica qué pasa con una tabla que
-  no tiene esa columna.
+- Una declaración por columna, como `columnas_codigo`, vale en cada tabla que tiene
+  esa columna. En las demás no se aplica, y `cobertura_coleccion` lo dice.
 
 La tabla vacía no aparece como una tabla perfecta. `devoluciones` tiene 0 filas:
 

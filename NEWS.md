@@ -991,13 +991,15 @@
   cifras de un resumen calculado sin la política contra uno calculado con ella:
   quedan `no_comparable`, con el motivo
   `politica_ausencia:sin_aplicar_vs_aplicada`.
-- `perfilar_coleccion()` reparte `columnas_opcionales`, `aplicabilidad`, `clave`,
-  `dominios` y `periodos` por tabla: cada tabla recibe lo que nombra columnas
-  suyas, y una `clave` compuesta vale donde están todas. Donde algo no
-  corresponde, la tabla se perfila completa —antes perdía la muestra o no se
-  perfilaba—, `cobertura_coleccion` lo dice con el alcance
-  `declaracion_no_aplicada` y la colección avisa. Una columna que no está en
-  ninguna tabla se rechaza antes de leer.
+- `perfilar_coleccion()` reparte por tabla los argumentos que nombran columnas
+  (`columnas_opcionales`, `aplicabilidad`, `clave`, `orden_muestra`, `dominios`,
+  `periodos`, `columnas_codigo` y `columnas_personales`): cada tabla recibe lo que
+  nombra columnas suyas, y una `clave` o un `orden_muestra` de varias columnas vale
+  donde están todas. Donde algo no corresponde, la tabla se perfila completa
+  —antes perdía la muestra o no se perfilaba—, `cobertura_coleccion` lo dice con
+  el alcance `declaracion_no_aplicada` y la colección avisa. Una columna que no
+  está en ninguna tabla se rechaza antes de leer. Con `columnas_personales`, una
+  columna con ese nombre en otra caja o sin la tilde también se protege.
 - `perfilar_dbi()` rechaza, como `perfilar()`, un nombre de
   `columnas_opcionales` o de `aplicabilidad` que la tabla no tiene, la misma
   columna declarada de las dos formas y una regla que nombra una columna

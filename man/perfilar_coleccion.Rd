@@ -217,27 +217,26 @@ identidad, aunque \code{conservar_perfiles = FALSE}. \code{sql_perfil()} lo devu
 como una tabla unica; los perfiles completos siguen disponibles por tabla
 cuando se pidio conservarlos.
 
-\strong{Limitación conocida: hay declaraciones por columna que valen para todas las
-tablas.} \code{columnas_codigo}, \code{columnas_personales} y las que no se nombran más
-abajo llegan por \code{...} iguales a cada \code{\link[=perfilar_dbi]{perfilar_dbi()}}, y \code{\link[=coleccion]{coleccion()}} no
-tiene declaraciones por tabla. Una tabla que no tiene una columna declarada en \code{columnas_codigo}
-no se perfila —sale de \code{resumen_coleccion} y \code{cobertura_coleccion} nombra la
-causa, «\code{columnas_codigo} nombra columnas inexistentes», aunque
-\code{como_resolverlo} hable de permisos—; con \code{columnas_personales} la tabla
-conserva su resumen y pierde la muestra. \code{columnas_sin_ceros} y
-\code{columnas_no_negativas} no la afectan. Para declarar columnas que no están
-en todas las tablas, perfilar esas tablas por separado o partir la colección.
-
-\strong{\code{columnas_opcionales}, \code{aplicabilidad}, \code{clave}, \code{dominios} y \code{periodos} se
-reparten por tabla.} Cada tabla recibe las que nombran columnas suyas; una
-\code{clave} compuesta, sólo la que las tiene todas. Donde una no corresponde —la tabla no
+\strong{Los argumentos que nombran columnas se reparten por tabla.} Son
+\code{columnas_opcionales}, \code{aplicabilidad}, \code{clave}, \code{orden_muestra}, \code{dominios},
+\code{periodos}, \code{columnas_codigo} y \code{columnas_personales}. Cada tabla recibe lo que
+nombra columnas suyas; una \code{clave} o un \code{orden_muestra} de varias columnas, sólo
+la que las tiene todas. Donde una no corresponde —la tabla no
 tiene la columna declarada, o alguna de las que su regla nombra— no se
 aplica: la tabla se perfila completa, con resumen y con muestra,
 \code{cobertura_coleccion} lo dice con el alcance \code{declaracion_no_aplicada} y la
 colección avisa una vez por declaración. Una columna que no está en ninguna
 tabla es un nombre mal escrito y se rechaza antes de leer. Para saberlo, la
 colección pregunta las columnas de cada tabla por metadatos, sólo cuando se
-usa alguno de esos argumentos.
+usa alguno de esos argumentos. \code{columnas_sin_ceros}, \code{columnas_no_negativas} y
+\code{normalizar} no afectan a la tabla que no tiene la columna, y, como en
+\code{\link[=perfilar]{perfilar()}}, un nombre que no está en ninguna no se rechaza.
+
+Una declaración vale en toda tabla que tenga una columna con ese nombre:
+\code{\link[=coleccion]{coleccion()}} no tiene declaraciones por tabla, salvo las de ausencia. Si un
+nombre significa cosas distintas en dos tablas, perfilarlas por separado. Con
+\code{columnas_personales}, la tabla que no tiene el nombre exacto pero sí uno que
+sólo difiere en mayúsculas o tildes protege esa columna.
 
 \strong{La declaración de ausencias, por tabla.} \code{sentinelas_numericos} y
 \code{cadenas_ausencia} aceptan, además del vector que vale para todas las tablas,

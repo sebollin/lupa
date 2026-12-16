@@ -191,7 +191,7 @@ test_that("columnas_codigo inexistente sale con la clase de la via al conocer el
   }
 })
 
-test_that("en una coleccion, la tabla sin la columna de codigo dice que argumento fallo, tambien con la proteccion", {
+test_that("en una coleccion, la tabla que no se perfila dice que argumento fallo, tambien con la proteccion", {
   for (motor in .vad_motores()) {
     con <- .vad_abrir(motor)
     DBI::dbWriteTable(con, "vad_b", data.frame(id = 1:4, s = c("p", "q", "p", "r"),
@@ -199,7 +199,8 @@ test_that("en una coleccion, la tabla sin la columna de codigo dice que argument
     col <- coleccion(con, c("vad_t", "vad_b"))
     motivo <- function(proteger) {
       r <- suppressWarnings(perfilar_coleccion(
-        col, columnas_codigo = "k", proteger_datos_personales = proteger,
+        col, sentinelas_numericos = list(vad_b = list(no_esta = 5)),
+        proteger_datos_personales = proteger,
         fecha = as.POSIXct("2026-01-13 12:00:00", tz = "UTC")
       ))
       m <- r$cobertura_coleccion$motivo
@@ -212,7 +213,7 @@ test_that("en una coleccion, la tabla sin la columna de codigo dice que argument
     # proteccion no tacha sus palabras, como no las tacha en los demas errores de
     # la via.
     expect_identical(protegido, abierto, label = motor)
-    expect_true(all(grepl("`columnas_codigo`", protegido, fixed = TRUE, useBytes = TRUE)),
+    expect_true(all(grepl("`sentinelas_numericos`", protegido, fixed = TRUE, useBytes = TRUE)),
                 label = motor)
     .vad_cerrar(con, motor)
   }

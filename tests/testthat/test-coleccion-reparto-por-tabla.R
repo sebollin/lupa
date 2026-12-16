@@ -1,7 +1,8 @@
-# En una coleccion lo normal es que las tablas tengan columnas distintas. `clave`,
-# `dominios` y `periodos` llegaban iguales a todas: la tabla sin la columna perdia
-# la muestra (`dominios`) o no se perfilaba (`clave`, `periodos`). Cada una recibe
-# lo que nombra columnas suyas, como `columnas_opcionales` y `aplicabilidad`.
+# En una coleccion lo normal es que las tablas tengan columnas distintas, y los
+# argumentos que nombran columnas llegaban iguales a todas: la tabla sin la columna
+# perdia la muestra (`dominios`, `columnas_personales`) o no se perfilaba (`clave`,
+# `periodos`, `orden_muestra`, `columnas_codigo`). Cada una recibe lo que nombra
+# columnas suyas, como `columnas_opcionales` y `aplicabilidad`.
 testthat::skip_on_cran()
 
 .crt_con <- function(archivo = ":memory:") {
@@ -43,7 +44,12 @@ test_that("cada tabla recibe lo que nombra columnas suyas, y lo demas se declara
     periodos = list(todo = c(inicio = "ini", fin = "fin"), b = NULL, faltan = "fin"),
     periodos = list(todo = list(uno = c(inicio = "ini", fin = "fin"),
                                 dos = c(inicio = "ini", fin = "otro")),
-                    b = list(dos = c(inicio = "ini", fin = "otro")), faltan = "fin")
+                    b = list(dos = c(inicio = "ini", fin = "otro")), faltan = "fin"),
+    orden_muestra = list(todo = c("s", "id"), b = NULL, faltan = "s"),
+    columnas_codigo = list(todo = c("v", "s"), b = "v", faltan = "s"),
+    columnas_personales = list(todo = c("v", "s"), b = "v", faltan = "s"),
+    columnas_personales = list(todo = c(v = "documento_identidad", s = "telefono"),
+                               b = c(v = "documento_identidad"), faltan = "s")
   )
   for (i in seq_along(casos)) {
     argumento <- names(casos)[[i]]
@@ -90,7 +96,9 @@ test_that("un nombre que no esta en ninguna tabla se rechaza antes de leer", {
   for (argumentos in list(
     list(clave = "nada"), list(clave = c("id", "nada")),
     list(dominios = list(v = list(minimo = 0), nada = list(minimo = 0))),
-    list(periodos = c(inicio = "ini", fin = "nada"))
+    list(periodos = c(inicio = "ini", fin = "nada")), list(orden_muestra = "nada"),
+    list(columnas_codigo = c("id", "nada")), list(columnas_personales = "nada"),
+    list(columnas_personales = c(id = "telefono", nada = "telefono"))
   )) {
     expect_error(do.call(.crt_coleccion, c(list(con), argumentos)),
                  "en ninguna tabla de la colecci.n: nada",
@@ -101,6 +109,51 @@ test_that("un nombre que no esta en ninguna tabla se rechaza antes de leer", {
   expect_error(.crt_callar(perfilar_coleccion(
     coleccion(con, c("a", "c")), clave = c("s", "z")
   )), "tiene juntas", class = "lupa_error_argumento_dbi")
+})
+
+test_that("una columna personal declarada no queda sin proteger en otra tabla", {
+  skip_if_not_installed("RSQLite")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  alias <- c("zorzal", "hornero", "benteveo", "chingolo")
+  datos <- function(nombre) stats::setNames(
+    data.frame(id = 1:40, x = rep(alias, 10L)), c("id", nombre)
+  )
+  DBI::dbWriteTable(con, "a", datos("apodo"))
+  # El mismo dato con otra caja, y otra columna con valores propios.
+  DBI::dbWriteTable(con, "b", datos("APODO"))
+  DBI::dbWriteTable(con, "c", data.frame(id = 1:40, pais = rep(c("uy", "ar"), 20L)))
+  correr <- function(...) .crt_callar(perfilar_coleccion(
+    coleccion(con, c("a", "b", "c")), fecha = "2026-01-15",
+    conservar_perfiles = TRUE, proteger_datos_personales = TRUE, ...
+  ))
+  publica <- function(p, valores) any(vapply(valores, function(v) {
+    any(grepl(v, utils::capture.output(utils::str(p, vec.len = 1e3, nchar.max = 1e4)),
+              fixed = TRUE))
+  }, logical(1L)))
+  # Sin declararla, el lexico no la reconoce: la prueba mira algo que se publica.
+  expect_true(publica(correr()$perfiles$a, alias))
+  for (declarada in list("apodo", c(apodo = "nombre_persona"))) {
+    r <- correr(columnas_personales = declarada)
+    for (tabla in c("a", "b")) {
+      p <- r$perfiles[[tabla]]
+      expect_false(is.null(p$perfil_muestra), info = tabla)
+      expect_false(publica(p, alias), info = tabla)
+    }
+    expect_true(publica(r$perfiles$c, "uy"))
+    cobertura <- r$cobertura_coleccion
+    expect_identical(
+      cobertura$tabla[cobertura$alcance == "declaracion_no_aplicada"], "c"
+    )
+  }
+  # Ni un nombre que solo se parece al de la tabla pasa por el de la columna.
+  expect_error(correr(columnas_personales = "apodos"), "en ninguna tabla",
+               class = "lupa_error_argumento_dbi")
+  expect_identical(.personales_de_tabla(c(apodo = "x"), c("id", "APODO", "Apodo")),
+                   c(APODO = "x", Apodo = "x"))
+  expect_identical(.personales_de_tabla(c("apodo", "id"), c("id", "apodo", "APODO")),
+                   c("apodo", "id"))
+  expect_null(.personales_de_tabla("apodo", c("id", "apodos")))
 })
 
 test_that("una corrida que se puede reanudar reparte igual", {

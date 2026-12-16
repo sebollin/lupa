@@ -36938,7 +36938,7 @@ perfilar_dbi <- function(conexion, tabla,
     return(list(valor = valor[quedan], sacado = TRUE))
   }
   if (!is.character(valor)) return(sin_cambio)
-  quedan <- queda(valor)
+  quedan <- queda(.columnas_nombradas_dbi(argumento, valor))
   if (all(quedan)) return(sin_cambio)
   list(valor = if (any(quedan)) valor[quedan] else NULL, sacado = TRUE)
 }
@@ -37006,7 +37006,10 @@ perfilar_dbi <- function(conexion, tabla,
       .lista_periodos_dbi(valor), function(p) c(p$inicio, p$fin)
     ))))
   }
-  if (is.list(valor)) as.character(names(valor)) else as.character(valor)
+  # `c(nombre = "nombre_persona")` nombra la columna y dice su tipo.
+  con_tipo <- argumento == "columnas_personales" && !is.null(names(valor)) &&
+    all(nzchar(names(valor)))
+  if (is.list(valor) || con_tipo) as.character(names(valor)) else as.character(valor)
 }
 
 # Los argumentos que nombran una columna que existe y no se midio, en la cobertura
