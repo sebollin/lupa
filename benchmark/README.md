@@ -27,11 +27,13 @@ escrita en un guion: todas salen de los CSV de `benchmark/datos/`.
    - `cardinalidad.csv`, `bloqueo.csv`, `presupuesto.csv` y `loteo.csv`: las
      tablas de las secciones 3 a 6 del guion.
 2. `perdida_lsh.R` deja `perdida_lsh_bandas.csv` y `perdida_lsh_umbral.csv`,
-   una fila por configuración cruda; el diseño está en
-   [`perdida_lsh.md`](perdida_lsh.md).
+   una fila por configuración cruda, con los parámetros por omisión del paquete
+   en lo que no se barre; el diseño está en [`perdida_lsh.md`](perdida_lsh.md).
+   Cuenta pares y no cronometra, así que se rehace sin esperar la máquina quieta.
 3. `graficar_figuras.R` lee los CSV y dibuja los cuatro PNG con R base, sin
    dependencias gráficas: `Rscript benchmark/graficar_figuras.R [dir_datos]
-   [dir_salida]`. Se detiene si los CSV mezclan commits o si falta una columna,
+   [dir_salida]`. Se detiene si los CSV de una figura mezclan commits —los de
+   `medir_figuras.R` entre sí, y los dos del tamiz entre sí— o si falta una columna,
    y al final imprime las cifras que el README cita en prosa, para que otra
    corrida diga con un `diff` qué frases quedaron viejas.
    También se detiene ante un CSV que lo haría **afirmar lo que el dato no
@@ -68,8 +70,10 @@ cosas:
 `entorno.csv` publica además `instalacion`, la biblioteca de la que salió lo
 que se midió, con el hogar abreviado a `~`.
 
-**Procedencia de los CSV que hay hoy en `datos/`**, dicha sin redondear: salen
-de la corrida del 2026-10-24 sobre la revisión `R/ md5 08c0a1af7ccb`. La
+**Procedencia de los CSV que hay hoy en `datos/`**, dicha sin redondear: los de
+`medir_figuras.R` salen de la corrida del 2026-10-24 sobre la revisión
+`R/ md5 08c0a1af7ccb`, y los dos de `perdida_lsh.R`, de la del 2026-12-16 sobre
+`R/ md5 4bf081760219`: entre una y otra cambió qué pares propone LSH. La
 instalación medida se armó desde el código versionado: su sello `Built` es
 posterior al último commit del código, y la huella de `R/` que firma los CSV es
 la del árbol. Los conteos —candidatos, pares, exhaustividad, pérdida— son

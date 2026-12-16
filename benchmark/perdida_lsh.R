@@ -33,8 +33,18 @@ library(lupa)
   nombres
 }
 
+# Los parametros de LSH que no se barren son los del paquete, leidos de su firma:
+# el articulo publica estas perdidas como las del valor por omision. Con una
+# copia escrita aca se midio un tiempo con cuatro filas por banda, y el paquete
+# usa tres.
+.por_omision <- function(argumento) {
+  eval(formals(detectar_duplicados_aproximados)[[argumento]])
+}
+
 medir_perdida_lsh <- function(n, semilla, metodo = "jw", umbral = 0.1,
-                              lsh_bandas = 12L, lsh_filas = 4L, lsh_q = 3L) {
+                              lsh_bandas = .por_omision("lsh_bandas"),
+                              lsh_filas = .por_omision("lsh_filas"),
+                              lsh_q = .por_omision("lsh_q")) {
   datos <- data.frame(valor = .vocabulario_sintetico(n, semilla),
                       stringsAsFactors = FALSE)
 
@@ -117,7 +127,7 @@ if (identical(environment(), globalenv())) {
   configuraciones <- expand.grid(
     n = c(400L, 800L),
     semilla = c(1L, 2L, 3L),
-    lsh_bandas = c(8L, 12L, 20L),
+    lsh_bandas = sort(unique(c(8L, .por_omision("lsh_bandas"), 20L))),
     KEEP.OUT.ATTRS = FALSE
   )
   filas <- lapply(seq_len(nrow(configuraciones)), function(i) {
@@ -132,6 +142,7 @@ if (identical(environment(), globalenv())) {
   cat("Las otras causas de perdida estan neutralizadas: muestra, max_pares,\n")
   cat("max_resultados y presupuesto_pares en Inf, sin bloqueo. La diferencia\n")
   cat("entre los dos caminos es atribuible al tamiz.\n\n")
+  cat("filas de firma por banda: ", .por_omision("lsh_filas"), "\n\n", sep = "")
   print(resultados[, c("n", "semilla", "lsh_bandas", "pares_exhaustivo",
                        "pares_lsh", "perdidos", "perdida")],
         row.names = FALSE)
@@ -151,7 +162,7 @@ if (identical(environment(), globalenv())) {
   # y el tamiz de Jaccard los propone casi todos.
   umbrales <- c(0.02, 0.05, 0.10, 0.20)
   por_umbral <- do.call(rbind, lapply(umbrales, function(u) {
-    medir_perdida_lsh(n = 800L, semilla = 1L, umbral = u, lsh_bandas = 12L)
+    medir_perdida_lsh(n = 800L, semilla = 1L, umbral = u)
   }))
 
   directorio_datos <- file.path(directorio_script, "datos")
@@ -160,6 +171,7 @@ if (identical(environment(), globalenv())) {
     filas = resultados$n,
     semilla = resultados$semilla,
     lsh_bandas = resultados$lsh_bandas,
+    lsh_filas = resultados$lsh_filas,
     umbral = resultados$umbral,
     metodo = resultados$metodo,
     pares_exhaustivo = resultados$pares_exhaustivo,
@@ -168,6 +180,12 @@ if (identical(environment(), globalenv())) {
     perdida = resultados$perdida,
     stringsAsFactors = FALSE
   )
+  # La version y la fecha van al pie de la figura: estos CSV se rehacen aparte de
+  # los de `medir_figuras.R`, que cronometra y necesita la maquina quieta.
+  version_medida <- as.character(descripcion_lupa[["Version"]])
+  fecha_medida <- format(Sys.time(), "%Y-%m-%d", tz = "UTC")
+  salida_bandas$version_lupa <- rep(version_medida, nrow(salida_bandas))
+  salida_bandas$fecha <- rep(fecha_medida, nrow(salida_bandas))
   salida_bandas$commit <- rep(commit_actual, nrow(salida_bandas))
   utils::write.csv(
     salida_bandas,
@@ -177,6 +195,7 @@ if (identical(environment(), globalenv())) {
   salida_umbral <- data.frame(
     filas = por_umbral$n,
     lsh_bandas = por_umbral$lsh_bandas,
+    lsh_filas = por_umbral$lsh_filas,
     umbral = por_umbral$umbral,
     pares_exhaustivo = por_umbral$pares_exhaustivo,
     pares_lsh = por_umbral$pares_lsh,
@@ -184,6 +203,8 @@ if (identical(environment(), globalenv())) {
     perdida = por_umbral$perdida,
     stringsAsFactors = FALSE
   )
+  salida_umbral$version_lupa <- rep(version_medida, nrow(salida_umbral))
+  salida_umbral$fecha <- rep(fecha_medida, nrow(salida_umbral))
   salida_umbral$commit <- rep(commit_actual, nrow(salida_umbral))
   utils::write.csv(
     salida_umbral,

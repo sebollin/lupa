@@ -379,6 +379,10 @@ ultimo <- escala[which.max(escala$filas), ]
 hilos <- hilos[order(hilos$nucleos), ]
 mediana_hilos <- function(n) hilos$tiempo_s_mediana[hilos$nucleos == n]
 bandas_omision <- eval(formals(detectar_duplicados_aproximados)$lsh_bandas)
+filas_omision <- eval(formals(detectar_duplicados_aproximados)$lsh_filas)
+# La perdida se publica como la del valor por omision: si el banco midio otra
+# cosa, la pagina no se arma.
+stopifnot(all(c(lsh_bandas$lsh_filas, lsh_umbral$lsh_filas) == filas_omision))
 perdida_bandas <- function(b) {
   range(lsh_bandas$perdida[lsh_bandas$lsh_bandas == b & lsh_bandas$umbral == entorno$umbral])
 }
@@ -399,10 +403,10 @@ instalación de `lupa` visible en `.libPaths()`:
   última columna.
 
 `benchmark/graficar_figuras.R` dibuja sólo lo que hay en esos CSV, con R base.
-Cada figura lleva al pie el commit, la fecha y la máquina. Las cifras de este
-apartado se leen de los mismos CSV al construir la página.
+Cada figura lleva al pie el commit y la fecha, y las que cronometran, la máquina.
+Las cifras de este apartado se leen de los mismos CSV al construir la página.
 
-Las 4 describen la revisión `` `r entorno$commit` ``, medida el
+Las 3 primeras describen la revisión `` `r entorno$commit` ``, medida el
 `r substr(entorno$fecha, 1, 10)` en una máquina con `r entorno$cpu`,
 `r entorno$nucleos_disponibles` núcleos y `r numero(entorno$ram_gib)` GiB de
 memoria, con `r sub("R version ([0-9.]+).*", "R \\1", entorno$r_version)`. Los
@@ -508,11 +512,14 @@ mostrar_figura("banco-tamiz.png")
 ```
 
 El camino LSH es un tamiz, no un sustituto del exhaustivo. Esta figura dimensiona
-la advertencia que declara `alcance`. Se mide contra la comparación exhaustiva
-sobre la misma entrada, con las otras causas de pérdida neutralizadas:
+la advertencia que declara `alcance`. Es de la revisión
+`` `r lsh_bandas$commit[[1]]` ``, del `r lsh_bandas$fecha[[1]]`. Se mide contra la
+comparación exhaustiva sobre la misma entrada, con las otras causas de pérdida
+neutralizadas:
 
-- con `r bandas_omision` bandas, el valor por omisión, el tamiz deja afuera entre
-  el `r porcentaje(perdida_bandas(bandas_omision)[[1]])` y el
+- con `r bandas_omision` bandas de `r filas_omision` filas de firma, los valores por
+  omisión, el tamiz deja afuera entre el
+  `r porcentaje(perdida_bandas(bandas_omision)[[1]])` y el
   `r porcentaje(perdida_bandas(bandas_omision)[[2]])` de los pares que acepta
   Jaro-Winkler. El umbral es `r numero(entorno$umbral, 2)`, y el corpus, de
   `r paste(sort(unique(lsh_bandas$filas)), collapse = " y ")` filas;

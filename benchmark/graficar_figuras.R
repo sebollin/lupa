@@ -12,8 +12,9 @@
 #   banco-tamiz.png          lo que pierde el tamiz LSH segun umbral y bandas
 #
 # Toda cifra dibujada sale del CSV; el guion no tiene numeros propios. El pie
-# de cada figura declara commit, fecha y maquina de la corrida que la produjo,
-# tomados de `entorno.csv`. Solo R base: no agrega dependencias graficas.
+# de cada figura declara commit y fecha de la corrida que la produjo, y las tres
+# que cronometran, la maquina: salen de `entorno.csv`, y los del tamiz, de sus
+# propios CSV. Solo R base: no agrega dependencias graficas.
 #
 # El archivo es UTF-8: los rotulos de las figuras llevan acentos.
 
@@ -49,23 +50,29 @@ cardinalidad <- leer("cardinalidad.csv", c("nivel", "filas", "candidatos", "cand
 bloqueo      <- leer("bloqueo.csv", c("filas", "clave", "pares_sin_bloqueo", "pares_con_bloqueo",
                                       "perdidos_reales", "perdidos_estimados", "error_estimacion",
                                       "commit"))
-lsh_bandas   <- leer("perdida_lsh_bandas.csv", c("filas", "semilla", "lsh_bandas", "umbral",
-                                                 "metodo", "pares_exhaustivo", "perdida", "commit"))
-lsh_umbral   <- leer("perdida_lsh_umbral.csv", c("filas", "lsh_bandas", "umbral",
-                                                 "pares_exhaustivo", "perdida", "commit"))
+lsh_bandas   <- leer("perdida_lsh_bandas.csv", c("filas", "semilla", "lsh_bandas", "lsh_filas",
+                                                 "umbral", "metodo", "pares_exhaustivo",
+                                                 "perdida", "version_lupa", "fecha", "commit"))
+lsh_umbral   <- leer("perdida_lsh_umbral.csv", c("filas", "lsh_bandas", "lsh_filas", "umbral",
+                                                 "pares_exhaustivo", "perdida", "version_lupa",
+                                                 "fecha", "commit"))
 
-# El pie publica el commit de entorno.csv como el de toda la figura: cada CSV
-# tiene que venir de esa misma revision, o la figura mezclaria corridas.
-local({
-  tablas <- list(escala = escala, hilos = hilos, cardinalidad = cardinalidad, bloqueo = bloqueo,
-                 perdida_lsh_bandas = lsh_bandas, perdida_lsh_umbral = lsh_umbral)
-  commits <- unique(unlist(lapply(tablas, function(d) unique(as.character(d$commit)))))
-  if (!all(commits == as.character(entorno$commit[[1L]]))) {
-    stop("los CSV mezclan commits: entorno.csv dice ", entorno$commit[[1L]],
-         " y los datos traen ", paste(commits, collapse = ", "),
-         ". Rehacer la corrida completa sobre una sola revision.")
+# El pie publica una revision como la de toda la figura: los CSV de cada figura
+# tienen que venir de una sola, o mezclaria corridas. La del tamiz cuenta pares y
+# se rehace en segundos sobre la revision que se publica; las otras tres
+# cronometran, tardan horas y salen todas de una corrida de `medir_figuras.R`.
+exigir_un_commit <- function(tablas, esperado, guion) {
+  commits <- unique(unlist(lapply(tablas, function(d) as.character(d$commit))))
+  if (!identical(commits, esperado)) {
+    stop("los CSV de ", guion, " mezclan commits: ",
+         paste(unique(c(esperado, commits)), collapse = ", "),
+         ". Rehacer su corrida completa sobre una sola revision.")
   }
-})
+}
+exigir_un_commit(list(escala, hilos, cardinalidad, bloqueo),
+                 as.character(entorno$commit[[1L]]), "medir_figuras.R")
+exigir_un_commit(list(lsh_bandas, lsh_umbral),
+                 as.character(lsh_bandas$commit[[1L]]), "perdida_lsh.R")
 if (any(!is.finite(escala$candidatos) | escala$candidatos <= 0)) {
   stop("escala.csv trae candidatos no positivos: no hay escala logaritmica que los dibuje")
 }
@@ -369,20 +376,26 @@ encabezado <- function(titulo, subtitulo) {
   }
 }
 # El pie nombra el guion que midio esa figura: tres salen de medir_figuras.R y
-# la del tamiz de perdida_lsh.R, cuyos conteos no dependen de los hilos.
-pie <- function(guion = "benchmark/medir_figuras.R", con_hilos = TRUE) {
+# la del tamiz de perdida_lsh.R, que trae su propia revision y cuyos conteos no
+# dependen de los hilos ni de la maquina.
+pie <- function(guion = "benchmark/medir_figuras.R", con_hilos = TRUE, de = entorno) {
   e <- entorno[1L, ]
+  campos <- c("version_lupa", "fecha", "commit")
+  e[campos] <- de[1L, campos]
   cpu <- if (is.null(e$cpu) || is.na(e$cpu) || !nzchar(e$cpu)) "" else
     gsub("\\(R\\)|\\(TM\\)|CPU|@.*$", "", e$cpu)
   commit <- if (is.na(e$commit) || !nzchar(e$commit)) "sin commit" else e$commit
-  # La figura del tamiz cuenta pares, no tiempos: los hilos no cambian nada.
-  # Se dice, en el mismo lugar donde las otras declaran cuantos usaron; el
+  # La figura del tamiz cuenta pares, no tiempos: ni los hilos ni la maquina
+  # cambian nada. Se dice, en el mismo lugar donde las otras los declaran; el
   # hueco haria pensar en un dato que falta.
-  hilos <- if (con_hilos) sprintf(", %s hilos de stringdist", e$hilos_stringdist) else
-    ", hilos: no aplica"
-  linea1 <- sprintf("Medido sobre lupa %s (%s), %s, %s%s · %s",
-                    e$version_lupa, commit, substr(e$fecha, 1L, 10L),
-                    sub("^R version ", "R ", e$r_version), hilos, cpu)
+  linea1 <- if (con_hilos) {
+    sprintf("Medido sobre lupa %s (%s), %s, %s, %s hilos de stringdist · %s",
+            e$version_lupa, commit, substr(e$fecha, 1L, 10L),
+            sub("^R version ", "R ", e$r_version), e$hilos_stringdist, cpu)
+  } else {
+    sprintf("Medido sobre lupa %s (%s), %s · cuenta pares: no depende de los hilos ni de la máquina",
+            e$version_lupa, commit, substr(e$fecha, 1L, 10L))
+  }
   linea1 <- sub("\\s*·\\s*$", "", gsub("\\s+", " ", trimws(linea1)))
   graphics::mtext(linea1, side = 1, outer = TRUE, adj = 0, line = 1.0,
                   cex = 0.8, col = GRIS)
@@ -889,8 +902,9 @@ soporte <- lsh_umbral$pares_exhaustivo
 cex_u <- 0.7 + 1.6 * sqrt(soporte / max(soporte))
 panel(c(min(u) / 1.5, max(u) * 1.5), c(0, 1), log = "x",
       titulo = "Según el umbral del método final",
-      subtitulo = sprintf("%s filas, %s bandas; el punto crece con la cantidad de pares que el método final acepta",
-                          num(lsh_umbral$filas[[1L]]), lsh_umbral$lsh_bandas[[1L]]),
+      subtitulo = sprintf("%s filas, %s bandas de %s; el punto crece con la cantidad de pares que el método final acepta",
+                          num(lsh_umbral$filas[[1L]]), lsh_umbral$lsh_bandas[[1L]],
+                          lsh_umbral$lsh_filas[[1L]]),
       x_at = u, x_lab = sprintf("%s\n%s", num(u, 2L), num(soporte)),
       y_at = seq(0, 1, 0.25), y_lab = porcentaje(seq(0, 1, 0.25), 0L, signo = FALSE))
 unidad_y("Pérdida del tamiz")
@@ -944,7 +958,9 @@ graphics::points(lsh_bandas$lsh_bandas, lsh_bandas$perdida, pch = 21, bg = "whit
                  col = BERMELLON, lwd = 1.2, cex = 1)
 graphics::lines(ban, media, col = BERMELLON, lwd = 2)
 punto(ban, media, color = BERMELLON)
-rotulo(ban, media, porcentaje(media, 0L, signo = FALSE), pos = 4, cex = 0.8)
+# Encima del rango y no al costado: la linea baja hacia la derecha y tapaba el
+# rotulo.
+rotulo(ban, maximo, porcentaje(media, 0L, signo = FALSE), pos = 3, cex = 0.8)
 unidad_x("bandas LSH")
 nota_bajo_eje("más bandas: tamiz más permisivo, menos pérdida y más comparaciones que pagar")
 
@@ -962,7 +978,7 @@ encabezado(sprintf("El tamiz LSH pierde entre %s y %s de los pares que el camino
                    porcentaje(max(perdidas_dibujadas), 0L, signo = FALSE)),
            sprintf("El tamiz propone candidatos por Jaccard de q-gramas sin conocer el método final (aquí %s); la pérdida es la fracción de pares que el camino exhaustivo acepta —de cualquier origen, no sólo los sembrados— y el tamiz no propuso.",
                    nombre_metodo(lsh_bandas$metodo[[1L]])))
-pie(guion = "benchmark/perdida_lsh.R", con_hilos = FALSE)
+pie(guion = "benchmark/perdida_lsh.R", con_hilos = FALSE, de = lsh_bandas)
 invisible(grDevices::dev.off())
 
 cat("figuras escritas en", normalizePath(dir_salida), "\n")

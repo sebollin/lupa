@@ -1,11 +1,11 @@
 # Cuánto pierde el tamiz LSH
 
 Medido con `benchmark/perdida_lsh.R`, reproducible. La corrida publicada es la
-del 2026-10-24 sobre la revisión `R/ md5 08c0a1af7ccb`, y queda en
+del 2026-12-16 sobre la revisión `R/ md5 4bf081760219`, y queda en
 `datos/perdida_lsh_bandas.csv` y `datos/perdida_lsh_umbral.csv`, de donde
-`graficar_figuras.R` dibuja la figura del tamiz del README. Los conteos son
-deterministas: la familia MinHash sale de un hash entero fijo, así que otra
-corrida sobre el mismo código da los mismos.
+`graficar_figuras.R` dibuja la figura del tamiz. Los conteos son deterministas:
+cada q-grama se numera por su contenido y la familia MinHash sale de un hash
+entero fijo, así que otra corrida da los mismos, en cualquier máquina.
 
 ## Qué se mide, y por qué no está dentro del objeto
 
@@ -31,14 +31,19 @@ tope de resultados. Para aislar el tamiz, las otras cinco se neutralizan:
 ## Resultado, por número de bandas
 
 Corpus sintético de nombres con número, 400 y 800 filas, tres semillas, método
-`jw` con umbral `0,1`.
+`jw` con umbral `0,1`. Las bandas son de tres filas de firma, el valor por
+omisión del paquete.
 
 ```
 lsh_bandas   perdida media   perdida maxima
-         8           0,800            0,842
-        12           0,687            0,743
-        20           0,529            0,572
+         8           0,488            0,520
+        12           0,406            0,436
+        20           0,251            0,262
 ```
+
+Hasta la corrida del 2026-10-24 el banco medía con **cuatro** filas por banda, que
+no es el valor por omisión, y por eso publicaba una pérdida mayor: 0,687 con 12
+bandas. Con cuatro filas, la búsqueda de ahora pierde 0,656.
 
 Más bandas es un tamiz más permisivo: propone más candidatos y pierde menos, a
 cambio de más comparaciones.
@@ -49,10 +54,10 @@ cambio de más comparaciones.
 
 ```
 umbral   pares exhaustivo   pares LSH   perdidos   perdida
-  0,02                  2           1          1     0,500
-  0,05                337         147        190     0,564
-  0,10             12.945       4.094      8.851     0,684
-  0,20             31.609       8.697     22.912     0,725
+  0,02                  2           2          0     0,000
+  0,05                337         236        101     0,300
+  0,10             12.945       7.486      5.459     0,422
+  0,20             31.609      16.140     15.469     0,489
 ```
 
 **La pérdida no es una propiedad del tamiz: es la distancia entre lo que el
@@ -63,8 +68,9 @@ el método acepta pares que Jaccard de q-gramas no acerca.
 ## Qué se puede concluir, y qué no
 
 **Sí se puede concluir** que el camino LSH es un **tamiz de cribado y no un
-sustituto del exhaustivo**, y que en este corpus deja afuera aproximadamente la
-mitad o más de los pares que el método final habría aceptado. Quien necesite
+sustituto del exhaustivo**, y que en este corpus, con los valores por omisión,
+deja afuera alrededor de cuatro de cada diez pares que el método final habría
+aceptado. Quien necesite
 exhaustividad tiene que usar el camino exhaustivo, con su costo.
 
 **No se puede concluir** un número universal. La pérdida depende del corpus, del
