@@ -1171,6 +1171,45 @@
   resultado
 }
 
+# Las columnas de afinidad numerica que guardan algun BLOB, solo o con otros tipos,
+# por lo que midio `typeof()` (el atributo `almacenamiento` de
+# `.detectar_tipo_mixto_sqlite_dbi()`).
+.numericas_con_blob_sqlite_dbi <- function(almacenamiento) {
+  if (!is.data.frame(almacenamiento)) return(character())
+  mascara <- as.integer(almacenamiento$mascara)
+  mascara[is.na(mascara)] <- 0L
+  as.character(almacenamiento$columna[
+    almacenamiento$afinidad %in% .AFINIDADES_NUMERICAS_SQLITE_DBI &
+      bitwAnd(mascara, 8L) > 0L
+  ])
+}
+
+# Una columna numerica que guarda algun BLOB no tiene magnitudes: el motor suma un
+# BLOB como 0, lo cuenta en la media y lo ordena despues de todos los numeros, y su
+# primer byte salia como maximo -255 sobre 1 a 5 y tres BLOB-. La muestra y los
+# bloques ya la leen como BLOB; esto es para el resumen que calcula el motor, que
+# con `bloque_muestra = "solo_agregados"` no tiene con que contrastarse. Cual lo
+# guarda se midio al preparar (`.almacenamiento_sqlite_dbi()`).
+.sin_magnitudes_de_blob_dbi <- function(resumen, almacenamiento) {
+  columnas <- .numericas_con_blob_sqlite_dbi(almacenamiento)
+  if (!is.list(resumen) || !length(columnas)) return(resumen)
+  resumen$columnas <- .enmascarar_campos_muestra_dbi(resumen$columnas, columnas)
+  sql <- resumen$sql
+  if (is.data.frame(sql) && nrow(sql)) {
+    tocar <- .nombres_presentes(sql$columna, columnas) &
+      as.character(sql$metrica) %in% .CAMPOS_MAGNITUD_MUESTRA_DBI &
+      as.character(sql$estado) %in% .ESTADOS_QUE_AFIRMAN_VALOR_DBI
+    sql$estado[tocar] <- "no_disponible"
+    sql$motivo[tocar] <- paste(
+      "La columna es num\u00e9rica y guarda valores BLOB (medido en el motor con",
+      "`typeof()`), que no son n\u00fameros: SQLite los suma como 0 y los ordena",
+      "despu\u00e9s de todos. No se publica como calculada."
+    )
+    resumen$sql <- sql
+  }
+  resumen
+}
+
 # ---- La columna de afinidad numerica que guarda texto, en la medicion ------
 #
 # Una sola decision, que usan `medir_dbi()`, `plan_medicion_dbi()` y los
@@ -1249,7 +1288,7 @@
 
 # El esquema con lo que se sabe de `columnas`: `deteccion` es la de
 # `.texto_guardado_medicion_dbi()`. Las que guardan texto se leen como texto;
-# las que guardan un BLOB con numeros quedan en `texto_blob`; si la sentencia no
+# las que guardan un BLOB, solo o con numeros, quedan en `texto_blob`; si la sentencia no
 # se pudo leer, todas quedan en `texto_desconocido`, con su motivo.
 .esquema_con_deteccion_dbi <- function(esq, deteccion) {
   if (!is.list(esq) || !is.list(deteccion) || !length(deteccion$candidatas)) {
@@ -1312,7 +1351,7 @@
         NULL
       }
     ),
-    nombres_tabla = esq$campos
+    nombres_tabla = esq$campos, con_almacenamiento = TRUE
   )
   salida$ok <- isTRUE(attr(tipo_mixto, "ok", exact = TRUE))
   if (!salida$ok) {
@@ -1325,17 +1364,15 @@
     )
     return(salida)
   }
-  numerica <- .lee_texto_sqlite_dbi(
-    tipo_mixto$afinidad,
-    as.character(tipo_mixto$columna) %in%
-      .columnas_temporales_dbi(esq$prototipo, tipo_mixto$columna)
-  )
+  almacen <- attr(tipo_mixto, "almacenamiento", exact = TRUE)
+  attr(tipo_mixto, "almacenamiento") <- NULL
+  con_blob <- .numericas_con_blob_sqlite_dbi(almacen)
   salida$texto <- as.character(tipo_mixto$columna[
     tipo_mixto$lee_texto %in% TRUE
   ])
-  salida$blob <- as.character(tipo_mixto$columna[
-    numerica & as.character(tipo_mixto$clase) == "blob"
-  ])
+  salida$blob <- setdiff(
+    con_blob, .columnas_temporales_dbi(esq$prototipo, con_blob)
+  )
   # Una generada entra en la sentencia solo para saber si guarda texto: si no
   # guarda, se lee como siempre (la via por bloques no la media).
   generadas <- is.na(.afinidades_sqlite_dbi(
@@ -1468,6 +1505,19 @@
     if (length(columnas) > 1L) "n", " texto (medido en el motor con ",
     "`typeof()`): se lee como texto, con la conversi\u00f3n propia de SQLite ",
     "(`CAST(... AS TEXT)`), y ", que, "; no se mide sobre ese texto"
+  )
+}
+
+# El de una que guarda BLOB: no es un numero ni un texto.
+.motivo_blob_guardado_dbi <- function(columnas) {
+  columnas <- unique(as.character(columnas))
+  varias <- length(columnas) > 1L
+  paste0(
+    if (varias) "las columnas " else "la columna ",
+    paste0("`", .comillas_sin_locale(columnas), "`", collapse = ", "),
+    if (varias) " son" else " es", " de afinidad num\u00e9rica en SQLite pero guarda",
+    if (varias) "n", " BLOB (medido en el motor con `typeof()`), que no se compara ",
+    "con n\u00fameros ni como texto"
   )
 }
 

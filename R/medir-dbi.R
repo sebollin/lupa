@@ -3911,9 +3911,7 @@
         if (length(con_blob)) {
           return(c(base, list(
             via = "no_medible",
-            motivo = .motivo_texto_guardado_dbi(
-              con_blob, "guarda tambi\u00e9n BLOB, que no se compara como texto"
-            ),
+            motivo = .motivo_blob_guardado_dbi(con_blob),
             como_resolverlo = .COMO_RESOLVER_TEXTO_GUARDADO_DBI
           )))
         }

@@ -16136,7 +16136,12 @@
       sql = sql, metadatos = metadatos
     ), consulta))
   }
-  valores <- lapply(celdas, `[[`, "valor")
+  # El extremo de una columna numerica de SQLite que guarda un BLOB llega como sus
+  # bytes: no es una cifra, y el `data.frame` lo abria en una fila por byte -el
+  # primero salia como maximo- o abortaba con uno vacio.
+  valores <- lapply(celdas, function(celda) {
+    if (is.raw(celda$valor)) NA_real_ else celda$valor
+  })
   names(valores) <- metricas
   datos <- as.data.frame(valores, stringsAsFactors = FALSE)
   .adjuntar_medicion_dbi(
@@ -38080,7 +38085,7 @@ perfilar_dbi <- function(conexion, tabla,
                                            argumentos_muestra,
                                            columnas_opcionales, aplicabilidad,
                                            contador_est_spec) {
-  .resumen_tabla_dbi(
+  resumen <- .resumen_tabla_dbi(
     conexion, tabla, preparacion$tabla_sql, campos_todos,
     preparacion$prototipo, preparacion$n_total, preparacion$sql_conteo,
     info_conexion, dialecto = preparacion$dialecto,
@@ -38138,6 +38143,7 @@ perfilar_dbi <- function(conexion, tabla,
     texto_guardado = .columnas_texto_guardado_perfil_dbi(preparacion$tipo_mixto),
     lectura_ausencia = preparacion$lectura_ausencia
   )
+  .sin_magnitudes_de_blob_dbi(resumen, preparacion$almacenamiento_sqlite)
 }
 
 # Con `bloque_muestra = "solo_agregados"` el primer agregado cuenta la muestra

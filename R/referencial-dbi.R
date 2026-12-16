@@ -223,9 +223,9 @@
   }
   con_blob <- intersect(columnas_ref_reales, esq_ref$texto_blob)
   if (length(con_blob)) {
-    return(.plan_no_medible_referencial(base, .motivo_texto_guardado_dbi(
-      con_blob, "guarda tambi\u00e9n BLOB, que no se compara como texto"
-    ), via = "no_medible_metodo"))
+    return(.plan_no_medible_referencial(
+      base, .motivo_blob_guardado_dbi(con_blob), via = "no_medible_metodo"
+    ))
   }
   referida <- .entidad_referida_motor_dbi(esq_ref, resuelto$clave, esquemas)
   faltan <- setdiff(instancia$atributos, esq$campos)
