@@ -33,10 +33,11 @@ test_that("densidad entre 0,5 y 0,8: el SQL decide igual que la memoria", {
   for (motor in names(.motores_guarda())) {
     con <- .motores_guarda()[[motor]]()
     # 1001 distintos sobre 2000 posiciones: densidad 0,5005, no es densa con
-    # el umbral de la memoria, asi que el 999 repetido es un centinela.
-    r <- .disfrazados_memoria_y_sql(c(1:1000, rep(999, 3), -999), con)
+    # el umbral de la memoria, asi que el 999 que se repite mas que sus vecinos
+    # es un centinela.
+    r <- .disfrazados_memoria_y_sql(c(1:1000, rep(999, 10), -999), con)
     DBI::dbDisconnect(con)
-    expect_equal(unname(r[["memoria"]]), 5, info = motor)
+    expect_equal(unname(r[["memoria"]]), 12, info = motor)
     expect_equal(unname(r[["sql"]]), unname(r[["memoria"]]), info = motor)
   }
 })

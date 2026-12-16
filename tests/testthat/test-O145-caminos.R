@@ -167,11 +167,14 @@ test_that("H2: perfilar_por() mide el centinela de la columna entera dentro del 
 test_that("H2: las guardas de numeracion e identificador de perfilar_por() miran el mismo universo", {
   # Una numeracion 1..2000 con el 999 dos veces, y 200 filas fuera del universo
   # con relleno 999999. Dentro del universo la columna es densa e
-  # identificadora y no acusa nada; cada grupo, intercalado, ya no es denso.
+  # identificadora y no acusa nada; cada grupo, intercalado, ya no es denso, y al A
+  # casi no le quedan vecinos del 999 con que ver que es uno mas.
   id <- seq_len(2000L)
+  g <- rep(c("A", "B"), 1000L)
+  g[abs(id - 999L) <= 200L & id %% 50L != 1L & id != 997L] <- "B"
   id[c(997L, 1001L)] <- 999L
   datos <- rbind(
-    data.frame(g = rep(c("A", "B"), 1000L), tipo = "persona", id = id,
+    data.frame(g = g, tipo = "persona", id = id,
                stringsAsFactors = FALSE),
     data.frame(g = rep(c("A", "B"), 100L), tipo = "empresa", id = 999999L,
                stringsAsFactors = FALSE)

@@ -740,12 +740,14 @@ test_that("las guardas de tabla completa sobreviven al agrupamiento", {
   #    sobresale y reabre la guarda: `perfilar()` publica los 50 como
   #    `faltantes_disfrazados`-, y la prueba exigiria que `perfilar_por()` los
   #    callara. Por eso el 999 aparece dos veces: la tabla entera no acusa
-  #    (comprobado abajo) y el grupo, intercalado y sin densidad, si. Ese es el
-  #    hueco de la particion.
+  #    (comprobado abajo) y el grupo, uno de cada cincuenta y sin densidad, si:
+  #    no le quedan vecinos del 999 con que ver que es uno mas. Ese es el hueco de
+  #    la particion.
   id <- seq_len(2000L)
+  si <- id %% 50L == 1L | id == 997L
   id[c(997L, 1001L)] <- 999L
   denso <- data.frame(
-    egreso = rep(c("Si", "No"), 1000L), id = id, stringsAsFactors = FALSE
+    egreso = ifelse(si, "Si", "No"), id = id, stringsAsFactors = FALSE
   )
   expect_equal(
     sum(perfilar(denso["id"])$hallazgos$tipo_hallazgo ==
