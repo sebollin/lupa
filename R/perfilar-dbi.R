@@ -1952,7 +1952,7 @@
           )
         ))
       )
-    ), del_motor = TRUE))
+    ), por_partes = TRUE))
   }
   resultado <- .enviar_consulta_dbi(conexion, sql)
   on.exit(.limpiar_consulta_dbi(resultado, conexion), add = TRUE)
@@ -2221,7 +2221,7 @@
         conexion, .armar_tipo_mixto_sqlite_dbi(conexion, datos)
       )
     ))
-  ), del_motor = TRUE)
+  ), por_partes = TRUE)
 }
 
 # ---- El texto que entrega el controlador ---------------------------------
@@ -31306,7 +31306,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
   conversion_muestra <- .convertir_enteros_ancho_muestra_dbi(
     datos_muestra, columnas_castadas, tipos_declarados
   )
-  datos_muestra <- .marcar_blob_vacio_dbi(
+  datos_muestra <- .marcar_blob_declarado_dbi(
     conversion_muestra$datos, tipos_declarados, tipos_motor
   )
   # Las columnas de los periodos, en la clase de fecha con que las lee el

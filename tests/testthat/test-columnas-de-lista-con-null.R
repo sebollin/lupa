@@ -1,0 +1,68 @@
+# En una columna de lista -la que arma el usuario, o una `LIST` o un `MAP` de DuckDB- el
+# `NULL` es un faltante: el motor lo contaba y la memoria no, y `perfilar_dbi()` daba dos
+# divergencias entre sus propios bloques. Y toda `NULL`, es BLOB solo si el motor la
+# declara binaria.
+testthat::skip_on_cran()
+
+.cln_cuentas <- function(columnas) {
+  columnas <- columnas[columnas$columna != "id", ]
+  stats::setNames(
+    paste(columnas$n_faltantes, columnas$n_distintos), columnas$columna
+  )
+}
+
+test_that("en memoria el NULL de una lista es un faltante", {
+  d <- data.frame(id = 1:3)
+  d$con_valores <- list(1:2, NULL, 1:2)
+  d$toda <- I(list(NULL, NULL, NULL))
+  d$marcada <- list("a", NA, NULL)
+  r <- suppressWarnings(perfilar(d, fecha = "2026-01-15"))$columnas
+  expect_identical(.cln_cuentas(r), c(con_valores = "1 1", toda = "3 0", marcada = "2 1"))
+  expect_identical(r$tipo_declarado[-1L], rep("lista", 3L))
+})
+
+test_that("una LIST y un MAP dicen lo mismo en el resumen, la muestra y la memoria", {
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(.duckdb_prueba(), ":memory:")
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  DBI::dbExecute(con, paste(
+    "CREATE TABLE t (id INTEGER, lista INTEGER[], mapa MAP(VARCHAR, INTEGER),",
+    "lista_vacia INTEGER[], mapa_vacio MAP(VARCHAR, INTEGER), bytes BLOB)"
+  ))
+  DBI::dbExecute(con, paste(
+    "INSERT INTO t VALUES (1, [1, 2], MAP {'k': 1}, NULL, NULL, NULL),",
+    "(2, NULL, NULL, NULL, NULL, NULL), (3, [1, 2], MAP {'k': 2}, NULL, NULL, NULL)"
+  ))
+  cuentas <- c(lista = "1 1", mapa = "1 2", lista_vacia = "3 0", mapa_vacio = "3 0",
+               bytes = "3 0")
+  for (via in list(list(), list(universo = "muestra_motor", muestra_motor = 100))) {
+    r <- suppressWarnings(suppressMessages(do.call(perfilar_dbi, c(
+      list(con, "t", fecha = "2026-01-15"), via
+    ))))
+    info <- paste(names(via), collapse = " ")
+    expect_identical(.cln_cuentas(r$resumen_tabla$columnas)[names(cuentas)], cuentas,
+                     info = info)
+    muestra <- r$perfil_muestra$columnas
+    expect_identical(.cln_cuentas(muestra), cuentas, info = info)
+    expect_identical(muestra$tipo_declarado[-1L], c(rep("lista", 4L), "blob"), info = info)
+    expect_false("divergencia" %in% r$resumen_tabla$cobertura$estado, info = info)
+  }
+  memoria <- suppressWarnings(perfilar(DBI::dbReadTable(con, "t"), fecha = "2026-01-15"))
+  expect_identical(.cln_cuentas(memoria$columnas), cuentas)
+})
+
+test_that("una parte toda NULL de un BLOB no decide por la columna", {
+  parte <- function(x) {
+    d <- data.frame(id = seq_along(x))
+    d$k <- x
+    d
+  }
+  leidas <- lapply(list(list(NULL, NULL), list(as.raw(1), NULL)), function(x) {
+    .normalizar_blob_ausentes(parte(x), por_partes = TRUE)
+  })
+  junta <- do.call(rbind, leidas)
+  expect_true(.es_columna_blob(junta$k))
+  r <- suppressWarnings(perfilar(junta, fecha = "2026-01-15"))$columnas
+  expect_identical(r$tipo_declarado[[2L]], "blob")
+  expect_identical(r$n_faltantes[[2L]], 3L)
+})

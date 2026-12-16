@@ -27,12 +27,10 @@
 
 # Un BLOB: la clase `blob`, una `vctrs_list_of` de `raw`, o una lista -sin
 # clase, con la de `I()` o con la clase `list` escrita- cuyos elementos son todos
-# `raw` o faltantes (`NULL`, o el faltante de arriba). Una lista toda `NULL` no dice
-# de que es: es BLOB si la leyo una base -es lo que DuckDB entrega para una columna
-# binaria sin ningun valor-, que ya la trae con el faltante de arriba
-# (`.normalizar_blob_ausentes()`). La que arma el usuario es una lista. Una
-# lista vacia lo es solo si la lectura del motor la declaro binaria
-# (`.marcar_blob_vacio_dbi()`): sin filas, el contenido no decide nada. Otra
+# `raw` o faltantes (`NULL`, o el faltante de arriba). Una lista toda `NULL`, o sin
+# filas, no dice de que es: DuckDB entrega lo mismo para un `BLOB`, una `LIST` y un
+# `MAP` sin valores. Es BLOB solo si el motor la declara binaria
+# (`.marcar_blob_declarado_dbi()`). Otra
 # clase -una `vctrs_list_of` de otro tipo, un registro, una geometria- no es BLOB.
 .es_columna_blob <- function(x) {
   if (inherits(x, "blob")) return(TRUE)
@@ -60,32 +58,33 @@
 
 .es_faltante_blob <- function(v) is.null(v) || identical(v, .BLOB_AUSENTE)
 
-# El `NULL` de las listas BLOB de una tabla, escrito como faltante. Solo copia
-# la columna que tiene un `NULL`; la clase `blob` y la `vctrs_list_of` ya lo
-# leen como faltante -y no admiten otro valor que bytes-. `del_motor`: la tabla
-# la entrego un controlador, y una lista toda `NULL` es una columna BLOB.
-.normalizar_blob_ausentes <- function(tabla, del_motor = FALSE) {
+# El `NULL` de las listas de una tabla, escrito como faltante: lo es en una BLOB y en
+# cualquier otra columna de lista -una `LIST` o un `MAP` de DuckDB, o la que arma el
+# usuario-, como lo cuenta el motor. Solo copia la columna que tiene un `NULL`; la
+# clase `blob` y la `vctrs_list_of` ya lo leen como faltante. `por_partes`: lo que
+# entrega un controlador puede ser una parte de la columna, y si es toda `NULL` no dice
+# si las otras traen bytes. Queda como llego, para quien la junta.
+.normalizar_blob_ausentes <- function(tabla, por_partes = FALSE) {
   if (!is.data.frame(tabla) || !length(tabla)) return(tabla)
   for (i in seq_along(tabla)) {
     x <- .subset2(tabla, i)
     if (!is.list(x) || inherits(x, c("blob", "vctrs_list_of"))) next
+    if (!is.null(dim(x)) || !all(oldClass(x) %in% c("AsIs", "list"))) next
     nulos <- vapply(x, is.null, logical(1L), USE.NAMES = FALSE)
-    if (!.es_columna_blob(x) &&
-        !(isTRUE(del_motor) && is.null(oldClass(x)) && length(x) && all(nulos))) next
-    if (!any(nulos)) next
-    x[nulos] <- list(.BLOB_AUSENTE)
+    if (!any(nulos) || (isTRUE(por_partes) && all(nulos))) next
+    x[nulos] <- list(if (.es_columna_blob(x)) .BLOB_AUSENTE else NA)
     tabla[[i]] <- x
   }
   tabla
 }
 
-# Las columnas de una muestra del motor que llegaron vacias como `list()` y que
-# el motor declara binarias: DuckDB entrega asi un `BLOB` sin filas, y el perfil
-# las publicaba `lista` donde SQLite, con la misma tabla, dice `blob`. Como la
-# columna toda `NULL`, es BLOB porque el controlador lo declara.
-.marcar_blob_vacio_dbi <- function(datos, tipos_declarados = NULL,
-                                   tipos_motor = NULL) {
-  if (!is.data.frame(datos) || nrow(datos) || !length(datos)) return(datos)
+# Las columnas de una muestra del motor que llegaron como una lista sin ningun valor
+# -sin filas, o toda `NULL`- y que el motor declara binarias: DuckDB entrega asi un
+# `BLOB`, y el perfil las publicaba `lista` donde SQLite, con la misma tabla, dice
+# `blob`.
+.marcar_blob_declarado_dbi <- function(datos, tipos_declarados = NULL,
+                                       tipos_motor = NULL) {
+  if (!is.data.frame(datos) || !length(datos)) return(datos)
   binario <- function(tipo) {
     if (is.null(tipo) || !length(tipo) || is.na(tipo[[1L]])) return(FALSE)
     base <- .tipo_base_muestra_dbi(tipo[[1L]])
@@ -96,11 +95,14 @@
   }
   for (i in seq_along(datos)) {
     x <- .subset2(datos, i)
-    if (!is.list(x) || length(x) || !is.null(oldClass(x))) next
+    if (!is.list(x) || !is.null(oldClass(x)) || !is.null(dim(x))) next
+    if (length(x) && !all(vapply(x, function(v) {
+      is.null(v) || (is.logical(v) && length(v) == 1L && is.na(v))
+    }, logical(1L), USE.NAMES = FALSE))) next
     columna <- names(datos)[[i]]
     if (binario(.atributo_columna_dbi(tipos_motor, columna, i)) ||
         binario(.atributo_columna_dbi(tipos_declarados, columna, i))) {
-      attr(x, "lupa_blob") <- TRUE
+      if (length(x)) x[] <- list(.BLOB_AUSENTE) else attr(x, "lupa_blob") <- TRUE
       datos[[i]] <- x
     }
   }

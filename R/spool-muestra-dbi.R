@@ -1653,6 +1653,9 @@
     instantes_escritos <- stats::setNames(traidas, de_columna)
     datos_materializados <- .seleccionar_columnas(datos_materializados, -aparte)
   }
+  datos_materializados <- .marcar_blob_declarado_dbi(
+    datos_materializados, preparacion$tipos, preparacion$esquema$tipos_motor
+  )
   conversion_muestra <- .convertir_enteros_ancho_muestra_dbi(
     datos_materializados, columnas_castadas, preparacion$tipos
   )
@@ -2782,7 +2785,7 @@
     en_lista <- is.list(v) && !is.data.frame(v) && is.null(dim(v))
     celdas <- if (en_lista) unclass(v) else NULL
     if (en_lista) {
-      celdas <- celdas[!vapply(celdas, is.null, logical(1L))]
+      celdas <- celdas[!vapply(celdas, is.null, logical(1L)) & !is.na(celdas)]
       # Sin celdas no hay moda que callar: sigue la regla de la columna vacia.
       if (!length(celdas)) next
     }

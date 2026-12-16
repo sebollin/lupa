@@ -1,7 +1,8 @@
 # Una columna BLOB se lee igual en todo el paquete. Las reglas:
 #
 #   1. es BLOB la clase `blob` o una lista cuyos elementos no `NULL` son `raw`
-#      -toda `NULL`, solo si la leyo una base-, y en ella el `NULL` es faltante;
+#      -toda `NULL`, solo si el motor la declara binaria-, y en ella, como en
+#      cualquier lista, el `NULL` es faltante;
 #   2. un BLOB nunca es igual a un texto o a un numero, aunque el texto escriba
 #      sus bytes como los escribe el paquete por dentro (`b:<hex>`); entre dos
 #      BLOB se comparan los bytes;
@@ -105,15 +106,15 @@ test_that("1. el NULL de una lista BLOB es faltante", {
   )
 })
 
-test_that("1. una lista toda NULL sin nada que la diga binaria es una lista", {
+test_that("1. una lista toda NULL sin nada que la diga binaria es una lista de faltantes", {
   for (k in list(list(NULL, NULL, NULL), I(list(NULL, NULL, NULL)))) {
     d <- data.frame(id = 1:3)
     d$k <- k
     r <- .bp_perfil(d)
     f <- .bp_col(r$columnas, "k")
     expect_identical(f$tipo_declarado, "lista")
-    expect_identical(f$n_faltantes, 0L)
-    expect_false(any(r$hallazgos$tipo_hallazgo %in% c("faltantes", "filas_vacias")))
+    expect_identical(f$n_faltantes, 3L)
+    expect_identical(f$n_distintos, 0L)
   }
   # Con un solo `raw` la columna es BLOB y sus `NULL` son faltantes.
   d$k <- list(NULL, as.raw(1), NULL)
