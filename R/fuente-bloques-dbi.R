@@ -1794,13 +1794,21 @@
                            preparacion$muestra, preparacion$bloque_muestra,
                            preparacion$universo, preparacion$orden_muestra
                          )) 1 else 0
+    n_verif_clave_max <- if (con_muestra && !length(fuente$orden_expresiones) &&
+                             .verificar_clave_muestra_posible_dbi(
+                               preparacion$clave_muestra_motor,
+                               preparacion$muestra, preparacion$bloque_muestra,
+                               preparacion$universo, preparacion$orden_muestra,
+                               tope_muestra$max_celdas_muestra
+                             )) 1 else 0
     n_muestra <- if (!con_muestra) 0 else if (
       isTRUE(tope_muestra$requiere_sonda_bytes)
     ) 2 else 1
     n_datos_min <- 1 + n_segunda + modas_seguras + media + n_verif_ord +
       n_verif_clave + n_muestra
     n_datos_max <- 1 + n_segunda + modas_seguras + modas_posibles +
-      media + medianas + desvio + fuera + n_verif_ord + n_verif_clave + n_muestra
+      media + medianas + desvio + fuera + n_verif_ord + n_verif_clave_max +
+      n_muestra
     est_req <- .requiere_verificacion_estabilidad_dbi(
       preparacion$universo, n_datos_min, n_datos_max
     )
@@ -1813,7 +1821,7 @@
       fila("verificacion de unicidad del orden", n_verif_ord,
            "ordena o agrupa la tabla completa"),
       fila(.CLASE_PLAN_VERIFICACION_CLAVE_DBI, n_verif_clave,
-           "ordena o agrupa la tabla completa"),
+           "ordena o agrupa la tabla completa", n_verif_clave_max),
       fila("muestra", n_muestra, .ALCANCE_BLOQUE_CLIENTE_DBI),
       fila(.CLASE_PLAN_ESTABILIDAD_DBI, est_req$min,
            "escanea la tabla completa", est_req$max)

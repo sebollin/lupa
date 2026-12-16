@@ -407,6 +407,21 @@
     isTRUE(clave_info$requiere_verificacion)
 }
 
+# Lo mismo si la corrida la puede emitir sin que se sepa de antemano: con
+# `muestra = Inf`, cuando `max_celdas_muestra` corta la lectura. Va en el maximo del
+# plan y en la reserva. El tope de bytes se conoce despues de elegir las filas, y
+# ahi la verificacion no se hace y se dice.
+.verificar_clave_muestra_posible_dbi <- function(clave_info, muestra,
+                                                 bloque_muestra, universo,
+                                                 orden_muestra,
+                                                 max_celdas_muestra) {
+  acotada <- if (isTRUE(is.infinite(muestra)) &&
+                 is.finite(max_celdas_muestra %||% Inf)) 1 else muestra
+  .verificar_clave_muestra_necesaria_dbi(
+    clave_info, acotada, bloque_muestra, universo, orden_muestra
+  )
+}
+
 # Serializacion inyectiva de una clave simple o compuesta: separa NULL de '' y
 # antepone el largo en bytes UTF-8 de cada componente para impedir colisiones
 # entre ('a|b', 'c') y ('a', 'b|c') y unificar decimales, fechas ISO, enteros

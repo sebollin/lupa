@@ -5208,6 +5208,168 @@
   salida
 }
 
+# Quien cuenta los faltantes disfrazados en el motor, y cuando. `"resumen"`: los
+# agregados, porque se sabe de antemano que la muestra es una parte de la tabla.
+# `"muestra"`: con `muestra = Inf` los cuenta `perfilar()` si la lee entera, y si
+# un tope la corta, el motor despues (`.faltantes_tras_muestra_dbi()`); cual de las
+# dos se sabe recien al leer. `"nadie"`: no se pidio leer ninguna fila.
+.quien_cuenta_faltantes_dbi <- function(preparacion) {
+  if (identical(preparacion$universo, "muestra_motor") ||
+      is.finite(preparacion$muestra)) {
+    "resumen"
+  } else if (.solicita_muestra_dbi(preparacion$bloque_muestra)) {
+    "muestra"
+  } else "nadie"
+}
+
+# Las consultas de mas si la muestra se corta: el lote de los numeros, y las de los
+# textos y las guardas, que son las de una `muestra` finita.
+# Sin ningun tope no se corta.
+.faltantes_tarde_max_dbi <- function(preparacion, politicas, textos, guardas,
+                                     topes) {
+  if (!any(is.finite(topes))) return(0L)
+  planas <- sum(vapply(politicas, function(policy) {
+    isTRUE(policy$exacta) && !identical(policy$clase, "textual")
+  }, logical(1L)))
+  if (!planas && !textos && !guardas) return(0L)
+  as.integer(
+    max(1, ceiling(planas / max(1, preparacion$tamano_lote_planos %||% 1))) +
+      textos + guardas
+  )
+}
+
+# Los faltantes disfrazados de la tabla cuando `muestra = Inf` no la leyo entera
+# -la corto `max_celdas_muestra` o `max_bytes_muestra`, o la lectura fallo-: los
+# cuenta el motor, como con una `muestra` finita, y con ellos las magnitudes de
+# los textos numericos, que salen de la misma lectura. `ejecutar` arma el resumen
+# de una preparacion; aca se le pide solo lo que hace falta para esa cuenta.
+# Devuelve el resumen y cuantas consultas mando.
+.faltantes_tras_muestra_dbi <- function(resumen, preparacion, presupuesto,
+                                        bloque, ejecutar) {
+  nada <- list(resumen = resumen, emitidas = 0)
+  if (!identical(.quien_cuenta_faltantes_dbi(preparacion), "muestra") ||
+      !is.data.frame(resumen$columnas) || !nrow(resumen$columnas) ||
+      .perfil_cubre_tabla_dbi(bloque$perfil, preparacion)) {
+    return(nada)
+  }
+  # Sin el total de filas -`max_consultas` no alcanzo ni para contarlas- no se sabe
+  # si la muestra las leyo todas, y no hay saldo.
+  if (!isTRUE(is.finite(.numero_dbi(preparacion$n_total)))) return(nada)
+  # Lo que el primer resumen dejo anotado para el final de la corrida.
+  anotado <- c(
+    "cifras_por_confirmar", "duplicados_sin_lista", "proyeccion_distintos",
+    "proyeccion_moda", "proyeccion_mediana", "estimacion_derrame",
+    "estimacion_derrame_moda", "estimacion_derrame_mediana"
+  )
+  previo <- lapply(stats::setNames(anotado, anotado), function(nombre) {
+    presupuesto[[nombre]]
+  })
+  presupuesto$cifras_por_confirmar <- NULL
+  antes <- presupuesto$usadas
+  presupuesto$etapa_tardia <- "faltantes_disfrazados"
+  # El cierre de estabilidad va despues y tambien tiene que caber.
+  reserva <- presupuesto$reserva
+  presupuesto$reserva <- max(1, reserva %||% 0)
+  on.exit({
+    presupuesto$etapa_tardia <- NULL
+    presupuesto$reserva <- reserva
+  }, add = TRUE)
+  preparacion$muestra <- max(1, nrow(resumen$columnas))
+  # Los extremos viajan en el mismo lote y ahorran la guarda de un centinela que
+  # queda fuera de ellos.
+  preparacion$metricas_ejecucion <- preparacion$metricas_columna <- c(
+    "validos", intersect("basicos", preparacion$metricas_ejecucion)
+  )
+  preparacion$plan_duplicados <- NULL
+  preparacion$conteo <- list(
+    ok = TRUE, valor = preparacion$n_total, motivo = NA_character_,
+    sql = resumen$meta$sql_conteo_filas
+  )
+  tarde <- ejecutar(preparacion)
+  nuevo <- presupuesto$cifras_por_confirmar
+  for (nombre in anotado) presupuesto[[nombre]] <- previo[[nombre]]
+  # Las de una regla sin confirmar esperan igual, con lo que ahora se conto. Si la
+  # regla ya se confirmo al leer los textos, la cuenta es la de `tarde`.
+  for (campo in names(previo$cifras_por_confirmar)) {
+    anotada <- previo$cifras_por_confirmar[[campo]]
+    otra <- nuevo[[campo]]
+    con_texto <- .con_magnitudes_de_texto_dbi(
+      list(columnas = anotada$fila, sql = anotada$sql,
+           hechos_columnas = stats::setNames(list(anotada$hechos), campo)),
+      if (is.null(otra)) tarde else list(
+        columnas = otra$fila, sql = otra$sql,
+        hechos_columnas = stats::setNames(list(otra$hechos), campo)
+      ), campo
+    )
+    anotada$fila <- con_texto$columnas
+    anotada$sql <- con_texto$sql
+    anotada["hechos"] <- list(con_texto$hechos_columnas[[campo]])
+    anotada$disfrazados <- otra$disfrazados %||%
+      tarde$faltantes_disfrazados[[campo]]
+    presupuesto$cifras_por_confirmar[[campo]] <- anotada
+  }
+  list(
+    resumen = .resumen_con_faltantes_tarde_dbi(resumen, tarde),
+    emitidas = presupuesto$usadas - antes
+  )
+}
+
+# `resumen` con las magnitudes que `tarde` saco de los textos numericos de
+# `campos`: la fila de la columna, las del registro y los hechos.
+.con_magnitudes_de_texto_dbi <- function(resumen, tarde, campos) {
+  for (campo in campos) {
+    i <- .indice_nombre(campo, as.character(resumen$columnas$columna))
+    j <- .indice_nombre(campo, as.character(tarde$columnas$columna))
+    nuevas <- tarde$sql[
+      as.character(tarde$sql$columna) %in% campo &
+        as.character(tarde$sql$metrica) %in% .MAGNITUDES_CENTINELA_DBI &
+        as.character(tarde$sql$metodo) %in% "texto_numerico", , drop = FALSE
+    ]
+    if (is.na(i) || is.na(j) || !nrow(nuevas)) next
+    for (k in intersect(
+      c(.MAGNITUDES_CENTINELA_DBI, "n_valores_excluidos_resumen"),
+      intersect(names(resumen$columnas), names(tarde$columnas))
+    )) resumen$columnas[[k]][i] <- tarde$columnas[[k]][j]
+    viejas <- match(
+      paste(campo, nuevas$metrica), paste(resumen$sql$columna, resumen$sql$metrica)
+    )
+    hay <- !is.na(viejas)
+    resumen$sql[viejas[hay], ] <- nuevas[hay, names(resumen$sql), drop = FALSE]
+    resumen$hechos_columnas[[campo]] <- tarde$hechos_columnas[[campo]]
+  }
+  resumen
+}
+
+# `resumen` con lo que `tarde` conto: la columna y las filas de los disfrazados, y
+# las magnitudes de cada texto numerico con sus filas y sus hechos.
+.resumen_con_faltantes_tarde_dbi <- function(resumen, tarde) {
+  cuenta <- "n_faltantes_disfrazados"
+  if (!is.data.frame(tarde$columnas) || !cuenta %in% names(tarde$columnas)) {
+    return(resumen)
+  }
+  fila <- .indice_nombre(
+    as.character(resumen$columnas$columna), as.character(tarde$columnas$columna)
+  )
+  resumen$columnas[[cuenta]] <- tarde$columnas[[cuenta]][fila]
+  orden <- intersect(names(tarde$columnas), names(resumen$columnas))
+  resumen$columnas <- resumen$columnas[
+    c(orden, setdiff(names(resumen$columnas), orden))
+  ]
+  resumen <- .con_magnitudes_de_texto_dbi(
+    resumen, tarde, as.character(resumen$columnas$columna)
+  )
+  # Lo que el primer resumen dijo que no contaba ya se conto.
+  propias <- tarde$sql[as.character(tarde$sql$metrica) == cuenta, , drop = FALSE]
+  resumen$sql <- rbind(
+    resumen$sql[as.character(resumen$sql$metrica) != cuenta, , drop = FALSE],
+    propias[names(resumen$sql)]
+  )
+  rownames(resumen$sql) <- NULL
+  resumen$ausencia_sin_leer <- tarde$ausencia_sin_leer
+  resumen$faltantes_disfrazados <- tarde$faltantes_disfrazados
+  resumen
+}
+
 # El plan de la corrida cuando las consultas que van despues de la muestra no fueron
 # las anunciadas en su clase, con su causa para la conciliacion: menos, o mas si un
 # tope recorto la muestra y hubo que leer los textos aparte.

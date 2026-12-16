@@ -1064,14 +1064,14 @@ que convierte un texto sucio— no deja nada abortado.
 
 \section{Muestra y aproximaciones}{
 
-\code{resumen_tabla$columnas} trae \code{n_faltantes_disfrazados} sólo con una \code{muestra}
-finita o con \code{universo = "muestra_motor"}, y nunca con \code{bloque_filas}. Con
-\code{muestra = Inf}, el valor por omisión, la columna no está: la cifra es la de
-\code{perfil_muestra$columnas}, que ya leyó la tabla entera. Si
-\code{max_celdas_muestra} o \code{max_bytes_muestra} cortaron esa lectura, es la de las
-filas leídas, y con \code{bloque_muestra = "solo_agregados"} no hay ninguna. En
-esos dos casos, una \code{muestra} finita hace que el motor los cuente en la tabla
-entera.
+\code{resumen_tabla$columnas} trae \code{n_faltantes_disfrazados}, contados por el motor
+en la tabla entera, si la muestra lee una parte de sus filas: con una \code{muestra}
+finita, o con \code{muestra = Inf} si \code{max_celdas_muestra} o \code{max_bytes_muestra}
+cortaron la lectura. El plan cuenta en su máximo las consultas de este último
+caso, que se conoce al leer. Si la lectura alcanzó a la tabla entera, como por
+omisión, la columna no está: la cifra es la de \code{perfil_muestra$columnas}. Con
+\code{bloque_muestra = "solo_agregados"} la trae sólo una \code{muestra} finita, y con
+\code{bloque_filas} no la trae nunca.
 
 La cuenta de faltantes disfrazados de la tabla completa se publica separada
 del perfil de muestra: \code{resumen_tabla$columnas$n_faltantes_disfrazados} y la

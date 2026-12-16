@@ -6405,7 +6405,9 @@
     return(FALSE)
   }
   presupuesto$usadas <- presupuesto$usadas + 1
-  .registrar_consulta_emitida_dbi(presupuesto, etapa)
+  # Lo que se manda despues de la muestra (`.faltantes_tras_muestra_dbi()`) es de
+  # su clase del plan, cualquiera sea la consulta.
+  .registrar_consulta_emitida_dbi(presupuesto, presupuesto$etapa_tardia %||% etapa)
   if (!is.null(presupuesto$barra)) {
     # `set` y no `inc`: la cuenta que manda es la del presupuesto, que ya
     # incluye las consultas-porton emitidas antes de abrir la barra.
@@ -22848,7 +22850,8 @@
                                 bloque_muestra = NULL,
                                 aplicabilidad_sql = NULL,
                                 texto_guardado = character(),
-                                lectura_ausencia) {
+                                lectura_ausencia,
+                                metricas_columna = metricas) {
   if (is.null(dialecto)) dialecto <- .dialectos_dbi()$limit
   if (is.null(campos_consolidados)) campos_consolidados <- campos
   if (is.null(campos_sql_consolidados)) {
@@ -23427,7 +23430,7 @@
     # Con centinelas declarados las magnitudes se resumen sobre la columna
     # medible: ver `.resumen_columna_con_ausencia_dbi()`.
     .resumen_columna_con_ausencia_dbi(
-      resumir, campo, metricas, agregados, sql_de(campo),
+      resumir, campo, metricas_columna, agregados, sql_de(campo),
       ausencia$columnas_medibles[[campo]]
     )
   })
@@ -25497,11 +25500,13 @@
                                   n_sondas_magnitud_max = n_sondas_magnitud,
                                   consultas_faltantes = 0L,
                                   consultas_guardas_faltantes_max = 0L,
+                                  faltantes_si_corta = FALSE,
                                   n_columnas_planas = NULL,
                                   consultas_duplicados = 0L,
                                   consultas_duplicados_max =
                                     consultas_duplicados,
                                   verificar_clave_muestra = FALSE,
+                                  verificar_clave_muestra_max = verificar_clave_muestra,
                                   alcance_estabilidad = "escanea la tabla completa",
                                   tabla_vacia = FALSE) {
   n_columnas <- length(campos)
@@ -25704,10 +25709,10 @@
       )
     )
   )
-  if (isTRUE(verificar_clave_muestra)) {
+  if (isTRUE(verificar_clave_muestra_max)) {
     clases[[length(clases) + 1L]] <- c(
-      .CLASE_PLAN_VERIFICACION_CLAVE_DBI, 1,
-      "ordena o agrupa la tabla completa"
+      .CLASE_PLAN_VERIFICACION_CLAVE_DBI, as.integer(verificar_clave_muestra),
+      "ordena o agrupa la tabla completa", 1
     )
   }
   if (isTRUE(incluir_muestra)) {
@@ -25718,9 +25723,10 @@
   if (consultas_faltantes > 0L || consultas_guardas_faltantes_max > 0L) {
     faltantes_esperados <- if (consultas_faltantes > 0L) {
       n_metricas(consultas_faltantes)
-    } else if (consultas_guardas_faltantes_max > 0L) {
+    } else if (consultas_guardas_faltantes_max > 0L && !isTRUE(faltantes_si_corta)) {
       NA_real_
     } else {
+      # Solo si un tope corta la muestra: lo esperado es que la tabla entre.
       0
     }
     clases[[length(clases) + 1L]] <- c(
@@ -25780,7 +25786,7 @@
       as.numeric(consultas_faltantes + consultas_guardas_faltantes_max)
   ) +
     (if (isTRUE(con_orden)) 1 else 0) +
-    (if (isTRUE(verificar_clave_muestra)) 1 else 0) +
+    (if (isTRUE(verificar_clave_muestra_max)) 1 else 0) +
     (if (isTRUE(incluir_muestra)) as.numeric(consultas_muestra) else 0)
   est_req <- .requiere_verificacion_estabilidad_dbi(
     universo, n_datos_min, n_datos_max
@@ -25856,6 +25862,7 @@
                           consultas_muestra = NULL,
                           consultas_faltantes = 0L,
                           consultas_guardas_faltantes_max = 0L,
+                          faltantes_si_corta = FALSE,
                           campos_faltantes_planos = character()) {
   # El plan no consulta la tabla para despejar la cardinalidad. Un catalogo
   # estructural ya leido puede fijar la decision; lo demas abre un rango entre
@@ -26084,6 +26091,7 @@
     n_sondas_magnitud_max = n_sondas_magnitud_max,
     consultas_faltantes = consultas_faltantes,
     consultas_guardas_faltantes_max = consultas_guardas_faltantes_max,
+    faltantes_si_corta = faltantes_si_corta,
     n_columnas_planas = length(cols_planas_plan),
     consultas_duplicados = if (is.list(preparacion$plan_duplicados)) {
       preparacion$plan_duplicados$n_consultas
@@ -26099,6 +26107,11 @@
       preparacion$clave_muestra_motor, preparacion$muestra,
       preparacion$bloque_muestra, preparacion$universo,
       preparacion$orden_muestra
+    ),
+    verificar_clave_muestra_max = .verificar_clave_muestra_posible_dbi(
+      preparacion$clave_muestra_motor, preparacion$muestra,
+      preparacion$bloque_muestra, preparacion$universo,
+      preparacion$orden_muestra, tope_muestra$max_celdas_muestra
     ),
     alcance_estabilidad = .alcance_estabilidad_plan_dbi(conexion, preparacion),
     tabla_vacia = isTRUE(
@@ -26210,8 +26223,9 @@
 # desvio, con la expresion como alias (`... AS CASE WHEN ...`), que no compilan.
 .fuente_lectura_dbi <- function(conexion, preparacion) {
   convertida <- NROW(preparacion$lectura_convertida) > 0L
-  contar_faltantes <- identical(preparacion$universo, "muestra_motor") ||
-    is.finite(preparacion$muestra)
+  contar_faltantes <- identical(
+    .quien_cuenta_faltantes_dbi(preparacion), "resumen"
+  )
   dobles_originales <- if (isTRUE(contar_faltantes) &&
                           convertida) {
     lecturas <- preparacion$lectura_convertida
@@ -27787,9 +27801,10 @@ plan_perfilado_dbi <- function(conexion, tabla,
     )
   }, logical(1L))
   names(es_numerico) <- preparacion$campos
-  contar_faltantes <- identical(preparacion$universo, "muestra_motor") ||
-    is.finite(preparacion$muestra)
-  politicas_faltantes <- if (isTRUE(contar_faltantes)) {
+  # Con `muestra = Inf` sin leer la tabla no se sabe si un tope la va a cortar: las
+  # consultas de esa cuenta van en el maximo.
+  quien_cuenta <- .quien_cuenta_faltantes_dbi(preparacion)
+  politicas_faltantes <- if (quien_cuenta != "nadie") {
     .politicas_faltantes_dbi(
       conexion, preparacion$campos, preparacion$prototipo,
       preparacion$tipos, preparacion$esquema$tipos_motor, es_numerico,
@@ -27818,6 +27833,14 @@ plan_perfilado_dbi <- function(conexion, tabla,
     .faltantes_texto_guardado_max_dbi(
       conexion, politicas_faltantes, preparacion, cadenas_ausencia
     )
+  if (identical(quien_cuenta, "muestra")) {
+    consultas_guardas_faltantes_max <- .faltantes_tarde_max_dbi(
+      preparacion, politicas_faltantes, consultas_faltantes,
+      consultas_guardas_faltantes_max, c(max_celdas_muestra, max_bytes_muestra)
+    )
+    consultas_faltantes <- 0L
+    politicas_faltantes <- list()
+  }
   tope_muestra <- .tope_muestra_plan_dbi(
     preparacion$muestra, length(preparacion$campos),
     max_celdas_muestra, max_bytes_muestra
@@ -27900,6 +27923,7 @@ plan_perfilado_dbi <- function(conexion, tabla,
     capacidades = capacidades_plan,
     consultas_faltantes = consultas_faltantes,
     consultas_guardas_faltantes_max = consultas_guardas_faltantes_max,
+    faltantes_si_corta = identical(quien_cuenta, "muestra"),
     campos_faltantes_planos = campos_faltantes_planos
   )
   # Con el bloque de filas, la muestra del motor no corre los agregados SQL:
@@ -30563,7 +30587,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
     )
   } else if (length(clave_huella_sql) &&
              isTRUE(clave_muestra_motor$requiere_verificacion) &&
-             is.finite(muestra)) {
+             (is.finite(muestra) || isTRUE(recorta_muestra_inicial))) {
     # La verificacion de `clave =` no garantizada por el catalogo se emite con
     # la misma regla que `plan_perfilado_dbi()`.
     res_vc <- .verificar_orden_dbi(
@@ -30899,6 +30923,17 @@ print.plan_perfilado_dbi <- function(x, ...) {
     }
   }
   n_obtener <- alcance$filas_efectivas
+  # El tope de bytes corto una lectura que iba a ser entera: la clave no se
+  # verifico, y las filas no son las de su huella.
+  if (!isTRUE(recorta_muestra_inicial) && !isTRUE(verificacion$unico) &&
+      length(clave_huella_sql) && total_conocido && n_obtener < total_numero) {
+    verificacion$motivo <- paste0(
+      "`max_bytes_muestra` cort\u00f3 la lectura, y eso se supo despu\u00e9s de elegir ",
+      "las filas: no se verific\u00f3 la unicidad de `clave` (`",
+      paste(clave_huella_cols, collapse = "`, `"), "`) y son las primeras que ",
+      "entreg\u00f3 el motor. Con una `muestra` finita se eligen por la clave."
+    )
+  }
   # La consulta final siempre se arma con el limite resuelto. La medicion es solo
   # una medida previa para decidir ese limite; nunca se recorta en R lo que ya
   # vino del motor.
@@ -34891,14 +34926,14 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #' que convierte un texto sucio— no deja nada abortado.
 #'
 #' @section Muestra y aproximaciones:
-#' `resumen_tabla$columnas` trae `n_faltantes_disfrazados` sólo con una `muestra`
-#' finita o con `universo = "muestra_motor"`, y nunca con `bloque_filas`. Con
-#' `muestra = Inf`, el valor por omisión, la columna no está: la cifra es la de
-#' `perfil_muestra$columnas`, que ya leyó la tabla entera. Si
-#' `max_celdas_muestra` o `max_bytes_muestra` cortaron esa lectura, es la de las
-#' filas leídas, y con `bloque_muestra = "solo_agregados"` no hay ninguna. En
-#' esos dos casos, una `muestra` finita hace que el motor los cuente en la tabla
-#' entera.
+#' `resumen_tabla$columnas` trae `n_faltantes_disfrazados`, contados por el motor
+#' en la tabla entera, si la muestra lee una parte de sus filas: con una `muestra`
+#' finita, o con `muestra = Inf` si `max_celdas_muestra` o `max_bytes_muestra`
+#' cortaron la lectura. El plan cuenta en su máximo las consultas de este último
+#' caso, que se conoce al leer. Si la lectura alcanzó a la tabla entera, como por
+#' omisión, la columna no está: la cifra es la de `perfil_muestra$columnas`. Con
+#' `bloque_muestra = "solo_agregados"` la trae sólo una `muestra` finita, y con
+#' `bloque_filas` no la trae nunca.
 #'
 #' La cuenta de faltantes disfrazados de la tabla completa se publica separada
 #' del perfil de muestra: `resumen_tabla$columnas$n_faltantes_disfrazados` y la
@@ -37215,6 +37250,33 @@ perfilar_dbi <- function(conexion, tabla,
   bloque <- lectura_perfil$bloque
   lectura_perfil <- NULL
   # Antes del cierre de estabilidad, que mira lo que leyo toda la corrida.
+  faltantes_tarde <- .faltantes_tras_muestra_dbi(
+    resumen, preparacion, presupuesto, bloque,
+    ejecutar = function(preparacion) {
+      fuente <- .fuente_lectura_dbi(conexion, preparacion)
+      .ejecutar_resumen_perfilar_dbi(
+        tabla_metricas_sql = fuente$tabla_metricas_sql,
+        fuente_muestreada = NULL, muestreo_publico = NULL,
+        conexion = conexion, tabla = tabla, preparacion = preparacion,
+        campos_todos = campos_todos, info_conexion = info_conexion,
+        presupuesto = presupuesto, incluir_valores = incluir_valores,
+        motivos_resumen = motivos_resumen,
+        campos_consolidados = campos_consolidados,
+        campos_sql_consolidados = campos_sql_consolidados,
+        columnas_sql_originales_de = fuente$columnas_sql_originales_de,
+        dobles_originales = fuente$dobles_originales,
+        es_numerico_consolidados = es_numerico_consolidados,
+        sentinelas_numericos = sentinelas_numericos,
+        argumentos_muestra = argumentos_muestra,
+        columnas_opcionales = columnas_opcionales,
+        aplicabilidad = aplicabilidad, contador_est_spec = NULL
+      )
+    }
+  )
+  resumen <- faltantes_tarde$resumen
+  if (faltantes_tarde$emitidas > 0) cobertura <- rbind(
+    .cobertura_faltantes_dbi(resumen$faltantes_disfrazados, tabla), cobertura
+  )
   textos <- .confirmar_textos_dbi(
     conexion, preparacion, presupuesto, bloque, tabla_metricas_sql,
     declaracion = list(
@@ -37236,8 +37298,15 @@ perfilar_dbi <- function(conexion, tabla,
       preparacion$plan_duplicados$modo, "lista_muestra"
     )) list("duplicados_exactos", tardios$emitidas, tardios$causa,
              preparacion$plan_duplicados$n_consultas),
-    if (textos$reglas > 0) list(
-      "faltantes_disfrazados", textos$reglas, "muestra_parcial", NULL
+    # La unicidad de la clave, si un tope corto una lectura pedida entera.
+    if (is.infinite(preparacion$muestra) &&
+        .CLASE_PLAN_VERIFICACION_CLAVE_DBI %in% plan$clase_consulta &&
+        "verificacion_orden" %in% presupuesto$consultas_emitidas) list(
+      "verificacion_orden", 1, "muestra_parcial", 0
+    ),
+    if (textos$reglas + faltantes_tarde$emitidas > 0) list(
+      "faltantes_disfrazados", textos$reglas + faltantes_tarde$emitidas,
+      "muestra_parcial", NULL
     )
   )) {
     if (is.null(uso) || !is.data.frame(plan_ejecutado)) next
@@ -38295,9 +38364,8 @@ perfilar_dbi <- function(conexion, tabla,
       )
     ] <- pruebas_plan
   }
-  contar_faltantes_plan <- identical(preparacion$universo, "muestra_motor") ||
-    is.finite(preparacion$muestra)
-  politicas_faltantes_plan <- if (isTRUE(contar_faltantes_plan)) {
+  quien_cuenta <- .quien_cuenta_faltantes_dbi(preparacion)
+  politicas_faltantes_plan <- if (quien_cuenta != "nadie") {
     .politicas_faltantes_dbi(
       conexion, preparacion$campos, preparacion$prototipo,
       preparacion$tipos, preparacion$esquema$tipos_motor, es_numerico,
@@ -38327,6 +38395,16 @@ perfilar_dbi <- function(conexion, tabla,
       conexion, politicas_faltantes_plan, preparacion,
       argumentos_muestra[["cadenas_ausencia"]]
     )
+  if (identical(quien_cuenta, "muestra")) {
+    consultas_guardas_faltantes_plan <-
+      consultas_guardas_faltantes_anunciadas <- .faltantes_tarde_max_dbi(
+        preparacion, politicas_faltantes_plan, consultas_faltantes_plan,
+        consultas_guardas_faltantes_anunciadas,
+        c(max_celdas_muestra, max_bytes_muestra)
+      )
+    consultas_faltantes_plan <- 0L
+    politicas_faltantes_plan <- list()
+  }
   campos_faltantes_planos <- if (length(politicas_faltantes_plan)) {
     names(politicas_faltantes_plan)[vapply(politicas_faltantes_plan, function(policy) {
       isTRUE(policy$exacta) && !identical(policy$clase, "textual")
@@ -38341,6 +38419,7 @@ perfilar_dbi <- function(conexion, tabla,
     ),
     consultas_faltantes = consultas_faltantes_plan,
     consultas_guardas_faltantes_max = consultas_guardas_faltantes_plan,
+    faltantes_si_corta = identical(quien_cuenta, "muestra"),
     campos_faltantes_planos = campos_faltantes_planos
   )
   plan <- .plan_sql_dbi(
@@ -38353,12 +38432,13 @@ perfilar_dbi <- function(conexion, tabla,
     ),
     consultas_faltantes = consultas_faltantes_plan,
     consultas_guardas_faltantes_max = consultas_guardas_faltantes_anunciadas,
+    faltantes_si_corta = identical(quien_cuenta, "muestra"),
     campos_faltantes_planos = campos_faltantes_planos
   )
-  reserva_verif_clave <- if (.verificar_clave_muestra_necesaria_dbi(
+  reserva_verif_clave <- if (.verificar_clave_muestra_posible_dbi(
     preparacion$clave_muestra_motor, preparacion$muestra,
     preparacion$bloque_muestra, preparacion$universo,
-    preparacion$orden_muestra
+    preparacion$orden_muestra, max_celdas_muestra
   )) 1 else 0
   # Las consultas obligatorias de la muestra (verificacion de orden/clave,
   # medicion de bytes y muestra) se reservan para que el presupuesto no se las
@@ -38696,8 +38776,9 @@ perfilar_dbi <- function(conexion, tabla,
     cadenas_ausencia = argumentos_muestra[["cadenas_ausencia"]],
     columnas_opcionales = columnas_opcionales,
     aplicabilidad = aplicabilidad,
-    contar_faltantes = identical(preparacion$universo, "muestra_motor") ||
-      is.finite(preparacion$muestra),
+    contar_faltantes = identical(
+      .quien_cuenta_faltantes_dbi(preparacion), "resumen"
+    ),
     catalogo_garantias = preparacion$catalogo_garantias,
     unicidad_estructural = preparacion$unicidad_estructural,
     columnas_not_null_skip = preparacion$columnas_not_null_skip,
@@ -38709,7 +38790,8 @@ perfilar_dbi <- function(conexion, tabla,
       conexion, preparacion, aplicabilidad
     ),
     texto_guardado = .columnas_texto_guardado_perfil_dbi(preparacion$tipo_mixto),
-    lectura_ausencia = preparacion$lectura_ausencia
+    lectura_ausencia = preparacion$lectura_ausencia,
+    metricas_columna = preparacion$metricas_columna %||% preparacion$metricas
   )
   .sin_magnitudes_de_no_numeros_dbi(resumen, preparacion$almacenamiento_sqlite)
 }
@@ -38977,6 +39059,9 @@ perfilar_dbi <- function(conexion, tabla,
       decisiones_costo_resueltas = resumen$meta$decisiones_costo,
       consultas_faltantes = consultas_faltantes_plan,
       consultas_guardas_faltantes_max = consultas_guardas_faltantes_plan,
+      faltantes_si_corta = identical(
+        .quien_cuenta_faltantes_dbi(preparacion), "muestra"
+      ),
       campos_faltantes_planos = campos_faltantes_planos,
       consultas_muestra = 1L,
       capacidades = .capacidades_plan_dbi(

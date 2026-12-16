@@ -5515,8 +5515,8 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' entra en filas que la muestra no lee también se ve. Con `aplicabilidad` o
 #' `columnas_opcionales`, la proporción es sobre las filas donde la columna se
 #' aplica. Si el resumen no trae los disfrazados de una columna —porque no los pudo
-#' contar, o porque con `muestra = Inf` un tope cortó la lectura—, se estiman
-#' sobre la muestra y se suman a los `NULL` del motor (`mixto`). Si el resumen no
+#' contar, o porque se leyó con `bloque_filas`—, se estiman sobre la muestra y se
+#' suman a los `NULL` del motor (`mixto`). Si el resumen no
 #' dice que aplicó la declaración (`resumen_tabla$meta$politica_ausencia`) —una
 #' regla que el motor no traduce, o un objeto de una versión que no lo hacía—,
 #' queda la proporción de la muestra, rotulada `muestra`, y **un faltante

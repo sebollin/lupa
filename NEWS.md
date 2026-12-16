@@ -276,12 +276,13 @@ que siguen.
 ## Bases de datos
 
 - `perfilar_dbi()` cuenta en el motor, sobre la tabla entera, los faltantes disfrazados
-  de cada columna con una `muestra` finita, y los publica en
+  de cada columna si la muestra lee una parte de las filas, por `muestra` o porque la
+  cortó un tope, y los publica en
   `resumen_tabla$columnas$n_faltantes_disfrazados`. Antes se contaban sólo en las filas
   leídas, y `comparar_perfiles()` callaba un `"N/D"` que aparecía fuera de ellas. Usa la
   regla de `perfilar()`; lo que el motor no puede contar igual sale de la muestra si
-  alcanza a toda la tabla, y si no queda `NA` con el motivo. Con `muestra = Inf`, el
-  valor por omisión, esa columna no está: la cifra es la de `perfil_muestra$columnas`.
+  alcanza a toda la tabla, y si no queda `NA` con el motivo. Si se leyó la tabla entera,
+  como por omisión, esa columna no está: la cifra es la de `perfil_muestra$columnas`.
 - `perfilar_dbi()` cuenta en el motor las filas repetidas exactas
   (`meta$duplicados_exactos`), con una regla igual en R y en los seis motores: texto
   byte a byte, `CHAR` sin relleno, decimales y fechas con su valor exacto, y una
