@@ -596,7 +596,8 @@
   if (anyNA(cifras)) return(NULL)
   list(
     pares = cifras[[1L]], filas = cifras[[2L]], posibles = cifras[[3L]],
-    lsh = identical(as.character(alcance$estrategia[[1L]]), "lsh_min_hash")
+    lsh = identical(as.character(alcance$estrategia[[1L]]), "lsh_min_hash"),
+    busqueda = .busqueda_lsh_deriva(alcance)
   )
 }
 
@@ -656,8 +657,10 @@
     paste0(.texto_numero_deriva(x$pares), if (x$pares == 1) " par" else " pares",
            " en ", .texto_numero_deriva(x$filas), " filas")
   }
-  # Con LSH del lado que tiene menos, los que faltan pudo no verlos.
-  no_vistos <- if (agrava) antes$lsh else ahora$lsh
+  # Con LSH del lado que tiene menos, los que faltan pudo no verlos, salvo que el
+  # otro haya buscado igual.
+  no_vistos <- (if (agrava) antes$lsh else ahora$lsh) &&
+    !.misma_busqueda_lsh_deriva(antes$busqueda, ahora$busqueda)
   list(
     cambio = if (no_vistos) "no_comparable" else if (agrava) "agravado" else "atenuado",
     severidad = if (!agrava) "ok" else if (.alcanza_umbral_deriva(delta, umbral_error)) {
@@ -668,7 +671,8 @@
       paste0(
         "No se afirma que cambi\u00f3 la cantidad de pares de `", tipo, "`: el",
         " perfil ", if (agrava) "anterior" else "nuevo", " eligi\u00f3 los pares con",
-        " LSH (`duplicados_aproximados$alcance`), que puede no ver un par cercano."
+        " LSH (`duplicados_aproximados$alcance`), que puede no ver un par cercano, y",
+        " el otro no busc\u00f3 igual."
       )
     } else {
       paste0(

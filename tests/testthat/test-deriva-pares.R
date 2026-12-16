@@ -88,7 +88,7 @@ test_that("los pares que el perfil no muestra siguen estando", {
   expect_identical(r$cambio[r$aspecto == "hallazgo"], "resuelto")
 })
 
-test_that("con LSH del lado que tiene menos pares el cambio no se afirma", {
+test_that("con LSH el cambio se afirma si los dos buscaron igual", {
   skip_on_cran()
   skip_if_not_installed("stringdist")
   base <- .nombres_sueltos(300L)
@@ -98,8 +98,14 @@ test_that("con LSH del lado que tiene menos pares el cambio no se afirma", {
   a <- lsh(pocos)
   b <- lsh(muchos)
   skip_if_not(isTRUE(b$duplicados_aproximados$alcance$n_pares_aproximados > 60))
-  r <- .filas_pares(a, b)
-  r <- r[r$aspecto == "conteo_hallazgo", , drop = FALSE]
+  cuenta <- function(a, b) {
+    r <- .filas_pares(a, b)
+    r[r$aspecto == "conteo_hallazgo", , drop = FALSE]
+  }
+  expect_identical(cuenta(a, b)$cambio, "agravado")
+  # Un perfil que no dice con que version busco pudo no ver los que faltan.
+  a$duplicados_aproximados$alcance$lsh_version_busqueda <- NULL
+  r <- cuenta(a, b)
   expect_identical(r$cambio, "no_comparable")
   expect_match(r$descripcion, "LSH", fixed = TRUE)
 })

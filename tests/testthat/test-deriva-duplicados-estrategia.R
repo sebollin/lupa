@@ -43,11 +43,23 @@ test_that("que LSH no traiga un par cercano no prueba que no este", {
   expect_true("duplicados_aproximados" %in% a$hallazgos$tipo_hallazgo)
   expect_false("duplicados_aproximados" %in% b$hallazgos$tipo_hallazgo)
   expect_identical(.de_cambios(a, b), c(duplicados_aproximados = "no_comparable"))
-  # Tampoco contra otra corrida de LSH: que vea un par depende de las demas filas.
+  # Contra otra corrida igual de LSH, si: que vea un par depende solo de sus dos
+  # textos.
   con <- data.frame(n = c("montevideo capital", "montevideo capitol", otros[1:40]))
   sin <- data.frame(n = otros[1:42])
   lsh <- function(d, fecha) .de_perfil(d, fecha, columnas = "n", estrategia = "lsh")
   expect_identical(.de_cambios(lsh(sin, "2026-01-01"), lsh(con, "2026-02-01")),
+                   c(duplicados_aproximados = "aparecido"))
+  expect_identical(.de_cambios(lsh(con, "2026-01-01"), lsh(sin, "2026-02-01")),
+                   c(duplicados_aproximados = "resuelto"))
+  # Con otros parametros, o contra un perfil que no dice con que version busco
+  # -el de la 0.1.2 numeraba los trozos por orden de aparicion-, no.
+  otra <- .de_perfil(con, "2026-02-01", columnas = "n", estrategia = "lsh", lsh_bandas = 10L)
+  expect_identical(.de_cambios(lsh(sin, "2026-01-01"), otra),
+                   c(duplicados_aproximados = "no_comparable"))
+  viejo <- lsh(con, "2026-01-01")
+  viejo$duplicados_aproximados$alcance$lsh_version_busqueda <- NULL
+  expect_identical(.de_cambios(viejo, lsh(sin, "2026-02-01")),
                    c(duplicados_aproximados = "no_comparable"))
   # Lo que LSH encuentra es real: contra la comparacion de todos, aparece.
   expect_identical(.de_cambios(.de_perfil(sin, "2026-01-01", columnas = "n"),

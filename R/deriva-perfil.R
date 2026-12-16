@@ -1673,6 +1673,27 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
   }), names(habilitan))
 }
 
+# Con que busqueda eligio LSH los pares: la version que numera los trozos por su
+# contenido (`.VERSION_BUSQUEDA_LSH`) y los parametros que deciden cuales se ven.
+# Dos perfiles con la misma ven los mismos pares en cualquier tabla. `NA` si no
+# uso LSH, o si es de una version que los numeraba por orden de aparicion, que no
+# la registra: lo que uno de esos no ve depende de las demas filas.
+.busqueda_lsh_deriva <- function(alcance) {
+  campos <- c("lsh_version_busqueda", "lsh_bandas", "lsh_filas", "lsh_q")
+  if (!is.data.frame(alcance) || nrow(alcance) != 1L ||
+      !all(campos %in% names(alcance))) return(NA_character_)
+  valores <- vapply(campos, function(campo) {
+    as.character(alcance[[campo]][[1L]])
+  }, character(1L))
+  if (anyNA(valores)) NA_character_ else paste(valores, collapse = "/")
+}
+
+# Si los dos perfiles eligieron los pares con la misma busqueda LSH. `a` y `b`
+# son las de `.busqueda_lsh_deriva()`.
+.misma_busqueda_lsh_deriva <- function(a, b) {
+  length(a) == 1L && length(b) == 1L && !is.na(a) && identical(a, b)
+}
+
 # Lo que `duplicados_aproximados` evaluo en un perfil: si corrio entero, sobre
 # que columnas y con que parametros. `NULL` si no corrio, o si no comparo todo
 # lo pedido (`.duplicados_corrio_entero_deriva()`: lo declara el registro de
@@ -1700,6 +1721,7 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
     orden = paste(columnas, collapse = "/"),
     bloqueo = if (is.na(bloqueo)) "ninguno" else bloqueo,
     lsh = identical(dato("estrategia"), "lsh_min_hash"),
+    busqueda = .busqueda_lsh_deriva(alcance),
     parametros = c(
       metodo = parametro("metodo"), umbral = parametro("umbral"),
       p = parametro("p"), max_largo_valor = parametro("max_largo_valor")
@@ -2442,11 +2464,13 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 # forma de `.politicas_cortes_deriva()`:
 # * LSH elige los pares por sus trozos comunes y puede no ver uno que la
 #   comparacion de todos ve -`casa` y `causa` no comparten ninguno de tres
-#   letras-. Y que vea uno depende del resto de la tabla, que numera los trozos
-#   (medido: `perez`/`peres`, visto en una entrega y no en la otra en 19 de 40
-#   pares con los mismos parametros). Que no traiga un hallazgo aproximado no
-#   prueba nada, tampoco contra otro LSH; lo que encuentra es real. Dos textos
-#   iguales colisionan siempre.
+#   letras-. Que no traiga un hallazgo aproximado no prueba nada contra la
+#   comparacion de todos; lo que encuentra es real. Dos perfiles que buscaron
+#   con la misma version y los mismos parametros ven los mismos pares
+#   (`.busqueda_lsh_deriva()`): entre ellos, uno que falta no estaba. Hasta la
+#   0.1.2 que se viera uno dependia del resto de la tabla (medido:
+#   `perez`/`peres`, visto en una entrega y no en la otra en 19 de 40 pares).
+#   Dos textos iguales colisionan siempre.
 # * `bloquear_por` deja sin comparar las filas de bloques distintos. Con el
 #   mismo en los dos, se compara lo que se pidio; si no, no se sabe que hay
 #   fuera de los bloques del que lo declara.
@@ -2464,11 +2488,13 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
       excepto = character(), tabla = TRUE, motivo = motivo
     )
   }
+  misma <- .misma_busqueda_lsh_deriva(lados$anterior$busqueda, lados$nuevo$busqueda)
   for (lado in names(lados)) {
-    if (isTRUE(lados[[lado]]$lsh)) {
+    if (isTRUE(lados[[lado]]$lsh) && !misma) {
       sumar(lado, .alcance_corte("duplicados_aproximados", si = "falta"), paste0(
         "el perfil ", lado, " eligi\u00f3 los pares con LSH ",
-        "(`duplicados_aproximados$alcance`), que puede no ver un par cercano"
+        "(`duplicados_aproximados$alcance`), que puede no ver un par cercano, y ",
+        "el otro no busc\u00f3 igual"
       ))
     }
   }
@@ -4792,7 +4818,7 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #'   por par posible). Cuentan todos los que halló la búsqueda, no los que el
 #'   perfil muestra (`max_resultados`): que los más cercanos dejen a los demás
 #'   fuera de los que se muestran no los hace `resuelto`. Con LSH del lado que
-#'   tiene menos, la fila sale `no_comparable`.
+#'   tiene menos, si el otro no buscó igual, la fila sale `no_comparable`.
 #'
 #' Nada de esto se publica si cambió el tipo declarado o la unidad de la
 #' columna, si la comparación ya publica para esa columna una fila
@@ -4984,9 +5010,13 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' orden, la fila `configuracion_duplicados_aproximados` lo declara y lo que
 #' encontraron no se afirma—; la descripción nombra el argumento. Con la
 #' estrategia LSH, la que usa `"auto"` con más de 10.000 filas, un par cercano
-#' que no está puede ser uno que LSH no vio, y que lo vea depende de las demás
-#' filas: no se afirma que apareció ni que se resolvió contra un perfil que
-#' buscó así, aunque los dos hayan buscado igual. Al revés, un hallazgo que
+#' que no está puede ser uno que LSH no vio. Que vea un par depende sólo de sus
+#' dos textos, así que entre dos perfiles que buscaron igual —la misma
+#' `lsh_version_busqueda` y los mismos parámetros, en
+#' `perfil$duplicados_aproximados$alcance`— se afirma que apareció o que se
+#' resolvió, de los que esa búsqueda ve. Contra la comparación de todos los pares,
+#' que es la de una tabla más chica, o contra un perfil de la 0.1.2 o anterior, no
+#' se afirma. Al revés, un hallazgo que
 #' aparece porque el perfil nuevo encendió o declaró lo que lo habilita sigue
 #' saliendo `aparecido`, y su descripción dice que el anterior no lo evaluaba.
 #' Lo que un diagnóstico decide en una columna donde la cobertura de alguno de

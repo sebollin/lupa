@@ -350,7 +350,7 @@ el cambio también supera el que explica el tamaño de la tabla (los pares
 por par posible). Cuentan todos los que halló la búsqueda, no los que el
 perfil muestra (\code{max_resultados}): que los más cercanos dejen a los demás
 fuera de los que se muestran no los hace \code{resuelto}. Con LSH del lado que
-tiene menos, la fila sale \code{no_comparable}.
+tiene menos, si el otro no buscó igual, la fila sale \code{no_comparable}.
 }
 
 Nada de esto se publica si cambió el tipo declarado o la unidad de la
@@ -542,9 +542,13 @@ otros parámetros, también con otro \code{bloquear_por} o con las columnas en o
 orden, la fila \code{configuracion_duplicados_aproximados} lo declara y lo que
 encontraron no se afirma—; la descripción nombra el argumento. Con la
 estrategia LSH, la que usa \code{"auto"} con más de 10.000 filas, un par cercano
-que no está puede ser uno que LSH no vio, y que lo vea depende de las demás
-filas: no se afirma que apareció ni que se resolvió contra un perfil que
-buscó así, aunque los dos hayan buscado igual. Al revés, un hallazgo que
+que no está puede ser uno que LSH no vio. Que vea un par depende sólo de sus
+dos textos, así que entre dos perfiles que buscaron igual —la misma
+\code{lsh_version_busqueda} y los mismos parámetros, en
+\code{perfil$duplicados_aproximados$alcance}— se afirma que apareció o que se
+resolvió, de los que esa búsqueda ve. Contra la comparación de todos los pares,
+que es la de una tabla más chica, o contra un perfil de la 0.1.2 o anterior, no
+se afirma. Al revés, un hallazgo que
 aparece porque el perfil nuevo encendió o declaró lo que lo habilita sigue
 saliendo \code{aparecido}, y su descripción dice que el anterior no lo evaluaba.
 Lo que un diagnóstico decide en una columna donde la cobertura de alguno de

@@ -1484,6 +1484,11 @@
   no son los mismos pares que en la 0.1.2, así que las cifras de una tabla grande
   pueden cambiar. Con 10.000 filas o menos no cambia nada, salvo que se pida
   `estrategia = "lsh"`.
+- `comparar_perfiles()` afirma que un par de filas parecidas apareció o se
+  resolvió también en esas tablas, si los dos perfiles buscaron con la misma
+  versión de LSH (`alcance$lsh_version_busqueda`) y los mismos parámetros. Contra
+  un perfil de la 0.1.2, o contra uno que comparó todos los pares, sigue sin
+  afirmarlo: sale `no_comparable`.
 - `comparar_perfiles()` ya no compara días con fechas. Si una columna cambia de
   familia de tipo, por ejemplo una fecha que SQLite guarda como número, además de
   la fila del tipo salían `rango modificado` y, si los segundos de una hora
