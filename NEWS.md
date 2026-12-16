@@ -1832,6 +1832,10 @@
 
 ## Correcciones
 
+- En MariaDB, con `NO_BACKSLASH_ESCAPES` en la sesión, `perfilar_dbi()` ya no deja
+  fuera las columnas `INVISIBLE` sin avisar: en ese modo el controlador no cita los
+  textos y la consulta al catálogo fallaba.
+
 - `perfilar_dbi()` ya no publica magnitudes de una columna numérica de SQLite que
   guarda algún BLOB: el motor suma un BLOB como 0 y lo ordena después de todos los
   números, y de 1 a 5 más tres BLOB salían un máximo de 255 y una media de 1,875.
