@@ -6901,7 +6901,7 @@
 .cotas_datos_plan_dbi <- function(plan, preparacion, conexion, es_numerico,
                                   incluir_valores) {
   if (!is.data.frame(plan) || !nrow(plan) || !is.list(preparacion)) {
-    return(list(omitibles = 0, adicionales = 0))
+    return(list(omitibles = 0, adicionales = 0, no_finitos = 0, con_rechazo = FALSE))
   }
   clases <- as.character(plan$clase_consulta)
   cuenta_clase <- function(patron, exacta = FALSE) {
@@ -6973,27 +6973,26 @@
   tipos <- tipos[seq_len(min(length(tipos), n_columnas))]
   numericas <- rep(FALSE, n_columnas)
   numericas[seq_along(tipos)] <- as.logical(es_numerico[seq_along(tipos)])
-  punto_flotante <- numericas & grepl(
-    "double|float|real|numeric|decimal|number", tipos,
-    perl = TRUE, useBytes = TRUE
-  )
   ancho <- numericas & vapply(
     seq_along(tipos), function(i) .tipo_declarado_entero_ancho_dbi(tipos[[i]]),
     logical(1L)
   )
   adicionales <- 0
+  no_finitos <- 0
+  con_rechazo <- FALSE
   if (length(pedidas) && isTRUE(datos_sql) && n_numericas > 0) {
-    puede_infinito <- !is.null(.literales_infinito_dbi(conexion))
-    if (isTRUE(puede_infinito) && identical(pedidas, "mediana")) {
-      # La lectura finita vuelve a pedir la sonda que descubre el caso, el
-      # conteo y cada familia numerica solicitada; el plan no puede saber si
-      # habra que excluir infinitos o NaN.
-      candidatas_infinitos <- if (any(punto_flotante)) {
-        sum(punto_flotante)
-      } else {
-        n_numericas
-      }
-      adicionales <- adicionales + candidatas_infinitos * (2 + length(pedidas))
+    if (identical(as.character(preparacion$universo), "tabla_completa")) {
+      # Las magnitudes de una columna con infinitos o `NaN` se vuelven a pedir sobre
+      # sus valores finitos (`.magnitudes_finitas_dbi()`): el conteo, la sonda de
+      # magnitud si hace falta y cada familia pedida. Que los guarde no lo dice el
+      # esquema, asi que se cuenta toda la que puede.
+      candidatas <- .pueden_guardar_no_finitos_dbi(conexion, tipos, numericas)
+      no_finitos <- sum(candidatas) * (
+        1 + length(pedidas) + any(c("mediana", "desvio") %in% pedidas)
+      )
+      # Un `numeric` de PostgreSQL que no entra en un doble tumba ademas la sentencia
+      # de todas las columnas, y se suman las dos cosas.
+      con_rechazo <- any(candidatas & grepl("numeric|decimal", tipos, perl = TRUE))
     }
     senas <- .senas_conexion_dbi(conexion)
     if (grepl("sqlite", senas, fixed = TRUE, useBytes = TRUE)) {
@@ -7010,7 +7009,25 @@
                 "tablesample")) {
     adicionales <- adicionales + 1
   }
-  list(omitibles = omitibles, adicionales = adicionales)
+  list(omitibles = omitibles, adicionales = adicionales, no_finitos = no_finitos,
+       con_rechazo = con_rechazo)
+}
+
+# Cuales de las columnas `numericas` pueden guardar un infinito o un `NaN` que obligue a
+# repetir sus consultas, por el tipo del motor. Un `decimal` de DuckDB no; un `numeric` de
+# PostgreSQL si, aunque tenga escala; en SQLite el tipo declarado no limita el valor. Un
+# motor que no los escribe (`.literales_infinito_dbi()`) no las repite.
+.pueden_guardar_no_finitos_dbi <- function(conexion, tipos, numericas) {
+  if (is.null(.literales_infinito_dbi(conexion))) return(numericas & FALSE)
+  if (grepl("sqlite", .senas_conexion_dbi(conexion), fixed = TRUE,
+            useBytes = TRUE)) return(numericas)
+  tipos <- .minusculas_ascii(tipos)[seq_along(numericas)]
+  duckdb <- grepl("duckdb", .senas_conexion_dbi(conexion), fixed = TRUE,
+                  useBytes = TRUE)
+  numericas & (is.na(tipos) | grepl(
+    if (duckdb) "double|float|real" else "double|float|real|numeric|decimal",
+    tipos, perl = TRUE, useBytes = TRUE
+  ))
 }
 
 .atributos_conciliacion_dbi <- function(conciliacion, plan) {
@@ -27372,10 +27389,10 @@
 #'   proporcional y se cuenta según las columnas numéricas solicitadas. Ambos
 #'   extremos incluyen la preparación y el perfilado; el rechazo de lotes puede
 #'   agregar las sondas de bisección declaradas por
-#'   `total_lotes_rechazados`. Una columna que guarda infinitos o números que no
-#'   entran en un doble puede sumar algunas más: eso lo dicen los datos, que el
-#'   plan no lee. `max_consultas` se respeta igual, y la conciliación de la corrida
-#'   lo declara. El costo real cae entre los extremos cuando
+#'   `total_lotes_rechazados`. Una columna con infinitos, `NaN` o números que no
+#'   entran en un doble repite consultas sobre sus valores finitos: eso lo dicen los
+#'   datos, que el plan no lee, y el máximo lo cuenta en toda columna cuyo tipo
+#'   puede guardarlos. El costo real cae entre los extremos cuando
 #'   `universo` es `"tabla_completa"` o `attr(plan, "muestreo")$estado` es
 #'   `"disponible"`; en `"no_sondeado"` la forma sólo se construyó localmente
 #'   y el intervalo queda condicionado a que la sonda de la corrida la acepte.
@@ -27876,7 +27893,8 @@ plan_perfilado_dbi <- function(conexion, tabla,
     0, totales$minimo - cotas_datos$omitibles
   )
   attr(plan, "total_maximo") <- max(
-    totales$maximo, totales$total + cotas_datos$adicionales
+    totales$maximo + if (cotas_datos$con_rechazo) cotas_datos$no_finitos else 0,
+    totales$total + cotas_datos$adicionales + cotas_datos$no_finitos
   )
   attr(plan, "total_lotes_rechazados") <- attr(plan, "total_maximo")
   attr(plan, "extra_si_se_rechazan_lotes") <- NULL

@@ -1877,6 +1877,11 @@
   permiso sobre columnas sueltas, el perfil dice que puede haber una columna `INVISIBLE`
   que la credencial no lee, y no cuenta filas duplicadas si las hay en las visibles.
 
+- El máximo de consultas que anuncia `plan_perfilado_dbi()` cuenta las que repite una
+  columna con infinitos, `NaN` o números que no entran en un doble, en toda columna cuyo
+  tipo puede guardarlos. En una tabla con varias de esas columnas la corrida mandaba más
+  que el máximo, y con `max_consultas` en ese número perdía métricas.
+
 - `resumen_tabla` da las magnitudes de una columna de texto que `perfilar()` lee como
   número: mínimo, máximo, media, mediana, desvío, ceros, negativos y cuántos valores
   quedaron afuera. Antes las dejaba en `NA` con `no_aplica`, aunque la memoria y
