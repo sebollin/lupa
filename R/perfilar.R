@@ -4663,6 +4663,9 @@ perfilar <- function(datos,
     sentinelas_numericos = meta_ausencias$sentinelas_numericos,
     cadenas_ausencia = meta_ausencias$cadenas_ausencia,
     lectura_ausencia = .LECTURA_AUSENCIA_PERFIL,
+    # Que hallazgos sabe buscar esta version, para que la comparacion no de por
+    # nuevo uno que el otro perfil no buscaba (`.hallazgos_buscados_por()`).
+    hallazgos_buscados = .hallazgos_que_busca(),
     datos_personales_permitidos = datos_personales_permitidos,
     proteger_datos_personales = proteger_datos_personales,
     validadores_personales = names(validadores_personales),
@@ -4735,10 +4738,8 @@ perfilar <- function(datos,
   # dice que el perfil no lo registra -una version anterior, que solo lo
   # guardaba si se declaraba algo-, y `comparar_perfiles()` no la confunde con
   # una declaracion vacia (lo mismo que `meta$centinelas_fecha`).
-  meta$ausencias_por_columna <- meta_ausencias$ausencias_por_columna %||% list(
-    sentinelas_numericos = stats::setNames(list(), character()),
-    cadenas_ausencia = stats::setNames(list(), character())
-  )
+  meta$ausencias_por_columna <- meta_ausencias$ausencias_por_columna %||%
+    .ausencias_por_columna_vacias()
   # Tambien cuando se descarto una relacion, por escala o por la cota del
   # cuanto: la ayuda promete el conteo en `identidades_descartadas_escala`, y si
   # la unica candidata era esa el campo no existia y "no habia candidatas" no se

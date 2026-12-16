@@ -526,7 +526,11 @@ patrones ni qué puede haber en ellos, y lo que el corte decide no se afirma.
 No hay prueba de los duplicados aproximados en un texto largo, ni del
 vocabulario recortado por \code{max_trabajo_vocabulario}, ni
 de la geometría recortada por su presupuesto, ni en un perfil guardado por
-una versión que no la registraba. De los topes de la ausencia la prueba es
+una versión que no la registraba. La 0.1.2 y las anteriores escribían la fila de
+cobertura sin nombrar el tope: si su motivo dice que la búsqueda no llegó al
+final, frena ese diagnóstico en las columnas que nombra (los de la ausencia,
+en toda la tabla); si explica que no aplicaba, o por qué no publicó algo que
+sí miró, no frena nada. De los topes de la ausencia la prueba es
 correr lo que quedó afuera sin su p-valor, que es lo que cuesta: un par de
 columnas que no alcanza el efecto mínimo no puede dar el hallazgo, ni una
 columna sin ausencias suficientes, ni cambia un bloque de faltantes conjuntos
@@ -842,7 +846,10 @@ centinela, la declaración por columna de ausencias y la huella de las
 reglas— tampoco se sabe qué decía si falta en los dos perfiles. Sin la declaración por
 columna, alcanza las columnas donde ese perfil contó un faltante disfrazado
 que el otro no contaría con su lista; una entrada por columna que quitaba un
-valor de la lista no deja rastro en lo que se midió y no se frena. Lo que se encendió o se declaró sigue saliendo \code{aparecido} como se dice
+valor de la lista no deja rastro en lo que se midió y no se frena. Un perfil
+de la 0.1.2 o anterior es otro caso: las fechas centinela y la declaración por
+columna no existían, así que se sabe que no declaró ninguna, y lo que deciden se
+compara. Lo que se encendió o se declaró sigue saliendo \code{aparecido} como se dice
 arriba, y lo que se apagó, \code{no_evaluado}.
 La ausencia declarada (\code{cadenas_ausencia}, \code{sentinelas_numericos}) se lee
 hoy como \code{NA} en toda la tabla, y cada perfil lo registra en
@@ -853,6 +860,19 @@ columna con una declaración guarda celdas declaradas
 \code{configuracion_lectura_ausencia} lo dice y lo que esas celdas deciden sale
 \code{no_comparable}, una fila por columna y aspecto; las demás columnas se comparan
 como siempre. Volver a perfilar los datos anteriores lo resuelve.
+Cada perfil registra además, en \code{meta$hallazgos_buscados}, qué tipos de
+hallazgo sabe buscar la versión que lo hizo. Uno que está en un perfil y que
+la versión del otro no buscaba sale \code{no_comparable} y la descripción lo dice:
+no se sabe si es nuevo en los datos. De un perfil que no lo registra se lee
+\code{meta$version}: la 0.1.2 no buscaba dieciséis de los de hoy (entre ellos
+\code{fecha_futura}, \code{valor_fuera_dominio}, \code{faltantes_conjuntos},
+\code{ausencia_dependiente} y \code{texto_truncado}), y las anteriores tampoco
+\code{relacion_funcional_columnas}. Un hallazgo que las dos buscaban sigue saliendo
+\code{aparecido} o \code{resuelto}. Dos de ellos, contra un perfil de la 0.1.2, pueden
+salir por un cambio del paquete y no de los datos: \code{outliers} \code{aparecido} en
+una columna de texto con enteros de más de 2^53, que antes no se miraba, y
+\code{casi_duplicados_vocabulario} \code{resuelto} entre dos valores de una sola letra,
+que ya no se agrupan.
 
 Los hallazgos que cuentan filas de la tabla y no pertenecen a una columna
 concreta tampoco se declaran resueltos si aparecieron o desaparecieron

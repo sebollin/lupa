@@ -2080,13 +2080,121 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
   nombres[grepl("^(lupa[.])?max_", nombres)]
 }
 
+# Los motivos con que la 0.1.0, la 0.1.1, la 0.1.2 y las versiones de desarrollo
+# siguientes escribian en la cobertura una fila sin nombrar el tope, de los
+# diagnosticos que un tope puede cortar. `columnas` y `tabla`: la busqueda no
+# llego al final, y lo que escondio esta en las columnas que nombra la fila o en
+# cualquiera. `nota`: no aplicaba, o el diagnostico miro todo y explica lo que no
+# publico.
+# Esas versiones ya no cambian: la lista esta cerrada, sacada corriendo cada tope
+# y cada nota en ellas. El texto va sin las letras con tilde, que la 0.1.0 no
+# siempre escribia.
+.MOTIVOS_SIN_NOMBRAR_TOPE_DERIVA <- list(
+  # En la ausencia el hallazgo no nombra todas las columnas que lo deciden -el
+  # determinante, las del bloque-.
+  ausencia_dependiente = c(
+    tabla = "se detiene en [0-9]|determinantes? de la ausencia|parejas de determinantes",
+    nota = "dependencia de la ausencia: la tabla tiene"
+  ),
+  # El presupuesto corta pares de las que si entraron, y la fila nombra las que
+  # no entraron o no se pudieron agrupar.
+  dependencias_funcionales = c(
+    columnas = "a las primeras [0-9]", tabla = "presupuesto de trabajo",
+    nota = "No se buscaron dependencias en |parecer clave o constante"
+  ),
+  faltantes_conjuntos = c(
+    tabla = "se detiene en [0-9]",
+    nota = "conjuntos: la tabla tiene|que no es un vector|que no son vectores"
+  ),
+  fecha_partida_columnas = c(tabla = "fechas partidas compar"),
+  perfil_geometria = c(
+    columnas = "presupuesto geom|geometr[^ ]+ se limit",
+    nota = "^La columna llega como "
+  ),
+  posible_ausencia_estructural = c(
+    tabla = "se detiene en [0-9]|determinantes? de la ausencia",
+    nota = "estructural: la tabla tiene|que no es vector|que no son vectores"
+  ),
+  proximidad_vocabulario = c(
+    columnas = "excede el alcance|candidato mayor abarca",
+    nota = paste(
+      "valores cercanos no se inform", "formas cercanas no se form",
+      "forman cadenas", "parte de una cadena", "^La columna es una geometr",
+      sep = "|"
+    )
+  ),
+  relacion_aritmetica_columnas = c(
+    columnas = "a las primeras [0-9]",
+    nota = paste(
+      "^No se buscaron relaciones aritm", "^La columna declara la clase",
+      "^La tolerancia relativa", sep = "|"
+    )
+  ),
+  relacion_orden_columnas = c(columnas = "a las primeras [0-9]")
+)
+
+# A quien alcanza el corte de una fila que no nombra su tope: a la `tabla`, a
+# sus `columnas` o, si es una nota, a nadie (`NA`). Un motivo que no se conoce
+# alcanza a lo que nombra la fila.
+.corte_del_motivo_deriva <- function(diagnostico, motivo) {
+  motivos <- .MOTIVOS_SIN_NOMBRAR_TOPE_DERIVA[[diagnostico]]
+  if (is.null(motivos)) return(NA_character_)
+  for (cual in c("tabla", "columnas", "nota")) {
+    if (cual %in% names(motivos) && !is.na(motivo) &&
+        grepl(motivos[[cual]], motivo, perl = TRUE, useBytes = TRUE)) {
+      return(if (identical(cual, "nota")) NA_character_ else cual)
+    }
+  }
+  "columnas"
+}
+
+# Lo que pudo cambiar un corte que no se sabe que escondio, con el mismo alcance
+# que el que registra un perfil de hoy. Lo que un diagnostico de la ausencia
+# explica sale de los que siguen. En los demas, lo que el perfil encontro en sus
+# columnas estaba en los datos, haya visto o no el resto: que ya no este se
+# afirma.
+.alcance_sin_nombrar_deriva <- function(diagnostico, columnas) {
+  columnas <- if (length(columnas)) columnas
+  switch(
+    diagnostico,
+    ausencia_dependiente = list(.alcance_corte("ausencia_dependiente")),
+    posible_ausencia_estructural = list(.alcance_corte_ausencia()),
+    faltantes_conjuntos = list(
+      .alcance_corte("faltantes_conjuntos"), .alcance_corte_ausencia()
+    ),
+    perfil_geometria = list(
+      .alcance_corte(
+        setdiff(.hallazgos_por_diagnostico$perfil_geometria, "crs_no_declarado"),
+        columnas, si = c("falta", "cambia")
+      ),
+      .alcance_corte("crs_no_declarado", columnas, si = c("sobra", "cambia"))
+    ),
+    list(.alcance_corte(
+      .hallazgos_por_diagnostico[[diagnostico]] %||% diagnostico, columnas,
+      si = c("falta", "cambia")
+    ))
+  )
+}
+
+# Si la cobertura de un perfil nombra en `dependencia` el tope que corto cada
+# diagnostico. Las versiones que no registraban `meta$huellas_aplicabilidad`
+# escribian la fila con la dependencia en `NA`, como la de un diagnostico que no
+# aplica.
+.nombra_sus_topes_deriva <- function(perfil) {
+  "huellas_aplicabilidad" %in% names(perfil$meta)
+}
+
 # Las filas de cobertura de un perfil donde un diagnostico no recorrio todo su
 # insumo: las que nombran en `dependencia` lo que falto, un paquete opcional
 # (`stringdist`, `sf`, `stringi`) o un tope que lo corto. `decide`: los
 # hallazgos que el corte puede cambiar (`.alcance_corte()`), como los registra
 # la fila o, si no lo dice, los de su diagnostico en las columnas que nombra
 # -una fila sin columna alcanza la tabla entera-. `clave`: solo si lo que falta
-# es un paquete opcional; `NA` en los topes.
+# es un paquete opcional; `NA` en los topes. En un perfil que no nombra sus
+# topes, la fila que dice que corto, o cuyo motivo no se conoce, cuenta como un
+# corte que no se sabe que escondio (`.MOTIVOS_SIN_NOMBRAR_TOPE_DERIVA`). Medido:
+# la tabla cuyo vocabulario la 0.1.2 no habia agrupado publicaba
+# `casi_duplicados_vocabulario` como aparecido contra el perfil nuevo.
 .cortes_cobertura_deriva <- function(perfil) {
   cobertura <- if (is.list(perfil)) perfil$cobertura_diagnosticos else NULL
   if (!inherits(cobertura, "data.frame") || !nrow(cobertura) ||
@@ -2101,6 +2209,17 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
   texto_largo <- diagnosticos %in% "texto_largo_no_evaluado"
   sin_nombrar <- texto_largo & is.na(dependencias)
   dependencias[sin_nombrar] <- "max_largo_valor_vocabulario"
+  alcance_callado <- rep(NA_character_, nrow(cobertura))
+  if (!.nombra_sus_topes_deriva(perfil)) {
+    motivos <- if ("motivo" %in% names(cobertura)) {
+      as.character(cobertura$motivo)
+    } else rep(NA_character_, nrow(cobertura))
+    for (i in which(is.na(dependencias))) {
+      alcance_callado[[i]] <- .corte_del_motivo_deriva(diagnosticos[[i]], motivos[[i]])
+    }
+  }
+  callado <- !is.na(alcance_callado)
+  dependencias[callado] <- "sin nombrar"
   nombres_columnas <- as.character(perfil$columnas$columna)
   lapply(which(!is.na(dependencias) & nzchar(dependencias)), function(i) {
     corte <- .corte_de_cobertura(cobertura, i)
@@ -2120,10 +2239,16 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
     } else {
       .hallazgos_por_diagnostico[[diagnosticos[[i]]]] %||% diagnosticos[[i]]
     }
-    es_tope <- length(.topes_de_dependencia(dependencias[[i]])) > 0L
+    es_tope <- callado[[i]] ||
+      length(.topes_de_dependencia(dependencias[[i]])) > 0L
     list(
       dependencia = dependencias[[i]], texto_largo = texto_largo[[i]],
-      decide = corte$decide %||% if (length(tipos)) {
+      callado = callado[[i]],
+      decide = corte$decide %||% if (callado[[i]]) {
+        .alcance_sin_nombrar_deriva(
+          diagnosticos[[i]], if (identical(alcance_callado[[i]], "columnas")) nombradas
+        )
+      } else if (length(tipos)) {
         list(.alcance_corte(tipos, if (length(nombradas)) nombradas))
       },
       clave = if (es_tope) NA_character_ else {
@@ -2249,7 +2374,10 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
             "el perfil ", lado, " no recorri\u00f3 entero lo que ",
             if ("patron" %in% alcance$hallazgos) "forma los patrones" else
               "decide este diagn\u00f3stico",
-            " (`", corte$dependencia, "`; ver su `cobertura_diagnosticos`), y ",
+            if (corte$callado) {
+              " (es de una versi\u00f3n que no nombra el tope en "
+            } else paste0(" (`", corte$dependencia, "`; ver su "),
+            "`cobertura_diagnosticos`), y ",
             "puede estar en lo que no mir\u00f3"
           )
         )
@@ -4679,7 +4807,11 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' No hay prueba de los duplicados aproximados en un texto largo, ni del
 #' vocabulario recortado por `max_trabajo_vocabulario`, ni
 #' de la geometría recortada por su presupuesto, ni en un perfil guardado por
-#' una versión que no la registraba. De los topes de la ausencia la prueba es
+#' una versión que no la registraba. La 0.1.2 y las anteriores escribían la fila de
+#' cobertura sin nombrar el tope: si su motivo dice que la búsqueda no llegó al
+#' final, frena ese diagnóstico en las columnas que nombra (los de la ausencia,
+#' en toda la tabla); si explica que no aplicaba, o por qué no publicó algo que
+#' sí miró, no frena nada. De los topes de la ausencia la prueba es
 #' correr lo que quedó afuera sin su p-valor, que es lo que cuesta: un par de
 #' columnas que no alcanza el efecto mínimo no puede dar el hallazgo, ni una
 #' columna sin ausencias suficientes, ni cambia un bloque de faltantes conjuntos
@@ -4996,7 +5128,10 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' reglas— tampoco se sabe qué decía si falta en los dos perfiles. Sin la declaración por
 #' columna, alcanza las columnas donde ese perfil contó un faltante disfrazado
 #' que el otro no contaría con su lista; una entrada por columna que quitaba un
-#' valor de la lista no deja rastro en lo que se midió y no se frena. Lo que se encendió o se declaró sigue saliendo `aparecido` como se dice
+#' valor de la lista no deja rastro en lo que se midió y no se frena. Un perfil
+#' de la 0.1.2 o anterior es otro caso: las fechas centinela y la declaración por
+#' columna no existían, así que se sabe que no declaró ninguna, y lo que deciden se
+#' compara. Lo que se encendió o se declaró sigue saliendo `aparecido` como se dice
 #' arriba, y lo que se apagó, `no_evaluado`.
 #' La ausencia declarada (`cadenas_ausencia`, `sentinelas_numericos`) se lee
 #' hoy como `NA` en toda la tabla, y cada perfil lo registra en
@@ -5007,6 +5142,19 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' `configuracion_lectura_ausencia` lo dice y lo que esas celdas deciden sale
 #' `no_comparable`, una fila por columna y aspecto; las demás columnas se comparan
 #' como siempre. Volver a perfilar los datos anteriores lo resuelve.
+#' Cada perfil registra además, en `meta$hallazgos_buscados`, qué tipos de
+#' hallazgo sabe buscar la versión que lo hizo. Uno que está en un perfil y que
+#' la versión del otro no buscaba sale `no_comparable` y la descripción lo dice:
+#' no se sabe si es nuevo en los datos. De un perfil que no lo registra se lee
+#' `meta$version`: la 0.1.2 no buscaba dieciséis de los de hoy (entre ellos
+#' `fecha_futura`, `valor_fuera_dominio`, `faltantes_conjuntos`,
+#' `ausencia_dependiente` y `texto_truncado`), y las anteriores tampoco
+#' `relacion_funcional_columnas`. Un hallazgo que las dos buscaban sigue saliendo
+#' `aparecido` o `resuelto`. Dos de ellos, contra un perfil de la 0.1.2, pueden
+#' salir por un cambio del paquete y no de los datos: `outliers` `aparecido` en
+#' una columna de texto con enteros de más de 2^53, que antes no se miraba, y
+#' `casi_duplicados_vocabulario` `resuelto` entre dos valores de una sola letra,
+#' que ya no se agrupan.
 #'
 #' Los hallazgos que cuentan filas de la tabla y no pertenecen a una columna
 #' concreta tampoco se declaran resueltos si aparecieron o desaparecieron
@@ -5099,6 +5247,8 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
                               umbral_error = 0.20) {
   lado_a <- .lado_deriva(anterior, "anterior")
   lado_b <- .lado_deriva(actual, "actual")
+  lado_a$perfil <- .con_declaraciones_vacias_deriva(lado_a$perfil)
+  lado_b$perfil <- .con_declaraciones_vacias_deriva(lado_b$perfil)
   lecturas <- list(
     a = .lectura_memoria_deriva(lado_a), b = .lectura_memoria_deriva(lado_b)
   )
@@ -5302,6 +5452,9 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   # ausencia- decide tambien sus medidas: las que ya se publicaron no se
   # afirman, y la deriva de su distribucion no se calcula.
   politicas <- c(
+    # Lo que la version del otro perfil no sabia buscar va primero: no hay otra
+    # razon que agregar.
+    .politicas_hallazgos_buscados_deriva(anterior, actual),
     .politicas_que_condicionan_deriva(acumulador$obtener(), anterior, actual),
     .politicas_cortes_deriva(anterior, actual),
     .politicas_duplicados_deriva(anterior, actual)
