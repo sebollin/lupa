@@ -129,8 +129,8 @@ se publica como \code{contador_del_motor}; si no, como
 a una credencial sin permisos extra —\code{performance_schema} en MySQL,
 \code{INNODB_SYS_TABLESTATS} en MariaDB, \code{sys.dm_db_index_operational_stats}
 en SQL Server— se lee en una sentencia aparte antes y otra después de las
-consultas de la tabla, nunca dentro de una que mide: si el motor lo niega,
-la tabla se mide igual, sus lecturas quedan
+consultas de la tabla, nunca dentro de una que mide: si el motor lo niega, o
+lo reinicia durante la medición, la tabla se mide igual, sus lecturas quedan
 \code{solo_filas_agregadas_o_quitadas} y el motivo queda en
 \code{attr(x, "ejecucion_dbi")$contador_motor}. En SQL Server con \verb{READ COMMITTED} por
 bloqueo una sola sentencia tampoco es una instantánea. La tabla de cada

@@ -27,6 +27,8 @@
 # maximo ya medido, `MAX(clave)` como subconsulta escalar, sin barrer columnas
 # no indexadas; nunca publica `FALSE` como garantia de ausencia de cambios: el
 # estado es `sin_cambio_en_los_controles` con `controles` y `cambio_detectado = NA`.
+# Que el contador se haya movido no es todavia un cambio: lo que prueba cada uno lo
+# dice `.contrastar_contador_dbi()`.
 
 .METODO_MUESTRA_HUELLA_MOTOR <- "muestra_huella_motor"
 .UMBRAL_FILAS_PREFILTRO_HUELLA_DBI <- 10000
@@ -924,7 +926,17 @@
       "(SELECT CAST(COALESCE(SUM(leaf_insert_count + leaf_update_count + ",
       "leaf_delete_count + leaf_ghost_count), 0) AS VARCHAR(30)) ",
       "FROM sys.dm_db_index_operational_stats(", id_base, ", OBJECT_ID(", obj,
-      ", N'U'), NULL, NULL)) ELSE NULL END"
+      ", N'U'), NULL, NULL) WHERE index_id < 2) ELSE NULL END"
+    )
+    # Toda escritura pasa por la tabla o su indice agrupado (`index_id < 2`), asi
+    # que los demas indices no cuentan: reconstruir uno bajaba la suma. Reconstruir
+    # la tabla cambia su `hobt_id` y reinicia el contador, o en una sin indice
+    # agrupado lo sube con cada fila copiada. Y `TRUNCATE TABLE` no lo mueve: lo
+    # delatan las filas del catalogo.
+    del_catalogo <- function(agregado) paste0(
+      "(SELECT CAST(", agregado, " AS VARCHAR(30)) FROM ",
+      if (length(partes_ss) == 3L) paste0(partes_ss[[1L]], "."), "sys.partitions ",
+      "WHERE object_id = OBJECT_ID(", obj, ", N'U') AND index_id < 2)"
     )
     return(list(
       motor = "sqlserver",
@@ -944,6 +956,14 @@
           alias = "lupa_est_dml",
           sql = sql_ops,
           obligatorio = TRUE
+        ),
+        list(
+          clave = "identidad", alias = "lupa_est_hobt", interno = TRUE,
+          sql = del_catalogo("CHECKSUM_AGG(BINARY_CHECKSUM(hobt_id))")
+        ),
+        list(
+          clave = "filas_catalogo", alias = "lupa_est_filas", interno = TRUE,
+          sql = del_catalogo("SUM(rows)")
         )
       )
     ))
@@ -1017,8 +1037,8 @@
       "WHERE NAME = CONCAT(", partes$esquema_sql, ", '/', ",
       partes$tabla_lit, ") LIMIT 1)"
     )
-    sql_upd <- paste0(
-      "(SELECT CAST(UPDATE_TIME AS CHAR) FROM information_schema.TABLES ",
+    del_catalogo <- function(expresion) paste0(
+      "(SELECT ", expresion, " FROM information_schema.TABLES ",
       "WHERE TABLE_SCHEMA = ", partes$esquema_sql,
       " AND TABLE_NAME = ", partes$tabla_lit,
       " AND TABLE_TYPE = 'BASE TABLE' LIMIT 1)"
@@ -1045,8 +1065,21 @@
           clave = "update_time",
           etiqueta_dif = "update_time",
           alias = "lupa_est_upd_time",
-          sql = sql_upd,
+          sql = del_catalogo("CAST(UPDATE_TIME AS CHAR)"),
           obligatorio = FALSE
+        ),
+        # `CREATE_TIME` cambia si la tabla se reconstruye, y en MyISAM y Aria
+        # `CHECK_TIME` con `CHECK` y `REPAIR`, que tambien mueven `UPDATE_TIME`.
+        list(
+          clave = "identidad", alias = "lupa_est_creada", interno = TRUE,
+          sql = del_catalogo(paste0(
+            "CONCAT(COALESCE(CREATE_TIME, ''), '/', COALESCE(CHECK_TIME, ''))"
+          ))
+        ),
+        # `NOW()` es el comienzo de la sentencia, antes de leer nada de la tabla.
+        list(
+          clave = "reloj", alias = "lupa_est_reloj", interno = TRUE,
+          sql = "CAST(NOW() AS CHAR)"
         )
       )
     ))
@@ -1106,6 +1139,7 @@
       if (!nzchar(val_txt)) val_txt <- NA_character_
     }
     valores[[campo$clave]] <- val_txt
+    if (isTRUE(campo$interno)) next
     if (!is.na(val_txt)) {
       alguno_ok <- TRUE
     } else if (isTRUE(campo$obligatorio)) {
@@ -1125,6 +1159,142 @@
     parcial = isTRUE(alguno_ok) && !isTRUE(obligatorios_ok),
     valores = valores
   )
+}
+
+# Los valores que se publican: los campos internos solo ayudan a leer los demas.
+.valores_publicos_contador_dbi <- function(spec, contador) {
+  if (!is.list(contador) || !is.list(spec)) return(NULL)
+  internos <- vapply(spec$campos, function(x) isTRUE(x$interno), logical(1L))
+  claves <- vapply(spec$campos, `[[`, character(1L), "clave")
+  contador$valores[claves[!internos]]
+}
+
+# Que prueban dos lecturas de un contador: `cambio`, que la tabla se escribio;
+# `igual`, que no; `sin_prueba`, ni una cosa ni la otra, con la `causa`. Los
+# contadores se mueven tambien solos, y tomar cualquier diferencia por un cambio
+# afirmaba que habia cambiado una tabla que nadie toco. Lo que mueve cada uno sin
+# tocar los datos, medido en cada motor:
+#
+# - PostgreSQL, `MAX(xmin)`: hasta la 9.3, `VACUUM FREEZE` lo reescribe con un 2.
+#   Desde la 9.4, nada.
+# - SQL Server y MySQL, cuenta de escrituras: baja a cero si se reconstruye la
+#   tabla, si el motor la saca de su memoria o la base se reabre, y en MySQL si se
+#   trunca `performance_schema` o se crea un indice. Una baja no dice nada; una
+#   suba, que se escribio, aunque despues se haya deshecho (`solo_escrituras`).
+# - MariaDB: InnoDB pone `MODIFIED_COUNTER` en cero al recalcular las
+#   estadisticas, solo o con `ANALYZE`, unos segundos despues de una carga. Y una
+#   escritura deshecha lo sube. `UPDATE_TIME`, en cambio, solo se mueve al
+#   confirmar: si es el mismo, y de un segundo anterior al que empezo la primera
+#   lectura, en el medio no se confirmo nada, haga lo que haga el contador.
+.contrastar_contador_dbi <- function(spec, antes, despues) {
+  leer <- function(lado, clave) lado$valores[[clave]] %||% NA_character_
+  a <- function(clave) leer(antes, clave)
+  d <- function(clave) leer(despues, clave)
+  numero <- function(x) suppressWarnings(as.numeric(x))
+  movido <- function(clave) {
+    !is.na(a(clave)) && !is.na(d(clave)) && !identical(a(clave), d(clave))
+  }
+  responder <- function(estado, causa = NA_character_, claves = character(),
+                        solo_escrituras = FALSE) {
+    campos <- Filter(function(x) x$clave %in% claves, spec$campos)
+    list(
+      estado = estado, causa = causa, solo_escrituras = solo_escrituras,
+      diferencias = vapply(campos, function(x) paste0(
+        x$etiqueta_dif, ": ",
+        if (is.na(a(x$clave))) "sin fecha" else a(x$clave), " -> ", d(x$clave)
+      ), character(1L))
+    )
+  }
+  mecanismo <- spec$mecanismo %||% ""
+  if (identical(mecanismo, "innodb_modified_counter")) {
+    cuenta_a <- numero(a("inno_mod"))
+    cuenta_d <- numero(d("inno_mod"))
+    innodb <- !is.na(cuenta_a) || !is.na(cuenta_d)
+    subio <- isTRUE(cuenta_d > cuenta_a)
+    if (!is.na(d("update_time")) && !identical(a("update_time"), d("update_time"))) {
+      # La fecha del archivo: un mantenimiento la mueve junto con la suya.
+      if (!innodb && (movido("identidad") || d("update_time") %in% strsplit(
+        d("identidad"), "/", fixed = TRUE
+      )[[1L]])) return(responder("sin_prueba", paste(
+        "`UPDATE_TIME` se movi\u00f3 junto con un mantenimiento de la tabla (`CHECK`,",
+        "`REPAIR`, `ALTER` o un \u00edndice nuevo), que tambi\u00e9n lo mueve"
+      )))
+      return(responder("cambio", claves = c(if (subio) "inno_mod", "update_time")))
+    }
+    if (!innodb) return(responder("igual"))
+    if (movido("identidad") || (!is.na(a("update_time")) && is.na(d("update_time")))) {
+      return(responder("sin_prueba", paste(
+        "la tabla se reconstruy\u00f3, o el motor la solt\u00f3 de su memoria, y con eso",
+        "reinici\u00f3 sus contadores"
+      )))
+    }
+    if (isTRUE(a("update_time") < a("reloj"))) return(responder("igual"))
+    if (subio) {
+      return(responder("cambio", claves = "inno_mod", solo_escrituras = TRUE))
+    }
+    if (isTRUE(cuenta_d < cuenta_a)) return(responder("sin_prueba", paste(
+      "el contador de InnoDB baj\u00f3 de", a("inno_mod"), "a", d("inno_mod"),
+      "(el motor lo pone en cero al recalcular sus estad\u00edsticas) y",
+      if (is.na(a("update_time"))) "`UPDATE_TIME` no tiene fecha" else
+        "la \u00faltima escritura es del segundo en que empez\u00f3 la lectura"
+    )))
+    return(responder("igual"))
+  }
+  if (mecanismo %in% c("dm_db_index_operational_stats", "performance_schema")) {
+    clave <- spec$campos[[1L]]$clave
+    if (movido("identidad")) return(responder("sin_prueba", paste(
+      "la tabla se reconstruy\u00f3 durante la lectura, y con eso el motor reinici\u00f3",
+      "su contador de escrituras"
+    )))
+    if (isTRUE(numero(d(clave)) < numero(a(clave)))) {
+      return(responder("sin_prueba", paste(
+        "el contador de escrituras del motor baj\u00f3 de", a(clave), "a", d(clave),
+        "(una escritura s\u00f3lo lo sube: el motor lo reinici\u00f3)"
+      )))
+    }
+    if (movido(clave)) {
+      return(responder("cambio", claves = clave, solo_escrituras = TRUE))
+    }
+    return(responder("igual"))
+  }
+  if (identical(mecanismo, "xmin_mvcc") && movido("xmin_max") &&
+      identical(d("xmin_max"), "2")) {
+    return(responder("sin_prueba", paste(
+      "un `VACUUM FREEZE` reescribi\u00f3 `xmin`, que en esta versi\u00f3n de PostgreSQL",
+      "deja de decir qu\u00e9 transacci\u00f3n escribi\u00f3 cada fila"
+    )))
+  }
+  claves <- vapply(spec$campos, `[[`, character(1L), "clave")
+  movidas <- claves[vapply(claves, movido, logical(1L))]
+  responder(if (length(movidas)) "cambio" else "igual", claves = movidas)
+}
+
+# Cuando el cierre que solo lee el contador tiene que contar ademas las filas,
+# como condicion sobre lo leido (`lupa_c`): si el contador ya no prueba nada, o si
+# la tabla pudo vaciarse con `TRUNCATE`, que no lo mueve en SQL Server ni en MySQL.
+.condicion_conteo_cierre_dbi <- function(spec, valores, tabla_sql) {
+  de <- function(clave) {
+    campo <- Filter(function(x) identical(x$clave, clave), spec$campos)
+    if (length(campo)) paste0("lupa_c.", campo[[1L]]$alias) else NULL
+  }
+  distinto <- function(clave) {
+    valor <- valores[[clave]] %||% NA_character_
+    if (is.null(de(clave)) || is.na(valor) ||
+        !grepl("^-?[0-9]+$", valor, perl = TRUE)) return(NULL)
+    paste0(de(clave), " <> '", valor, "'")
+  }
+  cuenta <- spec$campos[[1L]]
+  previa <- valores[[cuenta$clave]] %||% NA_character_
+  leida <- paste0("CAST(lupa_c.", cuenta$alias, " AS DECIMAL(30,0))")
+  # En SQL Server lo dicen las filas del catalogo, sin tocar la tabla.
+  vaciada <- if (is.null(distinto("filas_catalogo"))) {
+    paste0("NOT EXISTS (SELECT 1 FROM ", tabla_sql, ")")
+  } else paste0("(", leida, " = ", previa, " AND ", distinto("filas_catalogo"), ")")
+  paste(c(
+    paste0("lupa_c.", cuenta$alias, " IS NULL"),
+    if (grepl("^[0-9]+$", previa, perl = TRUE)) paste0(leida, " < ", previa),
+    distinto("identidad"), vaciada
+  ), collapse = " OR ")
 }
 
 # ---- Verificacion de estabilidad durante la lectura ----------------------
@@ -1334,7 +1504,9 @@
 }
 
 # Emite la consulta de cierre mas barata posible:
-# 1) solo contador del motor (sin FROM tabla) en SQL Server DMV y MySQL PS;
+# 1) solo contador del motor en SQL Server DMV y MySQL PS, con un COUNT(*) que el
+#    motor ejecuta unicamente si el contador no alcanza
+#    (`.condicion_conteo_cierre_dbi()`);
 # 2) COUNT(*) + contador en PostgreSQL (xmin), SQL Server rowversion y MariaDB;
 # 3) sin contador, solo COUNT(*) y MAX(clave) como subconsultas escalares si
 #    hay clave indexada de una columna (0 ms en SQLite sobre 1M filas), o
@@ -1356,7 +1528,13 @@
     exprs_cnt <- .expresiones_contador_estabilidad_dbi(
       conexion, antes$contador_spec, tabla_sql, tabla_sql
     )
-    sql <- paste0("SELECT ", paste(exprs_cnt, collapse = ", "))
+    sql <- paste0(
+      "SELECT lupa_c.*, CASE WHEN ", .condicion_conteo_cierre_dbi(
+        antes$contador_spec, antes$contador_antes$valores, tabla_sql
+      ), " THEN (SELECT ", .conteo_sql_dbi("COUNT(*)", senas), " FROM ", tabla_sql,
+      ") END AS ", alias("lupa_est_n"), " FROM (SELECT ",
+      paste(exprs_cnt, collapse = ", "), ") lupa_c"
+    )
     consulta <- .consultar_dbi(
       conexion, sql, presupuesto, etapa = "verificacion_estabilidad"
     )
@@ -1371,11 +1549,14 @@
     cnt_d <- .leer_contador_estabilidad_dbi(
       consulta$datos, antes$contador_spec, n_filas = NA_real_
     )
+    celda_n <- .valor_campo_dbi(consulta$datos, "lupa_est_n")
     return(list(
       ok = TRUE,
       solo_contador = TRUE,
       sql = sql,
-      n_filas = NA_real_,
+      n_filas = if (isTRUE(celda_n$ok) && !is.na(celda_n$valor[[1L]])) {
+        .conteo_dbi(celda_n$valor)
+      } else NA_real_,
       controles = list(),
       contador_despues = cnt_d,
       motivo = if (isTRUE(cnt_d$disponible)) NA_character_ else {
@@ -1610,34 +1791,27 @@
   cnt_a <- if (is.list(antes)) antes$contador_antes else NULL
   cnt_d <- if (is.list(despues)) despues$contador_despues else NULL
   cnt_spec <- if (is.list(antes)) antes$contador_spec else NULL
-  contador_completo <- is.list(antes) && is.list(despues) && isTRUE(despues$ok) &&
-    is.list(cnt_spec) && is.list(cnt_a) && is.list(cnt_d) &&
+  contraste <- if (is.list(cnt_spec) && is.list(cnt_a) && is.list(cnt_d) &&
+                   isTRUE(despues$ok)) {
+    .contrastar_contador_dbi(cnt_spec, cnt_a, cnt_d)
+  } else NULL
+  sin_prueba <- identical(contraste$estado, "sin_prueba")
+  contador_completo <- is.list(contraste) && !sin_prueba &&
     isTRUE(cnt_a$disponible) && isTRUE(cnt_d$disponible)
   comparo_cierre <- if (isTRUE(solo_cnt_cierre)) {
-    isTRUE(contador_completo)
+    isTRUE(contador_completo) || (is.finite(n_a) && is.finite(n_d))
   } else {
     is.list(antes) && is.list(despues) && isTRUE(despues$ok) &&
       is.finite(n_a) && is.finite(n_d)
   }
   contador_parcial <- isTRUE(comparo_cierre) && !isTRUE(solo_cnt_cierre) &&
-    is.list(cnt_spec) && is.list(cnt_a) && is.list(cnt_d) &&
-    !isTRUE(contador_completo) &&
+    is.list(contraste) && !sin_prueba && !isTRUE(contador_completo) &&
     (isTRUE(cnt_a$parcial) || isTRUE(cnt_a$disponible)) &&
     (isTRUE(cnt_d$parcial) || isTRUE(cnt_d$disponible))
 
   if (isTRUE(comparo_cierre)) {
-    if (is.list(cnt_spec) && is.list(cnt_a) && is.list(cnt_d)) {
-      for (campo in cnt_spec$campos) {
-        va <- cnt_a$valores[[campo$clave]] %||% NA_character_
-        vd <- cnt_d$valores[[campo$clave]] %||% NA_character_
-        if (!is.na(va) && !is.na(vd) && !identical(va, vd)) {
-          diferencias <- c(diferencias, paste0(
-            campo$etiqueta_dif, ": ", va, " -> ", vd
-          ))
-        }
-      }
-    }
-    if (!isTRUE(solo_cnt_cierre) && !identical(n_a, n_d)) {
+    diferencias <- c(diferencias, contraste$diferencias)
+    if (is.finite(n_a) && is.finite(n_d) && !identical(n_a, n_d)) {
       diferencias <- c(diferencias, paste0(
         "n_filas: ", .entero_sql_dbi(n_a), " -> ", .entero_sql_dbi(n_d)
       ))
@@ -1689,21 +1863,21 @@
   antes_pub <- if (is.list(antes)) {
     .resumen_valores_estabilidad_dbi(
       n_a, antes$controles %||% list(), es_antes = TRUE,
-      contador_valores = if (is.list(cnt_a)) cnt_a$valores else NULL
+      contador_valores = .valores_publicos_contador_dbi(cnt_spec, cnt_a)
     )
   } else NULL
   despues_pub <- if (is.list(despues) && isTRUE(despues$ok)) {
     .resumen_valores_estabilidad_dbi(
       n_d, despues$controles %||% list(), es_antes = FALSE,
-      contador_valores = if (is.list(cnt_d)) cnt_d$valores else NULL
+      contador_valores = .valores_publicos_contador_dbi(cnt_spec, cnt_d)
     )
   } else NULL
   sql_cierre <- if (is.list(despues) && length(despues$sql) == 1L) {
     as.character(despues$sql)
   } else NA_character_
   controles_lista <- .lista_controles_estabilidad_dbi(
-    antes, comparo_cierre, solo_cnt_cierre, contador_completo, contador_parcial,
-    consulta_unica, n_intermedios = length(inter)
+    antes, comparo_cierre, solo_cnt_cierre && !is.finite(n_d), contador_completo,
+    contador_parcial, consulta_unica, n_intermedios = length(inter)
   )
   mecanismo_cnt <- if (isTRUE(contador_completo) && is.list(cnt_spec)) {
     as.character(cnt_spec$mecanismo)
@@ -1737,7 +1911,12 @@
       despues = despues_pub,
       diferencias = diferencias,
       sql = sql_cierre,
-      motivo = paste0(
+      motivo = if (isTRUE(contraste$solo_escrituras) &&
+                   length(diferencias) == length(contraste$diferencias)) paste0(
+        "La tabla `", id_tabla, "` recibi\u00f3 escrituras durante la lectura: ",
+        paste(diferencias, collapse = "; "), ". El contador del motor no ",
+        "distingue una escritura que despu\u00e9s se deshizo (`ROLLBACK`)."
+      ) else paste0(
         "La tabla `", id_tabla, "` cambi\u00f3 durante la lectura: ",
         paste(diferencias, collapse = "; "), "."
       )
@@ -1793,8 +1972,9 @@
     } else {
       "conteo_antes_despues"
     }
-    causa_sin_cnt <- if (is.list(cnt_spec) && !is.null(cnt_spec$motivo_inactivo) &&
-                         nzchar(cnt_spec$motivo_inactivo)) {
+    causa_sin_cnt <- if (sin_prueba) contraste$causa else if (
+      is.list(cnt_spec) && !is.null(cnt_spec$motivo_inactivo) &&
+      nzchar(cnt_spec$motivo_inactivo)) {
       cnt_spec$motivo_inactivo
     } else {
       "este motor o tipo de objeto no expuso un contador de modificaciones por tabla"
@@ -1824,6 +2004,8 @@
                       !is.na(motivo_no_verificada) &&
                       nzchar(motivo_no_verificada)) {
     as.character(motivo_no_verificada)
+  } else if (sin_prueba) {
+    paste0("No se pudo verificar la estabilidad al cierre: ", contraste$causa, ".")
   } else if (is.list(despues) && length(despues$motivo) == 1L &&
              !is.na(despues$motivo) && nzchar(despues$motivo)) {
     paste0("No se pudo verificar la estabilidad al cierre: ", despues$motivo)
@@ -1922,6 +2104,7 @@
   est$antes <- limpiar_lado(est$antes)
   est$despues <- limpiar_lado(est$despues)
   if ((ocultar_todos || length(protegidas)) && length(est$diferencias)) {
+    sin_tapar <- est$diferencias
     est$diferencias <- vapply(est$diferencias, function(d) {
       if (grepl("^(minimo|maximo)\\(", d, perl = TRUE, useBytes = TRUE)) {
         col_d <- sub("^(?:minimo|maximo)\\(([^)]+)\\).*$", "\\1", d, perl = TRUE)
@@ -1934,7 +2117,8 @@
       }
       d
     }, character(1L), USE.NAMES = FALSE)
-    if (identical(est$estado, "cambio_detectado")) {
+    if (identical(est$estado, "cambio_detectado") &&
+        !identical(unname(sin_tapar), est$diferencias)) {
       est$motivo <- paste0(
         "La tabla `", est$tabla %||% tabla_id, "` cambi\u00f3 durante la lectura: ",
         paste(est$diferencias, collapse = "; "), "."

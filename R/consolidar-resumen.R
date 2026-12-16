@@ -197,7 +197,14 @@
   for (e in unique(todas$entidad)) {
     t <- todas[.clave_bytes(todas$entidad) == .clave_bytes(e), , drop = FALSE]
     if (length(unique(t$parte)) < 2L) next
+    # Dos contadores distintos no se comparan: el de MariaDB recien escrita es la
+    # cuenta de InnoDB, y un segundo despues, la fecha de la ultima escritura.
+    prueba <- sub(":.*$", "", t$instantanea)
     sin <- unique(t$parte[is.na(t$instantanea)])
+    if (!length(sin) && length(unique(t$n_filas)) == 1L &&
+        length(unique(prueba[startsWith(prueba, "innodb_")])) > 1L) {
+      sin <- unique(t$parte[prueba == "innodb_modified_counter"])
+    }
     if (length(sin)) {
       .rechazar_consolidacion(
         paste0(

@@ -4434,11 +4434,11 @@
 }
 
 # Una lectura suelta del contador de una tabla, para lo que no pasa por una
-# consulta de agregados. `NA` sin contador o si no se pudo leer.
+# consulta de agregados. `NULL` sin contador o si no se pudo leer.
 .leer_contador_tabla_dbi <- function(conexion, esq, spec, contador) {
-  if (!is.list(spec) || is.null(esq)) return(NA_character_)
+  if (!is.list(spec) || is.null(esq)) return(NULL)
   exprs <- .expresiones_contador_estabilidad_dbi(conexion, spec, esq$sql)
-  if (!length(exprs)) return(NA_character_)
+  if (!length(exprs)) return(NULL)
   q <- tryCatch(
     .consultar_medicion_dbi(
       conexion,
@@ -4448,8 +4448,45 @@
     ),
     error = function(e) NULL
   )
-  if (!is.data.frame(q)) return(NA_character_)
-  .instantanea_contador_dbi(q, spec)
+  if (is.data.frame(q)) list(ok = TRUE, datos = q) else NULL
+}
+
+# Lo que dos lecturas del contador dicen de lo que se leyo en el medio
+# (`.contrastar_contador_dbi()`): `estado`, con su `causa` si no prueban nada, y la
+# `instantanea` que vale para esa lectura, o `NA`. `cierre` es la de despues, para
+# registrar el cambio.
+.contraste_lectura_medicion_dbi <- function(antes, despues, spec, n_filas = NULL) {
+  con_filas <- function(lectura) {
+    if (!isTRUE(lectura$ok)) return(NULL)
+    datos <- lectura$datos
+    if (!is.null(n_filas)) datos$n_filas <- n_filas
+    datos
+  }
+  a <- con_filas(antes)
+  d <- con_filas(despues)
+  ficha_a <- .instantanea_contador_dbi(a, spec)
+  ficha_d <- .instantanea_contador_dbi(d, spec)
+  nada <- list(estado = "sin_contador", causa = NA_character_,
+               instantanea = NA_character_, cierre = NA_character_)
+  if (is.na(ficha_a) || is.na(ficha_d)) return(nada)
+  contraste <- .contrastar_contador_dbi(
+    spec, .leer_contador_estabilidad_dbi(a, spec),
+    .leer_contador_estabilidad_dbi(d, spec)
+  )
+  filas <- function(x) suppressWarnings(as.numeric(x$n_filas[[1L]]))
+  if (!identical(filas(a), filas(d))) contraste$estado <- "cambio"
+  if (identical(contraste$estado, "sin_prueba")) {
+    nada$estado <- "sin_prueba"
+    nada$causa <- contraste$causa
+    return(nada)
+  }
+  list(
+    estado = contraste$estado, causa = NA_character_,
+    # Sin cambio valen las dos, y la de despues puede decir mas (ver
+    # `.instantanea_contador_dbi()`).
+    instantanea = if (identical(contraste$estado, "igual")) ficha_d else ficha_a,
+    cierre = ficha_d
+  )
 }
 
 # Un contador de modificaciones que el motor puede negarle a una credencial
@@ -4513,17 +4550,11 @@
   list(ok = TRUE, datos = q)
 }
 
-# La instantanea de una lectura con el contador leido aparte y las filas que
-# vio la consulta de agregados: el mismo texto que si viniera en la consulta.
-.instantanea_aparte_medicion_dbi <- function(lectura, spec, n_filas) {
-  if (!isTRUE(lectura$ok)) return(NA_character_)
-  datos <- lectura$datos
-  datos$n_filas <- n_filas
-  .instantanea_contador_dbi(datos, spec)
-}
-
 # El valor del contador de modificaciones del motor que vio una lectura, como
-# texto comparable, o `NA` si no hay contador o no se pudo leer.
+# texto comparable, o `NA` si no hay contador o no se pudo leer. En InnoDB de
+# MariaDB es la fecha de la ultima escritura confirmada si es de un segundo
+# anterior a esta lectura: cualquier escritura posterior la cambia, y el contador
+# no hace falta, que el motor lo reinicia cuando recalcula sus estadisticas.
 .instantanea_contador_dbi <- function(datos, spec) {
   if (!is.list(spec) || !is.data.frame(datos) || nrow(datos) != 1L) {
     return(NA_character_)
@@ -4534,9 +4565,15 @@
     error = function(e) NULL
   )
   if (!isTRUE(leido$disponible)) return(NA_character_)
-  valores <- unlist(leido$valores)
+  valores <- unlist(.valores_publicos_contador_dbi(spec, leido))
+  mecanismo <- spec$mecanismo %||% "contador"
+  if (identical(mecanismo, "innodb_modified_counter") &&
+      isTRUE(leido$valores$update_time < leido$valores$reloj)) {
+    mecanismo <- "innodb_update_time"
+    valores <- unlist(leido$valores[c("update_time", "identidad")])
+  }
   paste0(
-    spec$mecanismo %||% "contador", ":",
+    mecanismo, ":",
     paste(names(valores), valores, sep = "=", collapse = ";"),
     ";n=", format(n, scientific = FALSE)
   )
@@ -5725,8 +5762,8 @@ print.plan_medicion_dbi <- function(x, ...) {
 #'   a una credencial sin permisos extra —`performance_schema` en MySQL,
 #'   `INNODB_SYS_TABLESTATS` en MariaDB, `sys.dm_db_index_operational_stats`
 #'   en SQL Server— se lee en una sentencia aparte antes y otra después de las
-#'   consultas de la tabla, nunca dentro de una que mide: si el motor lo niega,
-#'   la tabla se mide igual, sus lecturas quedan
+#'   consultas de la tabla, nunca dentro de una que mide: si el motor lo niega, o
+#'   lo reinicia durante la medición, la tabla se mide igual, sus lecturas quedan
 #'   `solo_filas_agregadas_o_quitadas` y el motivo queda en
 #'   `attr(x, "ejecucion_dbi")$contador_motor`. En SQL Server con `READ COMMITTED` por
 #'   bloqueo una sola sentencia tampoco es una instantánea. La tabla de cada
@@ -5937,29 +5974,29 @@ medir_dbi <- function(modelo, conexion, tablas = NULL,
     despues_e <- .leer_contador_aparte_medicion_dbi(
       con, spec_aparte, p$esquemas[[e]], contador
     )
-    # Cada lectura de la tabla vale con el contador de antes si el de despues
-    # es el mismo; si cambio, una lectura mas con el de despues hace ver el
-    # cambio; si el motor no lo dio, sin instantanea.
-    ultima_n <- NA_real_
-    cambio <- FALSE
+    # Cada lectura de la tabla vale con el contador si entre el de antes y el de
+    # despues no hubo escrituras; si las hubo, una lectura mas con el de despues
+    # hace ver el cambio; si el motor no lo dio, o lo reinicio, sin instantanea.
+    contraste_e <- NULL
     for (j in leidos) {
       n_j <- resultados[[j]]$n_filas
-      inst_a <- .instantanea_aparte_medicion_dbi(antes_e, spec_aparte, n_j)
-      inst_d <- .instantanea_aparte_medicion_dbi(despues_e, spec_aparte, n_j)
-      inst <- if (!is.na(inst_a) && !is.na(inst_d)) inst_a else NA_character_
-      cambio <- cambio || (!is.na(inst) && !identical(inst_a, inst_d))
-      registrar(e, n_j, inst, resultados[[j]]$lectura)
-      ultima_n <- n_j
+      contraste_e <- .contraste_lectura_medicion_dbi(
+        antes_e, despues_e, spec_aparte, n_j
+      )
+      registrar(e, n_j, contraste_e$instantanea, resultados[[j]]$lectura)
     }
-    if (isTRUE(cambio)) {
-      registrar(e, ultima_n,
-                .instantanea_aparte_medicion_dbi(despues_e, spec_aparte, ultima_n),
-                paste0("contador-cierre:", e))
+    if (identical(contraste_e$estado, "cambio")) {
+      registrar(e, n_j, contraste_e$cierre, paste0("contador-cierre:", e))
     }
+    contraste_e <- contraste_e %||% .contraste_lectura_medicion_dbi(
+      antes_e, despues_e, spec_aparte, NA_real_
+    )
     motivo_e <- if (!isTRUE(antes_e$ok)) antes_e$motivo else if (
-      !isTRUE(despues_e$ok)) despues_e$motivo else if (
-        is.na(.instantanea_aparte_medicion_dbi(antes_e, spec_aparte, NA_real_))
-      ) spec_aparte$motivo_inactivo %||% "el motor no dio el contador" else NA_character_
+      !isTRUE(despues_e$ok)) despues_e$motivo else switch(
+        contraste_e$estado, sin_prueba = contraste_e$causa,
+        sin_contador = spec_aparte$motivo_inactivo %||% "el motor no dio el contador",
+        NA_character_
+      )
     contador_motor[[length(contador_motor) + 1L]] <- data.frame(
       entidad = e, mecanismo = as.character(spec_aparte$mecanismo),
       leido = is.na(motivo_e), motivo = as.character(motivo_e),
@@ -6252,8 +6289,11 @@ medir_dbi <- function(modelo, conexion, tablas = NULL,
         )
       }
       despues <- .leer_contador_tabla_dbi(con, p$esquemas[[eb]], contadores[[eb]], contador)
-      instantanea_b <- if (!is.na(antes) && identical(antes, despues)) antes else if (
-        !is.na(antes) && !is.na(despues)) paste0("cambio:", antes, "->", despues) else NA_character_
+      contraste_b <- .contraste_lectura_medicion_dbi(antes, despues, contadores[[eb]])
+      antes <- contraste_b$instantanea
+      instantanea_b <- if (identical(contraste_b$estado, "cambio")) {
+        paste0("cambio:", antes, "->", contraste_b$cierre)
+      } else antes
       if (length(acums)) {
         a1 <- acums[[1L]]
         # Un cursor es una sentencia; los rangos de `rowid` y las paginas son

@@ -837,7 +837,8 @@
   modificaciones del motor (`xmin` en PostgreSQL, `rowversion` o las
   estadísticas de índice en SQL Server, `performance_schema` en MySQL cuando
   cuenta todas las escrituras, los contadores de InnoDB en MariaDB) y, donde no
-  los hay, con `COUNT(*)` y el máximo de una clave indexada: entonces dice
+  los hay o el motor los reinicia durante la lectura, con `COUNT(*)` y el máximo
+  de una clave indexada: entonces dice
   `cambio_detectado = NA` con la lista de lo controlado, nunca que no cambió lo
   que no pudo ver. `plan_perfilado_dbi()` cuenta esas consultas.
 

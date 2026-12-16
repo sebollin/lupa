@@ -35618,9 +35618,15 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #'   instrumentados) en MySQL, `INNODB_SYS_TABLESTATS` y `UPDATE_TIME` en
 #'   MariaDB) y emite el cierre más barato posible (`"sin_cambio_observado"` /
 #'   `"cambio_detectado"`). En PostgreSQL y SQL Server un `UPDATE` que reescribe
-#'   el mismo valor —y en PostgreSQL 9.3 un `VACUUM FREEZE`, que reescribe
-#'   `xmin`— se informan de forma conservadora como `"cambio_detectado"` porque
-#'   avanza la versión física o el contador de escrituras. En PostgreSQL sobre
+#'   el mismo valor se informa de forma conservadora como `"cambio_detectado"`
+#'   porque avanza la versión física o el contador de escrituras; y en MySQL y SQL
+#'   Server, también una escritura que después se deshizo (`ROLLBACK`), que el
+#'   contador no distingue y el motivo lo dice. Lo que el motor hace solo con sus
+#'   contadores no es un cambio: si los reinicia durante la lectura (MariaDB al
+#'   recalcular las estadísticas de una tabla recién cargada, una tabla que se
+#'   reconstruye, `VACUUM FREEZE` en PostgreSQL 9.3) y no queda otra prueba, el
+#'   estado es `"sin_cambio_en_los_controles"` y el motivo lo explica. En
+#'   PostgreSQL sobre
 #'   tablas de un millón de filas, la selección por huella y la verificación por
 #'   `xmin` agregan en conjunto alrededor de 6 a 10 % al tiempo total del perfil
 #'   completo. Cuando no existe un contador activo de modificaciones por tabla

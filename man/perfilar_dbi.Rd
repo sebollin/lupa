@@ -122,9 +122,15 @@ verificando \code{setup_instruments}, \code{setup_consumers}, \code{setup_object
 instrumentados) en MySQL, \code{INNODB_SYS_TABLESTATS} y \code{UPDATE_TIME} en
 MariaDB) y emite el cierre más barato posible (\code{"sin_cambio_observado"} /
 \code{"cambio_detectado"}). En PostgreSQL y SQL Server un \code{UPDATE} que reescribe
-el mismo valor —y en PostgreSQL 9.3 un \verb{VACUUM FREEZE}, que reescribe
-\code{xmin}— se informan de forma conservadora como \code{"cambio_detectado"} porque
-avanza la versión física o el contador de escrituras. En PostgreSQL sobre
+el mismo valor se informa de forma conservadora como \code{"cambio_detectado"}
+porque avanza la versión física o el contador de escrituras; y en MySQL y SQL
+Server, también una escritura que después se deshizo (\code{ROLLBACK}), que el
+contador no distingue y el motivo lo dice. Lo que el motor hace solo con sus
+contadores no es un cambio: si los reinicia durante la lectura (MariaDB al
+recalcular las estadísticas de una tabla recién cargada, una tabla que se
+reconstruye, \verb{VACUUM FREEZE} en PostgreSQL 9.3) y no queda otra prueba, el
+estado es \code{"sin_cambio_en_los_controles"} y el motivo lo explica. En
+PostgreSQL sobre
 tablas de un millón de filas, la selección por huella y la verificación por
 \code{xmin} agregan en conjunto alrededor de 6 a 10 \% al tiempo total del perfil
 completo. Cuando no existe un contador activo de modificaciones por tabla

@@ -910,10 +910,13 @@ test_that("SQL Server: muestra reproducible (UTF-8 MD5), plan exacto y estabilid
   expect_identical(r_v$resumen_tabla$meta$estabilidad$estado, "sin_cambio_en_los_controles")
   expect_true(is.na(r_v$resumen_tabla$meta$estabilidad$cambio_detectado))
 
-  # El cierre con DMV en SQL Server lee solo el contador, sin barrer la tabla
+  # El cierre con DMV en SQL Server lee solo el contador, sin barrer la tabla: solo la
+  # nombra la rama del `CASE` que cuenta las filas si el contador no alcanza (que el
+  # motor no la lee se mide en `test-contador-del-motor.R`).
   est_ms_pk <- res_ms$r1$resumen_tabla$meta$estabilidad
-  expect_false(grepl(tbs[[1L]], est_ms_pk$sql, fixed = TRUE, useBytes = TRUE) &&
-               grepl(paste0("FROM\\s+\"?", tbs[[1L]]), est_ms_pk$sql, perl = TRUE))
+  cierre_ms <- sub("THEN \\(SELECT [^)]*\\([^)]*\\)[^)]*\\) END", "", est_ms_pk$sql, perl = TRUE)
+  expect_false(identical(cierre_ms, est_ms_pk$sql))
+  expect_false(grepl(paste0("FROM\\s+\"?", tbs[[1L]]), cierre_ms, perl = TRUE))
   expect_true(any(res_ms$plan$alcance == "lee el contador del motor"))
 
   # Colaciones en SQL Server (incluyendo Latin1_General_100_BIN2 en NVARCHAR y
