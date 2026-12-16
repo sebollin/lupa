@@ -1865,6 +1865,10 @@
 
 ## Correcciones
 
+- En PostgreSQL, `perfilar_dbi()` con `desvio` y sin `basicos` en `metricas` ya termina
+  sobre una columna `real` que guarda infinitos o `NaN`: la sentencia tenía más de 250.000
+  caracteres y el motor no acababa de planificarla, ni con cuatro filas.
+
 - `perfilar_dbi()` con `bloque_filas` es más rápido: pedía una recolección de memoria
   completa en cada bloque. Con el paquete instalado, en SQLite, 2.000.000 de filas en
   bloques de 10.000 pasan de 31 a 11 segundos de procesador, y 200.000 en bloques de 1.000,

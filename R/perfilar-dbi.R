@@ -15390,9 +15390,15 @@
   # funde las subconsultas, la expresion se multiplica: con un `real`, que ya
   # llega envuelto en su lectura, el planificador tardaba minutos sobre tres
   # filas, y `statement_timeout` no lo cortaba. `OFFSET 0` deja la subconsulta
-  # sin fundir.
+  # sin fundir. Un `real` llega ademas como una tabla derivada que lo convierte, y sin su
+  # propia barrera cada referencia a la columna era la conversion entera: con `desvio`
+  # sin `basicos`, la sentencia no terminaba de planificarse.
+  origen <- if (convertir_finitos && startsWith(trimws(as.character(tabla_sql)), "(")) {
+    paste0("(SELECT ", columna_alias, " FROM ", tabla_sql, " OFFSET 0)",
+           dialecto$alias_tabla("lupa_lectura"))
+  } else tabla_sql
   tabla_finita <- paste0(
-    "(SELECT ", valor_finito, " AS ", columna_alias, " FROM ", tabla_sql,
+    "(SELECT ", valor_finito, " AS ", columna_alias, " FROM ", origen,
     " WHERE ", predicado_finito, if (convertir_finitos) " OFFSET 0",
     ")", dialecto$alias_tabla("lupa_finitos")
   )

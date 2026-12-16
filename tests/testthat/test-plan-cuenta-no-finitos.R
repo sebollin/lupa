@@ -15,8 +15,9 @@ testthat::skip_on_cran()
 .pnf_casos <- list(
   sqlite = list(c("REAL", "9e999"), c("INTEGER", "9e999")),
   duckdb = list(c("DOUBLE", "'Infinity'"), c("FLOAT", "'NaN'")),
+  # La sentencia del desvio de un `real` no terminaba de planificarse.
   pg = list(c("double precision", "'Infinity'"), c("numeric", "'NaN'"),
-            c("numeric", "1e400"))
+            c("numeric", "1e400"), c("real", "'Infinity'"))
 )
 
 for (motor in names(.pnf_casos)) {
