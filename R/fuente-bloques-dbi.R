@@ -1769,6 +1769,15 @@
       decimales
     } else 0
     desvio <- .consultas_maximas_lotes_decimales_dbi(lotes) - length(lotes)
+    # Si los bloques leen infinitos en un `numeric` sin precision que no tiene suma
+    # exacta, una sentencia mas dice si los guarda (`.fuera_del_doble_dbi()`).
+    fuera <- as.integer(.postgresql_dbi(senas) && any(vapply(
+      seq_along(campos), function(i) {
+        .tipo_declarado_decimal_dbi(tipo_de(i)) &&
+          is.na(.precision_declarada_dbi(tipo_de(i))) &&
+          !(length(lotes) && con_sumas[[i]])
+      }, logical(1L)
+    )))
     con_muestra <- .solicita_muestra_dbi(preparacion$bloque_muestra)
     n_segunda <- if (identical(fuente$metodo_orden, "row_locator")) 1 else 0
     n_verif_ord <- if (con_muestra && length(fuente$orden_expresiones)) 1 else 0
@@ -1784,7 +1793,7 @@
     n_datos_min <- 1 + n_segunda + modas_seguras + media + n_verif_ord +
       n_verif_clave + n_muestra
     n_datos_max <- 1 + n_segunda + modas_seguras + modas_posibles +
-      media + medianas + desvio + n_verif_ord + n_verif_clave + n_muestra
+      media + medianas + desvio + fuera + n_verif_ord + n_verif_clave + n_muestra
     est_req <- .requiere_verificacion_estabilidad_dbi(
       preparacion$universo, n_datos_min, n_datos_max
     )
@@ -1793,7 +1802,7 @@
       fila("moda exacta en el motor", modas_seguras,
            "ordena o agrupa la tabla completa", modas_seguras + modas_posibles),
       fila("media, mediana y desvio de los decimales en el decimal", media,
-           "escanea la tabla completa", media + medianas + desvio),
+           "escanea la tabla completa", media + medianas + desvio + fuera),
       fila("verificacion de unicidad del orden", n_verif_ord,
            "ordena o agrupa la tabla completa"),
       fila(.CLASE_PLAN_VERIFICACION_CLAVE_DBI, n_verif_clave,
@@ -4706,7 +4715,9 @@
       vistos <- .infinitos_leidos_bloques_dbi(
         resultado_de(campo, "cuantitativos"), resultado_de(campo, "distintos")
       )
-      if (vistos > 0) infinitos[[campo]] <- vistos
+      if (vistos > 0 && i <= length(preparacion$campos_sql_proyeccion)) {
+        infinitos[[campo]] <- preparacion$campos_sql_proyeccion[[i]]
+      }
     }
     if (!.mediana_decimal_por_centrales_dbi(senas, tipo) ||
         i > length(preparacion$campos_sql_proyeccion)) {
@@ -4835,10 +4846,21 @@
       }
     }
   }
+  # La suma exacta no se pide con una ausencia declarada ni sin media y desvio: esas
+  # columnas se preguntan aparte.
+  sin_suma <- setdiff(names(infinitos), names(exactas))
+  if (length(sin_suma)) {
+    salida$consultas <- salida$consultas + 1L
+    fuera <- .fuera_del_doble_dbi(
+      conexion, fuente$tabla_sql, infinitos[sin_suma], presupuesto
+    )
+  }
   for (campo in names(infinitos)) {
     # La suma exacta cuenta como finito lo que lo es en el motor. Si cuenta mas que
     # los bloques, los que faltan son los que el doble no sostuvo.
-    de_mas <- if (length(exactas)) sumas$finitos[[campo]] - exactas[[campo]]$n
+    de_mas <- if (campo %in% sin_suma) fuera[[campo]] else {
+      sumas$finitos[[campo]] - exactas[[campo]]$n
+    }
     desborda <- if (length(de_mas) != 1L || is.na(de_mas)) {
       .MOTIVO_DECIMAL_INFINITO_BLOQUES_DBI
     } else if (de_mas > 0) .MOTIVO_DECIMAL_DESBORDA_BLOQUES_DBI
@@ -4849,6 +4871,36 @@
     salida$columnas[[campo]]$desborda <- desborda
   }
   salida
+}
+
+# Desde donde un numero se redondea a infinito al leerlo como doble: 2^1024 - 2^970,
+# la mitad entre el mayor doble y el que seguiria.
+.LIMITE_DEL_DOBLE_DBI <- paste0(
+  "179769313486231580793728971405303415079934132710037826936173778980444968",
+  "292764750946649017977587207096330286416692887910946555547851940402630657",
+  "488671505820681908902000708383676273854845817711531764475730270069855571",
+  "366959622842914819860834936475292719074168444365510704342711559699508093",
+  "042880177904174497792"
+)
+
+# Cuantos numeros finitos de cada columna `numeric` de PostgreSQL no entran en un
+# doble, en una sentencia: con cero, los infinitos que leyeron los bloques son los que
+# la columna guarda. `NA` si no se pudo saber.
+.fuera_del_doble_dbi <- function(conexion, tabla_sql, columnas_sql, presupuesto) {
+  alias <- paste0("lupa_x_", seq_along(columnas_sql))
+  leida <- .consultar_dbi(conexion, paste0("SELECT ", paste0(
+    "COUNT(CASE WHEN ", columnas_sql, " - ", columnas_sql, " = 0 AND ABS(",
+    columnas_sql, ") >= ", .LIMITE_DEL_DOBLE_DBI, " THEN 1 END) AS ",
+    vapply(alias, function(x) .citar_identificador_dbi(conexion, x), character(1L)),
+    collapse = ", "
+  ), " FROM ", tabla_sql), presupuesto, etapa = "basicos")
+  cuentas <- lapply(alias, function(x) {
+    n <- if (isTRUE(leida$ok) && is.data.frame(leida$datos)) {
+      .numero_dbi(leida$datos[[x]])
+    }
+    if (length(n) == 1L) n else NA_real_
+  })
+  stats::setNames(cuentas, names(columnas_sql))
 }
 
 # Cuantos infinitos leyeron los bloques de una columna, por la cuenta de las
