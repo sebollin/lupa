@@ -483,7 +483,10 @@ el resumen de un lado estaba \strong{lleno} —la columna tenía más formas que
 y no se afirma que apareció o desapareció: la fila dice \code{no_comparable}, con
 severidad \code{ok}, salvo que el cambio que sí se puede garantizar —contra la
 menor proporción que guardaba ese resumen— alcance el umbral; entonces dice
-\code{modificado} y \code{delta} es esa cota.
+\code{modificado} y \code{delta} es esa cota. De un patrón que no está en ninguno de los
+dos resúmenes no se sabe nada: si alguno puede tener \code{umbral_cambio} de los
+valores o más, una fila \code{no_comparable} de la columna, sin patrón, lo dice
+con lo que puede tener a lo sumo. Con los veinte patrones por omisión no pasa.
 
 La \strong{cardinalidad} no tiene una dirección buena: que caiga la tasa de
 valores distintos de un identificador es un deterioro, y que suba la de una

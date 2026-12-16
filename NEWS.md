@@ -1489,6 +1489,11 @@
   distinta (al menos `umbral_cambio` y por encima del ruido). Quedan fuera los
   hallazgos que dependen de la fecha de la corrida, de cómo están escritos los
   valores o del tamaño de la tabla (duplicados, concentración).
+- `comparar_perfiles()` dice cuándo un formato nuevo pudo quedar sin fila. Con un
+  `max_patrones` chico, un patrón que no entra en ninguno de los dos resúmenes no
+  se compara, aunque ocupe la mitad de la columna. Si puede tener `umbral_cambio`
+  de los valores o más, una fila `patron / no_comparable` de la columna lo dice,
+  con lo que puede tener a lo sumo. Con los veinte patrones por omisión no pasa.
 - `comparar_perfiles()` compara cuántos pares de filas parecidas encontró
   `duplicados_aproximados` en cada entrega. Cada par es un hallazgo, así que de
   10 pares a 70 no salía ninguna fila. Ahora sale `conteo_hallazgo`, si los

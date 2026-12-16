@@ -1349,6 +1349,33 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
   min(proporciones)
 }
 
+# Lo mas que puede tener un patron del que el resumen no dice nada, si quedo
+# lleno: 0 si no. No pasa la menor proporcion del resumen, y tampoco lo que suman
+# los que no entraron y pasan `umbral_patron_raro`, que el perfil cuenta; de los
+# demas, los seis mas frecuentes estan en `resumen_patrones`. Con los veinte
+# patrones por omision nunca llega a 0,05: veintiuno que no entran en veinte son
+# menos que eso.
+.lo_que_no_dice_el_resumen_deriva <- function(perfil, indice, techo, evaluados) {
+  if (is.na(techo) || techo <= 0 || !isTRUE(evaluados > 0)) return(0)
+  patrones <- perfil$patrones[[indice]]
+  tabla <- .patrones_perfil(perfil, indice)
+  guardados <- tabla$proporcion
+  raro <- perfil$meta[["umbral_patron_raro", exact = TRUE]]
+  intermedios <- attr(patrones, "n_filas_patrones_no_dominantes_excluidos", exact = TRUE)
+  mas_frecuentes <- attr(patrones, "resumen_patrones", exact = TRUE)
+  if (!is.numeric(raro) || length(raro) != 1L || !is.numeric(intermedios) ||
+      length(intermedios) != 1L || !is.data.frame(mas_frecuentes)) {
+    return(min(techo, max(0, 1 - sum(guardados))))
+  }
+  sin_guardar <- mas_frecuentes$proporcion[
+    !.clave_patron(mas_frecuentes$patron) %in% .clave_patron(tabla$patron)
+  ]
+  resto <- intermedios / evaluados - sum(guardados[-1L][guardados[-1L] > raro])
+  # La suma de proporciones deja un resto de la coma flotante.
+  if (resto * evaluados < 0.5) resto <- 0
+  max(0, min(techo, resto), sin_guardar)
+}
+
 # Los patrones de los textos que el tope de largo dejo afuera de una columna
 # (`.patrones_de_textos_largos()`); `NULL` si no saco ninguno o no se sabe, que
 # frena la columna entera por la fila del corte.
@@ -1381,6 +1408,10 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 .patrones_columna_deriva <- function(perfil, indice, columna) {
   tabla <- .patrones_perfil(perfil, indice)
   techo <- .techo_fuera_del_resumen(perfil, indice, tabla)
+  sin_guardar <- .lo_que_no_dice_el_resumen_deriva(
+    perfil, indice, techo,
+    as.numeric(attr(perfil$patrones[[indice]], "n_evaluados", exact = TRUE) %||% NA)
+  )
   if (is.na(techo)) techo <- 0
   cortados <- .patrones_cortados_deriva(perfil, columna)
   sin_datos <- is.null(cortados)
@@ -1455,6 +1486,7 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
       data.frame(patron = patrones, stringsAsFactors = FALSE), cota(patrones)
     ),
     fuera = cota, ocultos = ocultos$filas, fuera_oculto = cota_oculto,
+    sin_guardar = sin_guardar * evaluados / total,
     lectura = list(
       leidos = valores + cortados$total,
       sin_leer = max(0, perfil$meta$filas_totales - perfil$meta$muestra_efectiva)
@@ -4819,7 +4851,10 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' y no se afirma que apareció o desapareció: la fila dice `no_comparable`, con
 #' severidad `ok`, salvo que el cambio que sí se puede garantizar —contra la
 #' menor proporción que guardaba ese resumen— alcance el umbral; entonces dice
-#' `modificado` y `delta` es esa cota.
+#' `modificado` y `delta` es esa cota. De un patrón que no está en ninguno de los
+#' dos resúmenes no se sabe nada: si alguno puede tener `umbral_cambio` de los
+#' valores o más, una fila `no_comparable` de la columna, sin patrón, lo dice
+#' con lo que puede tener a lo sumo. Con los veinte patrones por omisión no pasa.
 #'
 #' La **cardinalidad** no tiene una dirección buena: que caiga la tasa de
 #' valores distintos de un identificador es un deterioro, y que suba la de una
@@ -5641,8 +5676,8 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
       stringsAsFactors = FALSE
     )
     # Una fila que no se afirma porque la muestra no la prueba
-    # (`.cambio_de_la_tabla_deriva()`): habla de las filas leidas y no dice nada
-    # de lo que sale de la columna entera.
+    # (`.cambio_de_la_tabla_deriva()`) o porque el resumen de patrones estaba
+    # lleno: no dice nada de lo que sale de la columna entera.
     if (sin_probar) attr(cambios[[k]], "sin_probar") <<- TRUE
   }
   # `modificar()` reescribe las filas ya guardadas: lo que una politica decide
@@ -6634,6 +6669,27 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
             ": ", por_que, "."
           ),
           evidencia = evidencia
+        )
+      }
+      # Un patron que ninguno de los dos resumenes guarda no tiene fila arriba.
+      sin_guardar <- c(columna_a$sin_guardar, columna_b$sin_guardar)
+      if (.alcanza_umbral_deriva(max(sin_guardar), umbral_cambio)) {
+        agregar(
+          columna, "patron", "no_comparable", "ok", NA_character_, NA_character_,
+          significativo = FALSE, sin_probar = TRUE,
+          descripcion = paste0(
+            "No se sabe si cambi\u00f3 alg\u00fan patr\u00f3n de formato que los",
+            " res\u00famenes no guardan: ",
+            if (all(sin_guardar > 0)) "los dos estaban llenos" else if (sin_guardar[[1L]] > 0) {
+              "el anterior estaba lleno"
+            } else "el actual estaba lleno",
+            " (`max_patrones`)."
+          ),
+          evidencia = paste0(
+            "Uno que no est\u00e1 en el resumen puede tener, a lo sumo, ",
+            fmt(sin_guardar[[1L]]), " de los valores en el perfil anterior y ",
+            fmt(sin_guardar[[2L]]), " en el actual."
+          )
         )
       }
       if (nrow(columna_a$ocultos) || nrow(columna_b$ocultos) ||
