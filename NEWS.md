@@ -1571,9 +1571,11 @@
     declaradas, que `convertir_ausencias_textuales` quita antes: un
     `"01/01/1900"` declarado ya no impide convertir una columna de fechas ISO, ni
     un `"S/D"` una de dos formatos confirmados o una de enteros. Las
-    que la regla de la columna deja fuera no se quitan, y la bloquean. La
-    justificación dice que necesita esa acción, `n_afectadas` no cuenta esas
-    celdas, y si la acción queda para activar a mano, la conversión la espera;
+    que la regla de la columna deja fuera no se quitan: si la conversión no las
+    puede leer, queda `bloqueada`; si puede, conservan su valor. La justificación
+    dice que necesita esa acción, `n_afectadas` cuenta sólo las celdas que la
+    conversión va a cambiar, y si la acción queda para activar a mano, la
+    conversión la espera;
   - un centinela numérico sí cuenta, porque convertirlo lo decide el usuario:
     juntar `"-999,00"` y `"-999"` en un solo número sigue siendo destructivo.
 - La reparación de texto ya no da por `reparado` lo que sólo existe en la

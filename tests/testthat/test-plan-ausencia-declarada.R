@@ -378,6 +378,33 @@ test_that("una columna se convierte si lo unico que sobra es lo declarado", {
   )
 })
 
+test_that("una conversion anuncia las celdas que cambia, dentro y fuera de la regla", {
+  numeros <- c("1,5", "2,25", "3,75", "4,5", "5,5", "999", "7,5")
+  fechas <- c(format(as.Date("2020-01-01") + 1:5), "1900-01-01", "2020-01-08")
+  regla <- list(t = ~ estado != "baja")
+  casos <- list(
+    # Dentro, la convierte antes la accion de cadenas; fuera, sigue guardada.
+    list(numeros, 6, cadenas_ausencia = "999"),
+    list(numeros, 7, cadenas_ausencia = "999", aplicabilidad = regla),
+    list(numeros, 7, sentinelas_numericos = 999),
+    list(numeros, 7, sentinelas_numericos = 999, aplicabilidad = regla),
+    list(fechas, 6, cadenas_ausencia = "1900-01-01"),
+    list(fechas, 7, cadenas_ausencia = "1900-01-01", aplicabilidad = regla),
+    list(numeros, 7, aplicabilidad = regla)
+  )
+  for (i in seq_along(casos)) {
+    caso <- casos[[i]]
+    datos <- data.frame(t = caso[[1L]], estado = c(rep("alta", 5), "baja", "baja"))
+    plan <- do.call(plan_declarado, c(list(datos), caso[-(1:2)]))
+    accion <- plan[plan$estrategia %in% .estrategias_cambio_de_tipo, ]
+    expect_identical(as.character(accion$estado), "lista", info = i)
+    expect_equal(accion$n_afectadas, caso[[2L]], info = i)
+    registro <- as.data.frame(aplicar_declarado(plan, datos)$registro)
+    expect_equal(registro$n_cambiadas[registro$estrategia == accion$estrategia],
+                 caso[[2L]], info = i)
+  }
+})
+
 test_that("los ejemplos son de las celdas que la accion mira", {
   datos <- data.frame(
     estado = c(rep("alta", 25), "S/D", "S/D", "baja", "baja"),

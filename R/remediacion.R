@@ -4279,7 +4279,7 @@ planificar_limpieza <- function(perfil, datos = NULL,
   resultado <- .bloquear_marcas_existentes(resultado, nombres_tabla)
   resultado <- .bloquear_columnas_ausentes(resultado, datos)
   resultado <- .conversiones_tras_ausencia_plan(
-    resultado, datos, datos_conversion
+    resultado, datos, datos_conversion, datos_leidos
   )
   resultado <- .declaracion_en_plan(resultado, declaradas)
   resultado <- .filas_ausentes_en_plan(resultado, datos)
@@ -6660,20 +6660,22 @@ rbind.plan_limpieza <- function(..., deparse.level = 1) {
 # entre las que cambia. Si esa accion espera al usuario -el perfil no guardo que
 # textos decidio-, la conversion la espera con ella: activa sola, encontraba la
 # cadena guardada y quedaba `fallida`. Si el plan no la trae, no hay con que.
-.conversiones_tras_ausencia_plan <- function(plan, datos, datos_conversion) {
+#
+# La cuenta es la de las celdas que va a encontrar: cambia la columna entera, y con
+# ella una declarada que la regla deja fuera y un centinela que nadie convirtio, que
+# conservan su valor. El perfil no las cuenta entre los presentes.
+.conversiones_tras_ausencia_plan <- function(plan, datos, datos_conversion,
+                                             datos_leidos) {
   if (is.null(datos) || !nrow(plan)) return(plan)
-  conversiones <- which(
-    plan$estado == "lista" & plan$estrategia %in% .estrategias_cambio_de_tipo
-  )
-  for (j in conversiones) {
+  for (j in which(plan$estrategia %in% .estrategias_cambio_de_tipo)) {
     k <- .indice_nombre(plan$columna[[j]], names(datos))
     if (is.na(k)) next
     presentes <- sum(!is.na(datos[[k]]))
+    if (identical(presentes, sum(!is.na(datos_leidos[[k]])))) next
     sin_declaradas <- sum(!is.na(datos_conversion[[k]]))
-    if (identical(presentes, sin_declaradas)) next
-    if (isTRUE(plan$n_afectadas[[j]] == presentes)) {
-      plan$n_afectadas[[j]] <- as.numeric(sin_declaradas)
-    }
+    plan$n_afectadas[[j]] <- as.numeric(sin_declaradas)
+    if (identical(presentes, sin_declaradas) ||
+        !identical(as.character(plan$estado[[j]]), "lista")) next
     previa <- plan$estrategia == "convertir_ausencias_textuales" &
       .nombres_para_operar(plan$columna) %in%
         .nombres_para_operar(plan$columna[[j]])
