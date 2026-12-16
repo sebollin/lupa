@@ -164,3 +164,25 @@ test_that("el aviso de URL no cuenta como correcto en print() ni en el reporte",
   expect_match(salida, paste0("\\b", n_ok - 1L, " hallazgos? informativos? ok"))
   expect_match(salida, "aviso de columna sobre un largo de texto")
 })
+
+test_that("una plantilla que termina en un numero entero no esta cortada", {
+  set.seed(5)
+  asunto <- c("Reclamo de usuario", "Solicitud de acceso", "Solicitud de informe",
+              "Expediente administrativo", "Nota interna")
+  sanos <- paste(sample(asunto, 1500L, TRUE), "N.", seq_len(1500L))
+  hallazgos <- function(x) {
+    p <- suppressWarnings(suppressMessages(perfilar(
+      data.frame(caratula = x), fecha = "2026-01-15"
+    )))
+    sum(p$hallazgos$tipo_hallazgo == "texto_truncado")
+  }
+  expect_identical(hallazgos(sanos), 0L)
+  # Las mismas, cortadas por un campo de 25: el numero queda a medias o no esta.
+  expect_identical(hallazgos(substr(sanos, 1L, 25L)), 1L)
+  # Una direccion termina en el numero de puerta, y la cortada no llega a el.
+  calles <- c("Avenida Joaquin Suarez", "Calle Sarandi", "Bulevar Espana",
+              "Camino Carrasco", "Avenida General Flores")
+  puertas <- paste(sample(calles, 1500L, TRUE), sample(1000:9999, 1500L, TRUE))
+  expect_identical(hallazgos(puertas), 0L)
+  expect_identical(hallazgos(substr(puertas, 1L, 24L)), 1L)
+})

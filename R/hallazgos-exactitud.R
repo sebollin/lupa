@@ -25,6 +25,17 @@
 # tiene que ser una palabra cortada, que no aparezca entera en otro valor.
 .UMBRAL_PATRON_TEXTO_TRUNCADO <- 0.5
 
+# Los valores del pico terminan en un numero que llego entero.
+.termina_en_numero_entero <- function(pico, cortos) {
+  cifras <- function(x) {
+    largo <- attr(regexpr("[0-9]+$", x, perl = TRUE, useBytes = TRUE), "match.length")
+    pmax(largo, 0L)
+  }
+  del_pico <- cifras(pico)
+  de_cortos <- cifras(sub("[[:space:]]+$", "", cortos, perl = TRUE, useBytes = TRUE))
+  mean(de_cortos > 0L) >= 0.8 && mean(del_pico >= max(de_cortos)) >= 0.8
+}
+
 .detectar_texto_truncado <- function(valores, patrones = NULL,
                                      distinguir_mayusculas = TRUE,
                                      expandir = FALSE) {
@@ -84,6 +95,12 @@
       return(NULL)
     }
   }
+  # Varias plantillas con un numero al final (`Reclamo N. 12`, `Expediente
+  # administrativo N. 1000`) no tienen un patron dominante, y el largo maximo es
+  # el de la plantilla mas larga. Un tope corta ese numero donde caiga: si llega
+  # entero, con tantas cifras como el mas largo de los valores mas cortos, no
+  # hay corte.
+  if (.termina_en_numero_entero(visibles, texto[largos < tope])) return(NULL)
   # En los topes tipicos con pocos valores, la ultima palabra del pico no puede
   # ser una palabra entera que ya este en otro valor MAS CORTO de la columna:
   # `Rodrigu` es un apellido cortado, pero un nombre que cae justo en el tope
