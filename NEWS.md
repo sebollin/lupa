@@ -1865,6 +1865,13 @@
 
 ## Correcciones
 
+- `perfilar_dbi()` no afirma filas repetidas, completas ni vacías si a la lectura le falta
+  una columna: sin permiso, enmascarada o de un tipo que el controlador no trae.
+  `perfil_muestra` daba el hallazgo `filas_duplicadas`, con gravedad `error`, donde las
+  filas diferían en la columna que faltaba. Un cero se sigue publicando. Y en MySQL, con
+  permiso sobre columnas sueltas, el perfil dice que puede haber una columna `INVISIBLE`
+  que la credencial no lee, y no cuenta filas duplicadas si las hay en las visibles.
+
 - En una muestra del motor, las magnitudes de una columna protegida como dato personal
   decían en `resumen_tabla$sql` que la consulta terminó sin un valor. Ahora son
   `omitido_por_privacidad`, como por la tabla entera. El valor no se publicaba.

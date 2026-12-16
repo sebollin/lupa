@@ -847,7 +847,15 @@ lo declara —también si sólo falló la consulta de \code{sys.masked_columns}�
 máscara fuera el valor. En MySQL y MariaDB el catálogo ni siquiera lista una
 columna sin permiso. Se sabe que falta alguna, aunque no cuál: la misma fila lo
 declara, con \code{"ocultas"}, y las filas duplicadas exactas de la tabla no se
-cuentan.
+cuentan. Y con permiso sobre columnas sueltas, MySQL no dice si hay una columna
+\code{INVISIBLE} que la credencial no puede leer: la fila lo declara con
+\code{"invisibles"}, y las filas duplicadas sólo se publican si son cero.
+
+Lo que describe la fila entera necesita todas las columnas. Si a
+\code{perfil_muestra} le falta alguna, \code{general$filas_duplicadas},
+\code{general$filas_en_grupos_duplicados} y \code{general$filas_completas} quedan \code{NA}
+cuando no son cero, y los hallazgos \code{filas_duplicadas} y \code{filas_vacias} pasan a
+\code{cobertura_diagnosticos} con su motivo.
 
 Un argumento que nombra una columna que existe y no se pudo leer —sin permiso,
 o de un tipo que el controlador no trae— no se le aplica, y lo demás sigue:

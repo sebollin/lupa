@@ -1244,6 +1244,10 @@
       es_temporal <- .detectar_temporal_mysql_dbi(
         conexion, q, consultar, catalogo = info
       )
+      # Con permiso por columnas, una `INVISIBLE` que no se puede leer no la nombra
+      # nadie: la que pide una regla puede ser esa (ver `.columnas_tabla_dbi()`).
+      if (!es_mariadb && isTRUE(attr(es_temporal, "por_columnas")) &&
+          .mysql_admite_invisibles_dbi(conexion)) columnas_ocultas <- TRUE
       # La consulta de creacion viajo salvo que la marca del catalogo decidiera
       # (`.detectar_temporal_mysql_dbi()`).
       marcas <- if (tiene_marca_temporal) as.character(info$lupa_temporal) else
@@ -3033,9 +3037,9 @@
   }
   if (isTRUE(esq$columnas_ocultas)) {
     return(list(via = "no_medible", final = TRUE, motivo = paste0(
-      "No se midi\u00f3 ", ent_esq, "$", faltan[[1L]], ": la credencial no lee todas ",
-      "las columnas de la tabla, y \u00e9sta no est\u00e1 entre las que el motor le ",
-      "muestra. Puede ser una sin permiso, o no existir."
+      "No se midi\u00f3 ", ent_esq, "$", faltan[[1L]], ": la credencial no tiene ",
+      "permiso sobre la tabla entera, y la columna no est\u00e1 entre las que el motor ",
+      "le muestra. Puede ser una sin permiso, o no existir."
     ), como_resolverlo = paste(
       "Revisar el nombre y, si la columna existe, dar `GRANT SELECT` sobre ella a",
       "la credencial; las dem\u00e1s reglas se midieron. Una m\u00e9trica que no se",

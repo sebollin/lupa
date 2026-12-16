@@ -41,13 +41,15 @@
 # la clase que promete `?perfilar_dbi` (medido en 44 combinaciones de nueve
 # argumentos y la bandera por `...`). El mismo mensaje, con
 # `lupa_error_argumento_dbi`; una condicion que ya es de la via pasa como esta.
-# Con `preparacion`, si la credencial no ve todas las columnas de la tabla
-# (`"ocultas"`, ver `.columnas_tabla_dbi()`), la inexistente puede ser una de esas.
+# Con `preparacion`, si la credencial no ve todas las columnas de la tabla, o no se
+# sabe (`"ocultas"` e `"invisibles"`, ver `.columnas_tabla_dbi()`), la inexistente puede
+# ser una de esas.
 .argumento_dbi <- function(expr, preparacion = NULL) {
   tryCatch(expr, error = function(e) {
     if (inherits(e, "lupa_error_dbi")) .detener(e)
     mensaje <- conditionMessage(e)
-    if (identical(preparacion$lista_campos$permisos_sin_consultar, "ocultas") &&
+    if (isTRUE(preparacion$lista_campos$permisos_sin_consultar %in%
+                 c("ocultas", "invisibles")) &&
         grepl("inexistentes", mensaje, fixed = TRUE, useBytes = TRUE)) {
       mensaje <- paste(
         mensaje, "La credencial no ve todas las columnas de esta tabla: puede",
@@ -727,6 +729,10 @@
 # analizador reconocio el texto): `SHOW COLUMNS` de una temporal que tapa a una
 # permanente con permiso por columnas las calla en MySQL, y `SELECT *` no las
 # trae nunca.
+#
+# Y si el motor la rechaza por permiso, la credencial no lo tiene sobre la tabla
+# entera y si sobre algunas columnas (atributo `por_columnas`), se lo haya dado ella o
+# un rol. Una vista pide ademas `SHOW VIEW`: su rechazo no dice eso.
 .detectar_temporal_mysql_dbi <- function(conexion, tabla_sql, consultar,
                                         catalogo = NULL) {
   if (is.data.frame(catalogo) && "lupa_temporal" %in% names(catalogo)) {
@@ -734,12 +740,16 @@
     if (any(marca %in% "si", na.rm = TRUE)) return(TRUE)
     if (length(marca) && all(marca %in% "no")) return(FALSE)
   }
+  por_columnas <- FALSE
   crear <- tryCatch(
     consultar(paste0("SHOW CREATE TABLE ", tabla_sql)),
     error = function(e) {
       if (inherits(e, c("lupa_error_transaccion_dbi", "lupa_error_conexion_dbi",
                        "lupa_presupuesto_medicion_dbi")) ||
           .es_interrupcion_dbi(e)) .detener(e)
+      motivo <- .mensaje_motor(e)
+      por_columnas <<- .motivo_de_permiso_dbi(motivo) &&
+        !grepl("SHOW VIEW", motivo, fixed = TRUE, useBytes = TRUE)
       NULL
     }
   )
@@ -759,7 +769,18 @@
     # sabe si la temporal tiene columnas `INVISIBLE`.
     attr(es_temporal, "crear_reconocida") <- !is.null(invisibles)
   }
+  if (por_columnas) attr(es_temporal, "por_columnas") <- TRUE
   es_temporal
+}
+
+# Si un MySQL puede tener columnas `INVISIBLE`, que son de la 8.0.23. Una de esas, sin
+# ningun permiso, no la lista el catalogo ni la rechaza `SELECT *`, que no la trae
+# (MariaDB si lo rechaza). Si el controlador no dice la version, puede.
+.mysql_admite_invisibles_dbi <- function(conexion) {
+  info <- tryCatch(.info_dbi_corrida(conexion), error = function(e) NULL)
+  version <- as.character(info$serverVersion %||% info$db.version %||% NA_character_)[[1L]]
+  partes <- regmatches(version, regexpr("^[0-9]+[.][0-9]+[.][0-9]+", version))
+  length(partes) != 1L || is.na(partes) || numeric_version(partes) >= "8.0.23"
 }
 
 # Las columnas `INVISIBLE` de una consulta de creacion de MySQL o MariaDB
@@ -1066,10 +1087,18 @@
   invisibles_crear <- character()
   # `NA`: la consulta de creacion no viajo o el nombre no es de una temporal.
   crear_reconocida <- NA
+  por_columnas <- FALSE
+  falta_columna <- FALSE
   if (is.data.frame(traer) && nrow(traer)) {
+    # Las posiciones del catalogo son seguidas, tambien despues de borrar columnas: un
+    # hueco es una que no lista porque la credencial no tiene ningun permiso sobre ella.
+    posiciones <- suppressWarnings(as.numeric(traer$posicion))
+    falta_columna <- all(is.finite(posiciones)) && max(posiciones) > nrow(traer)
     es_temporal <- .detectar_temporal_mysql_dbi(
       conexion, tabla_sql, consultar_temporal, catalogo = traer
     )
+    por_columnas <- !isTRUE(es_mariadb) && isTRUE(attr(es_temporal, "por_columnas")) &&
+      .mysql_admite_invisibles_dbi(conexion)
     invisibles_crear <- as.character(attr(es_temporal, "invisibles") %||%
                                        character())
     crear_reconocida <- attr(es_temporal, "crear_reconocida", exact = TRUE) %||% NA
@@ -1183,6 +1212,8 @@
     attr(salida, "permanente_visible") <- permanente_visible
     attr(salida, "invisibles") <- invisibles
     attr(salida, "invisibles_sin_saber") <- invisibles_sin_saber
+    attr(salida, "por_columnas") <- por_columnas && !isTRUE(es_temporal)
+    attr(salida, "falta_columna") <- falta_columna && !isTRUE(es_temporal)
     if (invisibles_sin_saber) {
       attr(salida, "motivo_invisibles") <- if (isFALSE(crear_reconocida)) {
         paste(
@@ -1288,7 +1319,10 @@
 # columna sin ningun permiso, y el perfil contaba como duplicadas filas que solo
 # difieren en ella. Se sabe sin otra consulta cuando el motor rechazo por permiso
 # la de cero filas sobre la tabla entera -en RMariaDB, la de `dbListFields()`- y
-# ninguna de las listadas lo explica. Un sinonimo, una tabla de otra base o un catalogo que la
+# ninguna de las listadas lo explica, o cuando el catalogo deja un hueco entre las
+# posiciones. Y en MySQL, `"invisibles"`: la credencial tiene permiso por columnas, y una
+# `INVISIBLE` sin permiso no la lista el catalogo ni la rechaza esa consulta, que no la
+# trae; no se sabe si hay alguna. Un sinonimo, una tabla de otra base o un catalogo que la
 # credencial no lee vuelven a la lectura de siempre, y ahi una columna
 # enmascarada se lee como dato: `perfilar_dbi()` publicaba `n_distintos = 1` de
 # la mascara y `relaciones_coleccion()` relacionaba dos mascaras con cobertura
@@ -1472,10 +1506,12 @@
   ilegible <- !is.na(posiciones) & !marca("legible")
   enmascarada <- !ilegible & marca("enmascarada")
   ocultas <- identical(motor_columnas, "mysql") && length(campos) > 0L &&
-    !any(ilegible) && !isTRUE(attr(permisos, "es_temporal", exact = TRUE)) &&
-    (rechazo_permiso || .motivo_de_permiso_dbi(
-      if (inherits(error, "condition")) .mensaje_motor(error)
-    ))
+    !isTRUE(attr(permisos, "es_temporal", exact = TRUE)) && (
+      isTRUE(attr(permisos, "falta_columna", exact = TRUE)) ||
+        (!any(ilegible) && (rechazo_permiso || .motivo_de_permiso_dbi(
+          if (inherits(error, "condition")) .mensaje_motor(error)
+        )))
+    )
   mascaras <- stats::setNames(
     permisos$mascara[posiciones[enmascarada]], campos[enmascarada]
   )
@@ -1517,7 +1553,9 @@
       "mascaras"
     } else if (isTRUE(attr(permisos, "origen_sin_comprobar"))) {
       "origen"
-    } else if (ocultas) "ocultas" else NA_character_
+    } else if (ocultas) "ocultas" else if (isTRUE(
+      attr(permisos, "por_columnas", exact = TRUE)
+    )) "invisibles" else NA_character_
   )
 }
 
@@ -1572,6 +1610,15 @@
       "medido es de las columnas visibles."
     ))
   }
+  if (identical(parte, "invisibles")) {
+    return(paste(
+      "La credencial tiene permiso sobre columnas sueltas y no sobre la tabla",
+      "entera, y MySQL no dice si hay una columna `INVISIBLE` sin permiso: el",
+      "cat\u00e1logo no la lista y la consulta sobre todas las columnas no la",
+      "nombra. Puede haber alguna que no se ley\u00f3. Lo medido es de las",
+      "columnas visibles."
+    ))
+  }
   if (identical(parte, "origen")) {
     return(paste(
       "No se pudo comprobar en el cat\u00e1logo del motor si las columnas de la",
@@ -1597,7 +1644,7 @@
 }
 
 .remedio_permisos_sin_consultar_dbi <- function(parte) {
-  if (identical(parte, "ocultas")) {
+  if (parte %in% c("ocultas", "invisibles")) {
     return(paste(
       "Para perfilar la tabla entera, usar una credencial con permiso `SELECT`",
       "sobre la tabla y no s\u00f3lo sobre algunas columnas."
@@ -31682,6 +31729,85 @@ print.plan_perfilado_dbi <- function(x, ...) {
   unique(confirmados)
 }
 
+# ---- La fila entera ------------------------------------------------------
+
+.COLUMNA_QUE_FALTA_DBI <- paste(
+  "puede haber otra que las distinga: una cuenta de filas repetidas s\u00f3lo vale",
+  "sobre todas las columnas."
+)
+
+# Lo que describe la fila entera no se publica si a la lectura le falta una columna: sin
+# permiso, enmascarada, de un tipo que el controlador no trae, o que no se sabe si
+# existe. Dos filas iguales en las columnas leidas pueden diferir en la otra, una sin
+# ningun valor puede tenerlo ahi, y una completa puede no serlo. `perfil_muestra` daba
+# `filas_duplicadas = 1` y su hallazgo, un error, donde no habia ninguna. Al reves
+# vale: filas distintas en algunas columnas son distintas, y un cero queda.
+.sin_cifras_de_fila_entera_dbi <- function(resultado, preparacion) {
+  parte <- preparacion$lista_campos$permisos_sin_consultar
+  if (length(parte) != 1L || !parte %in% c("ocultas", "invisibles")) {
+    parte <- NA_character_
+  }
+  duplicados <- resultado$resumen_tabla$meta$duplicados_exactos
+  if (identical(parte, "invisibles") && is.list(duplicados) &&
+      isTRUE(as.numeric(duplicados$filas_duplicadas) > 0)) {
+    duplicados[c("filas_duplicadas", "filas_en_grupos_duplicados")] <- NA_integer_
+    duplicados$estado <- "no_disponible"
+    duplicados$motivo <- paste(
+      "Hay filas iguales en las columnas visibles, pero la credencial tiene permiso",
+      "por columnas y", .COLUMNA_QUE_FALTA_DBI
+    )
+    resultado$resumen_tabla$meta$duplicados_exactos <- duplicados
+    resultado$resumen_tabla$cobertura <- rbind(
+      resultado$resumen_tabla$cobertura,
+      .cobertura_duplicados_sin_medir_dbi(duplicados, resultado$resumen_tabla$meta$tabla)
+    )
+  }
+  perfil <- resultado$perfil_muestra
+  if (!is.list(perfil) || !is.data.frame(perfil$columnas)) return(resultado)
+  de_la_tabla <- unique(as.character(c(
+    preparacion$campos, preparacion$esquema$ilegibles, preparacion$enmascaradas
+  )))
+  faltan <- de_la_tabla[is.na(.indice_nombre(
+    de_la_tabla, as.character(perfil$columnas$columna)
+  ))]
+  if (is.na(parte) && !length(faltan)) return(resultado)
+  for (cifra in c("filas_completas", "filas_duplicadas", "filas_en_grupos_duplicados")) {
+    if (isTRUE(as.numeric(perfil$general[[cifra]]) > 0)) {
+      perfil$general[[cifra]] <- NA_integer_
+    }
+  }
+  hallazgos <- perfil$hallazgos
+  tipos <- as.character(hallazgos$tipo_hallazgo)
+  sobra <- tipos %in% c("filas_duplicadas", "filas_vacias")
+  if (any(sobra)) {
+    que_falta <- if (length(faltan)) paste0(
+      "a la muestra le falta", if (length(faltan) > 1L) "n las columnas " else
+        " la columna ", paste0("`", faltan, "`", collapse = ", ")
+    ) else "la credencial no ve todas las columnas, o no se sabe"
+    nuevas <- do.call(rbind, lapply(unique(tipos[sobra]), function(tipo) {
+      .nuevo_diagnostico_no_evaluado(
+        tipo, NA_character_, paste0(
+          if (tipo == "filas_duplicadas") {
+            "No se afirma que haya filas duplicadas: "
+          } else "No se afirma que haya filas vac\u00edas: ", que_falta, ", y ",
+          if (tipo == "filas_duplicadas") {
+            "las filas iguales en las dem\u00e1s pueden diferir ah\u00ed."
+          } else "una fila sin valores en las dem\u00e1s puede tener uno ah\u00ed."
+        ), .remedio_permisos_sin_consultar_dbi("ocultas")
+      )
+    }))
+    perfil$hallazgos <- hallazgos[!sobra, , drop = FALSE]
+    rownames(perfil$hallazgos) <- NULL
+    cobertura <- perfil$cobertura_diagnosticos
+    perfil$cobertura_diagnosticos <- if (is.null(cobertura) || !nrow(cobertura)) {
+      nuevas
+    } else rbind(cobertura, nuevas)
+    rownames(perfil$cobertura_diagnosticos) <- NULL
+  }
+  resultado$perfil_muestra <- perfil
+  resultado
+}
+
 # ---- Portones ------------------------------------------------------------
 
 # Lo que describe la mascara y no el dato no se publica como del dato. Una
@@ -34477,7 +34603,15 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #' máscara fuera el valor. En MySQL y MariaDB el catálogo ni siquiera lista una
 #' columna sin permiso. Se sabe que falta alguna, aunque no cuál: la misma fila lo
 #' declara, con `"ocultas"`, y las filas duplicadas exactas de la tabla no se
-#' cuentan.
+#' cuentan. Y con permiso sobre columnas sueltas, MySQL no dice si hay una columna
+#' `INVISIBLE` que la credencial no puede leer: la fila lo declara con
+#' `"invisibles"`, y las filas duplicadas sólo se publican si son cero.
+#'
+#' Lo que describe la fila entera necesita todas las columnas. Si a
+#' `perfil_muestra` le falta alguna, `general$filas_duplicadas`,
+#' `general$filas_en_grupos_duplicados` y `general$filas_completas` quedan `NA`
+#' cuando no son cero, y los hallazgos `filas_duplicadas` y `filas_vacias` pasan a
+#' `cobertura_diagnosticos` con su motivo.
 #'
 #' Un argumento que nombra una columna que existe y no se pudo leer —sin permiso,
 #' o de un tipo que el controlador no trae— no se le aplica, y lo demás sigue:
@@ -37826,6 +37960,7 @@ perfilar_dbi <- function(conexion, tabla,
     resultado, incluir_valores = incluir_valores
   )
   resultado <- .declarar_enmascaradas_dbi(resultado, preparacion)
+  resultado <- .sin_cifras_de_fila_entera_dbi(resultado, preparacion)
   resultado <- .declarar_moda_blob_dbi(resultado)
   resultado <- .agregar_cobertura_corroboracion_dbi(
     resultado, columnas_codigo = columnas_codigo,
@@ -37968,6 +38103,7 @@ perfilar_dbi <- function(conexion, tabla,
     resultado, incluir_valores = incluir_valores
   )
   resultado <- .declarar_enmascaradas_dbi(resultado, preparacion)
+  resultado <- .sin_cifras_de_fila_entera_dbi(resultado, preparacion)
   resultado <- .declarar_moda_blob_dbi(resultado)
   resultado <- .agregar_cobertura_corroboracion_dbi(
     resultado, columnas_codigo = columnas_codigo,
@@ -39842,6 +39978,7 @@ perfilar_dbi <- function(conexion, tabla,
     estructura, preparacion, conexion
   )
   estructura <- .declarar_enmascaradas_dbi(estructura, preparacion)
+  estructura <- .sin_cifras_de_fila_entera_dbi(estructura, preparacion)
   estructura <- .declarar_moda_blob_dbi(estructura)
   estructura <- .agregar_cobertura_corroboracion_dbi(
     estructura, columnas_codigo = columnas_codigo,
