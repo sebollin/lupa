@@ -3606,7 +3606,10 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
   propio <- fila[["prop_faltantes_totales"]]
   estimado <- list(
     valor = propio, universo = if (isTRUE(lado$cubre)) "tabla_completa" else "muestra",
-    nulos = NA_real_, disfrazados = NA_real_
+    nulos = NA_real_, disfrazados = NA_real_,
+    cotas = if (isTRUE(lado$cubre)) c(propio, propio) else {
+      .proporcion_de_muestra_dbi_deriva(propio, lado)
+    }
   )
   # La cifra nueva vive en el resumen SQL y conserva el universo de la tabla.
   # Solo se usa si las tres partes llegan calculadas sobre la tabla completa;
@@ -3636,7 +3639,8 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
         valor = (nulos + disfrazados) / n_total,
         universo = "tabla_completa",
         nulos = nulos / n_total,
-        disfrazados = disfrazados / n_total
+        disfrazados = disfrazados / n_total,
+        cotas = rep((nulos + disfrazados) / n_total, 2L)
       ))
     }
   }
@@ -3654,9 +3658,19 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
   if (!de_tabla || !is.finite(disfrazados) || !mismo_denominador) {
     return(estimado)
   }
+  cotas <- .faltantes_de_la_tabla_deriva(
+    lado, fila, columna, if (is.na(en_su_universo)) "n" else "n_aplicables"
+  )
+  # Con una sola cuenta posible, es la de la tabla.
+  if (cotas[[1L]] == cotas[[2L]]) {
+    return(list(
+      valor = cotas[[1L]], universo = "tabla_completa", nulos = nulos$valor,
+      disfrazados = cotas[[1L]] - nulos$valor, cotas = cotas
+    ))
+  }
   list(
     valor = nulos$valor + disfrazados, universo = "mixto",
-    nulos = nulos$valor, disfrazados = disfrazados
+    nulos = nulos$valor, disfrazados = disfrazados, cotas = cotas
   )
 }
 
@@ -5505,9 +5519,21 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' sobre la muestra y se suman a los `NULL` del motor (`mixto`). Si el resumen no
 #' dice que aplicó la declaración (`resumen_tabla$meta$politica_ausencia`) —una
 #' regla que el motor no traduce, o un objeto de una versión que no lo hacía—,
-#' queda la proporción de la muestra, rotulada `muestra`. En esos dos casos **un
-#' faltante disfrazado que entra en filas que la muestra no lee no aparece**, y la
-#' fila `muestra` lo dice. Los patrones, los hallazgos y el
+#' queda la proporción de la muestra, rotulada `muestra`, y **un faltante
+#' disfrazado que entra en filas que la muestra no lee no aparece**; la fila
+#' `muestra` lo dice.
+#'
+#' En esos dos casos el cambio se afirma sólo si es de las tablas enteras. Las
+#' primeras filas de una tabla no son un sorteo: lo que se empezó a cargar como
+#' `S/D` está al final. Cuántos disfrazados puede haber sale de lo que el motor sí
+#' contó: un lógico y una fecha no tienen, un marcador no se repite más que la moda,
+#' y si la muestra vio todos los valores distintos no hay otros. Si con eso el
+#' cambio no llega a `umbral_cambio`, la fila sale `no_comparable` con las dos
+#' proporciones; si los `NULL` solos llegan, se afirma ese cambio, como máximo
+#' `sospechoso`. Le pasa a un objeto guardado por la 0.1.2, que no contaba los
+#' disfrazados: volver a perfilar esa entrega lo resuelve.
+#'
+#' Los patrones, los hallazgos y el
 #' tipo inferido sólo los mide la muestra, y no se comparan como cambios de la
 #' tabla. Los extremos de una fecha —también la que se guarda como texto— se
 #' compararían si el resumen SQL los calculara en los dos lados; no los calcula,
@@ -6200,6 +6226,7 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
       distintos <- list(a$n_distintos, b$n_distintos)
       universo <- NULL
       partes <- NULL
+      prueba <- NULL
       usar_sql_faltantes <- identical(aspecto, "faltantes") && (
         muestra_no_comparable ||
           (!is.null(lado_a$resumen) && !is.null(lado_b$resumen))
@@ -6211,6 +6238,14 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
         valor_b <- faltantes_b$valor
         universo <- c(faltantes_a$universo, faltantes_b$universo)
         if ("mixto" %in% universo) partes <- list(faltantes_a, faltantes_b)
+        prueba <- .cambio_de_faltantes_deriva(faltantes_a, faltantes_b, umbral_cambio)
+        # Los `NULL` los cuenta el motor en las dos entregas, y ese cambio es de
+        # la tabla aunque no se sepa cuantos disfrazados habia.
+        if (isTRUE(prueba$solo_nulos)) {
+          valor_a <- faltantes_a$nulos
+          valor_b <- faltantes_b$nulos
+          universo <- c("tabla_completa", "tabla_completa")
+        }
       }
       if (capa_tabla && identical(aspecto, "cardinalidad")) {
         tasa_a <- .cifra_tabla_lado_deriva(lado_a, nombre_a, "tasa_distintos", a)
@@ -6284,9 +6319,26 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
             texto_parte(partes[[2L]]), "."
           )
         }
+        afirma <- is.null(prueba) || isTRUE(prueba$probado)
+        if (!is.null(prueba)) {
+          if (prueba$solo_nulos && identical(cambio$severidad, "error")) {
+            cambio$severidad <- "sospechoso"
+          } else if (afirma && identical(cambio$severidad, "error")) {
+            grado <- .grado_probado_deriva(cambio$delta, prueba$minimo, umbral_error)
+            cambio$severidad <- grado$severidad
+            evidencia <- paste0(evidencia, grado$aviso)
+          }
+          if (nzchar(prueba$aviso)) {
+            cambio$descripcion <- if (afirma) paste(cambio$descripcion, prueba$aviso) else {
+              paste0("No se afirma que cambi\u00f3 la proporci\u00f3n de faltantes: ",
+                     prueba$aviso)
+            }
+          }
+        }
         agregar(
-          columna, aspecto, "modificado", cambio$severidad, valor_a, valor_b,
-          delta = cambio$delta, significativo = cambio$significativo,
+          columna, aspecto, if (afirma) "modificado" else "no_comparable",
+          cambio$severidad, valor_a, valor_b,
+          delta = cambio$delta, significativo = cambio$significativo && afirma,
           descripcion = cambio$descripcion,
           evidencia = evidencia, universo = universo
         )

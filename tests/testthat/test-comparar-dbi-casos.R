@@ -165,9 +165,125 @@ test_that("con aplicabilidad u opcionales, los faltantes son los que cuenta el m
   viejo <- faltantes(60L, viejo = TRUE, aplicabilidad = regla)
   expect_identical(viejo$universo_actual, "muestra")
   expect_equal(as.numeric(viejo$valor_actual), 2 / 3)
+  expect_identical(viejo$cambio, "no_comparable")
   # Una regla que el motor no traduce, tambien.
   sin_traducir <- faltantes(60L, aplicabilidad = list(t = ~ toupper(g) == "S"))
   expect_identical(sin_traducir$universo_actual, "muestra")
+})
+
+# Un objeto como los de la 0.1.2: su resumen no cuenta los faltantes disfrazados.
+.cdc_sin_disfrazados <- function(x) {
+  x$resumen_tabla$columnas$n_faltantes_disfrazados <- NULL
+  sql <- x$resumen_tabla$sql
+  x$resumen_tabla$sql <- sql[sql$metrica != "n_faltantes_disfrazados", , drop = FALSE]
+  x
+}
+
+test_that("un lado que estima los disfrazados y otro que los cuenta no es un cambio", {
+  con <- .cdc_sqlite()
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  n <- 600L
+  set.seed(303)
+  tabla <- function(nombre, d) {
+    DBI::dbWriteTable(con, nombre, d, overwrite = TRUE)
+    function(fecha) .cdc_dbi(con, nombre, fecha, muestra = 100L, orden_muestra = "id")
+  }
+  al_final <- seq_len(n) > 300L
+  base <- data.frame(
+    id = seq_len(n),
+    # Los `S/D` son la moda, y la muestra ve todos los valores distintos.
+    depto = ifelse(stats::runif(n) < 0.3, "S/D", sample(c("a", "b", "c"), n, TRUE)),
+    # Los `S/D` estan en la segunda mitad, que la muestra no lee.
+    tarde = ifelse(al_final & stats::runif(n) < 0.4, "S/D",
+                   sample(c("a", "b", "c"), n, TRUE)),
+    limpia = sample(c("si", "no"), n, TRUE),
+    k = sample(1:90, n, TRUE), stringsAsFactors = FALSE
+  )
+  viejo <- .cdc_sin_disfrazados(tabla("t", base)(.cdc_enero))
+  faltantes <- function(actual) {
+    r <- .cdc_comparar(viejo, actual)
+    r <- r[r$aspecto == "faltantes", , drop = FALSE]
+    split(r, r$columna)
+  }
+  igual <- faltantes(tabla("t", base)(.cdc_febrero))
+  # Con todos los distintos vistos, los de `depto` son los de su moda: es exacto.
+  expect_null(igual$depto)
+  expect_null(igual$limpia)
+  expect_identical(igual$tarde$cambio, "no_comparable")
+  expect_match(igual$tarde$descripcion, "no se contaron enteros", fixed = TRUE)
+  expect_false(igual$tarde$significativo)
+  # Lo que cambia se dice: `N/D` nuevos donde no habia lugar para ninguno, y los
+  # `NULL`, que se cuentan enteros en los dos. De estos, 60 eran `S/D`: los
+  # faltantes suben menos que los `NULL`, y no es un `error`.
+  peor <- base
+  peor$limpia[sample(n, 150L)] <- "N/D"
+  peor$tarde[c(which(base$tarde == "S/D")[1:60], which(base$tarde != "S/D")[1:30])] <- NA
+  cambios <- faltantes(tabla("u", peor)(.cdc_febrero))
+  expect_identical(cambios$limpia$cambio, "modificado")
+  expect_identical(as.character(cambios$limpia$severidad), "error")
+  expect_equal(as.numeric(cambios$limpia$valor_anterior), 0)
+  expect_equal(as.numeric(cambios$limpia$valor_actual), 0.25)
+  expect_identical(cambios$tarde$cambio, "modificado")
+  expect_identical(as.character(cambios$tarde$severidad), "sospechoso")
+  expect_equal(as.numeric(cambios$tarde$valor_actual), 0.15)
+  expect_match(cambios$tarde$descripcion, "los `NULL`", fixed = TRUE)
+})
+
+test_that("una tabla sin filas se compara sin una proporcion que acotar", {
+  con <- .cdc_sqlite()
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  d <- data.frame(id = 1:300, t = rep(c("a", "S/D", NA), 100L))
+  DBI::dbWriteTable(con, "llena", d)
+  DBI::dbWriteTable(con, "vacia", d[0L, ])
+  llena <- .cdc_dbi(con, "llena", .cdc_enero, muestra = 50L)
+  vacia <- .cdc_dbi(con, "vacia", .cdc_febrero, muestra = 50L)
+  for (x in list(llena, .cdc_sin_disfrazados(llena))) {
+    expect_s3_class(.cdc_comparar(x, vacia), "data.frame")
+  }
+})
+
+test_that("cuantos disfrazados caben en una tabla que no los conto", {
+  lado <- function(..., tipo = "texto", vistos = 0, evidencia = NULL, n = 1000,
+                   distintos_muestra = 3) {
+    cifras <- utils::modifyList(
+      list(n = n, n_faltantes = 0, n_distintos = 3, moda = "a", frecuencia_moda = 400,
+           minimo = NA, maximo = NA), list(...)
+    )
+    columnas <- cbind(data.frame(columna = "x", stringsAsFactors = FALSE),
+                      as.data.frame(cifras, stringsAsFactors = FALSE))
+    hallazgos <- data.frame(
+      columna = rep("x", length(evidencia)),
+      tipo_hallazgo = rep("faltantes_disfrazados", length(evidencia)),
+      evidencia = as.character(evidencia), stringsAsFactors = FALSE
+    )
+    .faltantes_de_la_tabla_deriva(
+      list(resumen = list(columnas = columnas),
+           perfil = list(meta = list(), hallazgos = hallazgos)),
+      data.frame(tipo_declarado = tipo, n_aplicables = 100, n_faltantes = 0,
+                 n_faltantes_disfrazados = vistos, n_distintos = distintos_muestra,
+                 stringsAsFactors = FALSE),
+      "x", "n"
+    )
+  }
+  # Todos los distintos vistos, y ninguno es un marcador.
+  expect_equal(lado(), c(0, 0))
+  # Falta ver uno: puede ser un `S/D` tan repetido como la moda.
+  expect_equal(lado(n_distintos = 4), c(0, 0.4))
+  # Visto el unico marcador, y es la moda: es esa cuenta.
+  expect_equal(lado(vistos = 40, moda = "S/D", evidencia = "S/D (40)"), c(0.4, 0.4))
+  expect_equal(lado(vistos = 10, evidencia = "S/D (10)"), c(0.01, 0.4))
+  # Casi todos distintos: no queda lugar.
+  expect_lt(lado(n_distintos = 990, frecuencia_moda = 5, distintos_muestra = 99)[[2L]], 0.1)
+  # Un numero: el 999 no cabe si el maximo es 90.
+  expect_equal(lado(tipo = "doble", minimo = 1, maximo = 90, n_distintos = 80), c(0, 0))
+  expect_equal(lado(tipo = "doble", minimo = 1, maximo = 999, n_distintos = 80,
+                    frecuencia_moda = 20), c(0, 0.02))
+  # Un logico y una fecha no tienen disfrazados.
+  for (tipo in c("logico", "fecha", "fecha-hora")) {
+    expect_equal(lado(tipo = tipo, n_faltantes = 100, n_distintos = 50), c(0.1, 0.1))
+  }
+  # Sin la cuenta de distintos no se sabe nada de las filas sin leer.
+  expect_equal(lado(n_distintos = NA), c(0, 0.9))
 })
 
 test_that("el rango no se compara entre tipos distintos, y la fila de tipo lo dice", {

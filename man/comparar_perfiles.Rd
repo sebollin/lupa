@@ -991,9 +991,21 @@ contar, o porque con \code{muestra = Inf} un tope cortó la lectura—, se estim
 sobre la muestra y se suman a los \code{NULL} del motor (\code{mixto}). Si el resumen no
 dice que aplicó la declaración (\code{resumen_tabla$meta$politica_ausencia}) —una
 regla que el motor no traduce, o un objeto de una versión que no lo hacía—,
-queda la proporción de la muestra, rotulada \code{muestra}. En esos dos casos \strong{un
-faltante disfrazado que entra en filas que la muestra no lee no aparece}, y la
-fila \code{muestra} lo dice. Los patrones, los hallazgos y el
+queda la proporción de la muestra, rotulada \code{muestra}, y \strong{un faltante
+disfrazado que entra en filas que la muestra no lee no aparece}; la fila
+\code{muestra} lo dice.
+
+En esos dos casos el cambio se afirma sólo si es de las tablas enteras. Las
+primeras filas de una tabla no son un sorteo: lo que se empezó a cargar como
+\code{S/D} está al final. Cuántos disfrazados puede haber sale de lo que el motor sí
+contó: un lógico y una fecha no tienen, un marcador no se repite más que la moda,
+y si la muestra vio todos los valores distintos no hay otros. Si con eso el
+cambio no llega a \code{umbral_cambio}, la fila sale \code{no_comparable} con las dos
+proporciones; si los \code{NULL} solos llegan, se afirma ese cambio, como máximo
+\code{sospechoso}. Le pasa a un objeto guardado por la 0.1.2, que no contaba los
+disfrazados: volver a perfilar esa entrega lo resuelve.
+
+Los patrones, los hallazgos y el
 tipo inferido sólo los mide la muestra, y no se comparan como cambios de la
 tabla. Los extremos de una fecha —también la que se guarda como texto— se
 compararían si el resumen SQL los calculara en los dos lados; no los calcula,

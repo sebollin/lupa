@@ -377,3 +377,175 @@
     .texto_numero_deriva(lectura$total), ", y en la tabla puede no serlo"
   ))
 }
+
+# Lo menos y lo mas que puede ser en la tabla una proporcion que un objeto de una
+# base midio en su muestra. Si la eligio la huella de la clave, las cotas de
+# `.proporcion_en_la_tabla_deriva()`. Las primeras filas de una tabla no son un
+# sorteo -lo que se empezo a cargar como `S/D` esta al final-, y de ellas no se
+# sabe nada de las demas.
+.proporcion_de_muestra_dbi_deriva <- function(proporcion, lado, leidos = NULL) {
+  perfil <- lado$perfil
+  total <- suppressWarnings(as.numeric(perfil$meta$filas_totales_fuente))
+  filas <- suppressWarnings(as.numeric(perfil$meta$filas_analizadas))
+  if (is.null(leidos)) leidos <- filas
+  if (is.null(perfil$meta$muestra_huella) || length(total) != 1L || is.na(total) ||
+      length(filas) != 1L || is.na(filas) || !isTRUE(leidos >= 1) ||
+      !isTRUE(is.finite(proporcion))) return(c(0, 1))
+  .proporcion_en_la_tabla_deriva(
+    proporcion, proporcion, list(leidos = leidos, sin_leer = total - filas),
+    stats::pnorm(-.Z_RUIDO_DERIVA)
+  )
+}
+
+# Entre que proporciones de la tabla pueden estar los faltantes de una columna cuyo
+# resumen SQL conto los `NULL` y no los disfrazados. De los disfrazados, los que la muestra vio existen, y los
+# demas pueden estar en las filas que no leyo. Cuantos caben sale de lo que el
+# motor si conto sobre la tabla entera:
+# * una fecha y un logico no tienen ninguno;
+# * un centinela numerico esta entre los extremos de la columna;
+# * un marcador es un valor distinto. Si la muestra vio todos los distintos de la
+#   tabla, no hay otros; si faltan `u`, son a lo sumo `u` de la lista;
+# * ningun valor se repite mas que la moda, y los distintos que no son marcadores
+#   ocupan al menos una fila cada uno;
+# * si la moda de la tabla es un marcador, son al menos los de la moda. Con un solo
+#   marcador, que la muestra vio, son justo esos.
+# Medido: con las cotas de un sorteo, la misma tabla con los `S/D` en la segunda
+# mitad daba un cambio. `total` es la metrica del denominador.
+.faltantes_de_la_tabla_deriva <- function(lado, fila, columna, total) {
+  cifra <- function(metrica) {
+    x <- .cifra_sql_dbi(lado$resumen, columna, metrica)
+    valor <- suppressWarnings(as.numeric(x$valor))
+    if (length(valor) != 1L || !is.finite(valor) ||
+        !(is.na(x$estado) || identical(x$estado, "calculado"))) NA_real_ else valor
+  }
+  de_la_muestra <- function(campo) .valor_columna_deriva(fila, campo)
+  familia <- .familia_tipo_deriva(fila[["tipo_declarado"]])
+  vistos <- de_la_muestra("n_faltantes_disfrazados")
+  meta <- lado$perfil$meta
+  filas <- cifra(total)
+  nulos <- cifra("n_faltantes")
+  if (anyNA(c(filas, nulos)) || filas < 1) return(c(0, 1))
+  if (identical(familia, "logico") ||
+      (identical(familia, "fecha") && !length(meta[["centinelas_fecha"]]))) {
+    return(rep(nulos / filas, 2L))
+  }
+  presentes <- filas - nulos
+  leidos <- de_la_muestra("n_aplicables")
+  sin_leer <- presentes - (leidos - de_la_muestra("n_faltantes"))
+  if (anyNA(c(vistos, sin_leer))) return(c(nulos / filas, 1))
+  sin_leer <- max(0, sin_leer)
+  posibles <- vistos + sin_leer
+  distintos <- cifra("n_distintos")
+  moda <- cifra("frecuencia_moda")
+  # Una ausencia declarada para una columna sola no esta en estas listas.
+  if (!is.na(distintos) && !sum(lengths(meta[["ausencias_por_columna"]]))) {
+    vistas <- .marcadores_vistos_deriva(lado$perfil, columna, vistos)
+    numeros <- unique(as.numeric(
+      meta[["sentinelas_numericos"]] %||% .numeros_na_locales
+    ))
+    textos <- if (!identical(familia, "numero")) {
+      unique(c(.cadenas_na(), .minusculas_para_comparar(meta$cadenas_ausencia)))
+    }
+    if (identical(familia, "numero")) {
+      numeros <- numeros[!((numeros < cifra("minimo")) %in% TRUE |
+                             (numeros > cifra("maximo")) %in% TRUE)]
+    }
+    lista <- length(numeros) + length(textos)
+    sin_ver <- .distintos_sin_ver_deriva(lado, fila, columna, distintos)
+    caben <- if (is.null(vistas)) min(lista, sin_ver + min(vistos, lista)) else {
+      length(vistas) + min(sin_ver, max(0, lista - length(vistas)))
+    }
+    valor_moda <- as.character(.cifra_sql_dbi(lado$resumen, columna, "moda")$valor)
+    es_marcador <- length(valor_moda) == 1L && !is.na(valor_moda) && (
+      .minusculas_para_comparar(valor_moda) %in%
+        c(setdiff(textos, .cadenas_na_ambiguas), .minusculas_para_comparar(vistas)) ||
+        (identical(familia, "numero") &&
+           suppressWarnings(as.numeric(valor_moda)) %in% numeros)
+    )
+    if (es_marcador && !is.na(moda)) vistos <- max(vistos, moda)
+    posibles <- min(
+      posibles, caben * (if (is.na(moda)) Inf else moda),
+      max(vistos, presentes - (distintos - caben))
+    )
+    if (caben == 0) posibles <- 0
+  }
+  # Enteros, para que dos tablas iguales den la misma cifra y no una parecida.
+  posibles <- max(vistos, floor(posibles))
+  sorteo <- filas * .proporcion_de_muestra_dbi_deriva(
+    de_la_muestra("n_faltantes_disfrazados") / leidos, lado, leidos
+  )
+  (nulos + c(max(vistos, ceiling(sorteo[[1L]] - 1e-6)),
+             min(posibles, floor(sorteo[[2L]] + 1e-6)))) / filas
+}
+
+# Los marcadores que la muestra conto en una columna, como estan escritos, de la
+# evidencia de su hallazgo. `NULL` si no se sabe cuantos son: la evidencia trae los
+# seis mas frecuentes.
+.marcadores_vistos_deriva <- function(perfil, columna, vistos) {
+  if (vistos < 1) return(character())
+  h <- perfil$hallazgos
+  cual <- which(h$tipo_hallazgo %in% "faltantes_disfrazados" &
+                  .nombres_para_operar(as.character(h$columna)) %in%
+                    .nombres_para_operar(columna))
+  if (length(cual) != 1L) return(NULL)
+  leidos <- .marcadores_de_ausencia(NULL, as.character(h$evidencia[[cual]]), vistos)
+  # Los blancos se cuentan juntos, y pueden ser varias escrituras.
+  if (isTRUE(leidos$completa) && !"<blanco>" %in% leidos$marcadores) leidos$marcadores
+}
+
+# Cuantos valores distintos de la tabla no vio la muestra. El motor los cuenta con
+# el cotejamiento de la columna, que puede juntar `Salto` y `SALTO`: si la muestra
+# trae las dos escrituras, lo que R cuenta no se puede restar.
+.distintos_sin_ver_deriva <- function(lado, fila, columna, distintos) {
+  vistos <- .valor_columna_deriva(fila, "n_distintos")
+  h <- lado$perfil$hallazgos
+  mezcla <- any(
+    h$tipo_hallazgo %in% c("mayusculas_inconsistentes", "espacios_sobrantes") &
+      .nombres_para_operar(as.character(h$columna)) %in% .nombres_para_operar(columna)
+  )
+  if (is.na(vistos) || mezcla) return(distintos)
+  max(0, distintos - vistos)
+}
+
+# Si cambio la proporcion de faltantes de la tabla entre dos lados de
+# `.faltantes_lado_deriva()`: las cotas de uno y otro no se tocan. Con las dos
+# cifras contadas enteras, siempre. Si se tocan, pero los `NULL` que el motor conto
+# enteros cambian al menos `umbral` y la cifra tambien, se afirma ese cambio
+# (`solo_nulos`): puede ser que los disfrazados de antes se hayan vuelto `NULL`, y
+# no es un `error`. `minimo`, lo menos que cambio, de donde sale la severidad.
+.cambio_de_faltantes_deriva <- function(antes, ahora, umbral) {
+  delta <- ahora$valor - antes$valor
+  a <- antes$cotas
+  b <- ahora$cotas
+  # Una tabla sin filas no tiene proporcion, y no hay nada que acotar.
+  if (anyNA(c(a, b, delta))) return(NULL)
+  separadas <- if (isTRUE(delta > 0)) b[[1L]] - a[[2L]] else a[[1L]] - b[[2L]]
+  exactas <- a[[1L]] == a[[2L]] && b[[1L]] == b[[2L]]
+  # Un cambio que llega al umbral tiene que estar probado hasta ahi: la cifra de
+  # las primeras filas no dice cuanto de lo que falta es de la tabla.
+  alcanza <- separadas > 0 &&
+    (!.alcanza_umbral_deriva(delta, umbral) || .alcanza_umbral_deriva(separadas, umbral))
+  if (isTRUE(exactas) || isTRUE(alcanza)) {
+    return(list(probado = TRUE, minimo = if (isTRUE(exactas)) abs(delta) else separadas,
+                solo_nulos = FALSE, aviso = ""))
+  }
+  nulos <- ahora$nulos - antes$nulos
+  if (isTRUE(is.finite(nulos)) && .alcanza_umbral_deriva(nulos, umbral) &&
+      .alcanza_umbral_deriva(delta, umbral) && sign(nulos) == sign(delta)) {
+    return(list(probado = TRUE, minimo = 0, solo_nulos = TRUE, aviso = paste(
+      "Se comparan s\u00f3lo los `NULL`, que el motor cont\u00f3 en las dos tablas",
+      "enteras: los disfrazados de una no se contaron."
+    )))
+  }
+  leyo <- function(x, nombre) {
+    paste0(
+      "la entrega ", nombre, " puede tener ",
+      .proporcion_entre_deriva(list(minimo = x[[1L]], maximo = min(1, x[[2L]])))
+    )
+  }
+  list(probado = FALSE, minimo = 0, solo_nulos = FALSE, aviso = paste0(
+    "los disfrazados de una de las dos tablas no se contaron enteros. Con lo que la",
+    " muestra vio y lo que cont\u00f3 el motor, ", leyo(a, "anterior"), " y ",
+    leyo(b, "nueva"), "."
+  ))
+}
