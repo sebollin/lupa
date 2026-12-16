@@ -273,7 +273,9 @@ test_that("SQL Server vence _CI_ y PAD SPACE, reconcilia DATETIME2(7) y declara 
     con, "lupa_garantias_de_dt2", muestra = 2L, proteger_datos_personales = FALSE
   )))
   expect_equal(perf_sub$resumen_tabla$meta$duplicados_exactos$filas_duplicadas, 1)
-  expect_true(is.na(perf_sub$perfil_muestra$general$filas_duplicadas))
+  # Como con `TIMESTAMP_NS`: cuenta las celdas que escribio el motor.
+  expect_equal(perf_sub$perfil_muestra$general$filas_duplicadas,
+               2 - perf_sub$perfil_muestra$columnas$n_distintos)
 
   DBI::dbExecute(con, "CREATE TABLE lupa_garantias_de_xml (id INT, doc XML)")
   DBI::dbExecute(con, "INSERT INTO lupa_garantias_de_xml VALUES (1, '<a/>'), (1, '<a/>')")
