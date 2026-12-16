@@ -10505,9 +10505,9 @@
     .registrar_falla_consulta_dbi(salida, presupuesto)
     if (!is.null(presupuesto) && isTRUE(salida$ok) &&
         is.data.frame(salida$datos) && nrow(salida$datos) == 1L) {
-      celda_tot <- .valor_campo_dbi(salida$datos, "n_total_consulta")
-      if (isTRUE(celda_tot$ok)) {
-        n_obs <- .conteo_dbi(celda_tot$valor)
+      posicion <- .campo_resultado_dbi(salida$datos, "n_total_consulta")
+      if (!is.na(posicion) && length(salida$datos[[posicion]])) {
+        n_obs <- .conteo_dbi(salida$datos[[posicion]][[1L]])
         if (is.finite(n_obs)) {
           presupuesto$conteos_observados <- c(
             presupuesto$conteos_observados %||% numeric(), n_obs
@@ -10951,11 +10951,13 @@
 .campo_resultado_dbi <- function(datos, campo) {
   nombres <- names(datos)
   if (!length(nombres)) return(NA_integer_)
-  posicion <- .indice_nombre(campo, nombres)
+  claves <- .nombres_para_operar(nombres)
+  buscada <- .nombres_para_operar(campo)
+  posicion <- match(buscada, claves)
   if (is.na(posicion)) {
     posicion <- match(
-      .normalizacion_minusculas_vector(.nombres_para_operar(campo)),
-      .normalizacion_minusculas_vector(.nombres_para_operar(nombres))
+      .normalizacion_minusculas_vector(buscada),
+      .normalizacion_minusculas_vector(claves)
     )
   }
   posicion
@@ -12935,9 +12937,18 @@
   .texto_identidad(valor[[1L]])
 }
 
-.equivalentes_sentinela_real_dbi <- function(a, b, sentinelas) {
+.representaciones_sentinela_real_dbi <- function(sentinelas) {
+  declarados <- suppressWarnings(as.numeric(sentinelas))
+  lapply(declarados[is.finite(declarados)], function(declarado) {
+    real <- .real_dbi_a_doble(declarado)
+    c(declarado, real, .real_dbi_lectura_corta(real))
+  })
+}
+
+.equivalentes_sentinela_real_dbi <- function(a, b, sentinelas,
+                                              representaciones = NULL) {
   if (is.null(a) || is.null(b) || length(a) != 1L || length(b) != 1L ||
-      !length(sentinelas)) return(FALSE)
+      !length(representaciones %||% sentinelas)) return(FALSE)
   # Una moda de texto se lee legible, como en `.numero_corroboracion_dbi()`: la
   # que es una cadena sin marca que no es UTF-8 valido abortaba `as.numeric()`
   # -y con el `perfilar_dbi()`- en una sesion UTF-8.
@@ -12948,15 +12959,11 @@
   a_num <- suppressWarnings(as.numeric(legible(a)))
   b_num <- suppressWarnings(as.numeric(legible(b)))
   if (!is.finite(a_num) || !is.finite(b_num)) return(FALSE)
-  declarados <- suppressWarnings(as.numeric(sentinelas))
-  declarados <- declarados[is.finite(declarados)]
-  if (!length(declarados)) return(FALSE)
-  any(vapply(declarados, function(declarado) {
-    real <- .real_dbi_a_doble(declarado)
-    corto <- .real_dbi_lectura_corta(real)
-    representaciones <- c(declarado, real, corto)
-    isTRUE(a_num %in% representaciones) &&
-      isTRUE(b_num %in% representaciones)
+  if (is.null(representaciones)) {
+    representaciones <- .representaciones_sentinela_real_dbi(sentinelas)
+  }
+  any(vapply(representaciones, function(valores) {
+    isTRUE(a_num %in% valores) && isTRUE(b_num %in% valores)
   }, logical(1L)))
 }
 
@@ -13268,6 +13275,10 @@
   claves_no_comparadas <- .clave_no_comparable_dbi(
     no_comparadas$columna, no_comparadas$metrica
   )
+  representaciones <- if (length(nombres) &&
+      !is.object(sentinelas_numericos) && is.numeric(sentinelas_numericos)) {
+    .representaciones_sentinela_real_dbi(sentinelas_numericos)
+  }
   for (columna in unique(nombres)) {
     if (.nombres_para_operar(columna) %in% .nombres_para_operar(protegidas)) {
       next
@@ -13325,7 +13336,8 @@
         (identical(metrica, "moda") && tipo_numerico)
       comparacion <- if (.equivalentes_sentinela_real_dbi(
                            a_crudo, b_crudo,
-                           .sentinelas_de_columna(sentinelas_numericos, columna)
+                           .sentinelas_de_columna(sentinelas_numericos, columna),
+                           representaciones
                          )) {
         list(difiere = FALSE, motivo = "igualdad_sentinela_real",
              delta = 0)

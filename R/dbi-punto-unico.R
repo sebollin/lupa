@@ -59,26 +59,28 @@
   # `ptr` en RPostgres, RMariaDB, RSQLite y odbc; `conn_ref` en duckdb; y si
   # no, la primera ranura que sea un puntero externo. RMySQL no tiene ninguna:
   # su conexion son dos enteros.
-  campos <- tryCatch(names(attributes(conexion)), error = function(e) NULL)
-  for (campo in unique(c("ptr", "conn_ref", campos))) {
-    puntero <- tryCatch(
-      attr(conexion, campo, exact = TRUE), error = function(e) NULL
-    )
-    if (identical(typeof(puntero), "externalptr")) return(puntero)
-  }
-  NULL
+  tryCatch({
+    puntero <- attr(conexion, "ptr", exact = TRUE)
+    if (typeof(puntero) == "externalptr") return(puntero)
+    puntero <- attr(conexion, "conn_ref", exact = TRUE)
+    if (typeof(puntero) == "externalptr") return(puntero)
+    for (campo in names(attributes(conexion))) {
+      puntero <- attr(conexion, campo, exact = TRUE)
+      if (typeof(puntero) == "externalptr") return(puntero)
+    }
+    NULL
+  }, error = function(e) NULL)
 }
 
 .mismo_puntero_dbi <- function(a, b) {
   !is.null(a) && !is.null(b) && identical(a, b, extptr.as.ref = TRUE)
 }
 
-.misma_conexion_dbi <- function(a, b) {
+.misma_conexion_dbi <- function(a, b, puntero_a = .puntero_conexion_dbi(a)) {
   if (!identical(a, b)) return(FALSE)
-  pa <- .puntero_conexion_dbi(a)
   pb <- .puntero_conexion_dbi(b)
-  if (is.null(pa) || is.null(pb)) return(TRUE)
-  .mismo_puntero_dbi(pa, pb)
+  if (is.null(puntero_a) || is.null(pb)) return(TRUE)
+  .mismo_puntero_dbi(puntero_a, pb)
 }
 
 # ---- La corrida ----------------------------------------------------------
@@ -92,7 +94,9 @@
 .corrida_dbi <- function(conexion) {
   corrida <- .CORRIDAS_DBI$actual
   while (!is.null(corrida)) {
-    if (.misma_conexion_dbi(corrida$conexion, conexion)) return(corrida)
+    if (.misma_conexion_dbi(corrida$conexion, conexion, corrida$puntero)) {
+      return(corrida)
+    }
     corrida <- corrida$anterior
   }
   NULL
@@ -151,6 +155,7 @@
 .abrir_corrida_dbi <- function(conexion, accion) {
   corrida <- new.env(parent = emptyenv())
   corrida$conexion <- conexion
+  corrida$puntero <- .puntero_conexion_dbi(conexion)
   corrida$accion <- accion
   corrida$controlador <- .controlador_dbi(conexion)
   corrida$anterior <- .CORRIDAS_DBI$actual
