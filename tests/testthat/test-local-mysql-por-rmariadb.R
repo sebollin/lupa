@@ -35,3 +35,7 @@ test_that("una fecha de MySQL leida con RMariaDB no se resume como un numero", {
 test_that("un BIT se mide por su numero, con RMariaDB sobre MySQL", {
   .mbm_probar("mysql_rmariadb")
 })
+
+test_that("una columna que la credencial no ve se declara, con RMariaDB sobre MySQL", {
+  .coc_probar("mysql_rmariadb")
+})

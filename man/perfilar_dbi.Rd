@@ -837,7 +837,11 @@ enmascaradas, una fila \code{degradado} de \code{resumen_tabla$cobertura} sobre 
 lo declara —también si sólo falló la consulta de \code{sys.masked_columns}—, y
 \code{resumen_tabla$meta$permisos_sin_consultar} dice qué parte no contestó (\code{"columnas"},
 \code{"mascaras"} u \code{"origen"}, el de una vista que no se pudo comprobar): una columna enmascarada de esa tabla se mide como si la
-máscara fuera el valor.
+máscara fuera el valor. En MySQL y MariaDB el catálogo ni siquiera lista una
+columna sin permiso. Con RMariaDB se sabe que falta alguna, aunque no cuál: la
+misma fila lo declara, con \code{"ocultas"}, y las filas duplicadas exactas de la
+tabla no se cuentan. RMySQL no avisa de que falte una columna, así que con una
+credencial con permiso por columnas el perfil describe sólo las visibles.
 
 Un argumento que nombra una columna que existe y no se pudo leer —sin permiso,
 o de un tipo que el controlador no trae— no se le aplica, y lo demás sigue:

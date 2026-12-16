@@ -305,7 +305,8 @@
                                                ilegibles = character(),
                                                enmascaradas = character(),
                                                sql_tabla = NULL,
-                                               tipos_pragma = NULL) {
+                                               tipos_pragma = NULL,
+                                               ocultas = FALSE) {
   motor <- .motor_clave_primaria(conexion)
   ident <- if (is.list(catalogo_garantias)) catalogo_garantias$identificacion else NULL
   garantizado_unico <- identical(universo, "tabla_completa") &&
@@ -341,7 +342,7 @@
     ))
   }
 
-  if (length(ilegibles)) {
+  if (length(ilegibles) || isTRUE(ocultas)) {
     return(list(
       modo = "no_disponible",
       n_consultas = 0L,
@@ -351,7 +352,10 @@
         columna = character(), regla = character(), stringsAsFactors = FALSE
       ),
       criterio = .CRITERIO_DUPLICADOS_EXACTOS_DBI,
-      motivo = paste0(
+      motivo = if (!length(ilegibles)) paste(
+        "No se cuentan filas duplicadas exactas porque la credencial no ve todas",
+        "las columnas de la tabla: comparar s\u00f3lo las visibles medir\u00eda otra cosa."
+      ) else paste0(
         "No se cuentan filas duplicadas exactas porque ", length(ilegibles),
         if (length(ilegibles) == 1L) " columna es ilegible" else " columnas son ilegibles",
         " (", paste(ilegibles, collapse = ", "), "): comparar s\u00f3lo el subconjunto medir\u00eda otra cosa."

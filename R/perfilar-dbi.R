@@ -41,10 +41,20 @@
 # la clase que promete `?perfilar_dbi` (medido en 44 combinaciones de nueve
 # argumentos y la bandera por `...`). El mismo mensaje, con
 # `lupa_error_argumento_dbi`; una condicion que ya es de la via pasa como esta.
-.argumento_dbi <- function(expr) {
+# Con `preparacion`, si la credencial no ve todas las columnas de la tabla
+# (`"ocultas"`, ver `.columnas_tabla_dbi()`), la inexistente puede ser una de esas.
+.argumento_dbi <- function(expr, preparacion = NULL) {
   tryCatch(expr, error = function(e) {
     if (inherits(e, "lupa_error_dbi")) .detener(e)
-    .detener_dbi("lupa_error_argumento_dbi", conditionMessage(e))
+    mensaje <- conditionMessage(e)
+    if (identical(preparacion$lista_campos$permisos_sin_consultar, "ocultas") &&
+        grepl("inexistentes", mensaje, fixed = TRUE, useBytes = TRUE)) {
+      mensaje <- paste(
+        mensaje, "La credencial no ve todas las columnas de esta tabla: puede",
+        "ser una que existe y no tiene permiso para leer."
+      )
+    }
+    .detener_dbi("lupa_error_argumento_dbi", mensaje)
   })
 }
 
@@ -1217,7 +1227,12 @@
 # en un motor que lo tiene -SQL Server y PostgreSQL-: `"columnas"` (no se sabe
 # cuales se leen ni cuales llegan enmascaradas) o `"mascaras"` (SQL Server dio
 # las columnas pero no `sys.masked_columns`); `NA` si contesto o si el motor no
-# tiene ese catalogo. Un sinonimo, una tabla de otra base o un catalogo que la
+# tiene ese catalogo. En MySQL y MariaDB, `"ocultas"`: el catalogo no lista una
+# columna sin ningun permiso, y el perfil contaba como duplicadas filas que solo
+# difieren en ella. Se sabe sin otra consulta cuando el motor rechazo por permiso
+# la de cero filas sobre la tabla entera -en RMariaDB, la de `dbListFields()`- y
+# ninguna de las listadas lo explica; con RMySQL, que lista con `DESCRIBE`, no
+# se sabe. Un sinonimo, una tabla de otra base o un catalogo que la
 # credencial no lee vuelven a la lectura de siempre, y ahi una columna
 # enmascarada se lee como dato: `perfilar_dbi()` publicaba `n_distintos = 1` de
 # la mascara y `relaciones_coleccion()` relacionaba dos mascaras con cobertura
@@ -1384,6 +1399,11 @@
   }
   ilegible <- !is.na(posiciones) & !marca("legible")
   enmascarada <- !ilegible & marca("enmascarada")
+  ocultas <- identical(motor_columnas, "mysql") && length(campos) > 0L &&
+    !any(ilegible) && !isTRUE(attr(permisos, "es_temporal", exact = TRUE)) &&
+    (rechazo_permiso || .motivo_de_permiso_dbi(
+      if (inherits(error, "condition")) .mensaje_motor(error)
+    ))
   mascaras <- stats::setNames(
     permisos$mascara[posiciones[enmascarada]], campos[enmascarada]
   )
@@ -1425,7 +1445,7 @@
       "mascaras"
     } else if (isTRUE(attr(permisos, "origen_sin_comprobar"))) {
       "origen"
-    } else NA_character_
+    } else if (ocultas) "ocultas" else NA_character_
   )
 }
 
@@ -1471,6 +1491,15 @@
 # (`permisos_sin_consultar`, ver `.columnas_tabla_dbi()`), dicho igual en
 # `perfilar_dbi()`, `perfilar_coleccion()` y `relaciones_coleccion()`.
 .motivo_permisos_sin_consultar_dbi <- function(parte) {
+  if (identical(parte, "ocultas")) {
+    return(paste(
+      "La credencial no puede leer la tabla entera: el motor rechaz\u00f3 por",
+      "permiso la consulta sobre todas sus columnas, y en MySQL y MariaDB el",
+      "cat\u00e1logo no lista las que la credencial no puede leer. La tabla tiene",
+      "al menos una columna m\u00e1s, que no se ley\u00f3 y no se sabe cu\u00e1l es. Lo",
+      "medido es de las columnas visibles."
+    ))
+  }
   if (identical(parte, "origen")) {
     return(paste(
       "No se pudo comprobar en el cat\u00e1logo del motor si las columnas de la",
@@ -1495,7 +1524,13 @@
   )
 }
 
-.remedio_permisos_sin_consultar_dbi <- function() {
+.remedio_permisos_sin_consultar_dbi <- function(parte) {
+  if (identical(parte, "ocultas")) {
+    return(paste(
+      "Para perfilar la tabla entera, usar una credencial con permiso `SELECT`",
+      "sobre la tabla y no s\u00f3lo sobre algunas columnas."
+    ))
+  }
   paste(
     "Lo medido vale si ninguna columna est\u00e1 enmascarada. Para que el",
     "paquete lo sepa, perfilar la tabla base de la base actual -no un",
@@ -1511,7 +1546,7 @@
   .registro_cobertura_dbi(
     "resumen_tabla", tabla, "degradado",
     .motivo_permisos_sin_consultar_dbi(parte),
-    .remedio_permisos_sin_consultar_dbi()
+    .remedio_permisos_sin_consultar_dbi(parte)
   )
 }
 
@@ -1521,7 +1556,7 @@
   if (length(parte) != 1L || is.na(parte)) return(NA_character_)
   paste(
     .motivo_permisos_sin_consultar_dbi(parte),
-    .remedio_permisos_sin_consultar_dbi()
+    .remedio_permisos_sin_consultar_dbi(parte)
   )
 }
 
@@ -27296,14 +27331,14 @@ plan_perfilado_dbi <- function(conexion, tabla,
   dominios <- depurados$dominios
   ausencias <- .argumento_dbi(.resolver_ausencias_dbi(
     sentinelas_numericos, cadenas_ausencia, preparacion$campos
-  ))
+  ), preparacion)
   sentinelas_numericos <- ausencias$sentinelas
   cadenas_ausencia <- ausencias$cadenas
   # El plan rechaza la declaracion que la corrida rechaza.
   .argumento_dbi(.validar_universo_declarado(
     preparacion$campos, columnas_opcionales, aplicabilidad,
     prototipo = .prototipo_tabla_dbi(preparacion)
-  ))
+  ), preparacion)
   # Y cuenta la politica como la corrida: sin la regla que por el tipo de las
   # columnas no da un valor logico, que no se aplica.
   aplicabilidad_resumen <- .aplicabilidad_por_tipo_dbi(
@@ -33704,6 +33739,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
     tipos_declarados, prototipo, catalogo_garantias,
     universo = universo, metricas_ejecucion = metricas_ejecucion,
     ilegibles = esquema$ilegibles, enmascaradas = enmascaradas,
+    ocultas = identical(lista_campos$permisos_sin_consultar, "ocultas"),
     sql_tabla = sql_tabla_dup, tipos_pragma = tipos_pragma_dup
   )
   # Las filas duplicadas se agrupan con la ausencia declarada en `NULL`, como
@@ -34107,7 +34143,11 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #' lo declara —también si sólo falló la consulta de `sys.masked_columns`—, y
 #' `resumen_tabla$meta$permisos_sin_consultar` dice qué parte no contestó (`"columnas"`,
 #' `"mascaras"` u `"origen"`, el de una vista que no se pudo comprobar): una columna enmascarada de esa tabla se mide como si la
-#' máscara fuera el valor.
+#' máscara fuera el valor. En MySQL y MariaDB el catálogo ni siquiera lista una
+#' columna sin permiso. Con RMariaDB se sabe que falta alguna, aunque no cuál: la
+#' misma fila lo declara, con `"ocultas"`, y las filas duplicadas exactas de la
+#' tabla no se cuentan. RMySQL no avisa de que falte una columna, así que con una
+#' credencial con permiso por columnas el perfil describe sólo las visibles.
 #'
 #' Un argumento que nombra una columna que existe y no se pudo leer —sin permiso,
 #' o de un tipo que el controlador no trae— no se le aplica, y lo demás sigue:
@@ -37318,14 +37358,14 @@ perfilar_dbi <- function(conexion, tabla,
   # como `simpleError`.
   columnas_codigo <- .argumento_dbi(.normalizar_columnas_codigo(
     argumentos_muestra[["columnas_codigo"]], preparacion$campos
-  ))
+  ), preparacion)
   # La declaracion de ausencias por columna, igual: se valida y se resuelve
   # contra las columnas de la tabla, y el resumen SQL, la muestra y la
   # corroboracion reciben la misma lista con los nombres de la tabla.
   ausencias <- .argumento_dbi(.resolver_ausencias_dbi(
     sentinelas_numericos, argumentos_muestra[["cadenas_ausencia"]],
     preparacion$campos
-  ))
+  ), preparacion)
   if (.es_ausencias_por_columna(sentinelas_numericos)) {
     sentinelas_numericos <- ausencias$sentinelas
     argumentos_muestra$sentinelas_numericos <- sentinelas_numericos
@@ -37341,9 +37381,11 @@ perfilar_dbi <- function(conexion, tabla,
   .argumento_dbi(.validar_universo_declarado(
     preparacion$campos, columnas_opcionales, aplicabilidad,
     prototipo = .prototipo_tabla_dbi(preparacion)
-  ))
+  ), preparacion)
   # Lo mismo para los periodos: sin muestra, un nombre mal escrito pasaba.
-  .argumento_dbi(.normalizar_periodos(argumentos_muestra[["periodos"]], preparacion$campos))
+  .argumento_dbi(.normalizar_periodos(
+    argumentos_muestra[["periodos"]], preparacion$campos
+  ), preparacion)
   # Una regla de `aplicabilidad` que no da un valor logico -`~ activo` con
   # `activo` guardada como 0 y 1, que en SQLite no es logica- no se aplica: se
   # declara para su columna, con como escribirla, y el resto del perfil sale

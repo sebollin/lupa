@@ -2109,7 +2109,7 @@ perfilar_coleccion <- function(coleccion, muestra = Inf,
   if (length(parte) != 1L || is.na(parte)) return(NULL)
   .fila_cobertura_coleccion(
     fila, "permisos_columnas", .motivo_permisos_sin_consultar_dbi(parte),
-    .remedio_permisos_sin_consultar_dbi()
+    .remedio_permisos_sin_consultar_dbi(parte)
   )
 }
 
