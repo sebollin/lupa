@@ -795,7 +795,7 @@
   tabla_nombre <- piezas$tabla
   if (is.na(tabla_nombre) || !nzchar(tabla_nombre)) return(NULL)
   citar <- function(x) {
-    tryCatch(as.character(DBI::dbQuoteString(conexion, as.character(x))),
+    tryCatch(as.character(.citar_texto_dbi(conexion, as.character(x))),
              error = function(e) NA_character_)
   }
   tab_lit <- citar(tabla_nombre)
@@ -899,7 +899,7 @@
     if (startsWith(nombre_simple, "#")) return(NULL)
     if (nzchar(tipo_obj) && !(tipo_obj %in% c("u"))) return(NULL)
     lit <- tryCatch(
-      as.character(DBI::dbQuoteString(conexion, as.character(tabla_sql))),
+      as.character(.citar_texto_dbi(conexion, as.character(tabla_sql))),
       error = function(e) NA_character_
     )
     if (is.na(lit)) return(NULL)
@@ -914,7 +914,7 @@
       .quitar_comillas_identificador(partes_ss[[1L]])
     } else NA_character_
     base_lit <- if (!is.na(base_ss)) {
-      tryCatch(paste0("N", as.character(DBI::dbQuoteString(conexion, base_ss))),
+      tryCatch(paste0("N", as.character(.citar_texto_dbi(conexion, base_ss))),
                error = function(e) NA_character_)
     } else NA_character_
     if (!is.na(base_ss) && is.na(base_lit)) return(NULL)

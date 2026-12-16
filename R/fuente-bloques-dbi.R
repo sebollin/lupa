@@ -142,10 +142,10 @@
       "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace ",
       "LEFT JOIN pg_catalog.pg_collation co ON co.oid = a.attcollation ",
       "WHERE c.oid = to_regclass(",
-      as.character(DBI::dbQuoteString(conexion, referencia)),
+      as.character(.citar_texto_dbi(conexion, referencia)),
       ") AND a.attnum > 0 AND NOT a.attisdropped AND a.attname IN (",
       paste(vapply(campos[textual], function(campo) {
-        as.character(DBI::dbQuoteString(conexion, campo))
+        as.character(.citar_texto_dbi(conexion, campo))
       }, character(1L)), collapse = ", "), ")"
     )
     respuesta <- tryCatch(
@@ -196,15 +196,15 @@
     } else piezas$catalogo
     filtro_esquema <- if (!is.na(base) && nzchar(base)) {
       paste0("table_schema = ",
-             as.character(DBI::dbQuoteString(conexion, base)))
+             as.character(.citar_texto_dbi(conexion, base)))
     } else "table_schema = DATABASE()"
     sql <- paste0(
       "SELECT column_name, collation_name FROM information_schema.columns ",
       "WHERE ", filtro_esquema, " AND table_name = ",
-      as.character(DBI::dbQuoteString(conexion, piezas$tabla)),
+      as.character(.citar_texto_dbi(conexion, piezas$tabla)),
       " AND column_name IN (",
       paste(vapply(campos[textual], function(campo) {
-        as.character(DBI::dbQuoteString(conexion, campo))
+        as.character(.citar_texto_dbi(conexion, campo))
       }, character(1L)), collapse = ", "), ")"
     )
     respuesta <- tryCatch(
@@ -255,9 +255,9 @@
       "c.collation_name LIKE '%_BIN2' THEN 1 ELSE 0 END AS ",
       "collation_deterministic FROM sys.columns c ",
       "WHERE c.object_id = OBJECT_ID(",
-      as.character(DBI::dbQuoteString(conexion, referencia)), ") AND c.name IN (",
+      as.character(.citar_texto_dbi(conexion, referencia)), ") AND c.name IN (",
       paste(vapply(campos[textual], function(campo) {
-        as.character(DBI::dbQuoteString(conexion, campo))
+        as.character(.citar_texto_dbi(conexion, campo))
       }, character(1L)), collapse = ", "), ")"
     )
     respuesta <- tryCatch(

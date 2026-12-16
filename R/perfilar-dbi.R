@@ -209,6 +209,21 @@
   as.character(DBI::dbQuoteIdentifier(conexion, nombre))
 }
 
+# Todo literal de texto que viaja al motor se cita aca (una prueba no encuentra otro
+# `dbQuoteString()`). Con `NO_BACKSLASH_ESCAPES` en la sesion, los controladores de
+# MySQL y MariaDB no pueden escapar: RMySQL devuelve `''` para cualquier texto, sin
+# avisar, y RMariaDB una comilla suelta. Una regla comparaba con la cadena vacia y
+# publicaba la cuenta. En ese modo la barra es una letra mas y solo se dobla la
+# comilla. Que modo rige lo dice el propio controlador al citar una `a`.
+.citar_texto_dbi <- function(conexion, x) {
+  if (inherits(conexion, c("MySQLConnection", "MariaDBConnection")) &&
+      !inherits(x, "SQL") &&
+      !identical(as.character(DBI::dbQuoteString(conexion, "a")), "'a'")) {
+    return(DBI::SQL(ifelse(is.na(x), "NULL", .texto_sql_clave(x))))
+  }
+  DBI::dbQuoteString(conexion, x)
+}
+
 .validar_nombres_argumento_dbi <- function(conexion, nombres, argumento) {
   if (!is.character(nombres) || !length(nombres)) return(invisible(NULL))
   for (nombre in nombres) {
@@ -379,7 +394,7 @@
 # no se resuelve o su catalogo no se ve: no se sabe si esta enmascarado.
 .sql_origen_vista_sqlserver_dbi <- function(conexion, tabla_sql, vistas,
                                             base_nombre, base_unmask) {
-  consulta <- as.character(DBI::dbQuoteString(
+  consulta <- as.character(.citar_texto_dbi(
     conexion, paste0("SELECT * FROM ", tabla_sql)
   ))
   paste0(
@@ -439,17 +454,17 @@
     return(FALSE)
   }
   objeto <- tryCatch(
-    paste0("N", as.character(DBI::dbQuoteString(conexion, tabla_sql))),
+    paste0("N", as.character(.citar_texto_dbi(conexion, tabla_sql))),
     error = function(e) NA_character_
   )
   if (is.na(objeto)) return(FALSE)
   base_unmask <- if (is.na(catalogo)) "NULL" else
-    paste0("N", as.character(DBI::dbQuoteString(conexion, catalogo)))
+    paste0("N", as.character(.citar_texto_dbi(conexion, catalogo)))
   # El nombre de la columna va por `QUOTENAME()`, como en el catalogo: crudo,
   # `HAS_PERMS_BY_NAME()` no halla una columna con corchete, punto o comilla y
   # contesta `NULL`.
   nombres <- vapply(columnas, function(cn) {
-    paste0("QUOTENAME(N", as.character(DBI::dbQuoteString(conexion, cn)), ")")
+    paste0("QUOTENAME(N", as.character(.citar_texto_dbi(conexion, cn)), ")")
   }, character(1L))
   sql <- paste0(
     "SELECT ", paste0(
@@ -499,7 +514,7 @@
     ))
   }
   literal <- tryCatch(
-    as.character(DBI::dbQuoteString(conexion, tabla_sql)),
+    as.character(.citar_texto_dbi(conexion, tabla_sql)),
     error = function(e) NA_character_
   )
   if (is.na(literal)) return(NULL)
@@ -539,7 +554,7 @@
   nombre_simple <- gsub('^[["]|[]"]$', "", as.character(tabla_sql))
   if (startsWith(nombre_simple, "#")) {
     temporal <- tryCatch(
-      as.character(DBI::dbQuoteString(
+      as.character(.citar_texto_dbi(
         conexion, paste0("tempdb..", as.character(tabla_sql))
       )),
       error = function(e) NA_character_
@@ -567,7 +582,7 @@
   misma_base <- .misma_base_sqlserver_dbi(objeto)
   if (!is.na(catalogo)) {
     vistas <- paste0(as.character(DBI::dbQuoteIdentifier(conexion, catalogo)), ".")
-    base_unmask <- paste0("N", as.character(DBI::dbQuoteString(conexion, catalogo)))
+    base_unmask <- paste0("N", as.character(.citar_texto_dbi(conexion, catalogo)))
     misma_base <- paste0("PARSENAME(", objeto, ", 4) IS NULL")
   }
   # Un decimal se publica con su precision y su escala, como lo hacen los
@@ -920,7 +935,7 @@
   } else NA_character_
   es_temporal <- NA
   citar_texto <- function(x) {
-    tryCatch(as.character(DBI::dbQuoteString(conexion, x)),
+    tryCatch(as.character(.citar_texto_dbi(conexion, x)),
              error = function(e) NA_character_)
   }
   tabla_literal <- citar_texto(tabla_nombre)
@@ -4967,7 +4982,7 @@
       ok = FALSE, motivo = "No se pudo identificar la relaci\u00f3n para consultar `pg_stats`."
     ))
   }
-  citar <- function(valor) as.character(DBI::dbQuoteString(conexion, valor))
+  citar <- function(valor) as.character(.citar_texto_dbi(conexion, valor))
   tabla_literal <- citar(piezas$tabla)
   esquema <- piezas$esquema
   filtro_esquema <- if (!is.null(esquema) && length(esquema) == 1L &&
@@ -9826,7 +9841,7 @@
   nombre <- .nombre_compilacion_dbi(estado)
   orden <- paste0(
     "PREPARE ", nombre, " FROM ",
-    as.character(DBI::dbQuoteString(conexion, sql))
+    as.character(.citar_texto_dbi(conexion, sql))
   )
   .exigir_sentencia_representable_dbi(conexion, orden)
   paso <- "pidiendo"
@@ -13935,7 +13950,7 @@
       motivo = "No se pudo resolver la relaci\u00f3n o sus columnas para leer `pg_stats`."
     ))
   }
-  literal <- function(x) as.character(DBI::dbQuoteString(conexion, x))
+  literal <- function(x) as.character(.citar_texto_dbi(conexion, x))
   # `pg_stats` tiene un guardian de RLS del motor: con RLS activo para quien
   # consulta, la vista devuelve cero filas. Esto se verifico ejecutando
   # PostgreSQL 16 con un rol con politica. No agregar una guarda redundante ni
@@ -24061,7 +24076,7 @@
   # comparacion de entregas lo necesita para saber si dos conteos de distintos
   # de un texto cuentan igual. Si la forma combinada falla, la de siempre.
   piezas <- .piezas_tabla_cardinalidad_dbi(tabla_sql)
-  literal <- function(x) as.character(DBI::dbQuoteString(conexion, x))
+  literal <- function(x) as.character(.citar_texto_dbi(conexion, x))
   sql_tabla <- if (!is.na(piezas$tabla)) {
     paste0(
       "SELECT column_name, column_type, \"null\" AS column_null, (SELECT sql FROM duckdb_tables() ",

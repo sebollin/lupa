@@ -133,7 +133,7 @@ test_that("toda llamada al controlador esta escrita dentro de `.dbi()`", {
 )
 
 # Las que no viajan: arman un texto o un nombre del lado del cliente.
-.PU_DEL_CLIENTE <- c("Id", "dbQuoteIdentifier", "dbQuoteString")
+.PU_DEL_CLIENTE <- c("Id", "SQL", "dbQuoteIdentifier", "dbQuoteString")
 
 # El nombre de la funcion en `paquete::funcion`, si el paquete es de esos.
 .pu_referencia <- function(e) {

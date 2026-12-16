@@ -398,7 +398,7 @@
   senas <- .senas_conexion_dbi(conexion)
   nombre <- .texto_tabla_dbi(tabla)
   literal <- tryCatch(
-    as.character(DBI::dbQuoteString(conexion, nombre)),
+    as.character(.citar_texto_dbi(conexion, nombre)),
     error = function(e) NA_character_
   )
   if (length(literal) != 1L || is.na(literal) || !nzchar(literal)) {
@@ -410,7 +410,7 @@
     partes[[length(partes) - 1L]]
   } else NA_character_
   quote_texto <- function(x) {
-    tryCatch(as.character(DBI::dbQuoteString(conexion, x)),
+    tryCatch(as.character(.citar_texto_dbi(conexion, x)),
              error = function(e) NA_character_)
   }
   if (grepl("postgres|pqconnection", senas, perl = TRUE)) {

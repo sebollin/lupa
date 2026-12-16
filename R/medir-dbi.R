@@ -692,7 +692,7 @@
     if (con_archivo) {
       # La misma normalizacion que la reanudacion (`.identidad_fuente_reanudacion()`).
       ruta <- normalizePath(archivo, winslash = "/", mustWork = FALSE)
-      nombre <- paste0(as.character(DBI::dbQuoteString(conexion, ruta)), ".", nombre)
+      nombre <- paste0(as.character(.citar_texto_dbi(conexion, ruta)), ".", nombre)
     }
     nombre
   }, error = function(e) NA_character_)
@@ -728,7 +728,7 @@
   if (is.na(nombre)) return(NA_character_)
   huella <- .huella_servidor_dbi(conexion, info)
   if (is.na(huella)) return(NA_character_)
-  paste0(as.character(DBI::dbQuoteString(conexion, paste0("servidor ", huella))),
+  paste0(as.character(.citar_texto_dbi(conexion, paste0("servidor ", huella))),
          ".", nombre)
 }
 
@@ -921,14 +921,14 @@
     # miran solo si no esta en las dos primeras, que es lo comun.
     filtro_cat <- paste0(
       " WHERE type IN ('table', 'view') AND name = ",
-      DBI::dbQuoteString(conexion, nombre_cat), " COLLATE NOCASE"
+      .citar_texto_dbi(conexion, nombre_cat), " COLLATE NOCASE"
     )
     # El archivo de cada base sale de `pragma_database_list`, en la misma consulta.
     desde <- function(esquema, orden, nombre_esquema) {
       paste0(
         "SELECT ", orden, " AS lupa_orden, ", nombre_esquema, " AS lupa_esquema, ",
         "(SELECT file FROM pragma_database_list WHERE name = ",
-        DBI::dbQuoteString(conexion, esquema), " COLLATE NOCASE) AS lupa_archivo, ",
+        .citar_texto_dbi(conexion, esquema), " COLLATE NOCASE) AS lupa_archivo, ",
         "name, sql FROM ", as.character(DBI::dbQuoteIdentifier(conexion, esquema)),
         ".sqlite_master", filtro_cat
       )
@@ -937,8 +937,8 @@
       # El esquema con el nombre que le da la base, no el que se escribio.
       desde(esquema_cat, 0L, paste0(
         "COALESCE((SELECT name FROM pragma_database_list WHERE name = ",
-        DBI::dbQuoteString(conexion, esquema_cat), " COLLATE NOCASE), ",
-        "CASE WHEN ", DBI::dbQuoteString(conexion, esquema_cat),
+        .citar_texto_dbi(conexion, esquema_cat), " COLLATE NOCASE), ",
+        "CASE WHEN ", .citar_texto_dbi(conexion, esquema_cat),
         " = 'temp' COLLATE NOCASE THEN 'temp' END)"
       ))
     } else {
@@ -954,7 +954,7 @@
       } else character()
       if (length(adjuntas)) {
         crear_df <- consultar(paste(vapply(seq_along(adjuntas), function(i) {
-          desde(adjuntas[[i]], i + 1L, DBI::dbQuoteString(conexion, adjuntas[[i]]))
+          desde(adjuntas[[i]], i + 1L, .citar_texto_dbi(conexion, adjuntas[[i]]))
         }, character(1L)), collapse = " UNION ALL "))
         n_consultas <- n_consultas + 1L
       }
@@ -984,7 +984,7 @@
     # catalogo. Con `lower()`, que pliega todo Unicode, dos tablas que difieren
     # en la caja de una letra no ASCII eran una, y un nombre se leia de una y se
     # registraba como la otra.
-    lit <- function(x) as.character(DBI::dbQuoteString(conexion, x))
+    lit <- function(x) as.character(.citar_texto_dbi(conexion, x))
     igual <- function(columna, valor) {
       paste0(
         "translate(", columna, ", '", .MAYUSCULAS_ASCII, "', '",
@@ -1090,12 +1090,12 @@
       !is.na(sesion$version_num) && sesion$version_num >= 120000L
     filtro_rel <- if (!is.na(esquema_cat)) {
       paste0(
-        "n.nspname = ", DBI::dbQuoteString(conexion, esquema_cat),
-        " AND c.relname = ", DBI::dbQuoteString(conexion, nombre_cat)
+        "n.nspname = ", .citar_texto_dbi(conexion, esquema_cat),
+        " AND c.relname = ", .citar_texto_dbi(conexion, nombre_cat)
       )
     } else {
       paste0(
-        "c.relname = ", DBI::dbQuoteString(conexion, nombre_cat),
+        "c.relname = ", .citar_texto_dbi(conexion, nombre_cat),
         " AND pg_catalog.pg_table_is_visible(c.oid)"
       )
     }
@@ -1148,7 +1148,7 @@
     # de la homonima de la base de la sesion.
     base_my <- if (!is.na(esquema_cat)) esquema_cat else catalogo_cat
     base_sql <- if (!is.na(base_my)) {
-      as.character(DBI::dbQuoteString(conexion, base_my))
+      as.character(.citar_texto_dbi(conexion, base_my))
     } else "DATABASE()"
     filtro_esq <- paste0("c.table_schema = ", base_sql)
     invisibles_my <- character()
@@ -1167,7 +1167,7 @@
     temporal_my <- if (con_pad_attr) "" else paste0(
       "CASE WHEN EXISTS (SELECT 1 FROM information_schema.tables lupa_tt ",
       "WHERE lupa_tt.table_schema = ", base_sql, " AND lupa_tt.table_name = ",
-      DBI::dbQuoteString(conexion, nombre_cat),
+      .citar_texto_dbi(conexion, nombre_cat),
       " AND lupa_tt.table_type = 'TEMPORARY') THEN 'si' WHEN ",
       .SQL_MARIADB_LISTA_TEMPORALES_DBI, " THEN 'no' ELSE 'no_sin_lista' END ",
       "AS lupa_temporal, "
@@ -1182,7 +1182,7 @@
         "LEFT JOIN information_schema.collations co ",
         "ON co.collation_name = c.collation_name ",
         "WHERE ", filtro_esq, " AND c.table_name = ",
-        DBI::dbQuoteString(conexion, nombre_cat),
+        .citar_texto_dbi(conexion, nombre_cat),
         " ORDER BY c.ordinal_position"
       )
     } else {
@@ -1194,7 +1194,7 @@
         "c.collation_name ",
         "FROM information_schema.columns c ",
         "WHERE ", filtro_esq, " AND c.table_name = ",
-        DBI::dbQuoteString(conexion, nombre_cat),
+        .citar_texto_dbi(conexion, nombre_cat),
         " ORDER BY c.ordinal_position"
       )
     }
@@ -1210,7 +1210,7 @@
           "c.collation_name ",
           "FROM information_schema.columns c ",
           "WHERE ", filtro_esq, " AND c.table_name = ",
-          DBI::dbQuoteString(conexion, nombre_cat),
+          .citar_texto_dbi(conexion, nombre_cat),
           " ORDER BY c.ordinal_position"
         ))
       }
@@ -1382,20 +1382,20 @@
     # (`.misma_base_sqlserver_dbi()`). El nombre sin citar de la consulta de
     # las columnas no es siempre esa tabla: `OBJECT_ID('a.b')` busca `b` en el
     # esquema `a`.
-    objeto <- paste0("N", as.character(DBI::dbQuoteString(conexion, q)))
+    objeto <- paste0("N", as.character(.citar_texto_dbi(conexion, q)))
     # Un `Id` con catalogo y esquema es una tabla de esa base, quizas otra que
     # la actual: sus columnas, sus tipos y su identidad estan en las vistas de
     # catalogo de esa base (`"b".sys.columns`), no en las de la sesion, que
     # describian a la homonima de la base actual.
     if (!is.na(catalogo_cat)) {
       base_id <- paste0(
-        "DB_ID(N", as.character(DBI::dbQuoteString(conexion, catalogo_cat)), ")"
+        "DB_ID(N", as.character(.citar_texto_dbi(conexion, catalogo_cat)), ")"
       )
       vistas <- paste0(as.character(DBI::dbQuoteIdentifier(conexion, catalogo_cat)), ".")
       resuelta <- paste0(
         "c.object_id = OBJECT_ID(", objeto, ") AND PARSENAME(", objeto, ", 4) IS NULL"
       )
-      base_unmask <- paste0("N", as.character(DBI::dbQuoteString(conexion, catalogo_cat)))
+      base_unmask <- paste0("N", as.character(.citar_texto_dbi(conexion, catalogo_cat)))
       identidad_ss <- paste0(
         "DB_NAME(", base_id, ") AS lupa_base, ",
         "CASE WHEN ", resuelta, " THEN OBJECT_SCHEMA_NAME(c.object_id, ", base_id,
@@ -1436,8 +1436,8 @@
         "JOIN ", vistas, "sys.objects o ON o.object_id = c.object_id ",
         "JOIN ", vistas, "sys.schemas s ON s.schema_id = o.schema_id ",
         "JOIN ", vistas, "sys.types t ON t.user_type_id = c.user_type_id ",
-        "WHERE s.name = ", DBI::dbQuoteString(conexion, esquema_cat),
-        " AND o.name = ", DBI::dbQuoteString(conexion, nombre_cat),
+        "WHERE s.name = ", .citar_texto_dbi(conexion, esquema_cat),
+        " AND o.name = ", .citar_texto_dbi(conexion, nombre_cat),
         " ORDER BY c.column_id"
       )
     } else {
@@ -2131,7 +2131,7 @@
     texto = {
       texto <- enc2utf8(as.character(valor))
       if (!validUTF8(texto)) .no_traducible_dbi("un texto con bytes inv\u00e1lidos")
-      citado <- as.character(DBI::dbQuoteString(conexion, texto))
+      citado <- as.character(.citar_texto_dbi(conexion, texto))
       if (identical(motor, "sqlserver") &&
           (tp_base %in% c("nvarchar", "nchar") ||
            grepl("[^\\001-\\177]", texto, perl = TRUE, useBytes = TRUE))) {
@@ -2570,7 +2570,7 @@
 }
 
 .citar_texto_centinela_dbi <- function(conexion, motor, texto) {
-  citado <- as.character(DBI::dbQuoteString(conexion, enc2utf8(texto)))
+  citado <- as.character(.citar_texto_dbi(conexion, enc2utf8(texto)))
   if (identical(motor, "sqlserver")) paste0("N", citado) else citado
 }
 

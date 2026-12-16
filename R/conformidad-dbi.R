@@ -115,7 +115,7 @@
   }
   leido <- tryCatch(.traer_consulta_dbi(conexion, paste0(
     "SELECT PAD_ATTRIBUTE AS pad FROM information_schema.COLLATIONS ",
-    "WHERE COLLATION_NAME = ", as.character(DBI::dbQuoteString(conexion, cot))
+    "WHERE COLLATION_NAME = ", as.character(.citar_texto_dbi(conexion, cot))
   )), error = function(e) {
     .repropagar_transaccion_dbi(e)
     if (.es_interrupcion_dbi(e)) .detener(e)
@@ -1585,7 +1585,7 @@
                      paste0("ab", caracteres)))
   bases <- c("ab", "AB", "aB")
   valores <- function(x) paste0(
-    "(", vapply(x, function(v) as.character(DBI::dbQuoteString(conexion, v)), ""),
+    "(", vapply(x, function(v) as.character(.citar_texto_dbi(conexion, v)), ""),
     ")", collapse = ", "
   )
   filas <- list()

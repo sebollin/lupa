@@ -136,7 +136,7 @@
     " WHEN ", texto, " LIKE '%,' THEN ", texto,
     " ELSE ", reemplazada, " END"
   )
-  patron <- as.character(DBI::dbQuoteString(
+  patron <- as.character(.citar_texto_dbi(
     conexion, .PATRON_NUMERICO_TEXTO_FALTANTES_DBI
   ))
   if (grepl("duckdb", senas, useBytes = TRUE)) {
@@ -200,10 +200,10 @@
 
 .condicion_ambigua_numerica_texto_dbi <- function(conexion, texto) {
   senas <- .senas_conexion_dbi(conexion)
-  patron_coma <- as.character(DBI::dbQuoteString(
+  patron_coma <- as.character(.citar_texto_dbi(
     conexion, "[0-9],[0-9]{3}([^0-9]|$)"
   ))
-  patron_miles <- as.character(DBI::dbQuoteString(
+  patron_miles <- as.character(.citar_texto_dbi(
     conexion, "[.][0-9]{3}"
   ))
   if (grepl("duckdb", senas, useBytes = TRUE)) {
@@ -582,7 +582,7 @@
 #   - `cortado`: si guarda un byte nulo. Algun controlador entrega el texto hasta
 #     ahi, y lo que sigue no dice nada de lo que se leyo.
 .primitivas_texto_dbi <- function(conexion, motor, ref) {
-  cita <- function(x) as.character(DBI::dbQuoteString(conexion, x))
+  cita <- function(x) as.character(.citar_texto_dbi(conexion, x))
   binario <- function(x) .sql_texto_binario_faltantes_dbi(x, motor)
   es_mysql <- motor %in% c("mysql", "mariadb")
   texto <- switch(
@@ -2805,7 +2805,7 @@
       normalizador, " IN (",
       paste(vapply(
         policy$textuales,
-        function(valor) as.character(DBI::dbQuoteString(conexion, valor)),
+        function(valor) as.character(.citar_texto_dbi(conexion, valor)),
         character(1L), USE.NAMES = FALSE
       ), collapse = ", "), ")"
     )
@@ -2941,7 +2941,7 @@
     vapply(indices_candidatos, function(i) {
       if (es_texto && i <= length(policy$textuales)) {
         paste0(
-          normalizador, " = ", as.character(DBI::dbQuoteString(
+          normalizador, " = ", as.character(.citar_texto_dbi(
             conexion, policy$candidatos[[i]]
           ))
         )
@@ -3707,7 +3707,7 @@
       return(list(causa = "cadenas", motivo = motivo_cadenas))
     }
     formas <- paste(vapply(formas, function(forma) {
-      as.character(DBI::dbQuoteString(conexion, forma))
+      as.character(.citar_texto_dbi(conexion, forma))
     }, character(1L)), collapse = ", ")
     condicion <- function(ref) {
       # Byte a byte: una intercalacion que ignore los acentos igualaria un valor

@@ -245,7 +245,7 @@
   if (is.null(piezas) || length(piezas$tabla) != 1L || is.na(piezas$tabla)) {
     return(NULL)
   }
-  literal <- function(x) as.character(DBI::dbQuoteString(conexion, x))
+  literal <- function(x) as.character(.citar_texto_dbi(conexion, x))
   argumentos <- paste0(
     literal(piezas$tabla),
     if (length(piezas$esquema) == 1L && !is.na(piezas$esquema)) {
