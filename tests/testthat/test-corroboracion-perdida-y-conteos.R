@@ -34,7 +34,7 @@ skip_if_not_installed("duckdb")
 
 test_that("juntar celdas al leer no es una divergencia, y se dice que fue eso", {
   ancho <- "99999999999999998.00 + i * 0.25"
-  for (muestra in Inf) {
+  for (muestra in c(Inf, 20)) {
     r <- .cpc_corroborar("d DECIMAL(20,2)", ancho, muestra)
     expect_identical(as.numeric(r$tabla$frecuencia_moda), 1)
     expect_gt(as.numeric(r$muestra$frecuencia_moda), 1)
@@ -47,4 +47,27 @@ test_that("juntar celdas al leer no es una divergencia, y se dice que fue eso", 
   r <- .cpc_corroborar("d DECIMAL(20,2)", "i * 0.25")
   expect_length(r$divergencias, 0L)
   expect_length(r$motivo("n_distintos"), 0L)
+})
+
+test_that("un conteo imposible en una muestra parcial no se atribuye al muestreo", {
+  # `abc0` y `ABC0` son el mismo valor para el motor y dos para R.
+  valores <- "CASE WHEN i % 2 = 0 THEN 'abc' ELSE 'ABC' END || CAST(i % 10 // 2 AS VARCHAR)"
+  r <- .cpc_corroborar("s VARCHAR COLLATE NOCASE", valores, 20)
+  expect_gt(as.numeric(r$muestra$n_distintos), as.numeric(r$tabla$n_distintos))
+  expect_match(r$motivo("n_distintos"), "cotejamiento", fixed = TRUE)
+  expect_false(any(grepl("esperable en una submuestra", r$motivo("n_distintos"))))
+  # Sin nada que lo explique es una divergencia.
+  comparar <- .cobertura_corroboracion_bloques_dbi
+  testthat::local_mocked_bindings(
+    .cobertura_corroboracion_bloques_dbi = function(resumen, perfil, ...) {
+      if (is.list(perfil)) {
+        perfil$columnas$n_distintos[[2L]] <- 41L
+        perfil$columnas$n_faltantes[[2L]] <- 1L
+      }
+      comparar(resumen, perfil, ...)
+    }, .package = "lupa"
+  )
+  r <- .cpc_corroborar("n INTEGER", "i % 7", 20)
+  expect_setequal(r$divergencias, c("n::n_distintos", "n::n_faltantes"))
+  expect_match(r$motivo("n_distintos"), "es imposible", fixed = TRUE)
 })

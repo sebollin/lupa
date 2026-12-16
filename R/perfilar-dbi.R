@@ -13443,7 +13443,10 @@
           )
         if (explicado) sin_valores_muestra <- sin_valores_muestra + 1L
         !explicado
-      } else if (es_numerica && !is.na(comparacion$delta)) {
+      } else if ((es_numerica && !is.na(comparacion$delta)) ||
+                 metrica %in% .METRICAS_CORROBORACION_CONTEOS_DBI) {
+        # Un conteo no es una magnitud con tolerancia, pero tambien tiene un lado
+        # imposible: la muestra no puede contar mas que la tabla.
         .contradiccion_muestra_corroboracion_dbi(
           metrica,
           .numero_corroboracion_dbi(a_crudo),

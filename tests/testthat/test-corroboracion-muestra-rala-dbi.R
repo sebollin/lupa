@@ -124,7 +124,8 @@ test_that("un NA que la muestra no explica sigue siendo una divergencia, y al re
     }), label = metrica)
   }
   # Un controlador que entrega nula una columna llena: la muestra "no trajo
-  # valores", pero la tabla no tiene tantos faltantes. No es una submuestra suya.
+  # valores", pero la tabla no tiene tantos faltantes. No es una submuestra suya, y
+  # la cuenta de faltantes lo dice tambien: son mas que los de la tabla.
   perdida <- corroborar(function(z) {
     k <- fila(z$perfil_muestra$columnas, "comun")
     p <- z$perfil_muestra$columnas
@@ -135,7 +136,7 @@ test_that("un NA que la muestra no explica sigue siendo una divergencia, y al re
     z
   })
   expect_setequal(perdida, paste0("comun::", c(
-    "media", "mediana", "minimo", "maximo", "desvio", "moda"
+    "media", "mediana", "minimo", "maximo", "desvio", "moda", "n_faltantes"
   )))
 })
 

@@ -1837,7 +1837,9 @@
 
 - La corroboración entre `resumen_tabla` y `perfil_muestra` ya no da tres divergencias
   por un decimal de más de quince cifras: R junta celdas que el motor distingue, y
-  `resumen_tabla$cobertura` dice que fue eso.
+  `resumen_tabla$cobertura` dice que fue eso. Y con una muestra parcial, un conteo
+  mayor en la muestra que en la tabla, que es imposible, ya no se da por esperable del
+  muestreo: se declara el cotejamiento, la pérdida al leer o la divergencia.
 
 - `perfilar_dbi()` con `incluir_valores = FALSE` ya no publica una media falsa de una
   columna numérica de SQLite que guarda textos: el motor suma cada texto como 0, o por
