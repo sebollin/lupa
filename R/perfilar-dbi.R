@@ -35635,8 +35635,9 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #'   contadores no es un cambio: si los reinicia durante la lectura (MariaDB al
 #'   recalcular las estadísticas de una tabla recién cargada, una tabla que se
 #'   reconstruye, `VACUUM FREEZE` en PostgreSQL 9.3) y no queda otra prueba, el
-#'   estado es `"sin_cambio_en_los_controles"` y el motivo lo explica. En
-#'   PostgreSQL sobre
+#'   estado es `"sin_cambio_en_los_controles"` y el motivo lo explica. Un contador
+#'   que se reinició y volvió a subir sí prueba escrituras, salvo en una tabla de
+#'   SQL Server reconstruida o con particiones. En PostgreSQL sobre
 #'   tablas de un millón de filas, la selección por huella y la verificación por
 #'   `xmin` agregan en conjunto alrededor de 6 a 10 % al tiempo total del perfil
 #'   completo. Cuando no existe un contador activo de modificaciones por tabla

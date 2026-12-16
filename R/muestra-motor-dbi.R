@@ -964,6 +964,10 @@
         list(
           clave = "filas_catalogo", alias = "lupa_est_filas", interno = TRUE,
           sql = del_catalogo("SUM(rows)")
+        ),
+        list(
+          clave = "particiones", alias = "lupa_est_part", interno = TRUE,
+          sql = del_catalogo("COUNT(*)")
         )
       )
     ))
@@ -1179,13 +1183,20 @@
 #   Desde la 9.4, nada.
 # - SQL Server y MySQL, cuenta de escrituras: baja a cero si se reconstruye la
 #   tabla, si el motor la saca de su memoria o la base se reabre, y en MySQL si se
-#   trunca `performance_schema` o se crea un indice. Una baja no dice nada; una
-#   suba, que se escribio, aunque despues se haya deshecho (`solo_escrituras`).
+#   trunca `performance_schema` o se crea un indice. Una suba dice que se escribio,
+#   aunque despues se haya deshecho (`solo_escrituras`).
 # - MariaDB: InnoDB pone `MODIFIED_COUNTER` en cero al recalcular las
 #   estadisticas, solo o con `ANALYZE`, unos segundos despues de una carga. Y una
 #   escritura deshecha lo sube. `UPDATE_TIME`, en cambio, solo se mueve al
 #   confirmar: si es el mismo, y de un segundo anterior al que empezo la primera
 #   lectura, en el medio no se confirmo nada, haga lo que haga el contador.
+#
+# Una baja a cero no dice nada: pudo haber una escritura antes del reinicio. Una baja
+# a mas de cero, que se escribio despues de el, porque ningun mantenimiento medido en
+# MariaDB ni en MySQL deja otra cosa que un cero. En SQL Server si: reconstruir una
+# tabla sin indice agrupado cuenta las filas copiadas (1200 a 300), y reconstruir una
+# particion descuenta las suyas (1200 a 800). Las dos cambian el `hobt_id`, y con
+# varias particiones la suma tampoco prueba nada.
 .contrastar_contador_dbi <- function(spec, antes, despues) {
   leer <- function(lado, clave) lado$valores[[clave]] %||% NA_character_
   a <- function(clave) leer(antes, clave)
@@ -1222,16 +1233,18 @@
       return(responder("cambio", claves = c(if (subio) "inno_mod", "update_time")))
     }
     if (!innodb) return(responder("igual"))
+    sin_confirmar <- isTRUE(a("update_time") < a("reloj")) &&
+      identical(a("update_time"), d("update_time"))
+    if (!sin_confirmar && isTRUE(cuenta_d > 0) && isTRUE(cuenta_d != cuenta_a)) {
+      return(responder("cambio", claves = "inno_mod", solo_escrituras = TRUE))
+    }
     if (movido("identidad") || (!is.na(a("update_time")) && is.na(d("update_time")))) {
       return(responder("sin_prueba", paste(
         "la tabla se reconstruy\u00f3, o el motor la solt\u00f3 de su memoria, y con eso",
         "reinici\u00f3 sus contadores"
       )))
     }
-    if (isTRUE(a("update_time") < a("reloj"))) return(responder("igual"))
-    if (subio) {
-      return(responder("cambio", claves = "inno_mod", solo_escrituras = TRUE))
-    }
+    if (sin_confirmar) return(responder("igual"))
     if (isTRUE(cuenta_d < cuenta_a)) return(responder("sin_prueba", paste(
       "el contador de InnoDB baj\u00f3 de", a("inno_mod"), "a", d("inno_mod"),
       "(el motor lo pone en cero al recalcular sus estad\u00edsticas) y",
@@ -1246,7 +1259,9 @@
       "la tabla se reconstruy\u00f3 durante la lectura, y con eso el motor reinici\u00f3",
       "su contador de escrituras"
     )))
-    if (isTRUE(numero(d(clave)) < numero(a(clave)))) {
+    if (isTRUE(numero(d(clave)) < numero(a(clave))) && (
+      isTRUE(numero(d(clave)) == 0) || isTRUE(numero(d("particiones")) > 1)
+    )) {
       return(responder("sin_prueba", paste(
         "el contador de escrituras del motor baj\u00f3 de", a(clave), "a", d(clave),
         "(una escritura s\u00f3lo lo sube: el motor lo reinici\u00f3)"

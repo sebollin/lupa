@@ -35,6 +35,13 @@ test_that("cada contador dice cambio, igual o que no prueba nada", {
     # Sin fecha en las dos puntas, una baja no dice nada.
     list("igual", m("0", NA), m("0", NA)), list("cambio", m("0", NA), m("2", NA)),
     list("sin_prueba", m("5", NA), m("0", NA)), list("cambio", m("5", NA), m("0", t1)),
+    # Una baja a mas de cero: el reinicio deja un cero, y despues se escribio. Vale
+    # tambien para una tabla vaciada y vuelta a llenar.
+    list("cambio", m("40", t1), m("1", t1)), list("cambio", m("40", NA), m("1", NA)),
+    list("cambio", m("900", t1), m("96", t1, paste0(t1, "/"))),
+    list("cambio", m("5", t0), m("2", NA)),
+    # Pero no si la fecha dice que en el medio no se confirmo nada.
+    list("igual", m("40", t0), m("2", t0)),
     # Reconstruida, o fuera de la memoria del motor.
     list("sin_prueba", m("5", t0), m("0", NA)),
     list("sin_prueba", m("0", NA), m("0", NA, "2026-01-01 10:00:06/")),
@@ -51,15 +58,29 @@ test_that("cada contador dice cambio, igual o que no prueba nada", {
   }
   escrituras <- list(mecanismo = "dm_db_index_operational_stats", campos = list(
     list(clave = "dml_ops", etiqueta_dif = "contador"),
-    list(clave = "identidad", interno = TRUE)
+    list(clave = "identidad", interno = TRUE),
+    list(clave = "particiones", interno = TRUE)
   ))
-  s <- function(cuenta, identidad = "7") list(dml_ops = cuenta, identidad = identidad)
+  s <- function(cuenta, identidad = "7", particiones = "1") {
+    list(dml_ops = cuenta, identidad = identidad, particiones = particiones)
+  }
   expect_identical(estado(escrituras, s("5"), s("5"))$estado, "igual")
   sube <- estado(escrituras, s("5"), s("10"))
   expect_identical(sube$estado, "cambio")
   expect_true(sube$solo_escrituras)
   # Por el numero y no por el texto: "9" > "10".
-  expect_identical(estado(escrituras, s("10"), s("9"))$estado, "sin_prueba")
+  expect_identical(estado(escrituras, s("9"), s("10"))$estado, "cambio")
+  # A cero no prueba nada; a mas de cero, que se escribio despues del reinicio. Salvo
+  # en SQL Server con la tabla reconstruida, que cuenta las filas copiadas, o con
+  # varias particiones, que se reinician por separado.
+  expect_identical(estado(escrituras, s("10"), s("0"))$estado, "sin_prueba")
+  baja <- estado(escrituras, s("10"), s("9"))
+  expect_identical(baja$estado, "cambio")
+  expect_true(baja$solo_escrituras)
+  expect_identical(estado(escrituras, s("1200"), s("300", "8"))$estado, "sin_prueba")
+  expect_identical(
+    estado(escrituras, s("1200", "7", "3"), s("800", "7", "3"))$estado, "sin_prueba"
+  )
   expect_identical(estado(escrituras, s("0"), s("500", "8"))$estado, "sin_prueba")
   xmin <- list(mecanismo = "xmin_mvcc", campos = list(
     list(clave = "xmin_max", etiqueta_dif = "xmin(max)")
@@ -235,6 +256,44 @@ test_that("MariaDB: cargar, recalcular las estadisticas y perfilar conserva los 
     }))
     expect_identical(r$estado, "sin_cambio_observado")
   })
+})
+
+test_that("un contador reiniciado que volvio a subir es una escritura", {
+  reinicio <- c(mariadb = "ANALYZE TABLE {t}",
+                mysql = "ALTER TABLE {t} ENGINE=InnoDB, ALGORITHM=COPY")
+  for (motor in names(reinicio)) .cdm_con(motor, function(hacer, estado, cuentas) {
+    una <- "UPDATE {t} SET x = x + 1 WHERE id = 5"
+    # Todo en un segundo, que es cuando la fecha de MariaDB no alcanza.
+    al_empezar <- function() {
+      Sys.sleep(1.05 - as.numeric(Sys.time()) %% 1)
+      hacer("UPDATE {t} SET x = x + 1")
+    }
+    al_empezar()
+    r <- estado(function() for (sql in c(reinicio[[motor]], una)) hacer(sql),
+                bloque_muestra = "solo_agregados")
+    expect_identical(r$estado, "cambio_detectado", info = motor)
+    expect_identical(r$conciliacion, "conciliado", info = motor)
+    al_empezar()
+    r <- cuentas(function() for (sql in c(reinicio[[motor]], una)) hacer(sql))
+    expect_identical(r$estado, "no_cierran", info = motor)
+    al_empezar()
+    r <- estado(function() {
+      hacer("TRUNCATE TABLE {t}")
+      hacer(paste("INSERT INTO {t} VALUES", paste0("(", 1:80, ", 9, 'b')", collapse = ", ")))
+      # La carga puede dejar el de MariaDB en cero: recalcula al pasar el 10 %.
+      hacer(una)
+    }, bloque_muestra = "solo_agregados")
+    expect_identical(r$estado, "cambio_detectado", info = motor)
+  })
+})
+
+test_that("SQL Server: las filas que copia una reconstruccion no son escrituras", {
+  # Sin indice agrupado el contador baja de 320 a 80, que son las filas copiadas.
+  .cdm_con("mssql", function(hacer, estado, cuentas) {
+    for (i in 1:3) hacer("UPDATE {t} SET x = x + 1")
+    r <- estado(function() hacer("ALTER TABLE {t} REBUILD"))
+    expect_identical(r$estado, "sin_cambio_en_los_controles")
+  }, clave = FALSE)
 })
 
 test_that("MariaDB: el mantenimiento de una tabla MyISAM o Aria no es un cambio", {
