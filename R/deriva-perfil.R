@@ -5920,6 +5920,16 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
         columnas = columnas, excepto = character(),
         aspectos = .ASPECTOS_LEEN_LA_MASCARA_DERIVA
       )
+      # En una columna cuya regla lee una de ellas cambian las filas que se le
+      # aplican, y con eso tambien lo que se cuenta con la celda guardada.
+      gobernadas <- .gobernadas_por_deriva(columnas, list(anterior, actual))
+      if (length(gobernadas)) {
+        salida[[length(salida) + 1L]] <- list(
+          argumentos = argumentos, fila = aspecto, tipos = character(),
+          columnas = gobernadas, excepto = character(),
+          aspectos = .ASPECTOS_DEL_UNIVERSO_DERIVA
+        )
+      }
     }
   }
   salida
@@ -5985,15 +5995,21 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
 .con_las_que_leen_deriva <- function(alcanzadas, perfiles) {
   alcanzadas <- unique(as.character(alcanzadas))
   if (!length(alcanzadas)) return(alcanzadas)
-  gobernadas <- unlist(lapply(perfiles, function(perfil) {
+  unique(c(alcanzadas, .gobernadas_por_deriva(alcanzadas, perfiles)))
+}
+
+# Solo esas: las columnas cuya regla lee una de `alcanzadas` (`NULL`: cualquiera).
+.gobernadas_por_deriva <- function(alcanzadas, perfiles) {
+  unique(as.character(unlist(lapply(perfiles, function(perfil) {
     reglas <- perfil$meta[["reglas_aplicabilidad"]]
     if (!is.list(reglas)) return(character())
     .nombres_para_operar(names(reglas))[vapply(reglas, function(regla) {
-      is.language(regla) &&
-        any(.nombres_para_operar(all.vars(regla)) %in% alcanzadas)
+      is.language(regla) && (
+        is.null(alcanzadas) ||
+          any(.nombres_para_operar(all.vars(regla)) %in% alcanzadas)
+      )
     }, logical(1L))]
-  }))
-  unique(c(alcanzadas, gobernadas))
+  }))))
 }
 
 # Dos perfiles que leyeron la ausencia declarada con reglas distintas cuentan
@@ -6211,6 +6227,8 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
 .ASPECTOS_LEEN_LA_MASCARA_DERIVA <- setdiff(
   .ASPECTOS_FILAS_DERIVA, .ASPECTOS_SIN_MASCARA_DERIVA
 )
+# De esos, los que se miden sobre las filas de la regla de la columna.
+.ASPECTOS_DEL_UNIVERSO_DERIVA <- c("tipo_inferido", "cardinalidad")
 
 # Las filas de aspectos de columna que una politica de ausencia que cambio
 # decide (`politica$aspectos`, en las columnas que alcanza) pasan a

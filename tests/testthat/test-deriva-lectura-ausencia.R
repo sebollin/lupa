@@ -206,3 +206,36 @@ test_that("una declaracion que no encontro ninguna celda no frena nada", {
   r <- comparar_lectura(protegido(datos, viejo = TRUE), protegido(otros))
   expect_true("configuracion_lectura_ausencia" %in% r$aspecto)
 })
+
+test_that("la cardinalidad de una columna gobernada tampoco se afirma", {
+  # La regla de `n` lee `t`, que tiene celdas declaradas. Una version anterior la
+  # evaluaba sobre la celda guardada: se le aplicaban otras filas, y con eso
+  # tenia otros distintos sobre los mismos datos.
+  datos <- data.frame(
+    t = c(rep("S/D", 10), rep("a", 20), rep(NA, 10)),
+    n = c(rep(1:2, 5), rep(3, 20), 11:20),
+    libre = rep(1:20, 2)
+  )
+  regla <- list(n = ~ is.na(t))
+  nuevo <- perfil_lectura(datos, cadenas_ausencia = "S/D", aplicabilidad = regla)
+  viejo <- perfil_lectura(datos, aplicabilidad = regla)
+  viejo$meta$cadenas_ausencia <- nuevo$meta$cadenas_ausencia
+  viejo$meta$ausencias_por_columna <- nuevo$meta$ausencias_por_columna
+  viejo$meta$lectura_ausencia <- NULL
+  de <- function(p) p$columnas[p$columnas$columna == "n", ]
+  # El caso tiene que existir.
+  expect_false(de(viejo)$tasa_distintos == de(nuevo)$tasa_distintos)
+  r <- comparar_lectura(viejo, nuevo)
+  expect_identical(r$cambio[r$columna %in% "n"],
+                   rep("no_comparable", sum(r$columna %in% "n")))
+  expect_true("cardinalidad" %in% r$aspecto[r$columna %in% "n"])
+  # En una columna que ninguna regla de esas gobierna, el cambio es de los datos.
+  otros <- datos
+  otros$libre <- 1
+  r <- comparar_lectura(viejo, perfil_lectura(
+    otros, cadenas_ausencia = "S/D", aplicabilidad = regla
+  ))
+  libre <- r[r$columna %in% "libre" & r$aspecto == "cardinalidad", ]
+  expect_equal(nrow(libre), 1L)
+  expect_false(libre$cambio == "no_comparable")
+})
