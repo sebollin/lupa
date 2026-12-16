@@ -901,6 +901,15 @@
   )
 }
 
+# Legible es tener SELECT, no aparecer en el catalogo: MySQL y MariaDB listan toda
+# columna sobre la que la credencial tenga ALGUN privilegio (`INSERT`, `UPDATE`,
+# `REFERENCES`), y `PRIVILEGES` dice cuales. Sin respuesta (`NULL`) no se afirma que no
+# se lea.
+.SQL_LEGIBLE_MYSQL_DBI <- paste0(
+  "CASE WHEN PRIVILEGES IS NULL THEN 1 WHEN FIND_IN_SET('select', ",
+  "REPLACE(LOWER(PRIVILEGES), ' ', '')) > 0 THEN 1 ELSE 0 END"
+)
+
 # MySQL y MariaDB entregan en `dbColumnInfo()` la clase de R para varias
 # columnas distintas. El catalogo information_schema conserva el tipo que
 # declaro el motor y por eso gobierna la proyeccion de binarios.
@@ -957,12 +966,7 @@
     # tiene tipo: con RMySQL cada uno suelta un aviso del controlador al traer.
     "SELECT ", temporal,
     "CAST(ORDINAL_POSITION AS SIGNED) AS posicion, COLUMN_NAME AS columna, ",
-    # Legible es tener SELECT, no aparecer en el catalogo: MySQL y MariaDB
-    # listan toda columna sobre la que la credencial tenga ALGUN privilegio
-    # (`INSERT`, `UPDATE`, `REFERENCES`), y `PRIVILEGES` dice cuales.
-    # Sin respuesta (`NULL`) no se afirma que no se lea.
-    "CASE WHEN PRIVILEGES IS NULL THEN 1 WHEN FIND_IN_SET('select', ",
-    "REPLACE(LOWER(PRIVILEGES), ' ', '')) > 0 THEN 1 ELSE 0 END AS legible, ",
+    .SQL_LEGIBLE_MYSQL_DBI, " AS legible, ",
     "CASE WHEN LOWER(DATA_TYPE) IN ",
     "('decimal', 'numeric') THEN LOWER(COLUMN_TYPE) WHEN ",
     "LOWER(COLUMN_TYPE) LIKE '% unsigned' THEN CONCAT(LOWER(DATA_TYPE), ",

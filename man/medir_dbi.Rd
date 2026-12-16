@@ -166,6 +166,10 @@ ni se interpreta como cero— o, cuando la métrica es separable por fila y se
 indica \code{estrategia_no_sql = "bloques"}, se mide en R proyectando sólo sus
 columnas y leyendo por bloques.
 
+Si la credencial no puede leer todas las columnas de una tabla, se miden las
+reglas sobre las que sí lee; la que nombra una sin permiso queda \code{no_medible}
+con ese motivo.
+
 En SQL Server, una columna con enmascaramiento dinámico (\verb{MASKED WITH}) que la
 credencial lee enmascarada: las reglas que traduce el motor miden el dato real
 —la máscara se aplica sólo a lo que el motor devuelve, no a lo que cuenta—;

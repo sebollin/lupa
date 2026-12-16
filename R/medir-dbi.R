@@ -858,10 +858,23 @@
     consultar(paste0("SELECT * FROM ", q, " WHERE 1 = 0")),
     error = function(e) e
   )
+  # Las columnas que la credencial no puede leer, con su motivo, y si la tabla puede
+  # tener otras que ni siquiera ve.
+  no_leidas <- stats::setNames(character(), character())
+  columnas_ocultas <- FALSE
   if (inherits(proto, "error")) {
-    proto <- .prototipo_por_columna_duckdb_medicion_dbi(
-      conexion, q, motor, consultar, proto
+    legibles <- .prototipo_legible_medicion_dbi(
+      conexion, q, motor, consultar, proto, nombre_cat, esquema_cat, catalogo_cat
     )
+    if (is.null(legibles)) {
+      proto <- .prototipo_por_columna_duckdb_medicion_dbi(
+        conexion, q, motor, consultar, proto
+      )
+    } else {
+      proto <- legibles$proto
+      no_leidas <- legibles$no_leidas
+      columnas_ocultas <- legibles$ocultas
+    }
   }
   tabla_leida <- TRUE
   n_consultas <- 1L
@@ -884,10 +897,9 @@
   mascara_sin_comprobar <- FALSE
   crear <- NA_character_
   es_temporal <- NA
-  # MySQL y MariaDB: las columnas `INVISIBLE` que no se leen (sin `SELECT`, o
-  # porque la consulta que las nombra fallo), con su motivo, y si no se pudo
-  # saber cuales tiene una temporal.
-  no_leidas <- stats::setNames(character(), character())
+  # MySQL y MariaDB: a `no_leidas` se suman las `INVISIBLE` que no se leen (sin
+  # `SELECT`, o porque la consulta que las nombra fallo). Y si no se pudo saber
+  # cuales tiene una temporal.
   invisibles_sin_saber <- FALSE
   # En los servidores, los controladores citan `DBI::Id(catalog = "b", table =
   # "t")` como dos partes, `b.t`, y el motor lee `t` del esquema `b` (en MySQL y
@@ -1543,7 +1555,81 @@
     identidad = identidad,
     es_temporal = es_temporal,
     no_leidas = no_leidas,
+    columnas_ocultas = isTRUE(columnas_ocultas),
     invisibles_sin_saber = isTRUE(invisibles_sin_saber)
+  )
+}
+
+# Una sola columna sin permiso hace que el motor rechace `SELECT *`, y la medicion
+# declaraba "la tabla no esta disponible" para toda metrica, tambien las de las
+# columnas que la credencial si lee y que `perfilar_dbi()` publica. Solo si el rechazo
+# es por permiso, se le pregunta al catalogo cuales lee y se piden por su nombre.
+# `NULL` si no es el caso -otro error, ninguna columna legible, un catalogo que no
+# contesta-: queda el error de siempre. Las condiciones propias siguen como vinieron.
+.prototipo_legible_medicion_dbi <- function(conexion, q, motor, consultar, error,
+                                            nombre, esquema, catalogo) {
+  if (!motor %in% c("postgresql", "mysql", "mariadb", "sqlserver") ||
+      .es_interrupcion_dbi(error) || any(startsWith(class(error), "lupa_")) ||
+      !.motivo_de_permiso_dbi(.mensaje_motor(error))) {
+    return(NULL)
+  }
+  intentar <- function(sql) tryCatch(consultar(sql), error = function(e) {
+    if (.es_interrupcion_dbi(e) || any(startsWith(class(e), "lupa_"))) {
+      .detener(e)
+    }
+    NULL
+  })
+  literal <- function(x) as.character(.citar_texto_dbi(conexion, x))
+  es_mysql <- motor %in% c("mysql", "mariadb")
+  sql <- if (es_mysql) {
+    # Los controladores citan `Id(catalog = "b", table = "t")` como `b`.`t`.
+    base <- if (!is.na(esquema)) esquema else catalogo
+    paste0(
+      "SELECT COLUMN_NAME AS columna, ", .SQL_LEGIBLE_MYSQL_DBI, " AS legible ",
+      "FROM information_schema.columns WHERE TABLE_SCHEMA = ",
+      if (is.na(base)) "DATABASE()" else literal(base),
+      " AND TABLE_NAME = ", literal(nombre), " ORDER BY ORDINAL_POSITION"
+    )
+  } else if (identical(motor, "postgresql")) {
+    paste0(
+      "SELECT a.attname AS columna, ",
+      "has_column_privilege(a.attrelid, a.attnum, 'SELECT') AS legible ",
+      "FROM pg_catalog.pg_attribute a WHERE a.attrelid = ", literal(q),
+      "::regclass AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum"
+    )
+  } else {
+    objeto <- paste0("N", literal(q))
+    otra_base <- !is.na(catalogo) && !is.na(esquema)
+    paste0(
+      "SELECT c.name AS columna, HAS_PERMS_BY_NAME(", objeto,
+      ", 'OBJECT', 'SELECT', QUOTENAME(c.name), 'COLUMN') AS legible FROM ",
+      if (otra_base) {
+        paste0(as.character(DBI::dbQuoteIdentifier(conexion, catalogo)), ".")
+      },
+      "sys.columns c WHERE c.object_id = OBJECT_ID(", objeto, ") AND ",
+      if (otra_base) {
+        paste0("PARSENAME(", objeto, ", 4) IS NULL")
+      } else .misma_base_sqlserver_dbi(objeto),
+      " ORDER BY c.column_id"
+    )
+  }
+  columnas <- .interpretar_permisos_columnas_dbi(intentar(sql))
+  if (is.null(columnas) || !any(columnas$legible)) return(NULL)
+  proto <- intentar(paste0(
+    "SELECT ", paste(vapply(columnas$columna[columnas$legible], function(campo) {
+      as.character(DBI::dbQuoteIdentifier(conexion, campo))
+    }, character(1L)), collapse = ", "), " FROM ", q, " WHERE 1 = 0"
+  ))
+  if (!is.data.frame(proto)) return(NULL)
+  sin_permiso <- columnas$columna[!columnas$legible]
+  list(
+    proto = proto,
+    no_leidas = stats::setNames(rep(paste(
+      "la credencial no tiene permiso SELECT sobre la columna (lo dice el",
+      "cat\u00e1logo del motor), y no se envi\u00f3 ninguna consulta que la nombre."
+    ), length(sin_permiso)), sin_permiso),
+    # MySQL y MariaDB no listan las columnas sobre las que no hay ningun permiso.
+    ocultas = es_mysql
   )
 }
 
@@ -2604,6 +2690,17 @@
   "COUNT(*)"
 }
 
+# La cuenta de las filas de una tabla en una consulta que no nombra ninguna columna.
+# SQL Server la rechaza si la credencial no lee todas, aunque lea alguna: ahi se
+# cuenta nombrando una legible.
+.sql_conteo_tabla_dbi <- function(conexion, esq, motor) {
+  if (!identical(motor, "sqlserver") || !length(esq$no_leidas)) {
+    return(.sql_conteo_total(motor))
+  }
+  paste0("COUNT_BIG(CASE WHEN ", .citar_col_dbi(conexion, esq$campos[[1L]]),
+         " IS NULL THEN 1 ELSE 1 END)")
+}
+
 .sql_y <- function(...) {
   partes <- unlist(list(...))
   partes <- partes[!is.na(partes) & nzchar(partes)]
@@ -2932,6 +3029,17 @@
       "Para medirla, la credencial tiene que poder leer la columna (`GRANT",
       "SELECT` sobre ella); las dem\u00e1s reglas se midieron. Una m\u00e9trica que",
       "no se midi\u00f3 no se interpreta como cero."
+    )))
+  }
+  if (isTRUE(esq$columnas_ocultas)) {
+    return(list(via = "no_medible", final = TRUE, motivo = paste0(
+      "No se midi\u00f3 ", ent_esq, "$", faltan[[1L]], ": la credencial no lee todas ",
+      "las columnas de la tabla, y \u00e9sta no est\u00e1 entre las que el motor le ",
+      "muestra. Puede ser una sin permiso, o no existir."
+    ), como_resolverlo = paste(
+      "Revisar el nombre y, si la columna existe, dar `GRANT SELECT` sobre ella a",
+      "la credencial; las dem\u00e1s reglas se midieron. Una m\u00e9trica que no se",
+      "midi\u00f3 no se interpreta como cero."
     )))
   }
   if (isTRUE(esq$invisibles_sin_saber)) {
@@ -3570,7 +3678,8 @@
           "COALESCE(SUM(CAST(lupa_u AS BIGINT)), CAST(0 AS BIGINT)) AS univ, ",
           "COALESCE(SUM(CAST(lupa_sv AS BIGINT)), CAST(0 AS BIGINT)) AS sin_valor, ",
           "COUNT_BIG(*) AS n_filas, ",
-          "(SELECT COUNT_BIG(*) FROM ", esq_ref$sql, ") AS n_filas_ref",
+          "(SELECT ", .sql_conteo_tabla_dbi(conexion, esq_ref, motor), " FROM ",
+          esq_ref$sql, ") AS n_filas_ref",
           expr_guarda_ss,
           " FROM (SELECT ",
           "CASE WHEN ", .sql_y(evaluable, existe), " THEN 1 ELSE 0 END AS lupa_ev_ex, ",
@@ -4585,8 +4694,10 @@
   q <- tryCatch(
     .consultar_medicion_dbi(
       conexion,
-      paste0("SELECT ", paste(exprs, collapse = ", "), ", ", .sql_conteo_total(),
-             " AS n_filas FROM ", esq$sql),
+      paste0("SELECT ", paste(exprs, collapse = ", "), ", ",
+             if (identical(spec$motor, "sqlserver")) {
+               .sql_conteo_tabla_dbi(conexion, esq, "sqlserver")
+             } else .sql_conteo_total(), " AS n_filas FROM ", esq$sql),
       contador
     ),
     error = function(e) NULL
@@ -5840,6 +5951,10 @@ print.plan_medicion_dbi <- function(x, ...) {
 #' ni se interpreta como cero— o, cuando la métrica es separable por fila y se
 #' indica `estrategia_no_sql = "bloques"`, se mide en R proyectando sólo sus
 #' columnas y leyendo por bloques.
+#'
+#' Si la credencial no puede leer todas las columnas de una tabla, se miden las
+#' reglas sobre las que sí lee; la que nombra una sin permiso queda `no_medible`
+#' con ese motivo.
 #'
 #' En SQL Server, una columna con enmascaramiento dinámico (`MASKED WITH`) que la
 #' credencial lee enmascarada: las reglas que traduce el motor miden el dato real
