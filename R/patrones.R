@@ -302,6 +302,42 @@ descubrir_patrones <- function(x,
 # publicaba igual y su trazabilidad salia vacia **sin ningun error**.
 .generalizar_a_patron <- function(x, distinguir_mayusculas = TRUE,
                                   expandir = FALSE) {
+  x <- as.character(x)
+  con_otros <- grepl("[^\\001-\\177]", x, useBytes = TRUE, perl = TRUE)
+  ascii <- !is.na(x) & !con_otros
+  if (any(ascii)) {
+    x[ascii] <- .generalizar_ascii(x[ascii], distinguir_mayusculas, expandir)
+  }
+  if (any(con_otros)) {
+    x[con_otros] <- .generalizar_a_patron_unicode(
+      x[con_otros], distinguir_mayusculas, expandir
+    )
+  }
+  x
+}
+
+# Lo mismo de un texto que es todo ASCII, que es casi siempre: las clases de
+# Unicode ahi son `0-9`, `a-z` y `A-Z`, y cambiarlas de a una letra con una
+# expresion cuesta cuatro veces mas que con `.chartr_texto()`.
+.generalizar_ascii <- function(x, distinguir_mayusculas, expandir) {
+  mayusculas <- paste(LETTERS, collapse = "")
+  x <- .chartr_texto(
+    paste0("0123456789", paste(letters, collapse = ""), mayusculas),
+    paste0(strrep("9", 10L), strrep("a", 26L),
+           strrep(if (isTRUE(distinguir_mayusculas)) "A" else "a", 26L)),
+    x
+  )
+  .juntar_corridas_patron(x, expandir)
+}
+
+.juntar_corridas_patron <- function(x, expandir) {
+  if (isTRUE(expandir)) return(x)
+  x <- gsub("9{2,}", "9+", x, perl = TRUE)
+  x <- gsub("a{2,}", "a+", x, perl = TRUE)
+  gsub("A{2,}", "A+", x, perl = TRUE)
+}
+
+.generalizar_a_patron_unicode <- function(x, distinguir_mayusculas, expandir) {
   # Clases de Unicode y no POSIX: con `perl = TRUE`, `[[:digit:]]` y
   # `[[:lower:]]` son solo ASCII, y un digito arabigo-indico, una `\u00e9` o una
   # `\u00c9` quedaban literales en el patron -"Jos\u00e9" daba `Aa+\u00e9`, que es
@@ -312,7 +348,6 @@ descubrir_patrones <- function(x,
   # locale que no es UTF-8, un texto SIN MARCA entra en modo bytes y `\p{Lu}`
   # leia el primer byte de una `\u00e9` como `\u00c3`: el patron salia distinto
   # bajo `C` que bajo UTF-8, y roto. Se marca UTF-8 lo que sin marca ya lo es.
-  x <- as.character(x)
   sin_marca <- !is.na(x) & Encoding(x) == "unknown" &
     grepl("[^\\001-\\177]", x, useBytes = TRUE, perl = TRUE)
   if (any(sin_marca)) {
@@ -328,10 +363,5 @@ descubrir_patrones <- function(x,
   } else {
     x <- gsub("\\p{L}", "a", x, perl = TRUE)
   }
-  if (!isTRUE(expandir)) {
-    x <- gsub("9{2,}", "9+", x, perl = TRUE)
-    x <- gsub("a{2,}", "a+", x, perl = TRUE)
-    x <- gsub("A{2,}", "A+", x, perl = TRUE)
-  }
-  x
+  .juntar_corridas_patron(x, expandir)
 }

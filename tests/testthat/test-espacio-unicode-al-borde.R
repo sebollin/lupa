@@ -152,3 +152,28 @@ test_that("el duro del medio se normaliza y no se recorta", {
   resultado <- aplicar(planificar_limpieza(.eub_perfil(datos), datos), datos)
   expect_identical(resultado$datos$t, c("uno y", "dos", "tres", "cuatro", "cinco"))
 })
+
+test_that("el borde de un texto largo se recorta igual por sus puntas que entero", {
+  entero <- function(x) gsub(
+    "^[\\s\\p{Z}]++|(?<![\\s\\p{Z}])[\\s\\p{Z}]++$", "", x, perl = TRUE
+  )
+  set.seed(4)
+  duro <- intToUtf8(0xA0)
+  enie <- intToUtf8(0xF1)
+  # Bordes mas cortos y mas largos que la punta que se mira, con espacios
+  # comunes y de Unicode, sobre textos ASCII y no.
+  borde <- function(k) paste(sample(c(" ", "\t", "\n", duro), k, TRUE), collapse = "")
+  cuerpos <- list(strrep("ab c", 300L), strrep(paste0("ni", enie, "o "), 200L), "", enie)
+  x <- unlist(lapply(c(0L, 1L, 63L, 64L, 65L, 600L), function(k) {
+    lapply(cuerpos, function(cuerpo) {
+      c(paste0(borde(k), cuerpo), paste0(cuerpo, borde(k)),
+        paste0(borde(k), cuerpo, borde(k)), paste0(cuerpo, strrep(" ", k)))
+    })
+  }))
+  x <- c(x, NA, "corto ", strrep(" ", 5000L))
+  expect_gt(sum(lupa:::.largos_con_borde_rapido(x)), 40L)
+  a <- lupa:::.recortar_espacios_borde(x)
+  b <- entero(x)
+  expect_identical(a, b)
+  expect_identical(Encoding(a), Encoding(b))
+})

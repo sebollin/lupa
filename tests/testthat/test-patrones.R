@@ -59,3 +59,23 @@ test_that("el resumen interno de patrones está acotado", {
   expect_lte(nrow(resumen), 7L)
   expect_null(attr(resultado, "patrones_completos"))
 })
+
+test_that("el texto ASCII da el mismo patron por su camino que por el de Unicode", {
+  set.seed(12)
+  bytes <- function(n) rawToChar(as.raw(sample(1:127, n, TRUE)))
+  x <- c(
+    "", NA, "Jose 123", "ABCabc012", "a+9+A+",
+    vapply(sample(0:40, 300L, TRUE), bytes, character(1L)),
+    # Mezclado con lo que no es ASCII, marcado y sin marcar.
+    paste0("Jos", intToUtf8(0xE9), " 12"), intToUtf8(c(0x661, 0x662, 0x41)),
+    rawToChar(as.raw(c(0x4e, 0x69, 0xc3, 0xb1, 0x61))), strrep("Ab9-", 5000L)
+  )
+  for (mayusculas in c(TRUE, FALSE)) {
+    for (expandir in c(TRUE, FALSE)) {
+      expect_identical(
+        lupa:::.generalizar_a_patron(x, mayusculas, expandir),
+        lupa:::.generalizar_a_patron_unicode(x, mayusculas, expandir)
+      )
+    }
+  }
+})

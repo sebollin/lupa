@@ -167,9 +167,51 @@
     "^[\\s\\p{Z}]++|(?<![\\s\\p{Z}])[\\s\\p{Z}]++$", "", v, perl = TRUE
   )
   if (!is.character(x)) return(recortar(x))
+  largos <- .largos_con_borde_rapido(x)
+  if (any(largos)) {
+    x[largos] <- .recortar_borde_largo(x[largos], recortar)
+    if (all(largos)) return(x)
+    x[!largos] <- .recortar_espacios_borde(x[!largos])
+    return(x)
+  }
   tocar <- .tiene_borde_posible(x)
   if (all(tocar)) return(recortar(x))
   if (any(tocar)) x[tocar] <- recortar(x[tocar])
+  x
+}
+
+# El borde de un texto largo se busca en sus puntas: con la expresion se recorre
+# entero, y un perfil recorta cada columna una decena de veces. Solo el que es
+# ASCII o UTF-8 declarado, donde cortar por posicion deja la misma marca.
+.BYTES_BORDE_LARGO <- 512L
+.CARACTERES_PUNTA_BORDE <- 64L
+
+.largos_con_borde_rapido <- function(x) {
+  largos <- !is.na(x)
+  largos[largos] <- nchar(x[largos], type = "bytes") > .BYTES_BORDE_LARGO
+  if (!any(largos)) return(largos)
+  candidatos <- which(largos)
+  otros <- grepl("[^\\x01-\\x7f]", x[candidatos], perl = TRUE, useBytes = TRUE)
+  largos[candidatos] <- !otros |
+    (Encoding(x[candidatos]) == "UTF-8" & validUTF8(x[candidatos]))
+  largos
+}
+
+.recortar_borde_largo <- function(x, recortar) {
+  n <- nchar(x, type = "chars")
+  # La punta que es toda borde no dice donde termina: esos, con la expresion.
+  adelante <- substr(x, 1L, .CARACTERES_PUNTA_BORDE)
+  atras <- substr(x, n - .CARACTERES_PUNTA_BORDE + 1L, n)
+  sin_adelante <- recortar(paste0(adelante, "x"))
+  sin_atras <- recortar(paste0("x", atras))
+  quita <- nchar(adelante, type = "chars") + 1L - nchar(sin_adelante, type = "chars")
+  deja <- nchar(sin_atras, type = "chars") - 1L
+  enteros <- quita >= .CARACTERES_PUNTA_BORDE | deja == 0L
+  tocar <- !enteros & (quita > 0L | deja < .CARACTERES_PUNTA_BORDE)
+  x[tocar] <- substr(
+    x[tocar], quita[tocar] + 1L, n[tocar] - .CARACTERES_PUNTA_BORDE + deja[tocar]
+  )
+  if (any(enteros)) x[enteros] <- recortar(x[enteros])
   x
 }
 
