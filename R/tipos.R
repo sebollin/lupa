@@ -397,6 +397,25 @@ print.inferencia_tipo <- function(x, ...) {
   if (is.null(x) || !(is.character(x) || is.factor(x))) return(NULL)
   riesgos <- character()
   antes <- .texto_representacion_conversion(x)
+  convencion <- ""
+  frecuencias <- NULL
+  if (numero && "numero_texto_convencion" %in% names(fila)) {
+    convencion <- as.character(fila$numero_texto_convencion[[1L]])
+    if (length(convencion) != 1L || is.na(convencion)) convencion <- ""
+  }
+  # En ASCII la igualdad de R conserva la escritura. Con una convencion ya
+  # fijada, cada lectura decide por valor y los conteos se pueden ponderar.
+  if (nzchar(convencion) && length(antes) >= 128L && !is.object(x) &&
+      .es_ascii(antes)) {
+    vocabulario <- .vocabulario_texto(antes, .umbral_vocabulario_barato)
+    if (vocabulario$usar) {
+      antes <- vocabulario$valores
+      frecuencias <- tabulate(vocabulario$indices, length(antes))
+    }
+  }
+  contar <- function(marca) {
+    if (is.null(frecuencias)) sum(marca) else sum(frecuencias[marca])
+  }
   # Los lectores reciben el texto que midio el perfil -el que deja
   # `.texto_analizable()`-, no la columna cruda, como en
   # `.indices_hallazgo_columna()`. Una celda sin marca con un byte que no es
@@ -406,7 +425,7 @@ print.inferencia_tipo <- function(x, ...) {
   # y contada en `n_codificacion_invalida`: no es un numero ni una fecha. `antes`
   # sigue siendo lo almacenado, porque los ceros y las escrituras que chocan se
   # cuentan como los cuenta el plan, `.evaluar_conversion()`.
-  texto <- .texto_analizable(x)$valores
+  texto <- if (is.null(frecuencias)) .texto_analizable(x)$valores else antes
   plural <- function(n, uno, varios) {
     paste0(.miles_trabajo(n), if (n == 1L) uno else varios)
   }
@@ -422,14 +441,10 @@ print.inferencia_tipo <- function(x, ...) {
     ))
   }
   if (numero) {
-    convencion <- if ("numero_texto_convencion" %in% names(fila)) {
-      as.character(fila$numero_texto_convencion[[1L]])
-    } else ""
-    if (length(convencion) != 1L || is.na(convencion)) convencion <- ""
     ceros <- .ceros_de_relleno(antes, convencion)
     if (any(ceros)) {
       riesgos <- c(riesgos, plural(
-        sum(ceros), " valor tiene cero inicial y como n\u00famero lo pierde",
+        contar(ceros), " valor tiene cero inicial y como n\u00famero lo pierde",
         " valores tienen cero inicial y como n\u00famero lo pierden"
       ))
     }
@@ -448,7 +463,7 @@ print.inferencia_tipo <- function(x, ...) {
           riesgos,
           paste0(
             plural(
-              sum(fuera_rango),
+              contar(fuera_rango),
               " valor no entra en un entero",
               " valores no entran en un entero"
             ),
@@ -467,7 +482,7 @@ print.inferencia_tipo <- function(x, ...) {
     if (any(redondeados)) {
       doble <- " de las que guarda un n\u00famero de doble precisi\u00f3n"
       riesgos <- c(riesgos, plural(
-        sum(redondeados), paste0(" valor tiene m\u00e1s cifras", doble),
+        contar(redondeados), paste0(" valor tiene m\u00e1s cifras", doble),
         paste0(" valores tienen m\u00e1s cifras", doble)
       ))
     } else if ("estado_resumen_cuantitativo" %in% names(fila) &&
@@ -548,7 +563,7 @@ print.inferencia_tipo <- function(x, ...) {
     chocan <- presentes & despues %in% repetidos
     if (any(chocan)) {
       riesgos <- c(riesgos, plural(
-        sum(chocan),
+        contar(chocan),
         " valor escrito de otra forma queda igual a otro al convertir",
         " valores escritos de formas distintas quedan iguales al convertir"
       ))
