@@ -1991,10 +1991,10 @@
   )
 }
 
-# Las magnitudes de una columna que el motor entrega como texto y que declara
-# `cadenas_ausencia`. La regla de ausencia ya mando la consulta de crudos
-# (valor, cuenta) de la misma columna: con esos pares se decide el tipo y se
-# calculan las magnitudes, sin otra consulta.
+# Las magnitudes de una columna que el motor entrega como texto. La regla de
+# ausencia ya mando la consulta de crudos (valor, cuenta) de la misma columna:
+# con esos pares se decide el tipo y se calculan las magnitudes, sin otra
+# consulta.
 #
 # - Hasta el limite de filas que `perfilar()` infiere enteras, la columna se
 #   reconstruye con las cuentas y la resume la memoria
@@ -2002,7 +2002,8 @@
 # - Por encima, el tipo sale de `.decision_tipo_pares_dbi()` y las magnitudes
 #   de `.resumen_ponderado_texto_dbi()`; si el tipo depende de que filas caen
 #   en la muestra, `no_disponible` con la causa.
-# - Con mas valores distintos que la cota, `.decision_truncada_texto_dbi()`.
+# - Con mas valores distintos que la cota, `.decision_truncada_texto_dbi()`, si
+#   la columna declara `cadenas_ausencia`; si no, queda como estaba.
 #
 # Una columna que la memoria no lee como numero conserva el estado de la base
 # (`no_aplica` y sus motivos). El estado de cada magnitud publicada lo arma
@@ -2057,11 +2058,16 @@
     if (!is.list(base) || !isTRUE(base$desde_r_distintos)) next
     policy <- if (is.list(politicas)) politicas[[campo]] else NULL
     if (!is.list(policy) || !identical(policy$clase, "textual")) next
-    # Solo las columnas con una cadena de ausencia declarada por el usuario:
-    # las que `perfilar()` ya excluiria de su resumen numerico. Con las cadenas
-    # por omision, la via directa conserva su alcance anterior.
+    # Los pares llegan igual, con cadenas declaradas o sin ellas. Pasada la cota no
+    # estan todos, y solo con una declarada se piden en un orden que no depende del
+    # motor: sin ella no hay con que decidir, y la columna queda como estaba.
     cadenas_campo <- .cadenas_de_columna(cadenas_ausencia, campo)
-    if (!length(cadenas_campo)) next
+    if (!length(cadenas_campo) && (
+      !isTRUE(base$ok) || isTRUE(
+        base$metadatos$n_distintos_crudos >
+          (base$metadatos$cota %||% .COTA_CARDINALIDAD_AUSENCIA_DBI)
+      )
+    )) next
     if (!is.na(motivo_de(campo))) next
     resultado <- resultados[[i]]
     if (!is.list(resultado)) next
