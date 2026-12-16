@@ -2871,6 +2871,18 @@ planificar_limpieza <- function(perfil, datos = NULL,
   datos_conversion <- if (!is.null(datos)) {
     .datos_para_conversion_plan(datos, perfil, declaradas)
   }
+  # Si todas las celdas que una conversion va a encontrar son del tipo inferido. Esa
+  # proporcion cuenta la celda guardada: con un `"S/D"` declarado no llega a uno, y
+  # la columna es de ese tipo igual. Lo dice entonces la comprobacion, que lee la
+  # tabla sin ella.
+  todas_de_su_tipo <- function(columna, fila, comprobacion) {
+    if (isTRUE(fila$proporcion_tipo_inferido[[1L]] == 1)) return(TRUE)
+    if (is.null(datos)) return(FALSE)
+    k <- .indice_nombre(columna, names(datos))
+    !is.na(k) && !identical(sum(is.na(datos[[k]])),
+                            sum(is.na(datos_conversion[[k]]))) &&
+      isTRUE(comprobacion$ejecutable)
+  }
   acciones <- list()
   hallazgos <- perfil$hallazgos
   nombres_tabla <- if (!is.null(datos)) {
@@ -3644,18 +3656,9 @@ planificar_limpieza <- function(perfil, datos = NULL,
       comprobacion_fecha <- .comprobar_reversibilidad_accion(
         datos_conversion, columna, "convertir_fecha_confirmada", parametros_fecha
       )
-      # El tipo inferido cuenta la celda guardada: con un `"S/D"` declarado la
-      # proporcion no llega a uno, y la columna es de fechas igual. Lo dice la
-      # comprobacion, que lee lo que la conversion va a encontrar.
-      k <- if (is.null(datos)) NA_integer_ else .indice_nombre(columna, names(datos))
-      todas_fechas <- isTRUE(fila$proporcion_tipo_inferido[[1L]] == 1) || (
-        !is.na(k) && !identical(sum(is.na(datos[[k]])),
-                                sum(is.na(datos_conversion[[k]]))) &&
-          isTRUE(comprobacion_fecha$ejecutable)
-      )
       seguro <- length(confirmados) >= 2L &&
         !any(formatos$estado != "confirmado") &&
-        todas_fechas &&
+        todas_de_su_tipo(columna, fila, comprobacion_fecha) &&
         !.accion_columna_ambigua(perfil, columna) &&
         ambiguos == 0
       estado <- if (seguro) "lista" else "bloqueada"
@@ -3708,7 +3711,6 @@ planificar_limpieza <- function(perfil, datos = NULL,
                )) {
       destino <- fila$tipo_inferido[[1L]]
       soportado <- destino %in% c("entero", "doble", "logico", "fecha", "fecha-hora")
-      compatible <- isTRUE(fila$proporcion_tipo_inferido[[1L]] == 1)
       formatos <- .formatos_perfil(perfil, columna)
       confirmados <- if (is.null(formatos)) character() else {
         formatos$formato[formatos$estado == "confirmado"]
@@ -3719,6 +3721,7 @@ planificar_limpieza <- function(perfil, datos = NULL,
       comprobacion_tipo <- .comprobar_reversibilidad_accion(
         datos_conversion, columna, "convertir_tipo", parametros_tipo
       )
+      compatible <- todas_de_su_tipo(columna, fila, comprobacion_tipo)
       base_tipo_seguro <- soportado && compatible && fecha_segura &&
         !.accion_columna_ambigua(perfil, columna)
       recomendar <- base_tipo_seguro &&

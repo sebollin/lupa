@@ -287,7 +287,8 @@ test_that("cada accion del catalogo toca lo mismo que en la gemela con NA", {
       # Las mismas filas, columnas, marcas y valores.
       expect_equal(gemela_plan(a$datos), gemela_plan(b$datos),
                    ignore_attr = TRUE, info = donde)
-      # Un centinela guardado se convierte con su columna: la cuenta lo incluye.
+      # La conversion conserva el valor guardado de un centinela que nadie
+      # convirtio a `NA`: es una celda mas de la columna, y la cuenta la incluye.
       if (estrategia %in% de_tipo) next
       expect_equal(g$declarada$n_afectadas[[i]], g$gemela$n_afectadas[[j]],
                    info = donde)
@@ -340,7 +341,7 @@ test_that("una conversion no cuenta con celdas que la regla deja fuera", {
   expect_identical(r$datos$m[7:8], c("S/D", NA))
 })
 
-test_that("una fecha de dos formatos se convierte si lo unico que sobra es lo declarado", {
+test_that("una columna se convierte si lo unico que sobra es lo declarado", {
   fechas <- c("2020-01-22", "S/D", "23/01/2020", "2020-02-24", "25/05/2021",
               "2021-05-27", "28/06/2021", "2021-07-29", "30/08/2021", "31/08/2021")
   accion <- function(x) {
@@ -354,6 +355,27 @@ test_that("una fecha de dos formatos se convierte si lo unico que sobra es lo de
   # Otro texto, que nadie declaro, la bloquea como siempre.
   fechas[10] <- "pronto"
   expect_identical(as.character(accion(fechas)$estado), "bloqueada")
+  # Lo mismo un numero escrito como texto: la accion es la de la gemela.
+  enteros <- c("5", "3", "9", "12", "7", "7", "3", "20", "41", "8", "15", "2", "30",
+               "5", "9")
+  de_tipo <- function(x, ...) {
+    plan <- plan_declarado(data.frame(id = seq_along(x), x = x), ...)
+    plan <- plan[plan$estrategia == "convertir_tipo", ]
+    list(estado = as.character(plan$estado), aplicar = plan$aplicar,
+         n = plan$n_afectadas)
+  }
+  gemela <- de_tipo(c(enteros, NA))
+  expect_identical(gemela, list(estado = "lista", aplicar = TRUE, n = 15))
+  expect_identical(de_tipo(c(enteros, "s/d"), cadenas_ausencia = "S/D"), gemela)
+  # El centinela que nadie convirtio es un entero: se conserva y se cuenta.
+  expect_equal(de_tipo(c(enteros, "-999"), sentinelas_numericos = -999)$n, 16)
+  expect_identical(
+    de_tipo(c(enteros, "pronto"), cadenas_ausencia = "S/D")$estado, "bloqueada"
+  )
+  expect_identical(
+    de_tipo(c(enteros, "pronto", "s/d"), cadenas_ausencia = "S/D")$estado,
+    "bloqueada"
+  )
 })
 
 test_that("los ejemplos son de las celdas que la accion mira", {

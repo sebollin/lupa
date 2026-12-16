@@ -56,6 +56,8 @@ tablas_plan <- function() {
     # Dos formatos, los dos confirmados por dias mayores que doce.
     fecha = t(x = c("2020-01-22", "S/D", "23/01/2020", "2020-02-24", "25/05/2021",
                     "2021-05-27", "28/06/2021", "2021-07-29"), y = 1:8),
+    entero_cadena = t(x = c("11", "S/D", "12", "13", "11", "15", "13", "17"),
+                      y = 1:8),
     entero = t(x = c("11", "-999", "12", "13", "14", "15", "16", "17"), y = 1:8),
     dependencia = t(x = c(rep("01", 6), rep("02", 6), "01", "S/D", "02", "01"),
                     y = c(rep("Sur", 6), rep("Norte", 6), "S/D", "S/D", NA, "Sur"))
