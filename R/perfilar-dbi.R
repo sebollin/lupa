@@ -30714,10 +30714,11 @@ print.plan_perfilado_dbi <- function(x, ...) {
     version_sqlserver = .version_servidor_sqlserver_dbi(conexion),
     tipo_mixto = tipo_mixto, fechas_marcadas = fechas_marcadas, bits = bits
   )
-  # Las de un tipo con nanosegundos, siempre: R las lee con microsegundos, y el perfil
-  # de la muestra las cuenta por lo que escribe el motor.
+  # Las de un tipo mas fino que el microsegundo (`TIMESTAMP_NS` de DuckDB, `datetime2`
+  # de SQL Server), siempre: R no las lee enteras, y el perfil de la muestra las cuenta
+  # por lo que escribe el motor.
   con_nanosegundos <- as.character(campos)[vapply(campos, function(campo) {
-    .tipo_instante_nanosegundos_dbi(
+    .es_tipo_submicro_dbi(
       .tipo_instante_columna_dbi(tipos_motor, tipos_declarados, campo, NA_integer_)
     )
   }, logical(1L))]

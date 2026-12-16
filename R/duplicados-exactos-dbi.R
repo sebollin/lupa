@@ -657,8 +657,7 @@
     # 3) Timestamp sub-microsegundo convertido a POSIXct (double pierde <~238 ns)
     # Con las celdas que el motor escribio se sabe cuales son distintas.
     if (.es_tipo_submicro_dbi(tipo) && inherits(trabajo[[pos]], "POSIXct")) {
-      if (.tipo_instante_nanosegundos_dbi(tipo) &&
-          length(escritos[[campo]]) == nrow(trabajo)) {
+      if (length(escritos[[campo]]) == nrow(trabajo)) {
         if (any(!is.na(escritos[[campo]]))) {
           trabajo[[pos]] <- .celdas_de_instante_dbi(trabajo[[pos]], escritos[[campo]])
           necesita <- TRUE

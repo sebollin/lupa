@@ -3017,7 +3017,7 @@
     datos <- datos[seq_len(filas), , drop = FALSE]
   }
   campos <- names(escritos)[vapply(names(escritos), function(campo) {
-    .tipo_instante_nanosegundos_dbi(tipo_de(campo)) &&
+    .es_tipo_submicro_dbi(tipo_de(campo)) &&
       inherits(datos[[campo]], "POSIXt") &&
       length(escritos[[campo]]) == nrow(datos) && any(!is.na(escritos[[campo]]))
   }, logical(1L))]
@@ -3028,8 +3028,8 @@
     celdas[[campo]] <- .celdas_de_instante_dbi(datos[[campo]], escritos[[campo]])
   }
   motivo <- paste(
-    "R lee la columna con microsegundos y el motor guarda nanosegundos: en la",
-    "muestra, celdas distintas parec\u00edan iguales."
+    "R lee la columna con menos cifras del segundo de las que guarda el motor: en",
+    "la muestra, celdas distintas parec\u00edan iguales."
   )
   retirados <- list()
   columnas <- perfil$columnas
