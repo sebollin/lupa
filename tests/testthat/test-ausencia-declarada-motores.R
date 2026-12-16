@@ -214,6 +214,17 @@ test_that("PostgreSQL: el resumen aplica la regla de `aplicabilidad` como `perfi
   .rgs_crear(con, "lupa_aus_regla", "VARCHAR(10)", "DOUBLE PRECISION",
              function(v) as.character(DBI::dbQuoteString(con, v)), "BOOLEAN")
   .rgs_comprobar(con, "lupa_aus_regla")
+  .rgs_comprobar_sin_traducir(con, "lupa_aus_regla")
+  .rgs_comprobar_tipos(con, "lupa_aus_regla", list(
+    smallint = c("32766", "32767"), int = c("2147483646", "2147483647"),
+    bigint = c("9007199254740993", "9007199254740992"),
+    `decimal(15,2)` = c("1234567890123.91", "1234567890123.92"),
+    date = c("'2024-01-01'", "'2024-01-02'"),
+    `varchar(5)` = c("'a'", "'b'"), `char(5)` = c("'a'", "'b'"),
+    text = c("'a'", "'b'"), boolean = c("true", "false"),
+    `double precision` = c("0.30000000000000004", "0.3"),
+    real = c("0.1", "0.10000001")
+  ))
 })
 
 test_that("SQL Server: el resumen aplica la regla de `aplicabilidad` como `perfilar()`", {
@@ -231,6 +242,17 @@ test_that("SQL Server: el resumen aplica la regla de `aplicabilidad` como `perfi
   )$n
   expect_gt(as.numeric(comun), sum(datos$g %in% "a"))
   .rgs_comprobar(con, "lupa_aus_regla")
+  .rgs_comprobar_sin_traducir(con, "lupa_aus_regla")
+  .rgs_comprobar_tipos(con, "lupa_aus_regla", list(
+    smallint = c("32766", "32767"), int = c("2147483646", "2147483647"),
+    bigint = c("9007199254740993", "9007199254740992"),
+    `decimal(15,2)` = c("1234567890123.91", "1234567890123.92"),
+    date = c("'2024-01-01'", "'2024-01-02'"),
+    `varchar(5)` = c("'a'", "'b'"), `char(5)` = c("'a'", "'b'"),
+    tinyint = c("1", "2"), bit = c("1", "0"), `nvarchar(5)` = c("'a'", "'b'"),
+    `nchar(5)` = c("'a'", "'b'"), float = c("0.30000000000000004", "0.3"),
+    real = c("0.1", "0.10000001")
+  ))
 })
 
 test_that("el texto de una regla viaja a cada servidor sin depender de su sesion", {

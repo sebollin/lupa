@@ -62,14 +62,22 @@ testthat::test_that(
           "INSERT INTO t_aplica VALUES ('a', 1.5), ('b', 2.5),",
           "(NULL, 'Infinity'), ('a', 3.5)"
         ))
-        sin_aplicar <- suppressWarnings(suppressMessages(perfilar_dbi(
-          con, "t_aplica", aplicabilidad = list(x = ~ grepl("a", g)),
-          proteger_datos_personales = FALSE, analizar_dependencias = FALSE
-        )))
-        fila <- .reh_fila(sin_aplicar$resumen_tabla$columnas, "x")
-        testthat::expect_true(
-          is.na(fila$n_valores_excluidos_resumen), info = paste(motor, "regla")
-        )
+        # El motor no traduce la regla. Con la tabla entera en la muestra, la
+        # cuenta es la suya: el infinito esta en una fila donde no se cumple.
+        # Con una parte no se sabe.
+        for (muestra in c(Inf, 2)) {
+          sin_aplicar <- suppressWarnings(suppressMessages(perfilar_dbi(
+            con, "t_aplica", aplicabilidad = list(x = ~ grepl("a", g)),
+            muestra = muestra,
+            proteger_datos_personales = FALSE, analizar_dependencias = FALSE
+          )))
+          fila <- .reh_fila(sin_aplicar$resumen_tabla$columnas, "x")
+          testthat::expect_equal(
+            as.numeric(fila$n_valores_excluidos_resumen),
+            if (is.finite(muestra)) NA_real_ else 0,
+            info = paste(motor, "regla", muestra)
+          )
+        }
       }, finally = .reh_cerrar(con, motor))
     }
   }

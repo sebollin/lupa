@@ -99,11 +99,11 @@ test_that("con aplicabilidad, los NULL del motor no se suman a la muestra", {
   ))
   # Dos reglas que dicen lo mismo. La primera el resumen la aplica en el motor
   # y ya no cuenta los `NULL` de las filas donde no vale: su premisa paso de
-  # 2900/3000 a 0. La segunda lleva una funcion, el resumen no la aplica y
-  # sigue contando esos `NULL`: es el caso que esta prueba protegia.
+  # 2900/3000 a 0. La segunda lleva una funcion: el resumen no la aplica, y con
+  # una muestra de una parte no publica una cuenta de todas las filas.
   casos <- list(
     list(regla = ~ grupo == "A", prop = 0),
-    list(regla = ~ toupper(grupo) == "A", prop = 2900 / 3000)
+    list(regla = ~ toupper(grupo) == "A", prop = NA_real_)
   )
   expect_identical(length(casos), 2L)
   for (caso in casos) {

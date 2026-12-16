@@ -283,7 +283,7 @@ test_that("las filas con decimales que el doble junta las cuenta el motor", {
 test_that("un decimal ancho que la muestra no mide no tapa sus cifras", {
   con <- conexion_precision()
   on.exit(DBI::dbDisconnect(con), add = TRUE)
-  # El resumen no traduce esta regla y mide todas las filas; la muestra la aplica.
+  # El resumen no traduce esta regla: toma las cifras de la muestra, que la aplica.
   leer <- function(k, ...) {
     cargar_precision(con, c(x = "DECIMAL(38,2)"), list(
       c("'ok'", "1.25"), c("'ok'", "2.50"), c("'ok'", "3.75"),
@@ -297,9 +297,12 @@ test_that("un decimal ancho que la muestra no mide no tapa sus cifras", {
     })
   }
   x <- leer("no")
-  expect_true(all(is.na(x[[1]][1:2])))
+  # El ancho esta en una fila donde la regla no se cumple.
+  expect_equal(x[[1]], c(1.25, 3.75, 2.5, 2.5, 1.25))
   expect_equal(x[[2]], c(1.25, 3.75, 2.5, 2.5, 1.25))
-  expect_true(all(is.na(leer("ok")[[2]])))
+  x <- leer("ok")
+  expect_true(all(is.na(x[[1]])))
+  expect_true(all(is.na(x[[2]])))
 })
 
 test_that("un centinela ancho declarado para la columna retiene como el de la tabla", {

@@ -709,12 +709,17 @@ test_that("una opcion que declara degradado sin fallar no hace rehacer las tabla
   # La formula se arma con el entorno base: la reanudacion comprueba lo que
   # la regla puede leer, y el entorno de la prueba tiene la conexion.
   regla <- list(monto = stats::as.formula("~ activo + 0 == 1", env = baseenv()))
-  # Con los perfiles conservados, para poder afirmar la premisa sobre ellos.
-  A <- .rc_correr(col, aplicabilidad = regla, conservar_perfiles = TRUE)
-  invisible(.rc_correr(col, aplicabilidad = regla, conservar_perfiles = TRUE,
+  # Con los perfiles conservados, para poder afirmar la premisa sobre ellos. Y con
+  # una muestra parcial: si lee la tabla entera, las cifras de la regla que el SQL
+  # no aplica salen de ella y nada queda degradado.
+  A <- .rc_correr(col, aplicabilidad = regla, muestra = 5,
+                  conservar_perfiles = TRUE)
+  invisible(.rc_correr(col, aplicabilidad = regla, muestra = 5,
+                  conservar_perfiles = TRUE,
                        directorio_reanudacion = directorio))
   .rc_cortar_manifiesto(.rc_corrida(directorio), 3L)
-  B <- .rc_correr(col, aplicabilidad = regla, conservar_perfiles = TRUE,
+  B <- .rc_correr(col, aplicabilidad = regla, muestra = 5,
+                  conservar_perfiles = TRUE,
                   directorio_reanudacion = directorio, reanudar = TRUE)
   .rc_esperar_igual(B, A)
   # La premisa: cada tabla quedo degradada por la regla, y ninguna fallo.

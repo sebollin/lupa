@@ -11764,7 +11764,7 @@
   # con su motivo. Sin esa resolucion se declara la politica entera.
   if (is.list(politica_ausencia)) {
     return(.cobertura_politica_sin_aplicar_dbi(
-      politica_ausencia$sin_aplicar, politica_ausencia$sin_universo
+      politica_ausencia$sin_aplicar
     ))
   }
   politicas <- character()
@@ -26302,9 +26302,8 @@
 
 # En cuantas filas de la tabla se aplica `columna`, segun el resumen: todas, o
 # las de su regla de `aplicabilidad` o las presentes de una opcional, que el
-# resumen conto. `NA` si no se sabe: la regla quedo sin aplicar (entonces
-# `n_aplicables` cuenta todas las filas) o el resumen es de una muestra del
-# motor y no de la tabla.
+# resumen conto. `NA` si no se sabe: la regla quedo sin aplicar o el resumen es
+# de una muestra del motor y no de la tabla.
 .aplicables_tabla_dbi <- function(resumen, columna, posicion) {
   if (!identical(as.character(resumen$meta$universo), "tabla_completa")) {
     return(NA_real_)
@@ -35357,7 +35356,10 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #'   —una función, aritmética sobre columnas, el orden de un texto, una
 #'   comparación entre tipos que R convierte y el motor no, o un tipo del
 #'   servidor que no se comprobó, como `TIMESTAMP` de MySQL— no se aplica a
-#'   medias: esa columna cuenta todas las filas y lo dice.
+#'   medias: las cifras de esa columna salen de `perfil_muestra` si lee la tabla
+#'   entera (`muestra = Inf`, el valor por omisión) y, si lee una parte, quedan
+#'   `NA` y `no_disponible`, con el motivo. `bloque_filas` y
+#'   `universo = "muestra_motor"` aplican cualquier regla.
 #'   La regla que no da un valor lógico (ver `aplicabilidad`) no se aplica por
 #'   ningún camino y no figura en `meta$politica_ausencia`: tiene una sola fila
 #'   en `resumen_tabla$cobertura`, la de su columna en el bloque

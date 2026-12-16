@@ -983,9 +983,17 @@
   `~ g == "a"` no cuenta `A`, `á` ni `"a "` aunque el cotejamiento de la columna
   los iguale, y un lógico es un número, como en R: `~ activo == 1` y
   `~ activo == TRUE` valen lo mismo, lo guarde el motor como `BOOLEAN`, `BIT` o
-  `TINYINT(1)`. La que no se puede traducir no se aplica a medias en las
-  agregadas: se declara para esa columna. La lista por omisión y `sentinelas_naniar` se siguen señalando
-  sin excluir: sin declaración nada cambia. `resumen_tabla$columnas` gana
+  `TINYINT(1)`.
+  **Cambio de comportamiento contra la 0.1.2:** el resumen ya no publica cifras de
+  todas las filas en una columna con una regla que no aplicó. La 0.1.2 no aplicaba
+  ninguna y lo avisaba en la cobertura: con `x = c(1, NA, 3, 4, -9, 6)` y una regla
+  que se cumple en tres filas publicaba máximo 6 y media 1. Ahora publica 3 y
+  -1,67, también si la regla no se puede traducir (`~ nchar(g) == 1`), porque las
+  toma de `perfil_muestra` cuando lee la tabla entera, como por omisión. Si lee una
+  parte, las cifras de esa columna quedan `NA` y `no_disponible`; el motivo dice qué
+  no se tradujo y que `bloque_filas` y `universo = "muestra_motor"` sí la aplican.
+  La lista por omisión y `sentinelas_naniar` se siguen señalando sin excluir: sin
+  declaración nada cambia. `resumen_tabla$columnas` gana
   `n_valores_excluidos_resumen` y, con universo declarado, `n_aplicables`,
   `n_no_aplica` y `n_aplicabilidad_indeterminada`;
   `resumen_tabla$meta$politica_ausencia` dice a qué columnas se aplicó cada

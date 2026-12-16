@@ -106,3 +106,57 @@
     }
   }
 }
+
+# La regla que ningun motor traduce: con la muestra entera, las cifras de
+# `perfilar()`; con una parte, ninguna. Y los tipos cuyas cifras pueden salir de
+# la muestra: sobre valores vecinos, las mismas que da el motor.
+.rgs_comprobar_sin_traducir <- function(con, tabla) {
+  datos <- .rgs_datos()
+  argumentos <- list(aplicabilidad = list(x = ~ nchar(g) == 1),
+                     analizar_dependencias = FALSE)
+  callar <- function(expr) suppressWarnings(suppressMessages(expr))
+  espera <- callar(do.call(perfilar, c(list(datos), argumentos)))$columnas
+  espera <- espera[espera$columna == "x", , drop = FALSE]
+  for (muestra in c(Inf, 3)) {
+    r <- callar(do.call(
+      perfilar_dbi, c(list(con, tabla, muestra = muestra), argumentos)
+    ))$resumen_tabla
+    fila <- r$columnas[r$columnas$columna == "x", , drop = FALSE]
+    for (campo in .RGS_CAMPOS) {
+      testthat::expect_equal(
+        as.numeric(fila[[campo]]),
+        if (is.finite(muestra)) NA_real_ else as.numeric(espera[[campo]]),
+        info = paste(muestra, campo)
+      )
+    }
+    testthat::expect_identical(
+      "x::aplicabilidad" %in% r$cobertura$elemento, is.finite(muestra)
+    )
+  }
+}
+
+.rgs_comprobar_tipos <- function(con, tabla, vecinos) {
+  callar <- function(expr) suppressWarnings(suppressMessages(expr))
+  numero <- function(x) suppressWarnings(as.numeric(x))
+  for (tipo in names(vecinos)) {
+    valores <- vecinos[[tipo]]
+    try(DBI::dbExecute(con, paste("DROP TABLE", tabla)), silent = TRUE)
+    DBI::dbExecute(con, paste0("CREATE TABLE ", tabla, " (x ", tipo, ")"))
+    DBI::dbExecute(con, paste0(
+      "INSERT INTO ", tabla, " VALUES ",
+      paste0("(", c(valores, valores[[1L]], "NULL"), ")", collapse = ", ")
+    ))
+    r <- callar(perfilar_dbi(con, tabla, analizar_dependencias = FALSE))
+    motor <- r$resumen_tabla$columnas
+    muestra <- r$perfil_muestra$columnas
+    testthat::expect_equal(motor$n_distintos, length(valores), info = tipo)
+    for (campo in c("n_distintos", "frecuencia_moda", "minimo", "maximo",
+                    "media", "mediana", "desvio")) {
+      # El desvio de una fecha no lo publica el resumen.
+      if (is.null(muestra[[campo]]) || is.na(muestra[[campo]]) ||
+          is.na(motor[[campo]])) next
+      testthat::expect_equal(numero(muestra[[campo]]), numero(motor[[campo]]),
+                             tolerance = 1e-12, info = paste(tipo, campo))
+    }
+  }
+}

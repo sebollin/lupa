@@ -1797,7 +1797,10 @@ falla en el motor, la columna lo declara como una regla sin aplicar. La regla qu
 —una función, aritmética sobre columnas, el orden de un texto, una
 comparación entre tipos que R convierte y el motor no, o un tipo del
 servidor que no se comprobó, como \code{TIMESTAMP} de MySQL— no se aplica a
-medias: esa columna cuenta todas las filas y lo dice.
+medias: las cifras de esa columna salen de \code{perfil_muestra} si lee la tabla
+entera (\code{muestra = Inf}, el valor por omisión) y, si lee una parte, quedan
+\code{NA} y \code{no_disponible}, con el motivo. \code{bloque_filas} y
+\code{universo = "muestra_motor"} aplican cualquier regla.
 La regla que no da un valor lógico (ver \code{aplicabilidad}) no se aplica por
 ningún camino y no figura en \code{meta$politica_ausencia}: tiene una sola fila
 en \code{resumen_tabla$cobertura}, la de su columna en el bloque

@@ -172,5 +172,21 @@ test_that("MySQL y MariaDB: el resumen aplica la regla de `aplicabilidad` como `
     )$n
     expect_gt(as.numeric(comun), sum(datos$g %in% "a"))
     .rgs_comprobar(con, "lupa_aus_regla")
+    .rgs_comprobar_sin_traducir(con, "lupa_aus_regla")
+    vecinos <- list(
+      smallint = c("32766", "32767"), int = c("2147483646", "2147483647"),
+      bigint = c("9007199254740993", "9007199254740992"),
+      `decimal(15,2)` = c("1234567890123.91", "1234567890123.92"),
+      date = c("'2024-01-01'", "'2024-01-02'"),
+      `varchar(5)` = c("'a'", "'b'"), `char(5)` = c("'a'", "'b'"),
+      tinyint = c("1", "2"), mediumint = c("8388606", "8388607"),
+      text = c("'a'", "'b'"), longtext = c("'a'", "'b'"),
+      double = c("0.30000000000000004", "0.3")
+    )
+    # RMySQL entrega un `FLOAT` con seis cifras: no esta en la lista.
+    expect_identical(.controlador_fiel_dbi(con, "float"), motor == "mariadb")
+    expect_false(.controlador_fiel_dbi(con, "datetime"))
+    if (motor == "mariadb") vecinos$float <- c("0.1", "0.10000001")
+    .rgs_comprobar_tipos(con, "lupa_aus_regla", vecinos)
   })
 })

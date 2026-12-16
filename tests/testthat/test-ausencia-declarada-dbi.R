@@ -358,19 +358,40 @@ test_that("una regla que el motor no evalua como R se declara para su columna y 
     info <- paste(deparse(regla[[2L]]), collapse = "")
     declaracion <- list(x = regla)
     r <- .aud_dbi(con, "lupa_aud", aplicabilidad = declaracion)
-    # El resumen cuenta las ocho filas y lo dice para `x`.
-    expect_equal(.aud_fila(r$resumen_tabla$columnas, "x")$maximo, 70,
-                 info = info)
-    expect_equal(.aud_fila(r$resumen_tabla$columnas, "x")$n_aplicables, 8,
-                 info = info)
-    expect_identical(.aud_degradadas(r), "x::aplicabilidad", info = info)
-    politica <- r$resumen_tabla$meta$politica_ausencia
+    # La muestra lee la tabla entera y aplica la regla: las cifras del resumen
+    # son las suyas.
+    memoria <- .aud_memoria(datos, aplicabilidad = declaracion)
+    .aud_esperar_memoria(r, memoria, "x", c(
+      "n_faltantes", "n_distintos", "n_aplicables", "n_no_aplica",
+      "n_aplicabilidad_indeterminada", .aud_magnitudes
+    ), info)
+    expect_identical(.aud_degradadas(r), character(), info = info)
+    # Con una parte, el resumen no publica ninguna -contarian las ocho filas- y
+    # lo dice para `x`.
+    en_parte <- .aud_dbi(con, "lupa_aud", aplicabilidad = declaracion,
+                         muestra = 3)
+    fila <- .aud_fila(en_parte$resumen_tabla$columnas, "x")
+    for (campo in c("n_aplicables", "n_no_aplica", "n_faltantes", "n_distintos",
+                    "minimo", "maximo", "media")) {
+      expect_true(is.na(fila[[campo]]), info = paste(info, campo))
+    }
+    sql <- en_parte$resumen_tabla$sql
+    sql <- sql[sql$columna == "x" & sql$metrica == "maximo", , drop = FALSE]
+    expect_identical(sql$estado, "no_disponible", info = info)
+    # El motivo dice que parte no se tradujo y que hacer.
+    expect_match(sql$motivo, "no publica cifras sobre todas las filas",
+                 fixed = TRUE, info = info)
+    expect_match(sql$motivo, "nchar\\(\\)|aritm|locale", info = info)
+    for (salida in c("bloque_filas", "muestra_motor", "muestra = Inf")) {
+      expect_match(sql$motivo, salida, fixed = TRUE, info = info)
+    }
+    expect_true("x::aplicabilidad" %in% .aud_degradadas(en_parte), info = info)
+    politica <- en_parte$resumen_tabla$meta$politica_ausencia
     expect_identical(politica$aplicabilidad, character(), info = info)
     expect_identical(politica$sin_aplicar$columna, "x", info = info)
     expect_identical(politica$sin_aplicar$politica, "aplicabilidad",
                      info = info)
     # La muestra, que lee las filas, si la aplica; y los bloques tambien.
-    memoria <- .aud_memoria(datos, aplicabilidad = declaracion)
     expect_equal(.aud_fila(r$perfil_muestra$columnas, "x")$maximo,
                  .aud_fila(memoria$columnas, "x")$maximo, info = info)
     por_bloques <- .aud_dbi(con, "lupa_aud", aplicabilidad = declaracion,
@@ -489,10 +510,10 @@ test_that("una regla que falla en el motor lo dice y no figura como aplicada", {
   "(4, NULL, NULL, 1, 40, 4), (5, 'a', 1, 0, 50, 5), (6, 'b', 0, 1, 60, 6)"
 )
 
-.aud_esperar_regla_sin_aplicar <- function(r, info) {
+.aud_esperar_regla_sin_aplicar <- function(r, info, x_esperado = c(6, 10, 60, 35)) {
   x <- .aud_fila(r$resumen_tabla$columnas, "x")
   y <- .aud_fila(r$resumen_tabla$columnas, "y")
-  expect_equal(c(x$n_validos, x$minimo, x$maximo, x$media), c(6, 10, 60, 35),
+  expect_equal(c(x$n_validos, x$minimo, x$maximo, x$media), x_esperado,
                info = info)
   expect_equal(c(y$n_validos, y$minimo, y$maximo, y$media), c(3, 1, 5, 3),
                info = info)
@@ -623,7 +644,10 @@ test_that("la regla que solo las filas muestran que no da un valor logico tampoc
   vias <- .aud_vias("sqlite")
   for (via in .aud_casos(names(vias))) {
     r <- .aud_por_via(con, vias[[via]], aplicabilidad = reglas)
-    .aud_esperar_regla_sin_aplicar(r, via)
+    # Sin leer filas no se sabe si la regla es una condicion: no se publica.
+    esperado <- if (identical(via, "agregados")) rep(NA_real_, 4L) else
+      c(6, 10, 60, 35)
+    .aud_esperar_regla_sin_aplicar(r, via, esperado)
     filas <- .aud_filas_regla(r, "x")
     expect_identical(nrow(filas), 1L, info = via)
     if (identical(via, "agregados")) {
@@ -647,7 +671,7 @@ test_that("la regla que solo las filas muestran que no da un valor logico tampoc
     sola <- .aud_por_via(con, vias[[via]], aplicabilidad = list(x = ~ libre))
     expect_identical(nrow(.aud_filas_regla(sola, "x")), 1L, info = via)
     x <- .aud_fila(sola$resumen_tabla$columnas, "x")
-    expect_equal(c(x$n_validos, x$minimo, x$maximo, x$media), c(6, 10, 60, 35),
+    expect_equal(c(x$n_validos, x$minimo, x$maximo, x$media), esperado,
                  info = via)
   }
 })

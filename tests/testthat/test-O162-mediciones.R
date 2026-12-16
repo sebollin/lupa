@@ -311,21 +311,24 @@ test_that("M1: la corroboracion no publica como divergencia lo que una declaraci
   expect_identical(.divergencias_O162(apl), character())
   expect_identical(no_comparadas(apl), character())
 
-  # Una que no -lleva una funcion- no se aplica en el resumen, y se declara
-  # para `w`. El resumen cuenta los 10 `NA`; la muestra, 0; y esa cifra no se
-  # compara.
+  # Una que no -lleva una funcion- la aplica la muestra, que lee la tabla
+  # entera: el resumen publica los 0 faltantes de ella y no los 10 `NA` de todas
+  # las filas.
   apl <- perfil(aplicabilidad = list(w = ~ toupper(tipo) == "A"))
   expect_equal(apl$resumen_tabla$columnas$n_faltantes[
-    apl$resumen_tabla$columnas$columna == "w"], 10)
+    apl$resumen_tabla$columnas$columna == "w"], 0)
   expect_equal(apl$perfil_muestra$columnas$n_faltantes[
     apl$perfil_muestra$columnas$columna == "w"], 0)
   expect_identical(.divergencias_O162(apl), character())
-  expect_identical(no_comparadas(apl), "w:n_faltantes:aplicabilidad")
+  # Con una muestra de una parte no publica ninguna, y lo declara para `w`.
+  apl <- perfil(aplicabilidad = list(w = ~ toupper(tipo) == "A"), muestra = 5)
+  expect_true(is.na(apl$resumen_tabla$columnas$n_faltantes[
+    apl$resumen_tabla$columnas$columna == "w"]))
+  expect_identical(.divergencias_O162(apl), character())
   cb <- apl$resumen_tabla$cobertura
-  expect_identical(
-    cb$elemento[cb$bloque == "resumen_tabla" & cb$estado == "degradado"],
-    "w::aplicabilidad"
-  )
+  expect_true("w::aplicabilidad" %in% cb$elemento[
+    cb$bloque == "resumen_tabla" & cb$estado == "degradado"
+  ])
 
   # `perfilar_coleccion()` ya no sube la tabla a `alcance = "divergencias"`.
   col <- suppressWarnings(perfilar_coleccion(

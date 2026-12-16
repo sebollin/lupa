@@ -4253,8 +4253,8 @@
 # construccion, con el mismo traductor. Se resuelve antes de que la regla entre
 # en la expresion de su columna (`.columnas_con_regla_dbi()`): la expresion y
 # las cuentas del universo leen el mismo predicado, y la regla que no se puede
-# leer asi no entra en ninguna de las dos -la columna cuenta todas las filas y
-# la regla queda declarada sin aplicar, con el motivo-.
+# leer asi no entra en ninguna de las dos -queda declarada sin aplicar, con el
+# motivo, y las cifras de la columna no se publican desde el SQL-.
 .reglas_sin_ausencia_declarada_dbi <- function(
     conexion, aplicabilidad_sql, aplicabilidad, campos, lectura,
     tipos_declarados, tipos_motor, sentinelas_numericos, cadenas_ausencia) {
@@ -4284,9 +4284,7 @@
     if (!length(salida[[campo]]$sql)) next
     sin_leer <- intersect(leidas_por[[j]], names(motivos))
     if (length(sin_leer)) {
-      salida[[campo]] <- list(
-        motivo = motivos[[sin_leer[[1L]]]], por_ausencia_declarada = TRUE
-      )
+      salida[[campo]] <- list(motivo = motivos[[sin_leer[[1L]]]])
       next
     }
     salida[[campo]]$por_comprobar <- intersect(
@@ -4356,11 +4354,22 @@
       !is.data.frame(resumen$columnas) || !is.data.frame(resumen$sql)) {
     return(resumen)
   }
+  no_logicas <- if (is.data.frame(bloque$aplicabilidad_no_logica)) {
+    as.character(bloque$aplicabilidad_no_logica$columna)
+  } else character()
   for (campo in as.character(resumen$meta$politica_ausencia$sin_universo)) {
     resumen <- .columna_desde_perfil_dbi(
       resumen, perfil, campo, instante = bloque$instantes[[campo]],
       exacta = !campo %in% bloque$inexactas
     )
+    # Una regla que sobre las filas leidas no dio un valor logico no se aplico
+    # por ningun camino: las cifras son de todas las filas, y la declara el
+    # bloque que la encontro.
+    if (length(no_logicas) && !is.na(.indice_nombre(campo, no_logicas))) {
+      politica <- resumen$meta$politica_ausencia
+      politica$aplicabilidad <- setdiff(politica$aplicabilidad, campo)
+      resumen$meta$politica_ausencia <- politica
+    }
   }
   resumen
 }
@@ -4645,22 +4654,48 @@
 # tipo ni la celda que llego dicen que el controlador la recorto: `odbc` corta un
 # `TIME(3)` al segundo, RMySQL redondea un `FLOAT` a seis cifras. Es una lista
 # cerrada: lo que no esta no se comprobo. RSQLite entrega lo que la celda guarda,
-# salvo con `extended_types`, que lo convierte.
+# salvo con `extended_types`, que lo convierte. En los servidores no estan los
+# instantes ni el `FLOAT` de RMySQL (`test-ausencia-declarada-motores.R` y
+# `test-local-ausencia-declarada-mysql.R`).
 .TIPOS_FIELES_DUCKDB <- paste0(
   "^(u?(tiny|small|big|huge)int|u?integer|boolean|decimal|float|real|double|",
   "varchar|date|time|timestamp(_s|_ms|_ns)?|timestamp with time zone|uuid|blob)",
   "(\\(.*\\))?$"
 )
+.TIPOS_FIELES_SERVIDOR <- list(
+  RPostgres = c(
+    "int2", "int4", "int8", "float4", "float8", "numeric", "bool", "text",
+    "varchar", "bpchar", "date"
+  ),
+  RMariaDB = c(
+    "tinyint", "smallint", "mediumint", "int", "bigint", "float", "double",
+    "decimal", "char", "varchar", "tinytext", "text", "mediumtext", "longtext",
+    "date"
+  ),
+  odbc = c(
+    "tinyint", "smallint", "int", "bigint", "real", "float", "decimal",
+    "numeric", "bit", "char", "nchar", "varchar", "nvarchar", "date"
+  )
+)
+.TIPOS_FIELES_SERVIDOR$RMySQL <- setdiff(.TIPOS_FIELES_SERVIDOR$RMariaDB, "float")
+
 .controlador_fiel_dbi <- function(conexion, tipo, x = NULL) {
   senas <- .senas_conexion_dbi(conexion)
   if (grepl("sqlite", senas, fixed = TRUE, useBytes = TRUE)) {
     return(!inherits(x, c("Date", "POSIXt", "difftime")))
   }
-  grepl("duckdb", senas, fixed = TRUE, useBytes = TRUE) &&
-    length(tipo) == 1L && !is.na(tipo) && grepl(
-      .TIPOS_FIELES_DUCKDB, .minusculas_ascii(trimws(as.character(tipo))),
-      perl = TRUE
-    )
+  if (length(tipo) != 1L || is.na(tipo)) return(FALSE)
+  tipo <- .minusculas_ascii(trimws(as.character(tipo)))
+  if (grepl("duckdb", senas, fixed = TRUE, useBytes = TRUE)) {
+    return(grepl(.TIPOS_FIELES_DUCKDB, tipo, perl = TRUE))
+  }
+  controlador <- .controlador_dbi(conexion)
+  if (identical(controlador, "odbc") &&
+      !identical(.motor_faltantes_dbi(senas), "sqlserver")) {
+    return(FALSE)
+  }
+  length(controlador) == 1L && !is.na(controlador) &&
+    trimws(sub("[(].*$", "", tipo)) %in% .TIPOS_FIELES_SERVIDOR[[controlador]]
 }
 
 # Si cada celda de las filas leidas es la que guarda el motor: el controlador la
@@ -4681,6 +4716,14 @@
   }, logical(1L)))
 }
 
+# Que celdas de la muestra deja fuera la regla de su columna. `perfilar()` ya la
+# evaluo sobre estas filas y dio sus avisos: aca no se repiten.
+.fuera_de_la_regla_muestra_dbi <- function(datos, argumentos) {
+  suppressWarnings(.mascaras_ausencia_muestra_dbi(
+    datos, argumentos, centinelas = FALSE
+  ))
+}
+
 # De `columnas`, las que tienen entre las filas de su regla alguna celda que R no
 # representa, o que su controlador puede no entregar entera. Las de instantes tienen su cuenta por celda
 # (`.instantes_de_muestra_dbi()`).
@@ -4688,9 +4731,7 @@
                                             tipos_motor, tipos_declarados,
                                             argumentos) {
   if (!length(columnas)) return(character())
-  no_aplica <- .mascaras_ausencia_muestra_dbi(
-    datos, argumentos, centinelas = FALSE
-  )
+  no_aplica <- .fuera_de_la_regla_muestra_dbi(datos, argumentos)
   columnas[!vapply(columnas, function(campo) {
     x <- datos[[campo]]
     tipo <- .tipo_instante_columna_dbi(
@@ -4770,9 +4811,7 @@
     inherits(datos[[campo]], c("Date", "POSIXt"))
   }, logical(1L))]
   if (length(columnas)) {
-    no_aplica <- .mascaras_ausencia_muestra_dbi(
-      datos, argumentos, centinelas = FALSE
-    )
+    no_aplica <- .fuera_de_la_regla_muestra_dbi(datos, argumentos)
   }
   for (campo in columnas) {
     x <- datos[[campo]]
@@ -5281,13 +5320,10 @@
         salida$sin_aplicar[nrow(salida$sin_aplicar) + 1L, ] <- list(
           "aplicabilidad", campo, motivo
         )
-        # La regla no se traduce porque lee una columna cuya ausencia declarada
-        # el motor no lee como `NULL`: sus cifras sobre todas las filas serian
-        # de otro universo que el de la muestra de la misma corrida, que la
-        # aplica. No se publican (`.resultados_sin_universo_dbi()`).
-        if (is.list(traducida) && isTRUE(traducida$por_ausencia_declarada)) {
-          salida$sin_universo <- c(salida$sin_universo, campo)
-        }
+        # Sus cifras sobre todas las filas serian de otro universo que el de la
+        # regla: no se publican (`.resultados_sin_universo_dbi()`). Salen de la
+        # muestra, que la aplica, si lee la tabla entera.
+        salida$sin_universo <- c(salida$sin_universo, campo)
       }
     }
   }
@@ -5606,9 +5642,8 @@
 }
 
 # Las cifras de una columna cuya regla de `aplicabilidad` el resumen no aplica
-# porque lee una columna con ausencia declarada que el motor no lee como
-# `NULL` (`ausencia$sin_universo`): quedan `no_disponible`, con el motivo, en
-# vez de contar todas las filas. Publicar una cifra sobre otro universo que el
+# (`ausencia$sin_universo`): quedan `no_disponible`, con el motivo, en vez de
+# contar todas las filas. Publicar una cifra sobre otro universo que el
 # de la regla, y que el de `perfil_muestra` en la misma corrida, es peor que
 # no publicarla. `n` sigue: cuenta la tabla.
 .CAMPOS_UNIVERSO_RESUMEN_DBI <- c(
@@ -5658,6 +5693,12 @@
   }
   resultados
 }
+
+.COMO_APLICAR_REGLA_DBI <- paste(
+  "La aplican en R la muestra que lee la tabla entera (`muestra = Inf`), la",
+  "lectura por bloques (`bloque_filas`) y la muestra del motor (`universo =",
+  "\"muestra_motor\"`)."
+)
 
 .PREFIJO_SIN_UNIVERSO_DBI <- paste(
   "El resumen SQL no aplic\u00f3 la regla de `aplicabilidad` de la columna"
@@ -5728,7 +5769,7 @@
       sql$estado[filas] <- "no_disponible"
       sql$motivo[filas] <- paste0(
         .PREFIJO_SIN_UNIVERSO_DBI, " (", motivo[1L],
-        ") y no publica cifras sobre todas las filas."
+        ") y no publica cifras sobre todas las filas. ", .COMO_APLICAR_REGLA_DBI
       )
       resultados[[i]]$sql <- sql
     }
@@ -6054,8 +6095,7 @@
 # La cobertura de lo que el resumen no pudo aplicar de la politica de ausencia:
 # una fila por columna y politica, con el motivo. `elemento` es
 # `columna::politica`.
-.cobertura_politica_sin_aplicar_dbi <- function(sin_aplicar,
-                                                sin_universo = character()) {
+.cobertura_politica_sin_aplicar_dbi <- function(sin_aplicar) {
   if (!is.data.frame(sin_aplicar) || !nrow(sin_aplicar)) {
     return(.cobertura_dbi_vacia())
   }
@@ -6069,24 +6109,13 @@
         paste0(
           "El resumen SQL no aplic\u00f3 la regla de `aplicabilidad` de `",
           columna, "`: ", motivo, ".",
-          if (columna %in% as.character(sin_universo)) {
-            paste0(
-              " Sus cifras no se publican, porque contar\u00edan todas las",
-              " filas; las de `perfil_muestra`, cuando lo hay, cuentan s\u00f3lo",
-              " las filas donde la regla se cumple."
-            )
-          } else {
-            paste0(
-              " Sus cifras cuentan todas las filas; las",
-              " de `perfil_muestra`, cuando lo hay, s\u00f3lo las filas donde la",
-              " regla se cumple."
-            )
-          }
+          " Sus cifras no se publican, porque contar\u00edan todas las",
+          " filas; las de `perfil_muestra`, cuando lo hay, cuentan s\u00f3lo",
+          " las filas donde la regla se cumple."
         ),
         paste(
-          "Usar las cifras de `perfil_muestra` para esta columna, o escribir",
-          "la regla con comparaciones, `%in%`, `is.na()`, `&`, `|` y `!` sobre",
-          "columnas y valores literales."
+          .COMO_APLICAR_REGLA_DBI, "O escribir la regla con comparaciones,",
+          "`%in%`, `is.na()`, `&`, `|` y `!` sobre columnas y valores literales."
         )
       )
     } else {
