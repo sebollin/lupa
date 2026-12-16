@@ -1175,24 +1175,55 @@
 # por lo que midio `typeof()` (el atributo `almacenamiento` de
 # `.detectar_tipo_mixto_sqlite_dbi()`).
 .numericas_con_blob_sqlite_dbi <- function(almacenamiento) {
+  .numericas_que_guardan_sqlite_dbi(almacenamiento, 8L)
+}
+
+# Las de afinidad numerica que guardan algun valor de una clase: 4 texto, 8 BLOB.
+.numericas_que_guardan_sqlite_dbi <- function(almacenamiento, clase) {
   if (!is.data.frame(almacenamiento)) return(character())
   mascara <- as.integer(almacenamiento$mascara)
   mascara[is.na(mascara)] <- 0L
   as.character(almacenamiento$columna[
     almacenamiento$afinidad %in% .AFINIDADES_NUMERICAS_SQLITE_DBI &
-      bitwAnd(mascara, 8L) > 0L
+      bitwAnd(mascara, clase) > 0L
   ])
 }
 
-# Una columna numerica que guarda algun BLOB no tiene magnitudes: el motor suma un
-# BLOB como 0, lo cuenta en la media y lo ordena despues de todos los numeros, y su
-# primer byte salia como maximo -255 sobre 1 a 5 y tres BLOB-. La muestra y los
-# bloques ya la leen como BLOB; esto es para el resumen que calcula el motor, que
-# con `bloque_muestra = "solo_agregados"` no tiene con que contrastarse. Cual lo
-# guarda se midio al preparar (`.almacenamiento_sqlite_dbi()`).
-.sin_magnitudes_de_blob_dbi <- function(resumen, almacenamiento) {
-  columnas <- .numericas_con_blob_sqlite_dbi(almacenamiento)
+# Las magnitudes que calcula el motor sobre una columna numerica de SQLite que guarda
+# otra cosa no son las de sus numeros. Un BLOB lo suma como 0, lo cuenta en la media y
+# lo ordena despues de todos, y su primer byte salia como maximo -255 sobre 1 a 5 y
+# tres BLOB-. Un texto lo suma por las cifras con que empieza, o como 0: con
+# `incluir_valores = FALSE`, que no pide el maximo y no lo ve, 10, 20, 30, 'S/D' y
+# '1,5' daban una media de 12,2. La muestra y los bloques leen esas columnas como lo
+# que guardan; esto es para el resumen del motor. Cual guarda que se midio al preparar
+# (`.almacenamiento_sqlite_dbi()`). Las que salen de los textos leidos en R (metodo
+# `texto_numerico`) no son del motor y quedan.
+.sin_magnitudes_de_no_numeros_dbi <- function(resumen, almacenamiento) {
+  resumen <- .retirar_magnitudes_dbi(
+    resumen, .numericas_que_guardan_sqlite_dbi(almacenamiento, 8L), paste(
+      "La columna es num\u00e9rica y guarda valores BLOB (medido en el motor con",
+      "`typeof()`), que no son n\u00fameros: SQLite los suma como 0 y los ordena",
+      "despu\u00e9s de todos. No se publica como calculada."
+    )
+  )
+  .retirar_magnitudes_dbi(
+    resumen, .numericas_que_guardan_sqlite_dbi(almacenamiento, 4L), paste(
+      "La columna es num\u00e9rica y guarda textos (medido en el motor con",
+      "`typeof()`): SQLite suma cada uno como 0, o por las cifras con que empieza.",
+      "No se publica como calculada."
+    )
+  )
+}
+
+.retirar_magnitudes_dbi <- function(resumen, columnas, motivo) {
   if (!is.list(resumen) || !length(columnas)) return(resumen)
+  de_textos <- if (is.data.frame(resumen$sql)) {
+    unique(as.character(resumen$sql$columna)[
+      as.character(resumen$sql$metodo) %in% "texto_numerico"
+    ])
+  }
+  columnas <- columnas[!.nombres_presentes(columnas, as.character(de_textos))]
+  if (!length(columnas)) return(resumen)
   resumen$columnas <- .enmascarar_campos_muestra_dbi(resumen$columnas, columnas)
   sql <- resumen$sql
   if (is.data.frame(sql) && nrow(sql)) {
@@ -1200,11 +1231,7 @@
       as.character(sql$metrica) %in% .CAMPOS_MAGNITUD_MUESTRA_DBI &
       as.character(sql$estado) %in% .ESTADOS_QUE_AFIRMAN_VALOR_DBI
     sql$estado[tocar] <- "no_disponible"
-    sql$motivo[tocar] <- paste(
-      "La columna es num\u00e9rica y guarda valores BLOB (medido en el motor con",
-      "`typeof()`), que no son n\u00fameros: SQLite los suma como 0 y los ordena",
-      "despu\u00e9s de todos. No se publica como calculada."
-    )
+    sql$motivo[tocar] <- motivo
     resumen$sql <- sql
   }
   resumen

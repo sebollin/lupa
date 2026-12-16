@@ -38240,7 +38240,7 @@ perfilar_dbi <- function(conexion, tabla,
     texto_guardado = .columnas_texto_guardado_perfil_dbi(preparacion$tipo_mixto),
     lectura_ausencia = preparacion$lectura_ausencia
   )
-  .sin_magnitudes_de_blob_dbi(resumen, preparacion$almacenamiento_sqlite)
+  .sin_magnitudes_de_no_numeros_dbi(resumen, preparacion$almacenamiento_sqlite)
 }
 
 # Con `bloque_muestra = "solo_agregados"` el primer agregado cuenta la muestra

@@ -1835,6 +1835,11 @@
 
 ## Correcciones
 
+- `perfilar_dbi()` con `incluir_valores = FALSE` ya no publica una media falsa de una
+  columna numérica de SQLite que guarda textos: el motor suma cada texto como 0, o por
+  las cifras con que empieza, y de 10, 20, 30, `S/D` y `1,5` salía 12,2. Queda
+  `no_disponible`, con el motivo, como ya quedaba al pedir los valores.
+
 - `perfilar_dbi()` en SQLite, con la tabla dada por `DBI::Id()` y su esquema, ya no
   manda dos consultas que `max_consultas` no contaba: con un tope de 17 salían 19.
 

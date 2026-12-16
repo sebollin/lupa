@@ -48,3 +48,49 @@ test_that("el texto con numeros da sus magnitudes, cualquiera sea el tipo declar
     }
   }
 })
+
+test_that("lo privado y lo no pedido no se completan con el perfil de la muestra", {
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbExecute(con, "CREATE TABLE t (id INTEGER PRIMARY KEY, v NUMERIC)")
+  DBI::dbExecute(con, paste(
+    "INSERT INTO t VALUES (1, '1,5'), (2, '2,5'), (3, 'S/D'), (4, '3,5'), (5, '4,5'),",
+    "(6, '5,5')"
+  ))
+  perfil <- function(...) .tos_callar(perfilar_dbi(
+    con, "t", cadenas_ausencia = "S/D", ...
+  ))$resumen_tabla
+  r <- perfil(incluir_valores = FALSE)
+  expect_true(all(is.na(.tos_cifras(r$columnas)[c("minimo", "maximo", "mediana")])))
+  expect_equal(.tos_cifras(r$columnas)[["media"]], 3.5)
+  r <- perfil(metricas = "validos")
+  expect_true(all(is.na(.tos_cifras(r$columnas))))
+})
+
+test_that("el motor no suma los textos de una columna numerica", {
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  # SQLite los suma como 10, 20, 30, 0 y 1: la media salia 12,2, `calculado`.
+  DBI::dbExecute(con, "CREATE TABLE t (id INTEGER PRIMARY KEY, v NUMERIC, d DATE, n NUMERIC)")
+  DBI::dbExecute(con, paste(
+    "INSERT INTO t VALUES (1, 10, '2024-01-01', 1), (2, 20, '2024-01-02', 2),",
+    "(3, 'S/D', '2024-01-03', 3), (4, 30, NULL, 4), (5, '1,5', '2024-01-05', 5)"
+  ))
+  for (via in list(list(), list(bloque_muestra = "solo_agregados"), list(bloque_filas = 2L),
+                   list(universo = "muestra_motor", muestra_motor = 100,
+                        bloque_muestra = "solo_agregados"))) {
+    r <- .tos_callar(do.call(perfilar_dbi, c(
+      list(con, "t", incluir_valores = FALSE), via
+    )))$resumen_tabla
+    info <- paste(names(via), collapse = " ")
+    for (campo in c("v", "d")) {
+      fila <- r$columnas[r$columnas$columna == campo, .tos_magnitudes]
+      expect_true(all(is.na(unlist(fila))), info = paste(info, campo))
+    }
+    estado <- r$sql[r$sql$columna == "v" & r$sql$metrica == "media", ]
+    expect_identical(estado$estado, "no_disponible", info = info)
+    if (!length(via)) expect_match(estado$motivo, "guarda textos", fixed = TRUE)
+    # La que guarda solo numeros sigue igual.
+    expect_equal(r$columnas$media[r$columnas$columna == "n"], 3, info = info)
+  }
+})
