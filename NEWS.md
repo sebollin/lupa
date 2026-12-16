@@ -11,8 +11,7 @@
     es igual a un `NA`;
   - una regla de `aplicabilidad` que lee una celda declarada ausente no se puede
     determinar en esa fila, y cambian las cifras de la columna que gobierna. En
-    `perfilar_dbi()`, con DuckDB y SQLite, son las de `perfilar()`, o quedan
-    `no_disponible` si la corrida no puede confirmar cómo está escrita la
+    `perfilar_dbi()` son las de `perfilar()`, o quedan `no_disponible` si la corrida no puede confirmar cómo está escrita la
     ausencia;
   - en `perfilar_por()`, esas celdas van al grupo `"(ausente)"`;
   - **el plan de limpieza convierte más columnas por omisión**: una de fechas, de
@@ -205,8 +204,7 @@
   `aplicabilidad`, en la cuenta de filas duplicadas, en `orden_muestra`, en la
   muestra por `clave` y en las lecturas por bloques. En la 0.1.2 una regla
   `~ !is.na(k)` contaba en el resumen las filas donde `k` guarda un `"S/D"`
-  declarado. Traducen la regla DuckDB y SQLite; en los demás motores el resumen
-  dice que no la aplicó.
+  declarado. Vale en los seis motores.
   - **Un texto puede escribir su ausencia de muchas formas** (`S/D`, ` s/d `,
     `999.0`, `9.99e2`), y el SQL sólo reconoce las corrientes. La corrida averigua
     cuáles guarda la columna: con los valores distintos que ya lee para el
@@ -223,7 +221,7 @@
   - **Con `bloque_muestra = "solo_agregados"` no se lee ninguna celda**: el motor
     cuenta, en un agregado que ya se manda, las que podrían ser la ausencia
     declarada escrita de una forma poco corriente. Si no hay ninguna, se publican
-    los duplicados y, en DuckDB y SQLite, las cifras de la regla; si hay, quedan
+    los duplicados y las cifras de la regla; si hay, quedan
     `no_disponible`.
   - **Cuándo queda `no_disponible`**, siempre con el motivo. Si la muestra es una
     parte de la tabla: las cifras de una regla, cuando el texto que lee escribe su
@@ -485,8 +483,7 @@
   cuenta esas filas y, con alguna, la regla se declara, o se compara en R si se
   pidió `estrategia_no_sql = "bloques"`.
 - `perfilar_dbi()` en MySQL y MariaDB ya no avisa una falla del desvío cuando el
-  motor aceptó `STDDEV_SAMP`: el aviso queda sólo cuando ninguna forma fue
-  aceptada, con el motivo que dio el motor.
+  motor aceptó `STDDEV_SAMP`, que es la única forma que se prueba en esos motores.
 - En MySQL y MariaDB, `perfilar_dbi()` reconoce una tabla temporal que tapa a una
   permanente del mismo nombre y publica las columnas de la temporal, no las de
   la permanente. El plan anuncia la consulta de más que hace falta para saberlo
@@ -588,8 +585,9 @@
   la regla, la cifra queda `NA` con el motivo.
 - `perfilar_dbi()` con `muestra` cuenta en el motor, sobre la tabla entera, los
   faltantes disfrazados (centinelas numéricos como `-99` y cadenas de ausencia
-  como `"N/D"`) y los publica en `resumen_tabla$columnas$n_faltantes_disfrazados`,
-  dentro de la consulta que ya contaba los `NULL`. Antes se contaban sólo en las
+  como `"N/D"`) y los publica en `resumen_tabla$columnas$n_faltantes_disfrazados`:
+  los de una columna numérica, dentro de la consulta que ya contaba los `NULL`, y los de
+  una de texto, en una por columna. Antes se contaban sólo en las
   filas de la muestra: un `"N/D"` que aparecía fuera de ella no se veía y
   `comparar_perfiles()` callaba el deterioro. La cuenta sigue las reglas de
   `perfilar()` (la convención decimal, la guarda de la numeración densa, las
@@ -597,8 +595,9 @@
   `columnas_opcionales` o con una regla de `aplicabilidad` que entra en el SQL, y
   una columna sin ningún centinela aplicable cuenta 0. Lo que el motor no puede
   contar igual sale de `perfil_muestra` si la muestra alcanza a toda la tabla, y
-  si no queda `NA` con el motivo: nunca se publica un cero que no se contó. Sin
-  muestra no cambia nada: la tabla ya se lee entera.
+  si no queda `NA` con el motivo: nunca se publica un cero que no se contó. Con
+  `muestra = Inf`, el valor por omisión, el resumen no trae esa columna: la cifra está en
+  `perfil_muestra$columnas`, que lee la tabla entera salvo que un tope corte la lectura.
 - `perfilar()` informa las horas y fechas escritas como texto que no existen
   (`hora_invalida`, `fecha_invalida`, sospechosos: `"12:61"`, `"2022-02-30"`,
   con los bisiestos; también con año de dos cifras, fechas parciales, fechas
@@ -861,7 +860,7 @@
   Nunca toca la transacción del usuario: en DuckDB, con una abierta, se niega
   antes de mandar nada. Una interrupción restaura la sesión y se vuelve a
   señalar. La sección «Compilación» de la ayuda dice lo que compilar no puede
-  garantizar. Por omisión nada cambia. Verificada en los siete motores.
+  garantizar. Por omisión nada cambia. Verificada en los seis motores, con PostgreSQL 9.3 y 16.
 
 - `perfilar_dbi()` concilia las consultas que emitió con las que anunció el plan:
   `resumen_tabla$meta$consultas$conciliacion` dice cuántas se anunciaron y cuántas
@@ -875,7 +874,7 @@
   queda en `plan_previo`, con la clase y la causa de cada diferencia. Una falla
   sólo explica la diferencia de su propia clase: el rechazo esperado de un
   sondeo de capacidad no deja sin conciliar a las demás. Una tabla sana concilia
-  por omisión en los siete motores, con cualquier selección de `metricas`.
+  por omisión en los seis motores, con cualquier selección de `metricas`.
   `plan_perfilado_dbi()` publica las consultas que dependen del dato con un
   mínimo y un máximo estimados antes de leer la tabla, y `print()` lo dice.
 
@@ -953,7 +952,8 @@
 - `perfilar_dbi()` publica lo mismo sobre la tabla completa
   (`resumen_tabla$columnas`, `resumen_tabla$meta$actualidad` y
   `resumen_tabla$meta$periodos`), contando en el motor contra literales y
-  decidiendo con la misma regla que la memoria, en SQLite y DuckDB. Lo que el SQL
+  decidiendo con la misma regla que la memoria, en SQLite, DuckDB y MariaDB; en los
+  demás se declara o se cuenta en R por bloques. Lo que el SQL
   no puede contar como lo lee R —fechas guardadas como texto en SQLite,
   instantes a microsegundos de una centinela lejana, texto que la muestra lee
   como fecha— se declara, o se cuenta en R por bloques con el argumento nuevo
@@ -981,9 +981,9 @@
   declarado el resumen daba mínimo -9 y media -2, y ahora da 1 y 1,5. Los
   `NULL` de una columna de `columnas_opcionales` no son faltantes. Vale para las
   consultas agregadas, para `bloque_filas` y para `universo = "muestra_motor"`,
-  en los siete motores. Una regla de `aplicabilidad` restringe todas las cifras
+  en los seis motores. Una regla de `aplicabilidad` restringe todas las cifras
   de su columna a las filas donde se cumple: los bloques y la muestra del motor
-  la evalúan en R, y las consultas agregadas la traducen al SQL de los siete
+  la evalúan en R, y las consultas agregadas la traducen al SQL de los seis
   motores si está hecha de comparaciones, `%in%`, `is.na()`, `&`, `|` y `!`
   sobre columnas y valores. Un texto se compara por sus bytes, así que
   `~ g == "a"` no cuenta `A`, `á` ni `"a "` aunque el cotejamiento de la columna
@@ -1236,9 +1236,7 @@
   con `CAST` al tipo de la columna real y con su intercalación, y una columna
   que la tabla no tiene es la que el servidor crearía, con la intercalación de
   la base; un tipo al que el motor no convierte un literal (`YEAR` en MariaDB)
-  queda `no_evaluada` con el motivo. En MySQL y MariaDB encuentra que
-  `medir_dbi()` cuenta `TRUE` sobre una columna `BOOLEAN` distinto que R, y con
-  la batería esa regla deja de contarse en el motor.
+  queda `no_evaluada` con el motivo.
 - `plan_medicion_dbi(..., compilar = TRUE)`, como `plan_perfilado_dbi()`,
   compila las consultas del plan sin ejecutarlas.
 
@@ -1260,7 +1258,7 @@
   `sin_cuentas` cuando no hay cuentas de su universo. El resumen publica además
   `n_sin_valor`, `n_filas_leidas` y, en la referencial, la tabla referida y sus
   filas; `attr(resumen, "lecturas")` lista cada lectura de cada tabla, con la
-  tabla que resuelve el motor: en SQLite y DuckDB, con su orden de búsqueda, los
+  tabla que resuelve el motor en los seis: con su orden de búsqueda, los
   nombres del catálogo y, si la base es un archivo, el archivo y no el alias con
   que se adjuntó; un referencial en R se identifica por su nombre y la huella de
   sus datos. Dos nombres de la misma tabla son una tabla. Donde el motor no
@@ -1518,7 +1516,7 @@
   de las mismas filas podían dar una deriva de faltantes. Ahora, cuando la
   muestra de un lado no cubre la tabla, el rango de las columnas numéricas y la
   cardinalidad salen del resumen SQL de tabla entera, y los faltantes suman los
-  `NULL` que cuenta el motor y los disfrazados estimados sobre la muestra. Lo
+  `NULL` y los disfrazados que cuenta el motor sobre la tabla entera. Lo
   que no se puede comparar se declara en una fila `no_comparable` por aspecto,
   con su motivo: una cifra que un lado no calculó sobre la tabla entera, el
   rango o la cardinalidad entre tipos distintos, la cardinalidad de un texto con
@@ -2076,9 +2074,8 @@
   Un `DBI::Id(catalog = )` en MySQL y MariaDB, o `DBI::Id(catalog = , schema = )`
   en SQL Server, se describe con su base: sus tipos son los de esa tabla (antes,
   los de la homónima de la base actual, y en SQL Server sin `rowversion` la
-  medición abortaba). En MariaDB, una tabla temporal que tapa a una permanente
-  queda sin identidad; MySQL no lista las temporales en su catálogo y la
-  registra como la permanente (documentado). Si la consulta de catálogo falla,
+  medición abortaba). En MySQL y MariaDB, una tabla temporal que tapa a una
+  permanente queda sin identidad. Si la consulta de catálogo falla,
   el motivo de `no_medible` dice el error del motor y no que la tabla no está.
 - `perfilar_dbi()`: en SQLite, una columna que guarda valores de tipos
   distintos se lee de una sola forma, la misma en cualquier orden de filas, con
@@ -2097,7 +2094,8 @@
   sus magnitudes no se publican, y `medir_dbi()` declara `no_medible` sobre esa
   columna las reglas que comparan valores, porque el doble no representa el
   entero), la de números y texto
-  como texto, con cada número escrito por R a partir de su valor, y la que guarda
+  como texto —con la escritura de SQLite si el tipo declarado es numérico (`1.0e+20`), con
+  la de R si la columna no tiene tipo (`1e+20`)—, y la que guarda
   algún `BLOB` como BLOB, sin cortar bytes. `resumen_tabla$cobertura` declara cada
   columna y su forma de lectura, y `resumen_tabla$meta$lectura_tipo_mixto` la
   publica, con su `afinidad`. Las tablas de SQLite emiten una sentencia más (la
