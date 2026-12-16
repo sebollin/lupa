@@ -637,13 +637,11 @@
 .nombres_para_operar <- function(nombres) {
   nombres <- as.character(nombres)
   if (!length(nombres)) return(nombres)
-  # En el caso habitual (nombres ASCII) R ya considera iguales las marcas
-  # `unknown` y `UTF-8`; evitar el resto de la preparacion mantiene barata la
-  # ruta que se ejecuta en cada columna de una tabla grande.
-  # La marca reservada se busca con TRE: sus entradas son solo ASCII, y en
-  # Windows cada `grepl(perl = TRUE)` cuesta unos 47 us fijos. La deteccion de lo
-  # no ASCII sigue en PCRE: con TRE y el patron por bytes, R intenta traducirlo
-  # bajo un locale que no es UTF-8 y avisa (medido en test-escapes-en-mensajes).
+  # Una sola busqueda por bytes cubre el caso habitual, nombres ASCII sin la
+  # marca reservada: esto corre en cada columna, y en Windows cada
+  # `grepl(perl = TRUE)` cuesta unos 47 us fijos.
+  if (!any(grepl("[^\\001-\\177]|^<lupa-byte:[0-9A-F]+>$",
+                 nombres, useBytes = TRUE, perl = TRUE))) return(nombres)
   no_ascii <- grepl("[^\\001-\\177]", nombres, useBytes = TRUE, perl = TRUE)
   reservado <- rep(FALSE, length(nombres))
   indices_ascii <- which(!is.na(nombres) & !no_ascii)
