@@ -3635,9 +3635,27 @@ planificar_limpieza <- function(perfil, datos = NULL,
       ambiguos <- if ("n_ambiguos" %in% names(formatos)) {
         sum(formatos$n_ambiguos[formatos$estado == "confirmado"], na.rm = TRUE)
       } else 0
+      destino <- if (any(grepl("%H", confirmados, fixed = TRUE, useBytes = TRUE))) {
+        "fecha-hora"
+      } else {
+        "fecha"
+      }
+      parametros_fecha <- list(formatos = confirmados, tipo = destino)
+      comprobacion_fecha <- .comprobar_reversibilidad_accion(
+        datos_conversion, columna, "convertir_fecha_confirmada", parametros_fecha
+      )
+      # El tipo inferido cuenta la celda guardada: con un `"S/D"` declarado la
+      # proporcion no llega a uno, y la columna es de fechas igual. Lo dice la
+      # comprobacion, que lee lo que la conversion va a encontrar.
+      k <- if (is.null(datos)) NA_integer_ else .indice_nombre(columna, names(datos))
+      todas_fechas <- isTRUE(fila$proporcion_tipo_inferido[[1L]] == 1) || (
+        !is.na(k) && !identical(sum(is.na(datos[[k]])),
+                                sum(is.na(datos_conversion[[k]]))) &&
+          isTRUE(comprobacion_fecha$ejecutable)
+      )
       seguro <- length(confirmados) >= 2L &&
         !any(formatos$estado != "confirmado") &&
-        isTRUE(fila$proporcion_tipo_inferido[[1L]] == 1) &&
+        todas_fechas &&
         !.accion_columna_ambigua(perfil, columna) &&
         ambiguos == 0
       estado <- if (seguro) "lista" else "bloqueada"
@@ -3653,15 +3671,6 @@ planificar_limpieza <- function(perfil, datos = NULL,
           "como fechas distintas, o la columna no se identifica de manera \u00fanica."
         )
       }
-      destino <- if (any(grepl("%H", confirmados, fixed = TRUE, useBytes = TRUE))) {
-        "fecha-hora"
-      } else {
-        "fecha"
-      }
-      parametros_fecha <- list(formatos = confirmados, tipo = destino)
-      comprobacion_fecha <- .comprobar_reversibilidad_accion(
-        datos_conversion, columna, "convertir_fecha_confirmada", parametros_fecha
-      )
       conversion_fecha_segura <- seguro &&
         isTRUE(comprobacion_fecha$reversible)
       estado_fecha <- if (conversion_fecha_segura) estado else "bloqueada"

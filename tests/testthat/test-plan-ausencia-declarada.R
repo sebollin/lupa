@@ -245,8 +245,6 @@ test_that("una conversion espera a la cadena declarada que el plan no convierte 
 })
 
 test_that("cada accion del catalogo toca lo mismo que en la gemela con NA", {
-  # Una conversion de tipo cambia la columna entera: encuentra guardado lo que
-  # nadie convirtio antes.
   de_tipo <- .estrategias_cambio_de_tipo
   vistas <- character()
   tablas <- tablas_plan()
@@ -255,34 +253,45 @@ test_that("cada accion del catalogo toca lo mismo que en la gemela con NA", {
                         clave = if (tabla == "clave") "x")
     for (i in which(as.character(g$declarada$estado) == "lista")) {
       estrategia <- g$declarada$estrategia[[i]]
-      donde <- paste(tabla, if (regla) "con regla", estrategia,
-                     g$declarada$columna[[i]])
+      columna <- g$declarada$columna[[i]]
+      donde <- paste(tabla, if (regla) "con regla", estrategia, columna)
       vistas <- union(vistas, sub("__.*$", "__", estrategia))
-      a <- aplicar_una(g$declarada, i, g$datos)
-      j <- which(g$gemela$estrategia == estrategia &
-                   g$gemela$columna %in% g$declarada$columna[[i]])
+      # Una conversion de tipo cambia la columna entera: va con la de cadenas, que
+      # quita antes las declaradas, y sola deja la columna como estaba.
+      con <- i
+      if (estrategia %in% de_tipo &&
+          grepl("necesita que se aplique tambi\u00e9n",
+                g$declarada$justificacion[[i]], fixed = TRUE)) {
+        sola <- aplicar_una(g$declarada, i, g$datos)
+        expect_identical(sola$registro$estado, "fallida", info = donde)
+        expect_equal(sola$datos, g$datos, ignore_attr = TRUE, info = donde)
+        con <- c(i, which(
+          g$declarada$estrategia == "convertir_ausencias_textuales" &
+            g$declarada$columna %in% columna
+        ))
+      }
+      a <- aplicar_una(g$declarada, con, g$datos)
       if (estrategia %in% .estrategias_de_la_ausencia) {
+        # En la gemela no hay que convertir nada: dejan la tabla como ella.
         expect_equal(a$registro$n_cambiadas, g$declarada$n_afectadas[[i]],
                      info = donde)
+        expect_equal(gemela_plan(a$datos), gemela_plan(g$datos),
+                     ignore_attr = TRUE, info = donde)
         next
       }
+      j <- which(g$gemela$estrategia == estrategia & g$gemela$columna %in% columna)
       expect_length(j, 1L)
       b <- aplicar_una(g$gemela, j, gemela_plan(g$datos))
-      if (estrategia %in% de_tipo && a$registro$estado == "fallida") {
-        # Sola no puede: le falta la conversion que la justificacion nombra.
-        expect_match(g$declarada$justificacion[[i]],
-                     "necesita que se aplique tambi\u00e9n", fixed = TRUE)
-        expect_equal(a$datos, g$datos, ignore_attr = TRUE, info = donde)
-        next
-      }
-      expect_identical(a$registro$estado, b$registro$estado, info = donde)
+      propio <- a$registro[a$registro$estrategia == estrategia, ]
+      expect_identical(propio$estado, b$registro$estado, info = donde)
       # Las mismas filas, columnas, marcas y valores.
       expect_equal(gemela_plan(a$datos), gemela_plan(b$datos),
                    ignore_attr = TRUE, info = donde)
+      # Un centinela guardado se convierte con su columna: la cuenta lo incluye.
       if (estrategia %in% de_tipo) next
       expect_equal(g$declarada$n_afectadas[[i]], g$gemela$n_afectadas[[j]],
                    info = donde)
-      expect_equal(a$registro$n_cambiadas, b$registro$n_cambiadas, info = donde)
+      expect_equal(propio$n_cambiadas, b$registro$n_cambiadas, info = donde)
       # Y una celda declarada queda como estaba.
       if (estrategia %in% .estrategias_por_celda) {
         declaradas <- is.na(gemela_plan(g$datos)$x) & !is.na(g$datos$x)
@@ -294,24 +303,16 @@ test_that("cada accion del catalogo toca lo mismo que en la gemela con NA", {
     r <- aplicar_declarado(g$declarada, g$datos)
     expect_false("fallida" %in% as.data.frame(r$registro)$estado, info = tabla)
   }
-  # El recorrido llega a todo el catalogo, salvo lo que pide una decision antes.
-  catalogo <- c(
-    .estrategias_por_celda, .estrategias_por_fila, .estrategias_outliers,
-    .estrategias_cambio_de_tipo, "imputar_dependencia_funcional__",
-    "marcar_filas_duplicadas", "conservar_primera_duplicada",
-    "marcar_claves_duplicadas", "marcar_columnas_duplicadas",
-    "eliminar_columna_duplicada", "eliminar_columna_constante"
+  # El recorrido llega a todo lo que el ejecutor sabe hacer. Lo que no se compara se
+  # nombra aca, con su razon; una estrategia nueva que nadie recorre falla.
+  sin_comparar <- c(
+    normalizar_nombres = "cambia los nombres: no lee ninguna celda",
+    normalizar_nombres_snake_case = "cambia los nombres: no lee ninguna celda"
   )
-  expect_identical(
-    setdiff(catalogo, vistas),
-    c("reemplazar_separadores", "convertir_segun_diccionario",
-      "convertir_fecha_confirmada")
-  )
-  datos <- data.frame(id = c("a", "a", "S/D", "S/D"), x = c("S/D", "v", "p", "q"))
-  mantener <- .conservar_mas_completa(.tabla_leida_por_el_plan(
-    datos, list(cadenas_ausencia = "s/d")
-  ), "id")
-  expect_identical(mantener, c(FALSE, TRUE, TRUE, TRUE))
+  catalogo <- catalogo_ejecutor()
+  expect_gt(length(catalogo), 25)
+  expect_setequal(setdiff(catalogo, vistas), names(sin_comparar))
+  expect_setequal(setdiff(vistas, catalogo), character())
 })
 
 test_that("una conversion no cuenta con celdas que la regla deja fuera", {
@@ -337,6 +338,22 @@ test_that("una conversion no cuenta con celdas que la regla deja fuera", {
   r <- aplicar_declarado(plan, datos)
   expect_false("fallida" %in% as.data.frame(r$registro)$estado)
   expect_identical(r$datos$m[7:8], c("S/D", NA))
+})
+
+test_that("una fecha de dos formatos se convierte si lo unico que sobra es lo declarado", {
+  fechas <- c("2020-01-22", "S/D", "23/01/2020", "2020-02-24", "25/05/2021",
+              "2021-05-27", "28/06/2021", "2021-07-29", "30/08/2021", "31/08/2021")
+  accion <- function(x) {
+    plan <- plan_declarado(data.frame(f = x), cadenas_ausencia = "s/d")
+    plan[plan$estrategia == "convertir_fecha_confirmada", ]
+  }
+  con <- accion(fechas)
+  expect_identical(as.character(con$estado), "lista")
+  expect_true(con$aplicar)
+  expect_equal(con$n_afectadas, 9)
+  # Otro texto, que nadie declaro, la bloquea como siempre.
+  fechas[10] <- "pronto"
+  expect_identical(as.character(accion(fechas)$estado), "bloqueada")
 })
 
 test_that("los ejemplos son de las celdas que la accion mira", {

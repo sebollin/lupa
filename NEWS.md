@@ -1569,7 +1569,8 @@
     salvo que se pueda demostrar que sin él toca las mismas celdas;
   - las conversiones a fecha, a número o de tipo se comprueban sin las cadenas
     declaradas, que `convertir_ausencias_textuales` quita antes: un
-    `"01/01/1900"` declarado ya no impide convertir una columna de fechas ISO. Las
+    `"01/01/1900"` declarado ya no impide convertir una columna de fechas ISO, ni
+    un `"S/D"` una de dos formatos confirmados. Las
     que la regla de la columna deja fuera no se quitan, y la bloquean. La
     justificación dice que necesita esa acción, `n_afectadas` no cuenta esas
     celdas, y si la acción queda para activar a mano, la conversión la espera;
