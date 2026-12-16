@@ -597,8 +597,36 @@
   list(
     pares = cifras[[1L]], filas = cifras[[2L]], posibles = cifras[[3L]],
     lsh = identical(as.character(alcance$estrategia[[1L]]), "lsh_min_hash"),
-    busqueda = .busqueda_lsh_deriva(alcance)
+    busqueda = .busqueda_lsh_deriva(alcance),
+    comunes = .pares_con_fila_comun_deriva(x, tipo)
   )
+}
+
+# Cuantas veces dos pares del tipo comparten una fila
+# (`.pares_con_fila_comun()`). Un perfil anterior a ese campo lo dice si muestra
+# todos sus pares; si no, `NA`.
+.pares_con_fila_comun_deriva <- function(x, tipo) {
+  clase <- c(
+    duplicados_exactos_columnas = "exacto",
+    duplicados_exactos_normalizados = "exacto_normalizado",
+    duplicados_aproximados = "aproximado"
+  )[[tipo]]
+  medido <- x[["pares_con_fila_comun", exact = TRUE]]
+  campo <- paste0(clase, "s")
+  if (clase == "exacto_normalizado") campo <- "exactos_normalizados"
+  if (is.numeric(medido) && campo %in% names(medido)) {
+    return(as.numeric(medido[[campo]]))
+  }
+  pares <- x[["pares", exact = TRUE]]
+  hallados <- suppressWarnings(as.numeric(x$alcance$n_pares_hallados))
+  if (!is.data.frame(pares) || length(hallados) != 1L || is.na(hallados) ||
+      nrow(pares) != hallados ||
+      !all(c("fila_1", "fila_2", "tipo_par") %in% names(pares))) return(NA_real_)
+  filas <- unlist(pares[pares$tipo_par == clase, c("fila_1", "fila_2")],
+                  use.names = FALSE)
+  if (anyNA(filas)) return(NA_real_)
+  veces <- tabulate(match(filas, unique(filas)))
+  sum(veces * (veces - 1) / 2)
 }
 
 # Los hallazgos del perfil, con una fila por cada tipo de par que hallo y no
@@ -626,13 +654,44 @@
   hallazgos
 }
 
+# Cuantas veces mayor tiene que ser la proporcion de pares posibles para que la
+# cuenta de pares haya cambiado. Unas filas fijas en una tabla que crece mueven
+# esa proporcion sin que nadie cargue un duplicado: medido, cincuenta filas
+# sueltas en una tabla de 1.000 a 5.000 la suben 1,12 veces. Con 1,25 se sigue
+# viendo que los pares sueltos pasen del 20 % al 30 % de las filas.
+.RAZON_PARES_DERIVA <- 1.25
+
+# Si los pares de dos entregas se separan mas de lo que se mueven al azar, en la
+# escala de `base` (`filas` o `posibles`). Los pares no son independientes: con
+# un nombre en cincuenta filas, una fila mas son cincuenta pares mas, y la
+# varianza de la cuenta crece con los pares que comparten una fila. Es la de un
+# estadistico U de orden dos, en la escala de la raiz, donde no depende de cuantos
+# pares haya: para pares sueltos es la de Poisson y para un solo grupo, la de
+# su cantidad de filas. Medido con dos muestras de la misma distribucion, 400
+# veces por caso: tratando los pares como independientes se afirmaba un cambio en
+# el 76 % de las tablas de 1.000 nombres con frecuencias de Zipf y en el 94 % de
+# las de 10.000 con un valor en el 10 % de las filas; asi, en ninguna y en una de
+# las 400.
+.pares_se_separan_deriva <- function(antes, ahora, base, agrava) {
+  dispersion <- function(x) {
+    if (x$pares < 1) return(1 / 4)
+    varianza <- x$pares + 2 * x$comunes - 4 * x$pares^2 / x$filas
+    max(x$pares, varianza) / (4 * x$pares)
+  }
+  z <- (sqrt(ahora$pares / ahora[[base]]) - sqrt(antes$pares / antes[[base]])) /
+    sqrt(dispersion(antes) / antes[[base]] + dispersion(ahora) / ahora[[base]])
+  (if (agrava) z else -z) > .Z_RUIDO_DERIVA
+}
+
 # El cambio de la cantidad de pares de filas parecidas. Cada par es un hallazgo,
 # asi que la cuenta de ninguno cambia: de 10 pares a 70 no habia fila. Se comparan
 # los pares por fila, y como con la misma distribucion mas filas son mas
 # coincidencias (los pares posibles crecen con el cuadrado), el cambio tiene que
 # superar ademas lo que explica el tamanio de la tabla: los pares por par
-# posible, en el mismo sentido. Las dos diferencias, al nivel del resto de la
-# deriva, dados los pares de las dos entregas. `NULL` si no es material.
+# posible, en el mismo sentido y al menos `.RAZON_PARES_DERIVA` veces. Las dos
+# diferencias, al nivel del resto de la deriva, por la cuenta de pares y por como
+# se agrupan (`.pares_se_separan_deriva()`). La severidad sale de lo que el
+# tamanio no explica. `NULL` si no es material.
 .cambio_pares_deriva <- function(antes, ahora, umbral_cambio, umbral_error,
                                  tipo = "duplicados_aproximados") {
   if (is.null(antes) || is.null(ahora) || antes$filas < 1 || ahora$filas < 1 ||
@@ -652,6 +711,13 @@
     cola < stats::pnorm(-.Z_RUIDO_DERIVA)
   }, logical(1L))
   if (!all(raro)) return(NULL)
+  por_posible <- c(antes$pares / antes$posibles, ahora$pares / ahora$posibles)
+  if (max(por_posible) < .RAZON_PARES_DERIVA * min(por_posible)) return(NULL)
+  sin_grupos <- c(anterior = anyNA(antes$comunes %||% NA),
+                  nuevo = anyNA(ahora$comunes %||% NA))
+  if (!any(sin_grupos) &&
+      !(.pares_se_separan_deriva(antes, ahora, "filas", agrava) &&
+          .pares_se_separan_deriva(antes, ahora, "posibles", agrava))) return(NULL)
   fmt <- function(x) .formatear_decimal_publicado(x, 4L)
   texto <- function(x) {
     paste0(.texto_numero_deriva(x$pares), if (x$pares == 1) " par" else " pares",
@@ -661,18 +727,33 @@
   # otro haya buscado igual.
   no_vistos <- (if (agrava) antes$lsh else ahora$lsh) &&
     !.misma_busqueda_lsh_deriva(antes$busqueda, ahora$busqueda)
+  motivo <- if (no_vistos) {
+    paste0(
+      "el perfil ", if (agrava) "anterior" else "nuevo", " eligi\u00f3 los pares con",
+      " LSH (`duplicados_aproximados$alcance`), que puede no ver un par cercano, y",
+      " el otro no busc\u00f3 igual."
+    )
+  } else if (any(sin_grupos)) {
+    paste0(
+      if (all(sin_grupos)) "los dos perfiles no dicen" else {
+        paste0("el perfil ", names(sin_grupos)[sin_grupos], " no dice")
+      },
+      " c\u00f3mo se agrupan sus pares (`pares_con_fila_comun`, que los de una",
+      " versi\u00f3n anterior no traen), y unas pocas filas m\u00e1s en un grupo",
+      " grande son muchos pares."
+    )
+  }
+  # Lo que cambio la cuenta contra la que se esperaba con ese tamanio.
+  exceso <- abs(por_fila[[2L]] - por_posible[[1L]] * ahora$posibles / ahora$filas)
   list(
-    cambio = if (no_vistos) "no_comparable" else if (agrava) "agravado" else "atenuado",
-    severidad = if (!agrava) "ok" else if (.alcanza_umbral_deriva(delta, umbral_error)) {
-      "error"
-    } else "sospechoso",
+    cambio = if (!is.null(motivo)) "no_comparable" else if (agrava) "agravado" else "atenuado",
+    severidad = if (!agrava) "ok" else if (
+      .alcanza_umbral_deriva(min(abs(delta), exceso), umbral_error)
+    ) "error" else "sospechoso",
     anterior = texto(antes), actual = texto(ahora), delta = delta,
-    descripcion = if (no_vistos) {
+    descripcion = if (!is.null(motivo)) {
       paste0(
-        "No se afirma que cambi\u00f3 la cantidad de pares de `", tipo, "`: el",
-        " perfil ", if (agrava) "anterior" else "nuevo", " eligi\u00f3 los pares con",
-        " LSH (`duplicados_aproximados$alcance`), que puede no ver un par cercano, y",
-        " el otro no busc\u00f3 igual."
+        "No se afirma que cambi\u00f3 la cantidad de pares de `", tipo, "`: ", motivo
       )
     } else {
       paste0(
@@ -684,8 +765,7 @@
       "Pares por fila: ", fmt(por_fila[[1L]]), " -> ", fmt(por_fila[[2L]]),
       " (cambio de ", fmt(delta), "; umbral ", fmt(umbral_cambio),
       "); pares por cada millar de pares posibles: ",
-      fmt(1000 * antes$pares / antes$posibles), " -> ",
-      fmt(1000 * ahora$pares / ahora$posibles), "."
+      fmt(1000 * por_posible[[1L]]), " -> ", fmt(1000 * por_posible[[2L]]), "."
     )
   )
 }

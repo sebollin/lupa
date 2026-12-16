@@ -111,8 +111,9 @@ test_that("con LSH el cambio se afirma si los dos buscaron igual", {
 })
 
 test_that("la cuenta de pares dice cuando no alcanza", {
-  lado <- function(pares, filas, lsh = FALSE) {
-    list(pares = pares, filas = filas, posibles = filas * (filas - 1) / 2, lsh = lsh)
+  lado <- function(pares, filas, lsh = FALSE, comunes = 0) {
+    list(pares = pares, filas = filas, posibles = filas * (filas - 1) / 2, lsh = lsh,
+         comunes = comunes)
   }
   cambio <- function(a, b) .cambio_pares_deriva(a, b, 0.05, 0.2)
   expect_null(cambio(NULL, lado(3, 10)))
@@ -124,4 +125,130 @@ test_that("la cuenta de pares dice cuando no alcanza", {
   expect_identical(cambio(lado(300, 1000), lado(10, 1000))$severidad, "ok")
   # El doble de filas con la misma proporcion de pares posibles: es el tamanio.
   expect_null(cambio(lado(200, 1000), lado(800, 2000)))
+  # La proporcion de pares posibles sube 1,12 veces, y no alcanza.
+  expect_null(cambio(lado(972, 1050), lado(25096, 5050)))
+  # Los mismos pares sueltos o en un solo grupo: de 45 a 105 en un grupo son
+  # cinco filas mas, de diez a quince.
+  expect_identical(cambio(lado(45, 1000), lado(105, 1000))$cambio, "agravado")
+  expect_null(cambio(lado(45, 1000, comunes = 360), lado(105, 1000, comunes = 1365)))
+  # Sin saber como se agrupan no se afirma.
+  sin_grupos <- cambio(lado(10, 1000), lado(300, 1000, comunes = NA))
+  expect_identical(sin_grupos$cambio, "no_comparable")
+  expect_match(sin_grupos$descripcion, "pares_con_fila_comun", fixed = TRUE)
+  # Lo que crece con la tabla no hace el cambio mas grave: de 1 a 2,55 pares por
+  # fila, 2 se esperaban por tener el doble de filas.
+  expect_identical(cambio(lado(1000, 1000), lado(5100, 2000))$severidad, "error")
+  expect_identical(.cambio_pares_deriva(
+    lado(1000, 1000), lado(5100, 2000), 0.05, 0.8
+  )$severidad, "sospechoso")
+})
+
+test_that("una fila mas en un grupo grande no es un cambio de los datos", {
+  # Los pares de dos entregas de la misma distribucion, por el tamanio de cada
+  # grupo. Con los pares como independientes se afirmaba en tres de cada cuatro.
+  lado <- function(valores) {
+    grupos <- as.numeric(tabulate(valores))
+    n <- length(valores)
+    list(pares = sum(grupos * (grupos - 1) / 2), filas = n, posibles = n * (n - 1) / 2,
+         lsh = FALSE, comunes = sum(grupos * (grupos - 1) * (grupos - 2) / 2))
+  }
+  afirma <- function(a, b) !is.null(.cambio_pares_deriva(lado(a), lado(b), 0.05, 0.2))
+  set.seed(20261216L)
+  nombres <- function(n) sample.int(5000L, n, TRUE, 1 / seq_len(5000L))
+  uno <- function(n, p) ifelse(stats::runif(n) < p, 1L, 1L + seq_len(n))
+  falsas <- c(
+    nombres = sum(replicate(100L, afirma(nombres(1000L), nombres(1000L)))),
+    crece = sum(replicate(50L, afirma(nombres(1000L), nombres(5000L)))),
+    achica = sum(replicate(50L, afirma(nombres(5000L), nombres(1000L)))),
+    uno = sum(replicate(100L, afirma(uno(1000L, 0.1), uno(1000L, 0.1))))
+  )
+  expect_lte(sum(falsas), 2L)
+  # Y lo que cambia se ve: un nombre de 5 a 40 filas, y un vocabulario que se
+  # reduce a la mitad.
+  expect_true(afirma(c(rep(1L, 5L), 2:996), c(rep(1L, 40L), 2:961)))
+  vistas <- replicate(20L, afirma(sample.int(500L, 2000L, TRUE),
+                                  sample.int(250L, 2000L, TRUE)))
+  expect_true(all(vistas))
+})
+
+test_that("un vocabulario repetido que crece o achica no tiene mas pares", {
+  skip_on_cran()
+  skip_if_not_installed("stringdist")
+  # 1.000 y 5.000 nombres del mismo vocabulario y cincuenta con un signo de mas:
+  # 972 pares y 25.096 se publicaban como `agravado`, con severidad `error`.
+  perfiles <- function(semilla) {
+    set.seed(semilla)
+    vocabulario <- vapply(1:500, function(i) {
+      paste(sample(letters, 12L, TRUE), collapse = "")
+    }, "")
+    lapply(c(1000L, 5000L), function(n) {
+      x <- sample(vocabulario, n, TRUE)
+      .perfil_pares(c(x, paste0(substr(x[1:50], 1L, 11L), "#")))
+    })
+  }
+  for (semilla in 4:5) {
+    p <- perfiles(semilla)
+    for (par in list(p, rev(p))) {
+      r <- .filas_pares(par[[1L]], par[[2L]])
+      expect_false(any(r$aspecto == "conteo_hallazgo"))
+    }
+  }
+})
+
+test_that("cada camino cuenta igual los pares que comparten una fila", {
+  skip_on_cran()
+  skip_if_not_installed("stringdist")
+  base <- .nombres_sueltos(60L)
+  # Un grupo de cinco, uno de tres, pares sueltos, y parecidos a un mismo texto.
+  x <- c(base, rep(base[1L], 4L), rep(base[2L], 2L), base[3:6], .casi(base[c(7L, 7L, 8L)]),
+         toupper(base[9L]), toupper(base[9L]))
+  d <- data.frame(t = x, g = rep(c("a", "b"), length.out = length(x)),
+                  stringsAsFactors = FALSE)
+  buscar <- function(...) {
+    suppressWarnings(suppressMessages(detectar_duplicados_aproximados(
+      d, "t", metodo = "osa", umbral = 1, ...
+    )))
+  }
+  a_mano <- function(r) {
+    vapply(c(exactos = "exacto", exactos_normalizados = "exacto_normalizado",
+             aproximados = "aproximado"), function(clase) {
+      p <- r$pares[r$pares$tipo_par == clase, ]
+      veces <- as.numeric(table(c(p$fila_1, p$fila_2)))
+      sum(veces * (veces - 1) / 2)
+    }, numeric(1L))
+  }
+  todos <- buscar(max_resultados = Inf)
+  esperado <- a_mano(todos)
+  # Cinco iguales son diez pares, y cada fila esta en cuatro.
+  expect_gte(esperado[["exactos"]], 5 * 6 + 3)
+  expect_gt(esperado[["exactos_normalizados"]], 0)
+  expect_gt(esperado[["aproximados"]], 0)
+  for (r in list(todos, buscar(max_resultados = 3), buscar(bloque = 7L),
+                 buscar(lotes = TRUE, tamano_lote = 20L, max_resultados = 3))) {
+    expect_identical(r$pares_con_fila_comun, esperado)
+  }
+  por_bloque <- buscar(bloquear_por = "g", max_resultados = Inf)
+  expect_identical(por_bloque$pares_con_fila_comun, a_mano(por_bloque))
+  lsh <- buscar(estrategia = "lsh", max_resultados = Inf)
+  expect_identical(lsh$pares_con_fila_comun, a_mano(lsh))
+})
+
+test_that("un perfil que no dice como se agrupan los pares se lee si los muestra", {
+  skip_on_cran()
+  skip_if_not_installed("stringdist")
+  base <- .nombres_sueltos(300L)
+  viejo <- function(p) {
+    p$duplicados_aproximados$pares_con_fila_comun <- NULL
+    p
+  }
+  pocos <- .perfil_pares(c(base, .casi(base[1:10])))
+  muchos <- .perfil_pares(c(base, .casi(base[1:70])))
+  esperado <- .filas_pares(pocos, muchos)
+  expect_identical(.filas_pares(viejo(pocos), viejo(muchos)), esperado)
+  # Con mas pares de los que muestra no se sabe, y no se afirma.
+  mas <- .perfil_pares(c(base, .casi(base[1:150])))
+  expect_identical(.filas_pares(pocos, mas)$cambio, "agravado")
+  r <- .filas_pares(pocos, viejo(mas))
+  expect_identical(r$cambio, "no_comparable")
+  expect_match(r$descripcion, "el perfil nuevo no dice", fixed = TRUE)
 })

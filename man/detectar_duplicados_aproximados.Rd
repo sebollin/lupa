@@ -223,8 +223,12 @@ se mide ningun largo y \code{largo_maximo} vale \code{NA}, no cero.
 }
 \value{
 Lista de clase \code{duplicados_aproximados} con \code{pares}, \code{hallazgos},
-\code{alcance}, \code{columnas}, \code{metodo}, \code{umbral}, \code{disponible}, \code{razon} y
-\code{estimacion}. \code{alcance} es reproducible; en el camino LSH,
+\code{alcance}, \code{pares_con_fila_comun}, \code{columnas}, \code{metodo}, \code{umbral},
+\code{disponible}, \code{razon} y \code{estimacion}. \code{pares_con_fila_comun} cuenta, por tipo
+de par y entre todos los hallados, cuántas veces dos pares comparten una
+fila: cero si todos son sueltos, tres en un grupo de tres filas iguales.
+\code{\link[=comparar_perfiles]{comparar_perfiles()}} lo usa para saber cuánto puede variar la cantidad de
+pares sin que los datos hayan cambiado. \code{alcance} es reproducible; en el camino LSH,
 \code{estimacion$tiempo_determinista} es \code{FALSE} y reúne la velocidad, duración
 y tiempo de referencia medidos en esa corrida. El campo
 \code{estimacion$tiempo_estimado_etapa} indica que esa referencia cubre sólo la

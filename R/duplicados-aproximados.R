@@ -468,9 +468,43 @@
   rango
 }
 
+# En cuantos pares esta cada fila, por tipo de par. Los pares de un grupo se mueven
+# juntos -una fila mas en un grupo de cincuenta son cincuenta pares mas-, y
+# cuanto puede variar la cuenta de una entrega a otra depende de eso
+# (`.cambio_pares_deriva()`). Se suma en el lugar: cada lote trae pocos pares, y
+# copiar el vector de todas las filas en cada uno costaria mas que compararlos.
+.contador_filas_en_pares <- function(n) {
+  veces <- integer()
+  list(
+    sumar = function(filas) {
+      if (!length(filas)) return(invisible(NULL))
+      distintas <- unique(filas)
+      falta <- max(n, distintas) - length(veces)
+      if (falta > 0L) veces <<- c(veces, integer(falta))
+      veces[distintas] <<- veces[distintas] +
+        tabulate(match(filas, distintas), length(distintas))
+      invisible(NULL)
+    },
+    comunes = function() {
+      en_pares <- as.numeric(veces[veces > 1L])
+      sum(en_pares * (en_pares - 1) / 2)
+    }
+  )
+}
+
+# Cuantas veces dos pares del mismo tipo tienen una fila en comun: cero si todos
+# son sueltos, tres en un grupo de tres filas iguales.
+.pares_con_fila_comun <- function(acumulador) {
+  vapply(acumulador$filas_en_pares, function(x) x$comunes(), numeric(1L))
+}
+
 .nuevo_acumulador_duplicados <- function(max_resultados, rango = NULL) {
+  tipos <- c("exactos", "exactos_normalizados", "aproximados")
   list(
     rango = rango,
+    filas_en_pares = stats::setNames(
+      lapply(tipos, function(tipo) .contador_filas_en_pares(length(rango))), tipos
+    ),
     pares = data.frame(
       fila_1 = integer(), fila_2 = integer(), distancia = numeric(),
       stringsAsFactors = FALSE
@@ -608,6 +642,18 @@
     sum(iguales & !iguales_originales)
   acumulador$n_aproximados <- acumulador$n_aproximados +
     sum(!iguales)
+  clases <- list(
+    exactos = iguales & iguales_originales,
+    exactos_normalizados = iguales & !iguales_originales, aproximados = !iguales
+  )
+  for (tipo in names(clases)) {
+    cuales <- clases[[tipo]]
+    if (any(cuales)) {
+      acumulador$filas_en_pares[[tipo]]$sumar(
+        c(lote$fila_1[cuales], lote$fila_2[cuales])
+      )
+    }
+  }
   # Con `Inf` se conserva todo y ordenar cada lote vuelve cuadratica la
   # acumulacion. El orden canonico se establece una sola vez al cerrar el
   # generador; con un limite finito se mantiene el recorte incremental.
@@ -680,6 +726,7 @@
     n_hallados = acumulador$n_hallados,
       n_exactos = acumulador$n_exactos,
       n_exactos_normalizados = acumulador$n_exactos_normalizados,
+      pares_con_fila_comun = .pares_con_fila_comun(acumulador),
       n_aproximados = acumulador$n_aproximados,
       n_bloques = 0L, acumulador = acumulador
     ))
@@ -760,6 +807,7 @@
     n_hallados = acumulador$n_hallados,
     n_exactos = acumulador$n_exactos,
     n_exactos_normalizados = acumulador$n_exactos_normalizados,
+    pares_con_fila_comun = .pares_con_fila_comun(acumulador),
     n_aproximados = acumulador$n_aproximados, n_bloques = n_bloques,
     acumulador = acumulador
   )
@@ -995,6 +1043,7 @@
     distancia_minima_descartada = acumulador$distancia_minima_descartada,
     n_hallados = n_hallados, n_exactos = n_exactos,
     n_exactos_normalizados = n_exactos_normalizados,
+    pares_con_fila_comun = .pares_con_fila_comun(acumulador),
     n_aproximados = n_aproximados, n_bloques = n_bloques,
     metadata = list(
       activo = TRUE, directorio = directorio_lotes,
@@ -1648,6 +1697,7 @@
     n_hallados = acumulador$n_hallados,
     n_exactos = acumulador$n_exactos,
     n_exactos_normalizados = acumulador$n_exactos_normalizados,
+    pares_con_fila_comun = .pares_con_fila_comun(acumulador),
     n_aproximados = acumulador$n_aproximados,
     n_bloques = 0L,
     estimacion = list(
@@ -2418,6 +2468,7 @@
     n_hallados = acumulador$n_hallados,
         n_exactos = acumulador$n_exactos,
         n_exactos_normalizados = acumulador$n_exactos_normalizados,
+        pares_con_fila_comun = .pares_con_fila_comun(acumulador),
         n_aproximados = acumulador$n_aproximados,
         n_bloques = n_bloques
       )
@@ -2617,6 +2668,7 @@
   }
   estructura <- list(
     pares = pares, hallazgos = hallazgos, alcance = alcance,
+    pares_con_fila_comun = bloques$pares_con_fila_comun,
     columnas = columnas, metodo = metodo, p = p, umbral = umbral,
     normalizacion = .normalizacion_salida(
       normalizacion_resuelta, textos$fusiones
@@ -2980,8 +3032,12 @@
 #'   necesite. Su ruta, cantidad y tamaño quedan en `resultado$lotes`.
 #'
 #' @return Lista de clase `duplicados_aproximados` con `pares`, `hallazgos`,
-#'   `alcance`, `columnas`, `metodo`, `umbral`, `disponible`, `razon` y
-#'   `estimacion`. `alcance` es reproducible; en el camino LSH,
+#'   `alcance`, `pares_con_fila_comun`, `columnas`, `metodo`, `umbral`,
+#'   `disponible`, `razon` y `estimacion`. `pares_con_fila_comun` cuenta, por tipo
+#'   de par y entre todos los hallados, cuántas veces dos pares comparten una
+#'   fila: cero si todos son sueltos, tres en un grupo de tres filas iguales.
+#'   [comparar_perfiles()] lo usa para saber cuánto puede variar la cantidad de
+#'   pares sin que los datos hayan cambiado. `alcance` es reproducible; en el camino LSH,
 #'   `estimacion$tiempo_determinista` es `FALSE` y reúne la velocidad, duración
 #'   y tiempo de referencia medidos en esa corrida. El campo
 #'   `estimacion$tiempo_estimado_etapa` indica que esa referencia cubre sólo la

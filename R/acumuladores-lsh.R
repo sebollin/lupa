@@ -1241,6 +1241,7 @@
       n_exactos = acumulador_duplicados$n_exactos,
       n_exactos_normalizados = acumulador_duplicados$n_exactos_normalizados,
       n_aproximados = acumulador_duplicados$n_aproximados,
+      pares_con_fila_comun = .pares_con_fila_comun(acumulador_duplicados),
       n_bloques = length(estado$bloques),
       estimacion = list(
         candidatos_previstos = estimacion$candidatos_previstos,

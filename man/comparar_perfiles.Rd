@@ -348,7 +348,10 @@ resolución de una columna numérica, que cambia los repetidos.
 De los pares de \code{duplicados_aproximados} —cada uno es un hallazgo— se
 compara cuántos hay: los pares por fila, con los mismos umbrales, y sólo si
 el cambio también supera el que explica el tamaño de la tabla (los pares
-por par posible). Cuentan todos los que halló la búsqueda, no los que el
+por par posible, que tienen que cambiar al menos 1,25 veces) y el que
+explica cómo se agrupan: una fila más en un grupo de cincuenta iguales son
+cincuenta pares más. Si un perfil de una versión anterior no dice cómo se
+agrupan, la fila sale \code{no_comparable}. Cuentan todos los que halló la búsqueda, no los que el
 perfil muestra (\code{max_resultados}): que los más cercanos dejen a los demás
 fuera de los que se muestran no los hace \code{resuelto}. Con LSH del lado que
 tiene menos, si el otro no buscó igual, la fila sale \code{no_comparable}.
