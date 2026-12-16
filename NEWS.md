@@ -151,6 +151,13 @@ que siguen.
   - la moda de un `BIGINT UNSIGNED` de MariaDB por encima de 2^63 era `-1`;
   - una columna compuesta de DuckDB (`INTEGER[]`, `STRUCT`) publicaba una moda que no
     era ninguna celda.
+- **Un texto de más de 10.000 caracteres se publica por lo que mide.** PostgreSQL, MySQL,
+  MariaDB y SQL Server mandan en su lugar una marca con su largo y un resumen, y
+  `perfil_muestra` la leía como si fuera el texto: `longitud_maxima = 61`, un patrón, la
+  moda, y a veces el tipo `identificador`. Ahora las longitudes son las verdaderas, la
+  cobertura dice qué no se evaluó (`texto_largo_no_evaluado`) y la moda queda en `NA` si
+  es uno de esos textos. Con `max_largo_valor_vocabulario = Inf` se leen enteros; antes
+  la lectura por omisión no lo obedecía.
 - **En MariaDB se lee el texto que no está en Unicode.** Con una sesión UTF-8, toda
   columna `latin1`, `latin2`, `ascii` o de otro juego que no fuera Unicode quedaba fuera
   de `perfil_muestra`, sin tipo, patrones ni hallazgos, aunque sólo tuviera ASCII: el
@@ -592,6 +599,9 @@ que siguen.
   la acción entera sobre los centinelas o los atípicos, y `perfilar_dbi()` abortaba con
   una columna numérica de SQLite que guarda un texto así. Una con U+FFFE o U+FFFF
   abortaba `perfilar()`.
+- La cobertura ya no declara sin evaluar los espacios sobrantes ni los datos personales
+  en una columna con textos de más de `max_largo_valor_vocabulario` leída en R: los dos
+  diagnósticos miran también esos textos.
 - `perfilar()` daba por no evaluados los duplicados aproximados por un texto más largo
   que `max_largo_valor_vocabulario`, aunque el `max_largo_valor` pedido lo admitiera. Y
   `detectar_duplicados_aproximados()` daba por iguales dos celdas que sólo tienen

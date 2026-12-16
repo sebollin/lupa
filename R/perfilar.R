@@ -153,7 +153,7 @@
     }
     diagnosticos_afectados <- .diagnosticos_afectados_texto_largo(
       nombres, normalizacion, nombres[[i]] %in% cortadas_duplicados,
-      personales = FALSE
+      personales = !is.null(largo$sin_leer), sin_contenido = !is.null(largo$sin_leer)
     )
     base <- .nuevo_diagnostico_no_evaluado(
       "texto_largo_no_evaluado", nombres[[i]],
@@ -4324,6 +4324,13 @@ perfilar <- function(datos,
   if (!is.null(cobertura_moda_blob)) {
     cobertura_diagnosticos <- rbind(cobertura_diagnosticos, cobertura_moda_blob)
   }
+  cobertura_moda_sin_leer <- .cobertura_moda_sin_leer(columnas)
+  if (!is.null(cobertura_moda_sin_leer)) {
+    cobertura_diagnosticos <- rbind(
+      cobertura_diagnosticos, cobertura_moda_sin_leer
+    )
+  }
+  columnas$moda[.modas_sin_leer(columnas)] <- NA_character_
   attr(hallazgos, "cobertura_diagnosticos") <- NULL
   if (isTRUE(ausencia_estructural)) {
     conjuntos <- .medir_etapa_dbi(

@@ -2248,14 +2248,15 @@ nunca publica el valor devuelto por el motor.
 
 \section{Valores de texto extensos}{
 
-En \code{muestra_motor}, las columnas de texto de PostgreSQL, SQL Server,
-MySQL y MariaDB que superan \code{max_largo_valor_vocabulario} se solicitan
-como largo en caracteres, largo en bytes y resumen MD5. El contenido
-completo se conserva solo para los valores que no superan ese umbral, por
-lo que el tamaño máximo de una fila se conoce antes de \code{dbFetch(n)}. La
-cobertura agrega \code{texto_largo_no_evaluado} para declarar los diagnósticos
-textuales que no se pudieron calcular sobre esos valores; sus faltantes,
-duplicados y longitudes siguen entrando en las métricas disponibles.
+En PostgreSQL, SQL Server, MySQL y MariaDB, un texto que supera
+\code{max_largo_valor_vocabulario} (10.000 caracteres por omisión) no se trae: el
+motor manda su largo en caracteres, su largo en bytes y un resumen MD5. Así
+el tamaño máximo de una fila se conoce antes de \code{dbFetch(n)}. Sus faltantes,
+distintos, duplicados y longitudes entran en las cifras de \code{perfil_muestra}.
+Los diagnósticos que leen el contenido no lo ven, y la cobertura lo declara
+con \code{texto_largo_no_evaluado}. La moda de la columna queda en \code{NA}, también
+declarada, si es uno de esos textos. Con
+\code{max_largo_valor_vocabulario = Inf} se leen enteros.
 }
 
 \section{Progreso}{

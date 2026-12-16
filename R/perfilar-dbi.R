@@ -12849,6 +12849,13 @@
       perfil$meta[["desvio_decimal_doble", exact = TRUE]]
     }
   ))
+  cobertura_muestra <- perfil$cobertura_diagnosticos
+  moda_sin_leer <- if (is.data.frame(cobertura_muestra)) {
+    operar(as.character(cobertura_muestra$columna[
+      cobertura_muestra$diagnostico %in% "moda" &
+        cobertura_muestra$motivo %in% .MOTIVO_MODA_TEXTO_SIN_LEER
+    ]))
+  }
   magnitud <- c(
     "media", "mediana", "minimo", "maximo", "desvio", "n_ceros", "n_negativos"
   )
@@ -12901,6 +12908,8 @@
         "aplicabilidad"
       )
     }
+    # El valor mas frecuente es un texto que el motor mando sin contenido.
+    if (clave %in% moda_sin_leer) agregar(columna, "moda", "texto_largo")
     if (length(sentinelas_de(columna)) &&
         .tipo_numerico_corroboracion_dbi(perfil$columnas, columna) &&
         !aplicada("sentinelas_numericos", columna)) {
@@ -29787,6 +29796,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
       is.finite(max_largo) && max_largo > 0
   }, logical(1L))
   if (any(textos_largos)) {
+    marca <- .MARCA_TEXTO_SIN_LEER
     expresiones[textos_largos] <- vapply(which(textos_largos), function(i) {
       expr <- .citar_identificador_dbi(conexion, campos[[i]])
       alias <- .citar_identificador_dbi(conexion, campos[[i]])
@@ -29801,9 +29811,9 @@ print.plan_perfilado_dbi <- function(x, ...) {
         paste0(
           "CASE WHEN ", expr, " IS NULL THEN NULL WHEN CHAR_LENGTH(",
           expr, ") > ", format(max_largo, scientific = FALSE, trim = TRUE),
-          " THEN 'lupa_texto_largo:' || CHAR_LENGTH(", expr,
-          ") || ':' || OCTET_LENGTH(", expr, ") || ':' || MD5(", expr,
-          ") ELSE ", fuente, " END AS ", alias
+          " THEN '", marca[[1L]], "' || CHAR_LENGTH(", expr, ") || '",
+          marca[[2L]], "' || OCTET_LENGTH(", expr, ") || '", marca[[3L]],
+          "' || MD5(", expr, ") ELSE ", fuente, " END AS ", alias
         )
       } else if (grepl(
         "sql server|microsoft sql|sqlserver|mssql", senas, perl = TRUE
@@ -29836,9 +29846,9 @@ print.plan_perfilado_dbi <- function(x, ...) {
         paste0(
           "CASE WHEN ", expr, " IS NULL THEN NULL WHEN ", chars, " > ",
           format(max_largo, scientific = FALSE, trim = TRUE),
-          " THEN 'lupa_texto_largo:' + CONVERT(varchar(30), ", chars,
-          ") + ':' + CONVERT(varchar(30), ", bytes,
-          ") + ':' + LOWER(CONVERT(varchar(64), ", resumen,
+          " THEN '", marca[[1L]], "' + CONVERT(varchar(30), ", chars,
+          ") + '", marca[[2L]], "' + CONVERT(varchar(30), ", bytes,
+          ") + '", marca[[3L]], "' + LOWER(CONVERT(varchar(64), ", resumen,
           ", 2)) ELSE ", texto, " END AS ", alias
         )
       } else if (grepl("mysql|mariadb", senas, perl = TRUE)) {
@@ -29849,9 +29859,9 @@ print.plan_perfilado_dbi <- function(x, ...) {
           # `ascii` se lleva con cualquiera, y la columna queda como esta.
           "CASE WHEN ", expr, " IS NULL THEN NULL WHEN CHAR_LENGTH(",
           expr, ") > ", format(max_largo, scientific = FALSE, trim = TRUE),
-          " THEN CONCAT('lupa_texto_largo:', CHAR_LENGTH(", expr,
-          "), ':', OCTET_LENGTH(", expr, "), ':', CONVERT(MD5(", expr,
-          ") USING ascii)) ELSE ", fuente, " END AS ", alias
+          " THEN CONCAT('", marca[[1L]], "', CHAR_LENGTH(", expr, "), '",
+          marca[[2L]], "', OCTET_LENGTH(", expr, "), '", marca[[3L]],
+          "', CONVERT(MD5(", expr, ") USING ascii)) ELSE ", fuente, " END AS ", alias
         )
       } else {
         fuente
@@ -30134,87 +30144,14 @@ print.plan_perfilado_dbi <- function(x, ...) {
   perfil
 }
 
-.extraer_textos_largos_dbi <- function(valores) {
-  valores <- as.character(valores)
-  capturas <- regmatches(valores, regexec(
-    "^lupa_texto_largo:([0-9]+):([0-9]+):([0-9A-Fa-f]{32})$",
-    valores, perl = TRUE
-  ))
-  es_largo <- vapply(capturas, function(x) length(x) == 4L, logical(1L))
-  caracteres <- rep(NA_real_, length(valores))
-  bytes <- rep(NA_real_, length(valores))
-  if (any(es_largo)) {
-    caracteres[es_largo] <- suppressWarnings(as.numeric(vapply(
-      capturas[es_largo], `[[`, character(1L), 2L
-    )))
-    bytes[es_largo] <- suppressWarnings(as.numeric(vapply(
-      capturas[es_largo], `[[`, character(1L), 3L
-    )))
-  }
-  list(es_largo = es_largo, caracteres = caracteres, bytes = bytes)
-}
-
-.ajustar_textos_largos_dbi <- function(perfil, datos, columnas_texto_largo,
-                                       max_largo = .MAX_LARGO_VALOR_CASI_DUPLICADOS) {
+# Lo que el perfil declara de las columnas que el motor pudo mandar sin contenido.
+# Las cifras, los diagnosticos y la cobertura de esas celdas los resuelve
+# `perfilar()`, que reconoce la marca (`.texto_largo()`).
+.ajustar_textos_largos_dbi <- function(perfil, columnas_texto_largo) {
   if (!is.list(perfil) || !is.data.frame(perfil$columnas) ||
-      !length(columnas_texto_largo) || !is.data.frame(datos)) {
+      !length(columnas_texto_largo)) {
     return(perfil)
   }
-  cobertura <- perfil$cobertura_diagnosticos
-  if (!is.data.frame(cobertura)) cobertura <- .cobertura_diagnosticos_vacia()
-  for (columna in intersect(as.character(columnas_texto_largo), names(datos))) {
-    valores <- datos[[columna]]
-    extraidos <- .extraer_textos_largos_dbi(valores)
-    largos <- ifelse(
-      extraidos$es_largo, extraidos$caracteres,
-      suppressWarnings(nchar(as.character(valores), type = "chars"))
-    )
-    validos <- !is.na(valores) & is.finite(largos)
-    largos <- largos[validos]
-    posicion <- match(columna, as.character(perfil$columnas$columna))
-    if (is.na(posicion) || !length(largos)) next
-    if ("longitud_minima" %in% names(perfil$columnas)) {
-      perfil$columnas$longitud_minima[[posicion]] <- min(largos)
-    }
-    if ("longitud_maxima" %in% names(perfil$columnas)) {
-      perfil$columnas$longitud_maxima[[posicion]] <- max(largos)
-    }
-    if ("longitud_media" %in% names(perfil$columnas)) {
-      perfil$columnas$longitud_media[[posicion]] <- mean(largos)
-    }
-    if ("n_longitudes_resumidas" %in% names(perfil$columnas)) {
-      perfil$columnas$n_longitudes_resumidas[[posicion]] <- length(unique(largos))
-    }
-    largos_largos <- extraidos$bytes[extraidos$es_largo &
-                                      is.finite(extraidos$bytes)]
-    if (length(largos_largos)) {
-      # El motor mando su largo y un resumen: no se sabe que hay en ellos.
-      afectados <- .diagnosticos_afectados_texto_largo(columna, sin_contenido = TRUE)
-      cobertura <- rbind(cobertura, .nuevo_diagnostico_no_evaluado(
-        "texto_largo_no_evaluado", columna,
-        paste0(
-          "No se evaluaron ", length(largos_largos),
-          if (length(largos_largos) == 1L) {
-            " valor de texto que supera `max_largo_valor_vocabulario = "
-          } else {
-            " valores de texto que superan `max_largo_valor_vocabulario = "
-          },
-          max_largo, ": hasta ", max(largos_largos),
-          " bytes. Se conservaron los conteos, duplicados y longitudes."
-        ),
-        paste0(
-          "Subir `max_largo_valor_vocabulario` si esos valores deben entrar",
-          " en los diagn\u00f3sticos textuales, o usar `Inf` expl\u00edcitamente."
-        ), dependencia = "max_largo_valor_vocabulario", columnas = columna,
-        corte = .corte_texto_largo("texto_largo_no_evaluado", columna,
-                                   dependientes = afectados)
-      ))
-      cobertura <- do.call(rbind, c(list(cobertura), .filas_dependientes_texto_largo(
-        columna, afectados
-      )))
-    }
-  }
-  perfil$cobertura_diagnosticos <- cobertura
   perfil$meta$columnas_texto_largo <- as.character(columnas_texto_largo)
   perfil$meta$representacion_texto_largo <- paste(
     "Los valores largos conservan caracteres, bytes y resumen MD5; no se",
@@ -30740,6 +30677,9 @@ print.plan_perfilado_dbi <- function(x, ...) {
     conexion, campos, campos_sql, prototipo, tipos_declarados, dialecto,
     tipos_motor = tipos_motor,
     version_sqlserver = .version_servidor_sqlserver_dbi(conexion),
+    # El tope que pidio el usuario: con `Inf` los textos se leen enteros.
+    max_largo_valor_vocabulario = argumentos[["max_largo_valor_vocabulario"]] %||%
+      .MAX_LARGO_VALOR_CASI_DUPLICADOS,
     tipo_mixto = tipo_mixto, fechas_marcadas = fechas_marcadas, bits = bits
   )
   # Las de un tipo mas fino que el microsegundo (`TIMESTAMP_NS` de DuckDB, `datetime2`
@@ -31719,6 +31659,11 @@ print.plan_perfilado_dbi <- function(x, ...) {
   perfil <- .ajustar_longitudes_binarias_dbi(
     perfil, datos_muestra, proyeccion_muestra$columnas_binarias,
     proyeccion_muestra$columnas_binarias_prefijo
+  )
+  perfil <- .ajustar_textos_largos_dbi(
+    perfil, .columnas_con_textos_sin_leer(
+      datos_muestra, proyeccion_muestra$columnas_texto_largo
+    )
   )
   perfil <- .contar_ausentes_fecha_texto_dbi(
     perfil, datos_muestra, .columnas_texto_guardado_dbi(tipo_mixto), argumentos
@@ -36286,14 +36231,15 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #'   se adaptan a los bytes medidos; el resultado conserva
 #'   `meta$bytes_muestra` y `meta$tiempos`. `Inf` desactiva este límite.
 #' @section Valores de texto extensos:
-#'   En `muestra_motor`, las columnas de texto de PostgreSQL, SQL Server,
-#'   MySQL y MariaDB que superan `max_largo_valor_vocabulario` se solicitan
-#'   como largo en caracteres, largo en bytes y resumen MD5. El contenido
-#'   completo se conserva solo para los valores que no superan ese umbral, por
-#'   lo que el tamaño máximo de una fila se conoce antes de `dbFetch(n)`. La
-#'   cobertura agrega `texto_largo_no_evaluado` para declarar los diagnósticos
-#'   textuales que no se pudieron calcular sobre esos valores; sus faltantes,
-#'   duplicados y longitudes siguen entrando en las métricas disponibles.
+#'   En PostgreSQL, SQL Server, MySQL y MariaDB, un texto que supera
+#'   `max_largo_valor_vocabulario` (10.000 caracteres por omisión) no se trae: el
+#'   motor manda su largo en caracteres, su largo en bytes y un resumen MD5. Así
+#'   el tamaño máximo de una fila se conoce antes de `dbFetch(n)`. Sus faltantes,
+#'   distintos, duplicados y longitudes entran en las cifras de `perfil_muestra`.
+#'   Los diagnósticos que leen el contenido no lo ven, y la cobertura lo declara
+#'   con `texto_largo_no_evaluado`. La moda de la columna queda en `NA`, también
+#'   declarada, si es uno de esos textos. Con
+#'   `max_largo_valor_vocabulario = Inf` se leen enteros.
 #' @param bloque_filas Entero positivo que activa el recorrido de
 #'   `tabla_completa` por bloques. Se abre un unico result set con
 #'   `dbSendQuery()` y cada bloque se lee con `dbFetch(n = bloque_filas)` antes

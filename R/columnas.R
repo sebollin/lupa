@@ -4003,14 +4003,22 @@
   }
   textos <- suppressWarnings(as.character(x))
   bytes <- suppressWarnings(nchar(textos, type = "bytes", allowNA = TRUE))
+  # Los que el motor no mando pesan lo que dice su marca.
+  marcas <- if (.puede_haber_marca(textos)) .extraer_textos_largos_dbi(textos)
+  sin_leer <- marcas$es_largo
+  if (!any(sin_leer)) sin_leer <- NULL
+  bytes[sin_leer] <- marcas$bytes[sin_leer]
   observados_bytes <- bytes[!is.na(bytes)]
   maximo_bytes <- if (length(observados_bytes)) {
     max(observados_bytes)
   } else 0
   hay_largo <- is.finite(maximo_bytes) && maximo_bytes > max_largo
-  if (!hay_largo) return(vacio)
+  if (!hay_largo && is.null(sin_leer)) return(vacio)
   caracteres <- .nchar_texto_seguro(textos)
+  if (!is.null(caracteres)) caracteres[sin_leer] <- marcas$caracteres[sin_leer]
   mascara <- !is.na(textos) & bytes > max_largo
+  mascara[sin_leer] <- TRUE
+  vacio$sin_leer <- sin_leer
   if (!is.null(caracteres)) {
     mascara <- mascara | (!is.na(caracteres) & caracteres > max_largo)
   }
@@ -5119,7 +5127,9 @@
       ))
     ))
   }
-  longitudes <- .resumen_longitud(x_analisis)
+  longitudes <- if (is.null(texto_largo$sin_leer)) {
+    .resumen_longitud(x_analisis)
+  } else .resumen_longitud_con_marcas(x_analisis)
   cuantitativo <- .resumen_cuantitativo(
     x_analisis_diagnostico, inferencia, formatos, meses_texto = meses_texto,
     sentinelas_numericos = sentinelas_numericos,
@@ -5379,7 +5389,8 @@
   attr(patrones, "desvios_patron_raro") <- .desvios_patron_raro_detectados(
     patrones, largo_esperado, umbral_patron_raro
   )
-  if (texto_largo$n_valores > 0L) {
+  # De lo que no llego no se sabe nada, y la cobertura lo dice asi.
+  if (texto_largo$n_valores > 0L && is.null(texto_largo$sin_leer)) {
     entera <- as.character(x)
     if (!all(aplicable)) entera[!aplicable] <- NA_character_
     texto_largo$afuera <- .mirar_textos_largos(

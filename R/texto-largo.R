@@ -12,6 +12,97 @@
 #
 # Lo que no se puede contestar con poco trabajo cuenta como que puede estar.
 
+# Un texto que pasa el tope no siempre llega: PostgreSQL, MySQL, MariaDB y SQL
+# Server mandan en su lugar una marca con sus caracteres, sus bytes y su MD5
+# (`.campos_sql_muestra_dbi()`). Sirve para contar distintos y repetidos, y su
+# largo es el del texto; de lo demas no dice nada. `.texto_largo()` la reconoce y
+# la aparta de los diagnosticos como a cualquier texto largo.
+#
+# Se lee como una frase, y sin puntuacion: donde un hallazgo cita el valor -"el
+# mas frecuente es"- dice lo que es, y no tiene la forma de un identificador, de
+# una lista ni de un numero.
+.MARCA_TEXTO_SIN_LEER <- c("texto de ", " caracteres y ", " bytes sin leer md5 ")
+
+# La pregunta barata, la unica que paga una columna sin ninguna.
+.puede_haber_marca <- function(textos) {
+  any(startsWith(textos, .MARCA_TEXTO_SIN_LEER[[1L]]), na.rm = TRUE)
+}
+
+.extraer_textos_largos_dbi <- function(valores) {
+  valores <- as.character(valores)
+  n <- length(valores)
+  salida <- list(es_largo = rep(FALSE, n), caracteres = rep(NA_real_, n),
+                 bytes = rep(NA_real_, n))
+  candidatos <- which(startsWith(valores, .MARCA_TEXTO_SIN_LEER[[1L]]))
+  if (!length(candidatos)) return(salida)
+  forma <- paste0(
+    "^", .MARCA_TEXTO_SIN_LEER[[1L]], "([0-9]+)", .MARCA_TEXTO_SIN_LEER[[2L]],
+    "([0-9]+)", .MARCA_TEXTO_SIN_LEER[[3L]], "[0-9A-Fa-f]{32}$"
+  )
+  candidatos <- candidatos[
+    grepl(forma, valores[candidatos], perl = TRUE, useBytes = TRUE)
+  ]
+  salida$es_largo[candidatos] <- TRUE
+  leer <- function(cual) {
+    as.numeric(sub(forma, cual, valores[candidatos], perl = TRUE, useBytes = TRUE))
+  }
+  salida$caracteres[candidatos] <- leer("\\1")
+  salida$bytes[candidatos] <- leer("\\2")
+  salida
+}
+
+.columnas_con_textos_sin_leer <- function(datos, columnas) {
+  columnas <- intersect(as.character(columnas), names(datos))
+  columnas[vapply(columnas, function(columna) {
+    any(.extraer_textos_largos_dbi(datos[[columna]])$es_largo)
+  }, logical(1L))]
+}
+
+# El largo de cada texto, que en uno que no llego es el que dice su marca.
+.largos_de_textos <- function(x) {
+  largos <- .nchar_texto_seguro(as.character(x))
+  marcas <- .extraer_textos_largos_dbi(x)
+  largos[marcas$es_largo] <- marcas$caracteres[marcas$es_largo]
+  largos
+}
+
+.resumen_longitud_con_marcas <- function(x) {
+  largos <- .largos_de_textos(x)
+  largos <- largos[!is.na(largos)]
+  c(minimo = min(largos), maximo = max(largos), media = mean(largos),
+    n_resumidas = length(largos))
+}
+
+# La moda de una columna donde el valor mas frecuente no llego. Su frecuencia si
+# se sabe, porque la marca distingue un texto de otro.
+.MOTIVO_MODA_TEXTO_SIN_LEER <- paste(
+  "La moda no se publica: el valor m\u00e1s frecuente supera",
+  "`max_largo_valor_vocabulario` y el motor mand\u00f3 su largo y un resumen, no",
+  "su contenido; `frecuencia_moda` s\u00ed es la suya."
+)
+.REMEDIO_MODA_TEXTO_SIN_LEER <- paste(
+  "Subir `max_largo_valor_vocabulario`, o usar `Inf`, para leer esos textos",
+  "enteros."
+)
+
+.modas_sin_leer <- function(columnas) {
+  if (!nrow(columnas)) return(integer())
+  which(.extraer_textos_largos_dbi(columnas$moda)$es_largo)
+}
+
+# Sin repetidos no hay moda que callar.
+.cobertura_moda_sin_leer <- function(columnas) {
+  filas <- .modas_sin_leer(columnas)
+  filas <- filas[columnas$frecuencia_moda[filas] > 1]
+  if (!length(filas)) return(NULL)
+  do.call(rbind, lapply(as.character(columnas$columna[filas]), function(columna) {
+    .nuevo_diagnostico_no_evaluado(
+      "moda", columna, .MOTIVO_MODA_TEXTO_SIN_LEER, .REMEDIO_MODA_TEXTO_SIN_LEER,
+      columnas = columna
+    )
+  }))
+}
+
 # Bytes que se miran por columna en las preguntas que cuestan: alrededor de dos
 # segundos cada una. Las demas cuestan milesimas por megabyte.
 .BYTES_MIRAR_TEXTO_LARGO <- c(codificacion = 4e6, mayusculas = 2e7, patrones = 1e7)
@@ -59,6 +150,8 @@
     largo <- resultados[[i]]$texto_largo
     if (!isTRUE(largo$n_valores > 0L)) next
     valores <- as.character(datos[[i]])
+    # De uno que no llego no hay puntas que mirar.
+    valores[largo$sin_leer] <- NA_character_
     valores[largo$mascara] <- .extremos_para_clasificar(valores[largo$mascara])
     datos_texto_caro[[i]] <- valores
   }

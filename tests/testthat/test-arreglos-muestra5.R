@@ -13,7 +13,9 @@ test_that("la proyeccion de texto largo tiene una cota de fila", {
     con, "dato", '"dato"', list(character()), "text", dialecto,
     tipos_motor = "text", max_largo_valor_vocabulario = 10000
   )
-  expect_true(grepl("lupa_texto_largo", proyeccion$campos_sql, fixed = TRUE))
+  for (parte in .MARCA_TEXTO_SIN_LEER) {
+    expect_match(proyeccion$campos_sql, parte, fixed = TRUE)
+  }
   expect_true(grepl("MD5", proyeccion$campos_sql, fixed = TRUE))
   expect_equal(proyeccion$columnas_texto_largo, "dato")
   expect_true(is.finite(proyeccion$bytes_por_fila_max))
@@ -62,22 +64,21 @@ test_that("el perfil de texto largo conserva longitudes y cobertura", {
   datos <- data.frame(
     dato = c(
       "abc",
-      "lupa_texto_largo:12000:24000:0123456789abcdef0123456789abcdef",
-      "lupa_texto_largo:12000:24000:0123456789abcdef0123456789abcdef",
+      "texto de 12000 caracteres y 24000 bytes sin leer md5 0123456789abcdef0123456789abcdef",
+      "texto de 12000 caracteres y 24000 bytes sin leer md5 0123456789abcdef0123456789abcdef",
       NA_character_
     ),
     stringsAsFactors = FALSE
   )
   perfil <- perfilar(datos, proteger_datos_personales = FALSE)
-  perfil <- .ajustar_textos_largos_dbi(
-    perfil, datos, "dato", max_largo = 10000
-  )
   fila <- perfil$columnas[perfil$columnas$columna == "dato", , drop = FALSE]
   expect_equal(fila$n_faltantes, 1L)
   expect_equal(fila$n_distintos, 2L)
   expect_equal(fila$longitud_minima, 3)
   expect_equal(fila$longitud_maxima, 12000)
-  expect_equal(fila$n_longitudes_resumidas, 2L)
+  # Sobre cuantos valores se calcularon: los tres presentes.
+  expect_equal(fila$n_longitudes_resumidas, 3L)
+  expect_equal(fila$longitud_media, (3 + 2 * 12000) / 3)
   cobertura <- perfil$cobertura_diagnosticos
   expect_true(any(cobertura$diagnostico == "texto_largo_no_evaluado"))
 })

@@ -694,6 +694,8 @@
 
   if (is.character(x) || is.factor(x)) {
     texto <- .texto_en_el_universo(x, aplicable)
+    # Uno que el motor mando sin contenido no dice donde termina.
+    texto[resultado$texto_largo$sin_leer] <- NA
     truncado <- .detectar_texto_truncado(
       texto, patrones = resultado$patrones,
       distinguir_mayusculas = distinguir_mayusculas, expandir = expandir

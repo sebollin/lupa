@@ -1919,18 +1919,14 @@
       }
       if (!is.null(perfil)) {
         perfil <- .ajustar_textos_largos_dbi(
-          perfil, datos,
-          proyeccion_muestra$columnas_texto_largo,
-          proyeccion_muestra$max_largo_valor_vocabulario
+          perfil, proyeccion_muestra$columnas_texto_largo
         )
       }
       if (!is.null(perfil_resumen) &&
           !identical(perfil_resumen, perfil) &&
           is.data.frame(datos_completos)) {
         perfil_resumen <- .ajustar_textos_largos_dbi(
-          perfil_resumen, datos_completos,
-          proyeccion_muestra$columnas_texto_largo,
-          proyeccion_muestra$max_largo_valor_vocabulario
+          perfil_resumen, proyeccion_muestra$columnas_texto_largo
         )
       }
       # `perfilar()` decidio los rellenos de las columnas protegidas sobre la
@@ -2812,6 +2808,14 @@
       next
     }
     blob <- .es_columna_blob(v)
+    # `perfilar()` la callo: es un texto que el motor mando sin contenido.
+    if (is.na(columnas$moda[[j]]) && is.character(v) &&
+        isTRUE(columnas$frecuencia_moda[[j]] > 1) &&
+        any(.extraer_textos_largos_dbi(unique(v))$es_largo)) {
+      sql$estado[fila_moda] <- "no_disponible"
+      sql$motivo[fila_moda] <- .MOTIVO_MODA_TEXTO_SIN_LEER
+      next
+    }
     if (!blob && !.valor_compuesto_dbi(v)) next
     en_lista <- is.list(v) && !is.data.frame(v) && is.null(dim(v))
     celdas <- if (en_lista) unclass(v) else NULL

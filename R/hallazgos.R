@@ -1594,12 +1594,12 @@
   valores <- unique(textos[presentes])
   largos_valores <- .nchar_texto_seguro(valores)
   largos_valores <- largos_valores[is.finite(largos_valores)]
-  largos_filas <- .nchar_texto_seguro(textos[presentes])
+  largos_filas <- .largos_de_textos(textos[presentes])
   largos_filas <- largos_filas[is.finite(largos_filas)]
   # La regla de proximidad trabaja sobre el VOCABULARIO -los valores distintos-,
   # asi que esa es la unidad en la que promete, y hay que medirla aparte: un
   # unico valor largo repetido en cien filas no son cien valores largos.
-  largos_valores <- .nchar_texto_seguro(unique(textos[presentes]))
+  largos_valores <- .largos_de_textos(unique(textos[presentes]))
   largos_valores <- largos_valores[is.finite(largos_valores)]
   suma_largos <- sum(largos_valores)
   trabajo <- if (length(largos_valores)) {
@@ -1765,7 +1765,7 @@
     match(presentes_texto, formas_presentes)
   ]
   # El largo maximo es el mismo sobre las formas que sobre las filas.
-  largos_comparados <- .nchar_texto_seguro(normalizadas_presentes)
+  largos_comparados <- .largos_de_textos(normalizadas_presentes)
   largos_comparados <- largos_comparados[is.finite(largos_comparados)]
   # Un solo numero para las dos ramas. Antes, la que excluia publicaba el largo
   # comparado y la que no excluia publicaba el crudo: el mismo campo significaba
