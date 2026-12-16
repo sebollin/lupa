@@ -53,14 +53,17 @@
 # Los diagnosticos que leen la vista con los textos largos afuera. Los usan
 # `perfilar()` y la muestra del motor, que trae esos valores como largo y
 # resumen: los dos declaran las mismas filas dependientes, y `comparar_perfiles()`
-# dice `no_evaluado` y no `resuelto` en las dos vias.
+# dice `no_evaluado` y no `resuelto` en las dos vias. `personales`: si la
+# clasificacion de datos personales recibio la columna sin esos valores
+# (`.datos_para_clasificar()`).
 .diagnosticos_afectados_texto_largo <- function(
-    nombres, normalizacion = NULL, duplicados_aproximados = FALSE) {
+    nombres, normalizacion = NULL, duplicados_aproximados = FALSE,
+    personales = TRUE) {
   c(
     "patron_raro", "espacios_sobrantes", "controles_invisibles",
     "entidades_html", "separadores_en_campo",
     "mayusculas_inconsistentes",
-    "codificacion_rota", "dato_personal_posible",
+    "codificacion_rota", if (personales) "dato_personal_posible",
     if (is.null(normalizacion) ||
         .normalizacion_tiene_pasos_resuelta(normalizacion, nombres)) {
       "normalizacion_unicode"
@@ -94,7 +97,7 @@
     resultados, nombres, max_largo, normalizacion = NULL,
     duplicados_aproximados = FALSE) {
   diagnosticos_afectados <- .diagnosticos_afectados_texto_largo(
-    nombres, normalizacion, duplicados_aproximados
+    nombres, normalizacion, duplicados_aproximados, personales = FALSE
   )
   filas <- lapply(seq_along(resultados), function(i) {
     largo <- resultados[[i]]$texto_largo
@@ -2273,8 +2276,11 @@
 #'   para las medidas de la columna y se declaran en `cobertura_diagnosticos`.
 #'   `Inf` quita el tope. El limite especifico de casi duplicados conserva este
 #'   mismo valor para no ejecutar una distancia sobre cadenas sin presupuesto.
-#'   La inferencia de tipo, los conteos baratos, las dependencias y los
-#'   estadisticos se calculan sobre el universo completo que resulte aplicable.
+#'   La inferencia de tipo, los conteos baratos, las dependencias, los
+#'   estadisticos y la clasificacion de datos personales se calculan sobre el
+#'   universo completo que resulte aplicable; esta ultima mira de cada texto
+#'   largo sus dos puntas, sin los espacios del borde, que alcanzan para saber si
+#'   es un correo o un documento.
 #'   Cada diagnostico que omita los valores largos agrega su propia fila de
 #'   cobertura, con `dependencia = "texto_largo_no_evaluado"`.
 #' @param max_celdas_muestra Maximo de celdas que puede contener la muestra
@@ -3967,6 +3973,7 @@ perfilar <- function(datos,
   # Las dependencias y las lecturas baratas necesitan los valores enteros.
   # Solo las operaciones textuales costosas reciben la copia con largos fuera.
   datos_texto_caro <- .datos_sin_textos_largos(datos, resultados)
+  datos_para_clasificar <- .datos_para_clasificar(datos, datos_texto_caro, resultados)
 
   # Los nombres de fila se descartan abajo: ver `.apilar_filas()`.
   # La fila publicada de una columna con ausencia declarada lleva las cuentas
@@ -4347,7 +4354,7 @@ perfilar <- function(datos,
   datos_personales <- .medir_etapa_dbi(
     trazador_tiempos, "clasificacion_datos_personales",
     .detectar_datos_personales(
-      datos_texto_caro, nombres, resultados,
+      datos_para_clasificar, nombres, resultados,
       validadores = validadores_personales,
       umbral_verificado = umbral_documento_verificado,
       muestra_validadores = muestra_validadores,
@@ -4375,10 +4382,10 @@ perfilar <- function(datos,
     datos_personales, datos_personales_permitidos
   )
   hallazgos_verificador <- .hallazgos_verificador_personal(
-    datos_personales, datos_texto_caro, nombres, validadores_personales
+    datos_personales, datos_para_clasificar, nombres, validadores_personales
   )
   hallazgos <- .sin_largo_de_documentos_validos(
-    hallazgos, datos_personales, datos_texto_caro, nombres,
+    hallazgos, datos_personales, datos_para_clasificar, nombres,
     validadores_personales
   )
   attr(datos_personales, "validador_por_columna") <- NULL

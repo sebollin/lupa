@@ -1164,8 +1164,11 @@ que superan el tope quedan fuera de esos diagnosticos, se cuentan completos
 para las medidas de la columna y se declaran en \code{cobertura_diagnosticos}.
 \code{Inf} quita el tope. El limite especifico de casi duplicados conserva este
 mismo valor para no ejecutar una distancia sobre cadenas sin presupuesto.
-La inferencia de tipo, los conteos baratos, las dependencias y los
-estadisticos se calculan sobre el universo completo que resulte aplicable.
+La inferencia de tipo, los conteos baratos, las dependencias, los
+estadisticos y la clasificacion de datos personales se calculan sobre el
+universo completo que resulte aplicable; esta ultima mira de cada texto
+largo sus dos puntas, sin los espacios del borde, que alcanzan para saber si
+es un correo o un documento.
 Cada diagnostico que omita los valores largos agrega su propia fila de
 cobertura, con \code{dependencia = "texto_largo_no_evaluado"}.}
 
