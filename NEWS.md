@@ -1489,6 +1489,12 @@
   distinta (al menos `umbral_cambio` y por encima del ruido). Quedan fuera los
   hallazgos que dependen de la fecha de la corrida, de cómo están escritos los
   valores o del tamaño de la tabla (duplicados, concentración).
+- `comparar_perfiles()` ya no compara días con fechas. Si una columna cambia de
+  familia de tipo, por ejemplo una fecha que SQLite guarda como número, además de
+  la fila del tipo salían `rango modificado` y, si los segundos de una hora
+  parecían un documento, `dato_personal_posible` `aparecido` o `resuelto`, con
+  los mismos datos. El rango y los hallazgos que sólo encuentra uno de los dos
+  tipos salen `no_comparable`.
 - `comparar_perfiles()` dice cuándo un formato nuevo pudo quedar sin fila. Con un
   `max_patrones` chico, un patrón que no entra en ninguno de los dos resúmenes no
   se compara, aunque ocupe la mitad de la columna. Si puede tener `umbral_cambio`

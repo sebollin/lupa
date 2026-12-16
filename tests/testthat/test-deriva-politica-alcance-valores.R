@@ -75,7 +75,7 @@ test_that("una columna con nombre en bytes y una regla de aplicabilidad se compa
 
 test_that("los dominios se registran aunque ninguna columna tenga uno", {
   skip_on_cran()
-  sin <- .valores_perfil(data.frame(x = 1:50, fec = rep(19000101L, 50)), "2026-01-01")
+  sin <- .valores_perfil(data.frame(x = 1:50, fec = rep(as.Date(NA), 50)), "2026-01-01")
   expect_true(is.list(sin$meta$dominios))
   expect_length(sin$meta$dominios$inferidos, 0L)
   # Con la misma configuracion, la fecha centinela que aparecio se afirma: la

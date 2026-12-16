@@ -494,6 +494,18 @@ columna de categorías también. Por \strong{decisión}, un cambio significativo
 cardinalidad es \code{sospechoso} en los dos sentidos. Los faltantes sí la
 tienen: que bajen es una mejora y queda \code{ok}.
 
+Una columna que cambia de \strong{familia de tipo} —una fecha que llega como los
+días que la cuentan, un lógico como 0 y 1— tiene su fila de tipo, con
+severidad \code{error}. No tiene otro rango ni otros problemas: son otros los
+diagnósticos que corren. El rango sale \code{no_comparable} con los dos valores,
+porque días y fechas no se comparan, y también los hallazgos que sólo
+encuentra uno de los dos tipos, como una fecha futura o un posible dato
+personal. Los que salen iguales con cualquiera —faltantes, constantes,
+atípicos, claves repetidas— se comparan como siempre. Pasa al comparar una
+tabla de SQLite, que guarda fechas y lógicos como números, con la misma en
+memoria o en otro motor. Una columna que llegó sin ningún valor no tiene tipo,
+y se compara como siempre.
+
 Las columnas que aparecen o desaparecen generan cambios estructurales de
 severidad \code{error}, pero no impiden comparar las columnas compartidas. Un
 hallazgo de una columna retirada no se presenta como resuelto.

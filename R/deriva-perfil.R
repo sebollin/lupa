@@ -2495,6 +2495,61 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
   salida
 }
 
+# Los hallazgos de una columna que salen iguales si se guarda con otro tipo.
+# Medido en 70 tablas con las mismas fechas, fechas con hora y logicos guardados
+# como numeros: estos salieron con la misma severidad y las mismas cuentas;
+# `fecha_futura`, `fecha_centinela`, `dato_personal_posible`,
+# `valor_concentrado`, `posible_identificador` y `relacion_orden_columnas`, solo
+# con uno de los dos tipos.
+.TIPOS_HALLAZGO_IGUAL_CON_OTRO_GUARDADO_DERIVA <- c(
+  "casi_constante", "constante", "faltantes", "outliers", "clave_con_ausentes",
+  "clave_no_unica", "faltantes_conjuntos", "filas_duplicadas"
+)
+
+# Una columna que cambia de familia de tipo -una fecha que llega como los dias
+# que la cuentan, un logico como 0 y 1- tiene otros diagnosticos, no otros datos:
+# su fila de tipo dice el cambio, y lo que los diagnosticos de un tipo solo
+# encuentran no aparecio ni se fue. Medido: la misma tabla leida de SQLite, que
+# guarda un `Date` como numero, y en memoria publicaba `fecha_futura` aparecido.
+# Una columna de texto no entra: pasarla a numero resuelve de verdad sus
+# espacios o sus mayusculas, y lo que se dejo de mirar ya sale `no_evaluado`
+# (`.declinados_por_cambio_de_tipo()`).
+.politicas_otro_tipo_deriva <- function(anterior, actual, mapa_a, mapa_b, comunes) {
+  salida <- list()
+  if (!all(vapply(list(anterior, actual), function(x) {
+    "tipo_declarado" %in% names(x$columnas)
+  }, logical(1L)))) return(salida)
+  lugares_a <- match(comunes, mapa_a$clave)
+  lugares_b <- match(comunes, mapa_b$clave)
+  familias <- function(perfil, indices) {
+    vapply(as.character(perfil$columnas$tipo_declarado[indices]),
+           .familia_tipo_deriva, character(1L), USE.NAMES = FALSE)
+  }
+  familias_a <- familias(anterior, mapa_a$indice[lugares_a])
+  familias_b <- familias(actual, mapa_b$indice[lugares_b])
+  for (i in which(familias_a != familias_b & familias_a != "texto" &
+                  familias_b != "texto")) {
+    lugar_a <- lugares_a[[i]]
+    lugar_b <- lugares_b[[i]]
+    a <- as.list(anterior$columnas[mapa_a$indice[[lugar_a]], ])
+    b <- as.list(actual$columnas[mapa_b$indice[[lugar_b]], ])
+    if (!.otra_familia_de_tipo_deriva(a, b)) next
+    salida[[length(salida) + 1L]] <- list(
+      argumentos = "tipo_declarado", fila = NA_character_, tipos = "todos",
+      excepto = .TIPOS_HALLAZGO_IGUAL_CON_OTRO_GUARDADO_DERIVA,
+      columnas = .nombres_para_operar(c(
+        mapa_a$original[[lugar_a]], mapa_b$original[[lugar_b]]
+      )),
+      solo_hallazgos = TRUE,
+      motivo = paste0(
+        "cambi\u00f3 el tipo declarado de la columna (de `", a$tipo_declarado, "` a `",
+        b$tipo_declarado, "`), y este diagn\u00f3stico no se calcula igual con los dos"
+      )
+    )
+  }
+  salida
+}
+
 # Los nombres de un hallazgo `columnas_duplicadas`: el grupo que guarda el
 # perfil, que es tambien como se lee un perfil de una version anterior, con un
 # hallazgo por par -sus pares caen en el mismo grupo y se comparan como uno-.
@@ -3907,6 +3962,24 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
   tipo
 }
 
+# Las familias cuyos valores son otros datos escritos de otra manera: un numero,
+# una fecha, un logico, un texto. Los demas tipos -una geometria de puntos que
+# pasa a mezclar lineas- cambian con los datos.
+.FAMILIAS_DE_TIPO_DERIVA <- c("numero", "fecha", "logico", "texto")
+
+# Si una columna cambio de familia de tipo entre dos perfiles. `a` y `b` son sus
+# filas. Una columna sin ningun valor no tiene tipo: R guarda como logica la que
+# llega vacia, y lo que aparece cuando trae datos es de los datos.
+.otra_familia_de_tipo_deriva <- function(a, b) {
+  familias <- c(.familia_tipo_deriva(a$tipo_declarado), .familia_tipo_deriva(b$tipo_declarado))
+  vacia <- function(fila) {
+    presentes <- suppressWarnings(as.numeric(c(fila[["n"]], fila[["n_faltantes"]])))
+    length(presentes) == 2L && isTRUE(presentes[[1L]] - presentes[[2L]] <= 0)
+  }
+  all(familias %in% .FAMILIAS_DE_TIPO_DERIVA) && familias[[1L]] != familias[[2L]] &&
+    !vacia(a) && !vacia(b)
+}
+
 # Cuantas filas leyo un perfil en memoria y cuantas tiene su tabla.
 # `perfilar()` lee entera la tabla que no supera `muestra` ni
 # `max_celdas_muestra / columnas`; si no, elige filas por su huella, y los
@@ -4862,6 +4935,18 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' cardinalidad es `sospechoso` en los dos sentidos. Los faltantes sí la
 #' tienen: que bajen es una mejora y queda `ok`.
 #'
+#' Una columna que cambia de **familia de tipo** —una fecha que llega como los
+#' días que la cuentan, un lógico como 0 y 1— tiene su fila de tipo, con
+#' severidad `error`. No tiene otro rango ni otros problemas: son otros los
+#' diagnósticos que corren. El rango sale `no_comparable` con los dos valores,
+#' porque días y fechas no se comparan, y también los hallazgos que sólo
+#' encuentra uno de los dos tipos, como una fecha futura o un posible dato
+#' personal. Los que salen iguales con cualquiera —faltantes, constantes,
+#' atípicos, claves repetidas— se comparan como siempre. Pasa al comparar una
+#' tabla de SQLite, que guarda fechas y lógicos como números, con la misma en
+#' memoria o en otro motor. Una columna que llegó sin ningún valor no tiene tipo,
+#' y se compara como siempre.
+#'
 #' Las columnas que aparecen o desaparecen generan cambios estructurales de
 #' severidad `error`, pero no impiden comparar las columnas compartidas. Un
 #' hallazgo de una columna retirada no se presenta como resuelto.
@@ -5591,7 +5676,8 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     .politicas_hallazgos_buscados_deriva(anterior, actual),
     .politicas_que_condicionan_deriva(acumulador$obtener(), anterior, actual),
     .politicas_cortes_deriva(anterior, actual),
-    .politicas_duplicados_deriva(anterior, actual)
+    .politicas_duplicados_deriva(anterior, actual),
+    .politicas_otro_tipo_deriva(anterior, actual, mapa_a, mapa_b, comunes)
   )
   # La otra lectura de la ausencia va primero: lo que ella decide tiene una sola
   # razon, que junta sus filas (`.juntar_frenos_lectura_ausencia_deriva()`).
@@ -6174,13 +6260,29 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
           )
         }
       } else {
-        rango <- .cambio_rango_deriva(.rango_perfil(a), .rango_perfil(b), umbral_cambio)
+        rango_a <- .rango_perfil(a)
+        rango_b <- .rango_perfil(b)
+        rango <- .cambio_rango_deriva(rango_a, rango_b, umbral_cambio)
+        # Los dias que cuentan una fecha y la fecha, o un logico y un 0 o un 1, no
+        # son otro rango: es otro tipo, y ya tiene su fila. Con la capa de la
+        # tabla se declara igual (`tipo_distinto`). Dos rangos de lo mismo se
+        # comparan, aunque una entrega guarde las fechas como texto.
+        otro_tipo <- if (is.null(rango_a) || is.null(rango_b)) {
+          .otra_familia_de_tipo_deriva(a, b)
+        } else !identical(rango_a$tipo, rango_b$tipo)
         if (!is.null(rango)) {
           agregar(
-            columna, "rango", "modificado", rango$severidad, rango$anterior,
-            rango$actual, cambio_relativo = rango$magnitud,
-            significativo = rango$significativo,
-            descripcion = "Cambi\u00f3 el rango observado de la columna."
+            columna, "rango", if (otro_tipo) "no_comparable" else "modificado",
+            rango$severidad, rango$anterior, rango$actual,
+            cambio_relativo = if (otro_tipo) NA_real_ else rango$magnitud,
+            significativo = !otro_tipo && rango$significativo,
+            descripcion = if (otro_tipo) {
+              paste0(
+                "No se afirma que cambi\u00f3 el rango: el de cada perfil sale de otro",
+                " tipo de valores (`", a$tipo_inferido, "` antes, `",
+                b$tipo_inferido, "` ahora), y uno no se compara con el otro."
+              )
+            } else "Cambi\u00f3 el rango observado de la columna."
           )
         }
       }
