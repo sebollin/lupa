@@ -27310,8 +27310,10 @@
 #' @param columnas_opcionales Nombres de columnas que no se cuentan como
 #'   políticas exactas de faltantes porque sólo son aplicables a parte de las
 #'   filas.
-#' @param aplicabilidad Lista nombrada de reglas de aplicabilidad. Sus nombres
-#'   se excluyen de la predicción de consultas exactas de faltantes.
+#' @param aplicabilidad Lista nombrada de reglas de aplicabilidad, la misma de
+#'   [perfilar_dbi()]. Una regla que se traduce al SQL no cambia la cuenta de
+#'   consultas. La columna de una que no se traduce no entra en los conteos de
+#'   faltantes disfrazados.
 #' @param sentinelas_numericos Valores numéricos que se consideran faltantes al
 #'   anticipar las consultas de la métrica nueva. Acepta la lista por columna
 #'   de [perfilar()], resuelta contra las columnas de la tabla. Se valida al

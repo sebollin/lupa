@@ -351,8 +351,10 @@ se adaptan a los bytes medidos; el resultado conserva
 políticas exactas de faltantes porque sólo son aplicables a parte de las
 filas.}
 
-\item{aplicabilidad}{Lista nombrada de reglas de aplicabilidad. Sus nombres
-se excluyen de la predicción de consultas exactas de faltantes.}
+\item{aplicabilidad}{Lista nombrada de reglas de aplicabilidad, la misma de
+\code{\link[=perfilar_dbi]{perfilar_dbi()}}. Una regla que se traduce al SQL no cambia la cuenta de
+consultas. La columna de una que no se traduce no entra en los conteos de
+faltantes disfrazados.}
 
 \item{sentinelas_numericos}{Valores numéricos que se consideran faltantes al
 anticipar las consultas de la métrica nueva. Acepta la lista por columna

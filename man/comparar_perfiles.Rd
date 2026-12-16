@@ -38,8 +38,9 @@ cada lado: \code{"tabla_completa"} —un perfil en memoria, una muestra que cubr
 la tabla o un agregado SQL calculado sobre la tabla entera—, \code{"muestra"}
 —sólo las filas leídas, o los patrones y el tipo inferido que \code{\link[=perfilar]{perfilar()}}
 buscó en una \code{muestra} menor que la tabla— o \code{"mixto"} —los faltantes de un
-objeto de \code{\link[=perfilar_dbi]{perfilar_dbi()}} cuya muestra no cubre la tabla: los \code{NULL} que
-cuenta el motor más los faltantes disfrazados estimados sobre la muestra—.
+objeto de \code{\link[=perfilar_dbi]{perfilar_dbi()}} cuya muestra no cubre la tabla y cuyo resumen no
+contó los disfrazados: los \code{NULL} que cuenta el motor más los disfrazados
+estimados sobre la muestra—.
 Las columnas presentes son las del esquema. El conteo de filas es de la
 tabla entera: el total de la fuente o el de un perfil que la cubre; sin
 ninguno de los dos —el presupuesto de consultas no alcanzó para el
@@ -223,7 +224,7 @@ Que la \strong{moda} no se compare es una \strong{decisión}, no un pendiente: l
 un valor, no una propiedad medida, y cambia con cualquier corrimiento normal de
 los datos, así que compararla llenaría la deriva de filas que no son deterioro.
 Quien necesite detectar una relectura corrompida tiene el remedio de una línea
-que está dos párrafos más abajo, que la evita en lugar de detectarla.
+que está más arriba, que la evita en lugar de detectarla.
 
 El \strong{vocabulario} de una columna categórica sí se compara: el conjunto de sus
 valores, que \code{\link[=perfilar]{perfilar()}} guarda en \code{general$vocabulario} para las columnas de
@@ -970,13 +971,13 @@ universo más amplio que lo mide. El rango de las columnas numéricas y la
 cardinalidad salen del resumen SQL cuando la cifra tiene estado \code{calculado}
 sobre la tabla completa en los dos lados; del lado de un perfil en memoria,
 de ese perfil. Los faltantes conservan su definición —los \code{NULL} y los
-disfrazados—: los primeros los cuenta el motor sobre la tabla y los segundos
-se estiman sobre la muestra, porque el resumen SQL no reconoce centinelas ni
-cadenas de ausencia; por eso \strong{un faltante disfrazado que entra en filas que
-la muestra no lee no aparece}, y la fila \code{muestra} lo dice. Las dos partes
-se suman sólo si miden sobre el mismo denominador: con una declaración de
-aplicabilidad o de columnas opcionales —que el resumen SQL no aplica— queda la
-estimación de la muestra, rotulada \code{muestra}. Los patrones, los hallazgos y el
+disfrazados—, y los dos los cuenta el motor sobre la tabla entera: uno que
+entra en filas que la muestra no lee también se ve. Si el resumen no pudo
+contar los disfrazados de una columna, se estiman sobre la muestra y se suman
+a los \code{NULL} del motor. En una columna con \code{aplicabilidad} o de
+\code{columnas_opcionales} queda la proporción de la muestra, rotulada \code{muestra}.
+En esos dos casos \strong{un faltante disfrazado que entra en filas que la muestra
+no lee no aparece}, y la fila \code{muestra} lo dice. Los patrones, los hallazgos y el
 tipo inferido sólo los mide la muestra, y no se comparan como cambios de la
 tabla. Los extremos de una fecha —también la que se guarda como texto— se
 compararían si el resumen SQL los calculara en los dos lados; no los calcula,

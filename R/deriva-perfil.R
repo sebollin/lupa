@@ -4506,8 +4506,9 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #'   la tabla o un agregado SQL calculado sobre la tabla entera—, `"muestra"`
 #'   —sólo las filas leídas, o los patrones y el tipo inferido que [perfilar()]
 #'   buscó en una `muestra` menor que la tabla— o `"mixto"` —los faltantes de un
-#'   objeto de [perfilar_dbi()] cuya muestra no cubre la tabla: los `NULL` que
-#'   cuenta el motor más los faltantes disfrazados estimados sobre la muestra—.
+#'   objeto de [perfilar_dbi()] cuya muestra no cubre la tabla y cuyo resumen no
+#'   contó los disfrazados: los `NULL` que cuenta el motor más los disfrazados
+#'   estimados sobre la muestra—.
 #'   Las columnas presentes son las del esquema. El conteo de filas es de la
 #'   tabla entera: el total de la fuente o el de un perfil que la cubre; sin
 #'   ninguno de los dos —el presupuesto de consultas no alcanzó para el
@@ -4688,7 +4689,7 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' un valor, no una propiedad medida, y cambia con cualquier corrimiento normal de
 #' los datos, así que compararla llenaría la deriva de filas que no son deterioro.
 #' Quien necesite detectar una relectura corrompida tiene el remedio de una línea
-#' que está dos párrafos más abajo, que la evita en lugar de detectarla.
+#' que está más arriba, que la evita en lugar de detectarla.
 #'
 #' El **vocabulario** de una columna categórica sí se compara: el conjunto de sus
 #' valores, que [perfilar()] guarda en `general$vocabulario` para las columnas de
@@ -5437,13 +5438,13 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' cardinalidad salen del resumen SQL cuando la cifra tiene estado `calculado`
 #' sobre la tabla completa en los dos lados; del lado de un perfil en memoria,
 #' de ese perfil. Los faltantes conservan su definición —los `NULL` y los
-#' disfrazados—: los primeros los cuenta el motor sobre la tabla y los segundos
-#' se estiman sobre la muestra, porque el resumen SQL no reconoce centinelas ni
-#' cadenas de ausencia; por eso **un faltante disfrazado que entra en filas que
-#' la muestra no lee no aparece**, y la fila `muestra` lo dice. Las dos partes
-#' se suman sólo si miden sobre el mismo denominador: con una declaración de
-#' aplicabilidad o de columnas opcionales —que el resumen SQL no aplica— queda la
-#' estimación de la muestra, rotulada `muestra`. Los patrones, los hallazgos y el
+#' disfrazados—, y los dos los cuenta el motor sobre la tabla entera: uno que
+#' entra en filas que la muestra no lee también se ve. Si el resumen no pudo
+#' contar los disfrazados de una columna, se estiman sobre la muestra y se suman
+#' a los `NULL` del motor. En una columna con `aplicabilidad` o de
+#' `columnas_opcionales` queda la proporción de la muestra, rotulada `muestra`.
+#' En esos dos casos **un faltante disfrazado que entra en filas que la muestra
+#' no lee no aparece**, y la fila `muestra` lo dice. Los patrones, los hallazgos y el
 #' tipo inferido sólo los mide la muestra, y no se comparan como cambios de la
 #' tabla. Los extremos de una fecha —también la que se guarda como texto— se
 #' compararían si el resumen SQL los calculara en los dos lados; no los calcula,
@@ -5586,9 +5587,11 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
           "num\u00e9rico y la cardinalidad salen del resumen SQL de la tabla",
           "entera cuando sus cifras se pueden comparar -si no, una fila",
           "`no_comparable` dice por qu\u00e9-, y los",
-          "faltantes suman los NULL que cuenta el motor y los disfrazados",
-          "estimados sobre las filas le\u00eddas: un faltante disfrazado que entra",
-          "en filas que la muestra no lee no aparece."
+          "faltantes, de los NULL y los disfrazados que cuenta el motor. Donde el",
+          "resumen no cont\u00f3 los disfrazados, y en una columna con",
+          "`aplicabilidad` o de `columnas_opcionales`, salen de las filas",
+          "le\u00eddas: ah\u00ed, uno que entra en filas que la muestra no lee no",
+          "aparece."
         )
       } else {
         if (lectura_distinta_fila) {

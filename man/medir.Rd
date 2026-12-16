@@ -150,9 +150,9 @@ citada—: dos rótulos de la misma tabla (\code{Sucursales} y \code{sucursales}
 \code{MAIN} y \code{main}) se comparan como una. Si la base es un archivo, la tabla
 lleva la ruta del archivo en lugar del nombre con que se adjuntó: el mismo
 archivo con dos alias es una sola base. Una
-lectura del motor cuya tabla no se resolvió (\code{tabla} \code{NA}; en motores
-distintos de SQLite y DuckDB, todavía todas) no prueba nada: el control
-de sus cifras es \code{desconocido}. \code{write.csv()} exporta las columnas, no los
+lectura del motor cuya tabla no se resolvió (\code{tabla} \code{NA}: el catálogo no
+la encuentra, o el motor no es SQLite, DuckDB, PostgreSQL, MySQL, MariaDB ni
+SQL Server) no prueba nada: el control de sus cifras es \code{desconocido}. \code{write.csv()} exporta las columnas, no los
 atributos: lecturas, sello, cobertura y consolidación no viajan en un CSV.
 
 \strong{Partes de una corrida.} \code{rbind()} une resúmenes de una misma corrida

@@ -1170,9 +1170,9 @@
     # `information_schema.columns` describe a la permanente. MariaDB lista las
     # temporales de la sesion en `information_schema.tables`: si el nombre es de
     # una, las columnas del catalogo no son las de la tabla que se lee. MySQL no
-    # las lista en ninguna vista (la unica senal es `SHOW CREATE TABLE`, una
-    # sentencia mas por tabla): ahi la lectura de una temporal que tapa a una
-    # permanente queda con la identidad y los tipos de la permanente.
+    # las lista en ninguna vista, y se pregunta con `SHOW CREATE TABLE`, una
+    # sentencia mas por tabla. En las dos, la temporal queda sin los tipos ni la
+    # identidad de la permanente.
     servidor_my <- paste0(
       "@@hostname AS lupa_srv_anfitrion, CAST(@@port AS CHAR) AS lupa_srv_puerto, "
     )
@@ -6082,11 +6082,9 @@ print.plan_medicion_dbi <- function(x, ...) {
 #'   la conexión declara (el anfitrión o la carpeta del socket, el puerto, la
 #'   base, el nombre del servidor): dos conexiones al mismo servidor por rutas
 #'   distintas —el socket y TCP, o dos nombres del mismo anfitrión— se tratan
-#'   como tablas distintas y sus lecturas no se comparan. En MySQL el
-#'   catálogo no lista las tablas temporales, y la lectura de una temporal que
-#'   tapa a una permanente del mismo nombre se registra con la tabla (y los
-#'   tipos) de la permanente; en MariaDB, si el catálogo la lista, esa lectura
-#'   queda sin tabla resuelta. Dos o más lecturas de la misma tabla nunca son
+#'   como tablas distintas y sus lecturas no se comparan. En MySQL y MariaDB, la
+#'   lectura de una tabla temporal que tapa a una permanente del mismo nombre
+#'   queda sin tabla resuelta, y no toma los tipos de la permanente. Dos o más lecturas de la misma tabla nunca son
 #'   `una_lectura`.
 #' @export
 #' @seealso [plan_medicion_dbi()], [medir()], [perfilar_dbi()],

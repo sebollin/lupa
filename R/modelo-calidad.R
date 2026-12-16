@@ -2479,9 +2479,9 @@ metricas_nucleo <- function() {
 #'   `MAIN` y `main`) se comparan como una. Si la base es un archivo, la tabla
 #'   lleva la ruta del archivo en lugar del nombre con que se adjuntó: el mismo
 #'   archivo con dos alias es una sola base. Una
-#'   lectura del motor cuya tabla no se resolvió (`tabla` `NA`; en motores
-#'   distintos de SQLite y DuckDB, todavía todas) no prueba nada: el control
-#'   de sus cifras es `desconocido`. `write.csv()` exporta las columnas, no los
+#'   lectura del motor cuya tabla no se resolvió (`tabla` `NA`: el catálogo no
+#'   la encuentra, o el motor no es SQLite, DuckDB, PostgreSQL, MySQL, MariaDB ni
+#'   SQL Server) no prueba nada: el control de sus cifras es `desconocido`. `write.csv()` exporta las columnas, no los
 #'   atributos: lecturas, sello, cobertura y consolidación no viajan en un CSV.
 #'
 #'   **Partes de una corrida.** `rbind()` une resúmenes de una misma corrida
