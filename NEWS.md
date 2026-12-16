@@ -2,27 +2,32 @@
 
 ## Perfilado
 
-- **Qué cifras pueden ser distintas de las de la 0.1.2 con los mismos datos**, si
-  se declara ausencia (`cadenas_ausencia`, `sentinelas_numericos`):
-  - en `perfilar()`, una celda declarada ausente ya no entra en la secuencia
-    entera, los largos, los patrones, los formatos ni los hallazgos que salen de
-    ellos;
+- **Qué puede dar distinto de la 0.1.2 con los mismos datos**, si se declara
+  ausencia (`cadenas_ausencia`, `sentinelas_numericos`):
+  - en `perfilar()`, una celda declarada ausente ya no entra en las
+    dependencias, el orden entre columnas, la secuencia entera, los largos, los
+    patrones, los formatos ni los hallazgos que salen de ellos;
   - `filas_duplicadas` y `filas_vacias` pueden subir: una celda declarada ausente
-    es igual a un `NA`. En `perfilar_dbi()`, también las del resumen;
+    es igual a un `NA`;
   - una regla de `aplicabilidad` que lee una celda declarada ausente no se puede
-    determinar en esa fila, y cambian las cifras de la columna que gobierna;
-  - en `perfilar_dbi()`, las cifras de esa columna son las de `perfilar()`, o
-    quedan `no_disponible` si la corrida no puede confirmar cómo está escrita la
+    determinar en esa fila, y cambian las cifras de la columna que gobierna. En
+    `perfilar_dbi()`, con DuckDB y SQLite, son las de `perfilar()`, o quedan
+    `no_disponible` si la corrida no puede confirmar cómo está escrita la
     ausencia;
   - en `perfilar_por()`, esas celdas van al grupo `"(ausente)"`;
-  - `comparar_perfiles()` contra un perfil de la 0.1.2 da `no_comparable` lo que
-    depende de ellas.
+  - **el plan de limpieza convierte más columnas por omisión**: una de fechas, de
+    enteros o de números con coma que sólo tenía de más una cadena declarada
+    quedaba bloqueada, y ahora la conversión sale activa. También sale activa
+    `marcar_filas_duplicadas`, por las filas que antes no se contaban;
+  - un perfil guardado con la 0.1.2 se compara, pero lo que depende de esas celdas
+    sale `no_comparable`: para compararlo hay que volver a perfilar los datos
+    anteriores.
 
-  Sin declarar nada, en `perfilar_dbi()`, aparecen magnitudes que antes se
-  callaban por un valor de una fila donde la regla de la columna no se cumple, y
-  los distintos de un decimal de más de quince cifras pueden subir
-  (`universo = "muestra_motor"`) o quedar `no_disponible` (`bloque_filas`). Los
-  detalles, más abajo.
+  Sin declarar ausencia, en `perfilar_dbi()`, aparecen magnitudes que se callaban
+  por un valor de una fila que la regla de la columna deja fuera, y con
+  `universo = "muestra_motor"` los distintos de un decimal de más de quince cifras
+  pueden subir, y los de un `TIMESTAMP_NS` quedan `no_disponible`. Los detalles,
+  más abajo.
 
 - `perfilar_dbi()` publica las magnitudes de una columna de texto con números
   y `cadenas_ausencia` declaradas (mínimo, máximo, media, mediana, desvío,
@@ -120,22 +125,16 @@
   aborta: el plan por bloques no guardaba cuántas columnas perfila ni el
   dialecto, que el encabezado lee. Ahora los guarda, como el plan SQL.
 
-- `perfilar_dbi()` en DuckDB cuenta las filas duplicadas exactas de una tabla
-  con acentos, eñes, emoji o barras invertidas en un texto. La consulta leía el
-  texto como un literal de BLOB: cualquiera de esos caracteres la hacía fallar y
-  la cifra quedaba `no_disponible`, y un `\x41` escrito en el texto contaba como
-  `A`. Ahora compara los bytes del UTF-8 con `encode()`, como `medir_dbi()`.
-
 - `perfilar_dbi()` no aborta con una columna numérica de SQLite que guarda
   también texto con bytes que no son UTF-8: el máximo de la columna, o su moda en
   la muestra leída en R, podía ser ese texto, y la corrida terminaba en
   `invalid multibyte string`.
 
 - Dos filas que sólo se distinguen porque una tiene una ausencia declarada
-  (`"N/A"` en `cadenas_ausencia`) donde la otra tiene `NA` son filas duplicadas
-  exactas. `perfilar()` y `perfilar_dbi()` las contaban como distintas:
-  `filas_duplicadas` puede subir respecto de la 0.1.2 sobre los mismos datos, y
-  también el hallazgo de `perfilar_por()` y la cifra de `perfilar_coleccion()`.
+  (`"S/D"` en `cadenas_ausencia`) donde la otra tiene `NA` son filas duplicadas
+  exactas. `perfilar()`, y con él el perfil de la muestra de `perfilar_dbi()` y
+  `perfilar_por()`, las contaban como distintas. La cuenta del motor, que es nueva
+  en esta versión, sigue la misma regla.
 
 - `perfilar_dbi()` con `universo = "muestra_motor"` cuenta los distintos de un
   decimal de más de quince cifras, o de un instante a microsegundos lejos de
@@ -143,156 +142,102 @@
   los lee, y tres valores distintos podían dar `n_distintos = 1`. Donde la
   muestra no trae esa escritura (`TIMESTAMP_NS`), los distintos quedan
   `no_disponible`, y el desvío de esos instantes también si sale del redondeo.
-  Con `bloque_filas`, los distintos y la moda de esos decimales, que también se
-  cuentan en R, quedan `no_disponible`.
 
 - `comparar_perfiles()` no toma por un cambio de los datos que los dos perfiles
   hayan leído la ausencia declarada con reglas distintas, como uno guardado con
   la 0.1.2 y uno de esta versión. Cada perfil registra la suya en
-  `meta$lectura_ausencia`; si no es la misma, lo que deciden las columnas que
-  guardan celdas declaradas, y las columnas cuya regla de `aplicabilidad` las
-  lee, sale `no_comparable`, con una fila
-  `configuracion_lectura_ausencia` que dice cómo resolverlo, y las demás se
-  comparan como siempre. Sin ausencia declarada, o si el perfil dice que la
-  declaración no encontró ninguna celda, no cambia nada.
+  `meta$lectura_ausencia`. Si no es la misma, sale `no_comparable` lo que deciden
+  las columnas que guardan celdas declaradas, y lo de las columnas cuya regla de
+  `aplicabilidad` las lee, también sus distintos. Una fila
+  `configuracion_lectura_ausencia` dice cómo resolverlo: volver a perfilar los
+  datos anteriores. Lo mismo si lo que cambió entre los dos perfiles es la
+  declaración. Las demás columnas se comparan como siempre, y sus cambios se
+  afirman. Sin ausencia declarada, o si el perfil dice que la declaración no
+  encontró ninguna celda, no cambia nada.
 
-- Una celda declarada ausencia (`cadenas_ausencia`, global o por columna, y
-  `sentinelas_numericos`) no es un valor en ninguna familia de `perfilar()`: el
-  perfil se calcula sobre la tabla con esas celdas en `NA` y solo una lista
-  corta ve la celda guardada: las cuentas de ausencia (`n_faltantes`, los
-  faltantes disfrazados, `n_valores_excluidos_resumen` y su estado), las de
-  presencia (`n_distintos`, `tasa_distintos`, la moda) y el tipo inferido. Una
-  familia nueva respeta la declaración sin tener que recordarla. Antes, cada
-  familia la aplicaba por su cuenta y muchas no la conocían: un `"-1"`
-  declarado en la columna de fin publicaba `relacion_orden_columnas` sobre esa
-  fila (o callaba una violación real); las dependencias ignoraban las cadenas
-  declaradas; `valor_concentrado` acusaba el centinela en `integer64` y
-  `units`; una fecha escrita y declarada entraba en `minimo_fecha`, los
-  atípicos, las reglas de fecha y `n_fechas_excluidas_granularidad`, y un
-  `"01/01/1900"` declarado en una columna ISO publicaba `formatos_fecha_mixtos`
-  y bloqueaba la conversión a fecha del plan; `"Inf"` y `"NaN"` disparaban
-  `valores_no_finitos`; un entero de 309 cifras o más no se excluía; la
-  secuencia entera contaba las posiciones del centinela; la marca declarada
-  cambiaba la clasificación de datos personales, `unidades_mixtas`,
-  `monedas_mixtas`, la convención de los números escritos,
-  `largo_codigo_inconsistente`, `digito_verificador_invalido`, los patrones y
-  los textos (caja, espacios, invisibles, separadores); una clave declarada
-  con un centinela repetido salía `clave_no_unica` en vez de
-  `clave_con_ausentes`; y el predicado de `aplicabilidad` evaluaba la celda
-  declarada (`~ edad >= 18` con `edad = -999` daba fila no aplicable, y no
-  indeterminada), también en el universo que arman `analizar()`,
-  `perfilar_por()` y las lecturas por muestra y por bloques de
-  `perfilar_dbi()`. Una columna de `columnas_opcionales` sigue aplicando
-  donde la celda está guardada: su celda declarada es un faltante disfrazado.
-  `perfilar_dbi()` traduce ese predicado leyendo el centinela declarado como
-  `NULL` (o lo declara sin aplicar cuando no puede: con una cadena declarada
-  en la columna que lee, escrita de una forma poco corriente, y una muestra que
-  es una parte de la tabla, las cifras de la columna de la regla en el resumen
-  quedan `no_disponible`, con el motivo, en vez de contar todas las filas
-  mientras `perfil_muestra` cuenta las de la regla), y sus lecturas por
-  bloques de fechas y períodos llevan la declaración, como `perfil_muestra`. `perfilar_por()` pone en el grupo `"(ausente)"` las celdas
-  declaradas de `por`; `analizar()` calcula distribuciones, asociaciones y el
-  análisis temporal sin ellas; `comparar_perfiles()` no afirma un cambio de
-  `filas_vacias`, `faltantes_conjuntos` o `filas_duplicadas` entre dos perfiles
-  con distinta declaración de ausencia que alcanza celdas de la tabla. Un
-  centinela declarado como `integer64` se compara en `integer64`, por sus
-  cifras exactas, también por encima de 2^53: dos centinelas que redondean al
-  mismo doble siguen siendo dos, y el doble o el texto vecino que el doble
-  confunde con él (`9007199254740992` por `9007199254740993`) no es el
-  centinela; el SQL de `perfilar_dbi()` lo escribe con esas cifras.
-  `n_valores_excluidos_resumen` de un texto o un factor no cuenta la ausencia
-  declarada (no tiene resumen cuantitativo del que quede afuera) ni agrega
-  fila de cobertura. `clasificar_variables()`, `distribucion_valores()`,
-  `analizar_tiempo()`, `detectar_claves()`, `detectar_duplicados_aproximados()`
-  y `proponer_modelo()` con `perfil` leen la tabla con la ausencia que el
-  perfil declara en `NA` (la propuesta toma de la tabla guardada solo los
-  `valores_nulos` de su `NoNulo`), y `analizar()` clasifica, propone y mide
-  sobre esa tabla; las filas completas y la muestra de los diagnósticos
-  (`perfilar(muestra = )`, `analizar(muestra = )`) también se toman de ella.
-  `comparar_perfiles()`, cuando la declaración de ausencia cambió y alcanza
-  celdas, no afirma los hallazgos de la tabla que la declaración puede haber
-  cambiado (los que trazan filas con celdas declaradas, o un grupo de columnas
-  iguales con una columna alcanzada en alguno de los dos perfiles, decidido
-  grupo por grupo) ni las cifras
-  de las columnas alcanzadas que leen sus valores, también cuando la cadena
-  declarada es una que el paquete ya reconocía; una fila vacía, un nombre de
-  columna o un grupo de columnas iguales que no tocan siguen afirmándose. En
-  `perfilar_dbi()`,
-  las longitudes por bloques no cuentan la ausencia declarada; el agrupamiento
-  de filas duplicadas del motor la agrupa como `NULL` y la recuenta
-  de la muestra la lee como `NA`; la regla de `aplicabilidad` se traduce con la columna envuelta, sin
-  tocar los literales de la regla, reconoce el centinela sobre la columna
-  guardada (en DuckDB un `BIGINT` exacto ya no se compara después de pasarlo a
-  doble, que confundía 2^53 con 2^53 + 1) y recorta tabulaciones y saltos de
-  línea como `trimws()`; la huella de la muestra con `clave` y el orden de
-  `orden_muestra` leen sus columnas con la ausencia declarada en `NULL`, como
-  la muestra de `perfilar()`, y si la declaración toca una de ellas la
-  unicidad se verifica aunque el catálogo la garantice para los valores
-  guardados; una columna que el motor no puede leer así (un texto cuyas
-  escrituras la corrida no leyó) se lee guardada, el motivo lo dice columna por
-  columna y la reproducibilidad de la muestra no se afirma. Es texto lo que la muestra lee
-  como texto: en SQLite también una columna de tipo declarado numérico, o sin
-  tipo, que guarda texto; y con `bloque_filas` cuentan las columnas por las
-  que ordena la fuente (su clave primaria). En SQLite la lista es cerrada: una
-  columna sin afinidad (sin tipo declarado, `BLOB` o `ANY`), que se lee por lo
-  que guarda cada fila, o una que mezcla un BLOB, con ausencia declarada que la
-  alcanza, no se envuelve ni se afirma reproducible. Los duplicados, la regla
-  de `aplicabilidad`, el orden y la huella lo deciden en un solo lugar. Lo que
-  el SQL no puede decidir así (las cifras de una columna
-  cuya regla lee una de esas columnas) sale de `perfil_muestra` cuando la
-  muestra lee la tabla entera, como pasa por omisión: `calculado`, con las
-  cifras de `perfilar()` y sin otra consulta. Eso vale sólo donde R representa
-  cada celda y el controlador la entrega entera: con un valor que un doble no
-  distingue de su vecino (`TIMESTAMP_NS` de DuckDB, un microsegundo del año 9999,
-  un decimal de más de quince cifras) quedan
-  `no_disponible` con el motivo. Las filas duplicadas las cuenta siempre el
-  motor, después de la muestra y con las escrituras que leyó, sin consultas de
-  más: contadas en R, un `TIME(3)` de SQL Server, que `odbc` entrega cortado al
-  segundo, o un `FLOAT` de MySQL daban por iguales dos filas distintas. Si la
-  muestra quedó en una parte de la tabla, por `muestra` o por un tope
-  (`max_celdas_muestra`, `max_bytes_muestra`), se leen aparte los valores
-  distintos de esos textos, una consulta por cada uno, que también confirman la
-  regla. Con `bloque_muestra = "solo_agregados"` no se lee ninguna celda: el motor
-  cuenta, en un agregado que ya se manda, las que podrían ser la ausencia
-  declarada escrita de una forma que el SQL no reconoce, y si no hay ninguna se
-  publican los duplicados y, donde el resumen traduce reglas (DuckDB y SQLite),
-  las cifras de la regla. Tampoco completa nada una
-  muestra leída después de un cambio de la tabla (`meta$estabilidad`), aunque
-  tenga la misma cantidad de filas. Los topes de precisión (el desvío de un decimal,
-  los enteros de 2^53 en adelante) se deciden sobre los valores que la columna
-  mide: uno en una fila donde la regla no se cumple, o declarado ausente, ya no
-  retiene las cifras de los demás. Si la muestra es una
-  parte, los
-  duplicados del motor, el orden y la huella reconocen las celdas declaradas de
-  un texto por las escrituras que la corrida leyó en la columna y que
-  `perfilar()` lee como ausencia (`S/D`, ` s/d `, `999.0`, `9.99e2`), comparadas
-  en binario; con `incluir_valores = FALSE` esas escrituras no salen en el SQL
-  publicado. Si la corrida no las leyó enteras (más de 100.000 valores
-  distintos, más de 500 escrituras, una columna opcional o con su propia
-  regla), queda `no_disponible` con el motivo. La regla de `aplicabilidad` que
-  lee un texto con centinelas entra en el SQL con la forma escrita del centinela
-  y se comprueba después contra esa lectura, o contra la muestra si lee la tabla
-  entera: si la columna guarda otra forma, o
-  no se leyó entera, las cifras de la regla no se publican desde el SQL. El plan no promete la consulta de duplicados
-  que no se va a mandar, y `attr(plan, "duplicados_exactos")` dice de dónde sale
-  la cifra; la que depende de lo que guarde una columna queda fuera de
-  `total_minimo`. En
-  el resumen, las cuentas de presencia y ausencia son las de lo guardado, como
-  en `perfilar()` (lo declarado es disfrazado, no faltante). Los faltantes
-  disfrazados que el resumen no puede contar (una columna así, una con
-  `aplicabilidad` u opcional, o una de texto con más valores distintos que la
-  cota de la cuenta) salen de `perfil_muestra`: `calculado` si la muestra lee
-  todas las filas donde la columna se aplica; `estimado`, llevados a esas filas
-  de la tabla y nunca más que los válidos, si la eligió la huella de la clave;
-  y `no_disponible`, con lo que contó la muestra, si son las primeras filas, si
-  no se sabe en cuántas se aplica la columna o si no vio ninguno. Con
-  `bloque_muestra = "solo_agregados"` la fila dice que no se contaron. Y una
-  columna numérica cuyos
-  centinelas declarados el SQL no puede excluir no publica sus magnitudes
-  (`no_disponible`, con el motivo) en vez de contarlos como valores. Lo que no se
-  declara no cambia: una cadena no toca una columna numérica ni de fecha
-  nativa, la lista de centinelas por omisión sigue sin excluir nada, y sin
+- Una celda declarada ausente (`cadenas_ausencia` y `sentinelas_numericos`,
+  globales o por columna) no es un valor en ninguna familia de `perfilar()`: el
+  perfil se calcula sobre la tabla con esas celdas en `NA`. Sólo ven la celda
+  guardada las cuentas de ausencia (`n_faltantes`, los faltantes disfrazados,
+  `n_valores_excluidos_resumen`), las de presencia (`n_distintos`,
+  `tasa_distintos`, la moda) y el tipo inferido. En la 0.1.2 cada familia la
+  aplicaba por su cuenta, y muchas no la conocían:
+  - un `-1` declarado en la columna de fin publicaba `relacion_orden_columnas`
+    sobre esa fila, y las dependencias leían una cadena declarada como un valor;
+  - `valor_concentrado` acusaba un centinela en una columna `integer64`;
+  - una fecha escrita y declarada era el `minimo_fecha`, y un `"01/01/1900"`
+    declarado en una columna ISO publicaba `formatos_fecha_mixtos`;
+  - `"Inf"` y `"NaN"` declarados publicaban `valores_no_finitos`, y un entero de
+    más de 308 cifras dejaba la columna sin magnitudes;
+  - la secuencia entera, los largos, los patrones, la caja, los espacios,
+    `unidades_mixtas` y `monedas_mixtas` contaban la marca declarada;
+  - una clave declarada con un centinela repetido salía `clave_no_unica` en vez de
+    `clave_con_ausentes`;
+  - la regla `~ edad >= 18` con `edad = -999` daba una fila no aplicable, y no
+    indeterminada.
+
+  Lo que no se declara no cambia: una cadena no toca una columna numérica ni de
+  fecha nativa, la lista de centinelas por omisión sigue sin excluir nada, y sin
   declaraciones el perfil es el mismo.
+
+- El resto del paquete lee la tabla igual cuando recibe un perfil con ausencia
+  declarada: `analizar()` (distribuciones, asociaciones, análisis temporal,
+  propuesta y medición), `clasificar_variables()`, `distribucion_valores()`,
+  `analizar_tiempo()`, `detectar_claves()`, `detectar_duplicados_aproximados()` y
+  `proponer_modelo()`. La muestra de `perfilar(muestra = )` y
+  `analizar(muestra = )` se toma de esa tabla. Una columna de
+  `columnas_opcionales` sigue aplicando donde la celda está guardada: su celda
+  declarada es un faltante disfrazado.
+
+- Un centinela declarado como `integer64` se compara por sus cifras exactas,
+  también por encima de 2^53: declarar `9007199254740993` contaba además como
+  ausente a su vecino `9007199254740992`, que el doble confunde con él.
+
+- `perfilar_dbi()` lee la ausencia declarada como `NULL` en la regla de
+  `aplicabilidad`, en la cuenta de filas duplicadas, en `orden_muestra`, en la
+  muestra por `clave` y en las lecturas por bloques. En la 0.1.2 una regla
+  `~ !is.na(k)` contaba en el resumen las filas donde `k` guarda un `"S/D"`
+  declarado. Traducen la regla DuckDB y SQLite; en los demás motores el resumen
+  dice que no la aplicó.
+  - **Un texto puede escribir su ausencia de muchas formas** (`S/D`, ` s/d `,
+    `999.0`, `9.99e2`), y el SQL sólo reconoce las corrientes. La corrida averigua
+    cuáles guarda la columna: con los valores distintos que ya lee para el
+    resumen, con la muestra si lee la tabla entera, como pasa por omisión, o, si
+    `muestra`, `max_celdas_muestra` o `max_bytes_muestra` la dejaron en una parte,
+    con una consulta más por cada uno de esos textos. El plan anuncia esas
+    consultas en `total_maximo`.
+  - **Las filas duplicadas las cuenta el motor**, con esas escrituras, y no la
+    muestra leída en R: hay controladores que entregan el valor recortado, y dos
+    `TIME(3)` de SQL Server del mismo segundo se leen iguales. Sólo si el motor no
+    puede, por ejemplo con más de 500 escrituras en un texto, la cifra sale de la
+    muestra, y sólo si leyó la tabla entera y R representa cada celda.
+    `resumen_tabla$meta$duplicados_exactos$fuente` dice de dónde salió.
+  - **Con `bloque_muestra = "solo_agregados"` no se lee ninguna celda**: el motor
+    cuenta, en un agregado que ya se manda, las que podrían ser la ausencia
+    declarada escrita de una forma poco corriente. Si no hay ninguna, se publican
+    los duplicados y, en DuckDB y SQLite, las cifras de la regla; si hay, quedan
+    `no_disponible`.
+  - **Cuándo queda `no_disponible`**, siempre con el motivo. Si la muestra es una
+    parte de la tabla: las cifras de una regla, cuando el texto que lee escribe su
+    ausencia de una forma poco corriente, y los duplicados, cuando un texto tiene
+    más de 100.000 valores distintos o más de 500 escrituras. Con cualquier
+    muestra: las dos cosas, si `max_consultas` no alcanza o si la tabla cambió
+    durante la corrida, y las magnitudes de una columna numérica cuyos centinelas
+    el SQL no puede excluir.
+  - `orden_muestra` y `clave` verifican la unicidad de lo que leen aunque el
+    catálogo garantice la de lo guardado. Si una de sus columnas no se puede leer
+    así, la lee guardada, lo dice y no afirma que la muestra sea reproducible.
+  - Los faltantes disfrazados que el resumen no puede contar salen de
+    `perfil_muestra`: `calculado` si la muestra lee todas las filas donde la
+    columna se aplica; `estimado` si la eligió la huella de la clave; y
+    `no_disponible`, con lo que contó la muestra, si son las primeras filas.
+  - Con `incluir_valores = FALSE`, las escrituras leídas no salen en el SQL
+    publicado.
+
+- En `perfilar_dbi()`, los topes de precisión (el desvío de un decimal, los enteros
+  de 2^53 en adelante) se deciden sobre los valores que la columna mide: uno en una
+  fila donde su regla no se cumple, o declarado ausente, ya no retiene las cifras de
+  los demás.
 
 - `perfilar_por()` ya no recorta en un grupo la regla de `aplicabilidad` de
   una columna que sigue en la rebanada porque su fórmula lea una columna que el
@@ -988,7 +933,9 @@
   `general$periodos` la partición de sus filas: cerrados válidos, fin antes del
   inicio, fin abierto (ausente o una fecha de `fin_abierto`), fin con centinela
   declarada y fin con una fecha que suele ser centinela sin declarar, que se
-  avisa como posible fin abierto y no se cuenta como cerrado.
+  avisa como posible fin abierto y no se cuenta como cerrado. Una fila cuyo inicio
+  o fin no se lee como fecha (`2024-13-45`) no entra en ninguna categoría, y el
+  aviso dice cuántas son.
   `resumen_fechas = TRUE` agrega a `columnas` las cuentas de fechas centinela y
   futuras con su lectura y el último dato, y `general$actualidad` la actualidad
   de cada columna de fecha, con la `fecha` declarada como hoy. Sin ellos el
@@ -1043,10 +990,11 @@
   cifras de un resumen calculado sin la política contra uno calculado con ella:
   quedan `no_comparable`, con el motivo
   `politica_ausencia:sin_aplicar_vs_aplicada`.
-- `perfilar_coleccion()` reparte `columnas_opcionales` y `aplicabilidad` por
-  tabla: cada tabla recibe las que nombran columnas suyas. Donde una no
-  corresponde, la tabla se perfila completa —antes conservaba el resumen y
-  perdía la muestra—, `cobertura_coleccion` lo dice con el alcance
+- `perfilar_coleccion()` reparte `columnas_opcionales`, `aplicabilidad`, `clave`,
+  `dominios` y `periodos` por tabla: cada tabla recibe lo que nombra columnas
+  suyas, y una `clave` compuesta vale donde están todas. Donde algo no
+  corresponde, la tabla se perfila completa —antes perdía la muestra o no se
+  perfilaba—, `cobertura_coleccion` lo dice con el alcance
   `declaracion_no_aplicada` y la colección avisa. Una columna que no está en
   ninguna tabla se rechaza antes de leer.
 - `perfilar_dbi()` rechaza, como `perfilar()`, un nombre de
@@ -1192,6 +1140,9 @@
   lleva la versión de la regla: por una vez, las mediciones anteriores de esas
   reglas no se comparan con las nuevas (se publica que cambió la definición),
   también cuando su cifra no cambió.
+- `medir_dbi()` mide un dominio de PostgreSQL y un alias de SQL Server como su tipo
+  base; `money` de PostgreSQL, por su valor; y un `BIT` de varios bits de MySQL o
+  MariaDB leído con RMariaDB, por el número que guarda.
 - `medir_dbi()`: una columna que el controlador no lee con fidelidad tampoco se
   lee por bloques: un `BIT` de MySQL leído con RMySQL llega como `0` aunque el
   bit esté encendido, y una regla sobre sus valores queda `no_medible` también
@@ -1554,30 +1505,31 @@
 
 - Con ausencia declarada (`cadenas_ausencia`, `sentinelas_numericos`), el plan
   trata esas celdas como las contó el perfil:
+  - **una cadena declarada ya no bloquea una conversión.** La quita antes
+    `convertir_ausencias_textuales`, así que una columna de fechas, de enteros o de
+    números con coma que sólo tenía de más un `"S/D"` sale con la conversión activa.
+    La justificación dice que necesita esa acción; si queda para activar a mano, la
+    conversión la espera. Las celdas que la regla de la columna deja fuera no se
+    quitan: si la conversión no las puede leer, queda `bloqueada`; si puede,
+    conservan su valor. `n_afectadas` es lo que la conversión va a cambiar;
+  - un centinela numérico sí cuenta, porque convertirlo lo decide el usuario:
+    juntar `"-999,00"` y `"-999"` en un solo número sigue siendo destructivo, y la
+    conversión sola conserva el `-999`;
   - todo lo que una acción lee para decidir (la regla de `aplicabilidad`, qué
     filas, claves o columnas son iguales, los límites de los atípicos, qué celda
     está ausente) lo lee con esas celdas en `NA`, y sólo escribe en la tabla
-    guardada. La declaración viaja en `parametros$ausencia_declarada`. Marcar
-    sigue siendo lo que se recomienda; quitar filas o columnas hay que elegirlo;
+    guardada. Con una regla que lee un `"S/D"`, `marcar_outliers` marcaba también
+    filas que el perfil deja fuera. La declaración viaja en
+    `parametros$ausencia_declarada`;
   - una acción que no trata de la ausencia no toca una celda declarada:
     `winsorizar_outliers` recortaba un `-999` al límite, que pasaba a parecer un
     valor;
   - `marcar_filas_ausentes` y `eliminar_filas_ausentes` cuentan también las filas
-    con una celda declarada;
+    con una celda declarada. Eliminar filas o columnas nunca sale activo: hay que
+    elegirlo;
   - con `proteger_datos_personales`, si un centinela es un valor protegido el plan
-    no lo publica, y la acción que lo necesita para decidir sale `bloqueada`,
-    salvo que se pueda demostrar que sin él toca las mismas celdas;
-  - las conversiones a fecha, a número o de tipo se comprueban sin las cadenas
-    declaradas, que `convertir_ausencias_textuales` quita antes: un
-    `"01/01/1900"` declarado ya no impide convertir una columna de fechas ISO, ni
-    un `"S/D"` una de dos formatos confirmados o una de enteros. Las
-    que la regla de la columna deja fuera no se quitan: si la conversión no las
-    puede leer, queda `bloqueada`; si puede, conservan su valor. La justificación
-    dice que necesita esa acción, `n_afectadas` cuenta sólo las celdas que la
-    conversión va a cambiar, y si la acción queda para activar a mano, la
-    conversión la espera;
-  - un centinela numérico sí cuenta, porque convertirlo lo decide el usuario:
-    juntar `"-999,00"` y `"-999"` en un solo número sigue siendo destructivo.
+    no lo publica, y la acción que lo necesita para decidir sale `bloqueada`, salvo
+    que se pueda demostrar que sin él toca las mismas celdas.
 - La reparación de texto ya no da por `reparado` lo que sólo existe en la
   lectura que arma la propia reparación: una vocal acentuada, un espacio duro y
   una ligadura OE ya no se convierten en un ideograma o en los puntos
@@ -1827,6 +1779,52 @@
 
 ## Correcciones
 
+- **`perfilar_dbi()` publicaba como cifras de la columna las de otro valor**, sin
+  decirlo, con tipos que el controlador entrega cambiados:
+  - una columna `DATETIME` o `TIMESTAMP` de MariaDB se resumía como un número: su
+    media era `20240102433333`. Ahora no publica media ni desvío, como en los demás
+    motores;
+  - una fecha `infinity` de PostgreSQL («sin fecha de fin») se leía como otra
+    fecha, `63849-01-20`, que podía ser la moda. Ahora es infinita, y el hallazgo
+    `valores_no_finitos` la cuenta;
+  - un `BIT` de MySQL leído con RMySQL llegaba como 0 en todas las filas, y la
+    columna salía `constante`;
+  - la moda de un `BIGINT UNSIGNED` de MariaDB por encima de 2^63 era `-1`;
+  - una fecha incompleta de MariaDB (`2024-05-00`) se publicaba como el último día
+    del mes anterior;
+  - un `NaN` en un `numeric` de PostgreSQL contaba como un valor más, también para
+    la moda. Ahora es un faltante, como en `perfilar()`.
+- Una regla de `aplicabilidad` sobre una columna con enteros que no entran en 64
+  bits con signo (`BIGINT UNSIGNED`, `DECIMAL(20,0)`, `HUGEINT`) comparaba letras y
+  no números: con `~ u > 50`, un 9 cumplía la regla y un 100 no.
+- Entre números empatados la moda es el menor por su valor, en memoria y en todos
+  los motores. Entre `9.0` y `10.0` de un `DECIMAL` de DuckDB se publicaba `10`.
+- Una columna compuesta de DuckDB (`INTEGER[]`, `STRUCT`) no publica moda: salía
+  `1`, que no es ninguna celda. Y con `metricas = "basicos"`, una columna sin
+  ningún valor ya no publica `n_ceros = 0` ni `n_negativos = 0`.
+- **Los espacios que no son ASCII en el borde de una celda cuentan como los demás**:
+  el espacio duro y los que traen las planillas. Un `s/d` con un espacio duro detrás
+  es un faltante disfrazado, una celda que sólo tiene espacios duros es un blanco, y
+  un `30` con un espacio duro es un número. En la 0.1.2 una sola celda así dejaba la
+  columna como texto, sin cifras.
+- `detectar_duplicados_aproximados()` ya no da por iguales dos celdas que sólo
+  tienen caracteres que no se ven.
+- `perfilar_dbi()` con `muestra`: una métrica que la muestra no pudo calcular, por no
+  haber traído con qué, ya no se declara como divergencia con el resumen.
+- Una celda con U+FFFE o U+FFFF ya no aborta `perfilar()` con `invalid input … in
+  'utf8towcs'`. Cuenta como válida y distinta, y las distancias entre textos la
+  miden.
+- Un número guardado como texto que no entra en un doble queda `omitidos_precision`
+  aunque lleve parte decimal: `9007199254740993.0` publicaba `9007199254740992`, que
+  no es ninguna celda, como `calculados`. Lo mismo un decimal que el doble redondea
+  a 2^53.
+- `perfilar_dbi()`: un argumento que nombra una columna que existe y no se puede leer
+  no aborta ni pierde la muestra. No se le aplica, y una fila de la cobertura lo
+  dice. En una colección tampoco aborta las demás tablas.
+- `perfilar_dbi()` con RMariaDB declara que la tabla tiene una columna que la
+  credencial no puede leer (`meta$permisos_sin_consultar` vale `"ocultas"`) y no
+  cuenta sus filas duplicadas exactas: dos filas que sólo difieren en ella parecerían
+  iguales. RMySQL no permite saberlo.
 - Las columnas BLOB (la clase `blob` de RSQLite, una lista de `raw` como la
   que entrega DuckDB, sin clase, con `I()` o con la clase `list`, o una
   `vctrs_list_of` de `raw`) se leen igual en todo el paquete. El `NULL` es un
