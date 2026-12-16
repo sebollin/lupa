@@ -23894,6 +23894,9 @@
     }
     catalogo_garantias$not_null <- nn_df
   }
+  meta$centinelas_con_vecinos <- .tabla_centinelas_con_vecinos(
+    lapply(faltantes_disfrazados, `[[`, "con_vecinos")
+  )
   meta$catalogo <- catalogo_garantias
   meta$duplicados_exactos <- duplicados_exactos
   # Solo con una politica declarada: que aplico el resumen y que no.
@@ -26742,6 +26745,11 @@
       cubre_tabla = .perfil_cubre_tabla_dbi(muestra, preparacion)
     )
     columnas$n_faltantes_disfrazados[i] <- cuenta$n
+    if (identical(cuenta$estado, "calculado")) {
+      resumen <- .con_vecinos_de_columna_dbi(
+        resumen, columna, muestra$meta$centinelas_con_vecinos
+      )
+    }
     if (is.data.frame(sql)) {
       filas <- .filas_disfrazados_sql_dbi(sql, columna)
       del_resumen <- if (columna %in% names(sin_leer)) {

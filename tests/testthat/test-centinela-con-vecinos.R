@@ -150,3 +150,71 @@ test_that("`faltantes` no se resuelve porque esos centinelas cruzaban su umbral"
   r <- as.data.frame(suppressMessages(comparar_perfiles(viejo, nuevo)))
   expect_false(any(r$cambio %in% c("resuelto", "modificado") & r$columna %in% "v"))
 })
+
+# Las columnas de la regla, con sus dos bordes y los tipos que las guardan.
+.cv_tabla <- function() {
+  clave <- .cv_clave()
+  n <- length(clave)
+  de <- function(...) rep(c(...), length.out = n)
+  borde <- function(veces, vecinos = c(901:904, 906:909, 1001, 1002)) {
+    x <- c(rep(vecinos, 2), 1, 5000, rep(999, veces))
+    c(x, rep(3000, n - length(x)))
+  }
+  data.frame(
+    grupo = de(1, 2), clave, edad = replace(de(18:90), 1:20, 999),
+    ocho = borde(8), nueve = borde(9),
+    pocos = borde(8, c(902:904, 906:909, 1001, 1002)),
+    sueldo = replace(de(seq(500, 3000, 10)), 1:12, 999), temp = de(-30:40)
+  )
+}
+
+.cv_en_motor <- function(con, tipo, datos, ...) {
+  DBI::dbWriteTable(con, "t", datos, overwrite = TRUE, field.types = stats::setNames(
+    c("INTEGER", rep(tipo, ncol(datos) - 1L)), names(datos)
+  ))
+  p <- suppressMessages(suppressWarnings(
+    perfilar_dbi(con, "t", fecha = "2026-01-15", ...)
+  ))
+  r <- p$resumen_tabla
+  list(
+    n = stats::setNames(r$columnas$n_faltantes_disfrazados, r$columnas$columna),
+    con_vecinos = r$meta$centinelas_con_vecinos
+  )
+}
+
+.cv_contra_la_memoria <- function(con, tipos) {
+  datos <- .cv_tabla()
+  for (tipo in tipos) {
+    guardados <- datos
+    if (grepl("CHAR", tipo)) guardados[-1L] <- lapply(datos[-1L], as.character)
+    for (regla in list(NULL, list(clave = ~ grupo == 1, ocho = ~ grupo == 2))) {
+      memoria <- .cv_perfil(guardados, aplicabilidad = regla)
+      motor <- .cv_en_motor(con, tipo, guardados, muestra = 100L, aplicabilidad = regla)
+      esperado <- stats::setNames(
+        memoria$columnas$n_faltantes_disfrazados, memoria$columnas$columna
+      )
+      expect_equal(motor$n[names(esperado)], esperado, info = tipo)
+      ordenar <- function(x) x[match(names(datos), x$columna, nomatch = 0L), ]
+      expect_equal(
+        ordenar(motor$con_vecinos), ordenar(memoria$meta$centinelas_con_vecinos),
+        ignore_attr = "row.names", info = tipo
+      )
+    }
+  }
+}
+
+test_that("SQLite cuenta lo mismo que la memoria", {
+  skip_on_cran()
+  skip_if_not_installed("RSQLite")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  .cv_contra_la_memoria(con, c("INTEGER", "REAL", "VARCHAR(20)"))
+})
+
+test_that("DuckDB cuenta lo mismo que la memoria", {
+  skip_on_cran()
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(duckdb::duckdb(shared_home = FALSE))
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  .cv_contra_la_memoria(con, c("BIGINT", "DECIMAL(38,0)", "DOUBLE"))
+})

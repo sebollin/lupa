@@ -159,6 +159,7 @@
   )
   list(
     tipo = inferencia$tipo, disfrazados = disfrazados$mascara,
+    con_vecinos = disfrazados$con_vecinos,
     regla_ausencia = regla
   )
 }

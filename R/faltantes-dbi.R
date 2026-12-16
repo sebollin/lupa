@@ -908,6 +908,7 @@
     cadenas_ausencia = policy$cadenas, convencion = convencion
   )
   cuenta <- sum(pesos[deteccion$mascara])
+  con_vecinos <- NULL
   # Dos partes de la regla las decide `perfilar()` con la inferencia de tipo
   # de la columna, que cuenta filas: las marcas de fecha en texto (`00-00-00`)
   # solo valen en una columna que se lee como fecha, y la guarda de la
@@ -949,14 +950,16 @@
       ))
     }
     columna <- rep(raw_todos, pesos_todos)
-    cuenta <- sum(.contexto_casi_clave(
+    en_memoria <- .contexto_casi_clave(
       columna,
       politica = list(sentinelas = policy$numericos, cadenas = policy$cadenas)
-    )$disfrazados)
+    )
+    cuenta <- sum(en_memoria$disfrazados)
+    con_vecinos <- en_memoria$con_vecinos
   }
   decision <- list(
     exacta = TRUE, parcial = FALSE, n = cuenta, universo = universo,
-    motivo = NA_character_, sql = sql
+    motivo = NA_character_, sql = sql, con_vecinos = con_vecinos
   )
   list(
     ok = TRUE, decision = decision, sql = sql,
@@ -2543,6 +2546,11 @@
   salida
 }
 
+# Las dos cuentas de vecinos de los candidatos `indices`: los distintos y las filas.
+.nombres_vecinos_dbi <- function(indices) {
+  paste0(c("vecinos_distintos", "vecinos_filas"), rep(indices, each = 2L))
+}
+
 .aliases_faltantes_dbi <- function(policy, alias, numero, posicion,
                                    conexion = NULL, incluir_guardas = TRUE,
                                    incluir_distintos = TRUE) {
@@ -2585,6 +2593,13 @@
     })
     names(top) <- paste0("top", seq_along(top))
     salida$top <- top
+    # Los vecinos de cada candidato, dos cuentas por cada uno:
+    # `.vecinos_de_centinelas()` con los datos en el motor.
+    n_candidatos <- length(policy$candidatos)
+    salida$vecinos <- stats::setNames(lapply(
+      paste0("fd_v", c("d", "f"), rep(seq_len(n_candidatos), each = 2L)),
+      function(nombre) .alias_agregado_dbi(alias, numero, posicion, nombre)
+    ), .nombres_vecinos_dbi(seq_len(n_candidatos)))
   }
   if (identical(policy$clase, "textual") && length(policy$numericos)) {
     salida$ambiguos <- .alias_agregado_dbi(
@@ -2952,7 +2967,10 @@
         aliases$n_no_enteras
       ),
       frecuencia_moda = paste0(top[[1L]], " AS ", aliases$frecuencia_moda),
-      stats::setNames(top_con_alias, names(aliases$top))
+      stats::setNames(top_con_alias, names(aliases$top)),
+      .vecinos_centinelas_sql_dbi(
+        policy$candidatos, valor_columna, sin_candidatos, senas, aliases$vecinos
+      )
     )
     pedidos <- attr(aliases, "guardas_pedidas", exact = TRUE)
     if (is.null(pedidos)) pedidos <- names(guardas)
@@ -3117,6 +3135,29 @@
   expresiones
 }
 
+# `.vecinos_de_centinelas()` en SQL: los mismos vecinos -la misma ventana, sin los
+# multiplos de 5 ni los otros centinelas-, contados con dos agregados por candidato
+# en la consulta de la guarda. La ventana va en un `CASE` de afuera porque un
+# `DECIMAL(38, 0)` de SQL Server desborda al dividir un valor grande.
+.vecinos_centinelas_sql_dbi <- function(candidatos, columna, sin_candidatos,
+                                        senas, aliases) {
+  partes <- lapply(seq_along(candidatos), function(i) {
+    ventana <- vapply(
+      .ventana_vecinos_centinela(candidatos[[i]]), .entero_sql_dbi, character(1L)
+    )
+    vecino <- function(valor) paste0(
+      "CASE WHEN ", columna, " >= ", ventana[[1L]], " AND ", columna, " <= ",
+      ventana[[2L]], " THEN CASE WHEN ", columna, " <> 5 * FLOOR(", columna,
+      " / 5) AND ", sin_candidatos, " THEN ", valor, " END END"
+    )
+    c(
+      .conteo_sql_dbi(paste0("COUNT(DISTINCT ", vecino(columna), ")"), senas),
+      .conteo_sql_dbi(paste0("COUNT(", vecino("1"), ")"), senas)
+    )
+  })
+  stats::setNames(paste0(unlist(partes), " AS ", unlist(aliases)), names(aliases))
+}
+
 # La regla es la unica entrada publica del compilador. La politica conserva
 # los detalles de dialecto y de tipo que ya resolvio el esquema; el compilador
 # usa la tabla de efectos para decidir si esta parte de la regla participa en
@@ -3222,6 +3263,9 @@
         "frecuencia_moda", "n_valores", "n_no_enteras",
         names(aliases$top)), names(guardados)
     )
+    # Solo los vecinos de los candidatos que estan en la columna.
+    vecinos <- .nombres_vecinos_dbi(names(cuentas)[cuentas > 0])
+    pedidos <- c(pedidos, vecinos)
     attr(aliases, "guardas_pedidas") <- pedidos
     expresiones <- .expresiones_faltantes_dbi(
       conexion, policy, nombres_sql[[campo]], aliases, tabla_fuente,
@@ -3251,6 +3295,8 @@
       for (nombre in pedidos) {
         alias_guardado <- if (nombre %in% names(aliases$top)) {
           aliases$top[[nombre]]
+        } else if (nombre %in% vecinos) {
+          aliases$vecinos[[nombre]]
         } else aliases[[nombre]]
         resultado_guardado <- .resultado_lote_dbi(
           consulta, sql, alias_guardado, list()
@@ -3269,7 +3315,7 @@
     for (nombre in names(guardados)) base[[nombre]] <- guardados[[nombre]]
     requeridos <- c(
       "distintos", "minimo", "maximo", "minimo_sin", "maximo_sin",
-      "frecuencia_moda", "n_valores", "n_no_enteras"
+      "frecuencia_moda", "n_valores", "n_no_enteras", vecinos
     )
     base$ok <- all(vapply(
       c(base[requeridos], unname(base$top)),
@@ -3559,6 +3605,18 @@
     candidatos <- policy$candidatos[as.integer(indices_candidatos)]
     candidatos_presentes <- candidatos[cuentas > 0]
     frecuencias_presentes <- cuentas[cuentas > 0]
+    vecinos <- vapply(
+      base[.nombres_vecinos_dbi(indices_candidatos[cuentas > 0])],
+      .numero_faltante_dbi, numeric(1L), USE.NAMES = FALSE
+    )
+    if (any(!is.finite(vecinos))) {
+      salida[[campo]] <- vacio
+      next
+    }
+    vecinos <- if (stats$n_no_enteras == 0) {
+      vecinos <- matrix(vecinos, nrow = 2L)
+      list(distintos = vecinos[1L, ], filas = vecinos[2L, ])
+    }
     rango <- c(stats$minimo, stats$maximo)
     rango_sin <- c(stats$minimo_sin, stats$maximo_sin)
     n_posiciones <- rango[[2L]] - rango[[1L]] + 1
@@ -3586,7 +3644,7 @@
     } else {
       efectivos <- .sentinelas_sin_apariciones_unicas_conteos(
         candidatos_presentes, frecuencias_presentes, rango_sin,
-        policy$candidatos
+        policy$candidatos, vecinos
       )
     }
     indices <- match(efectivos, policy$candidatos)
@@ -3594,7 +3652,10 @@
     cuenta_final <- sum(cuentas[indices])
     salida[[campo]] <- list(
       exacta = TRUE, parcial = isTRUE(policy$parcial), n = cuenta_final,
-      universo = universo, motivo = policy$motivo %||% NA_character_
+      universo = universo, motivo = policy$motivo %||% NA_character_,
+      con_vecinos = if (!isTRUE(densa)) .contados_sin_vecinos(
+        candidatos_presentes, frecuencias_presentes, efectivos
+      )
     )
   }
   salida
@@ -4578,7 +4639,25 @@
     hechos$clase <- NULL
     resumen$hechos_columnas[[campo]] <- hechos
   }
+  resumen <- .con_vecinos_de_columna_dbi(
+    resumen, campo, perfil$meta$centinelas_con_vecinos
+  )
   .con_regla_aplicada_dbi(resumen, campo)
+}
+
+# `meta$centinelas_con_vecinos` con las filas de `campo` que trae `tabla`: las de la
+# cuenta que quedo publicada en esa columna.
+.con_vecinos_de_columna_dbi <- function(resumen, campo, tabla) {
+  de_ella <- function(x) {
+    .nombres_para_operar(as.character(x$columna)) %in% .nombres_para_operar(campo)
+  }
+  actual <- resumen$meta$centinelas_con_vecinos
+  nueva <- rbind(
+    actual[!de_ella(actual), , drop = FALSE], tabla[de_ella(tabla), , drop = FALSE]
+  )
+  rownames(nueva) <- NULL
+  resumen$meta$centinelas_con_vecinos <- nueva
+  resumen
 }
 
 # El resumen, que ya publica las cifras de `campo` con su regla.
@@ -4996,6 +5075,11 @@
     if (is.list(cuenta) && isTRUE(cuenta$exacta) && !isTRUE(cuenta$parcial) &&
         "n_faltantes_disfrazados" %in% names(resumen$columnas)) {
       resumen$columnas$n_faltantes_disfrazados[[j]] <- as.numeric(cuenta$n)
+      resumen <- .con_vecinos_de_columna_dbi(
+        resumen, campo, .tabla_centinelas_con_vecinos(
+          stats::setNames(list(cuenta$con_vecinos), campo)
+        )
+      )
       filas <- .filas_disfrazados_sql_dbi(resumen$sql, campo)
       resumen$sql$estado[filas] <- "calculado"
       resumen$sql$motivo[filas] <- NA_character_
