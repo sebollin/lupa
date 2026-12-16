@@ -29720,24 +29720,41 @@ print.plan_perfilado_dbi <- function(x, ...) {
   list(datos = datos, cobertura = cobertura, nan = nan)
 }
 
-# Los `NaN` que no entraron en la clase de su columna (ver arriba) se cuentan
-# donde los cuenta `perfilar()`: son ausencias, y valores excluidos del resumen.
-# `filas`, las que perfilo: la muestra recortada son las primeras.
-.contar_nan_apartados_dbi <- function(perfil, nan, filas) {
-  if (!is.list(perfil) || !is.data.frame(perfil$columnas)) return(perfil)
+# Los `NaN` que no entraron en la clase de su columna (ver arriba) le llegan a
+# `perfilar()` en un atributo, como el del periodo ilegible: los cuenta donde
+# cuenta los demas, y el hallazgo, su evidencia y sus filas salen de la regla de
+# siempre. `datos` son las primeras filas de las que se leyeron.
+.con_nan_apartados_dbi <- function(datos, nan) {
+  nan <- lapply(nan, function(filas) utils::head(filas, nrow(datos)))
+  nan <- nan[vapply(nan, any, logical(1L))]
+  if (length(nan)) attr(datos, "lupa_nan_apartados_dbi") <- nan
+  datos
+}
+
+# Del lado de `perfilar()`: son ausencias -ya llegan como `NA`- y valores
+# excluidos del resumen, entre las filas a las que la columna aplica.
+.contar_nan_apartados_dbi <- function(resultados, nombres, nan, mascaras) {
   for (columna in names(nan)) {
-    j <- .indice_nombre(columna, as.character(perfil$columnas$columna))
-    cuantos <- sum(nan[[columna]][seq_len(min(filas, length(nan[[columna]])))])
-    if (is.na(j) || !cuantos) next
-    for (campo in intersect(c("n_nan", "n_valores_excluidos_resumen"),
-                            names(perfil$columnas))) {
-      previa <- perfil$columnas[[campo]][[j]]
-      perfil$columnas[[campo]][[j]] <- as.integer(
-        (if (is.na(previa)) 0 else previa) + cuantos
-      )
+    i <- .indice_nombre(columna, nombres)
+    if (is.na(i)) next
+    apartadas <- nan[[columna]]
+    aplicable <- mascaras[[i]]
+    if (length(aplicable) == length(apartadas)) {
+      apartadas <- apartadas & aplicable %in% TRUE
+    }
+    apartadas <- which(apartadas)
+    if (!length(apartadas)) next
+    resultados[[i]]$nan_apartados <- apartadas
+    for (cual in intersect(c("fila", "fila_publicada"), names(resultados[[i]]))) {
+      for (campo in c("n_nan", "n_valores_excluidos_resumen")) {
+        previa <- resultados[[i]][[cual]][[campo]]
+        resultados[[i]][[cual]][[campo]] <- as.integer(
+          (if (is.na(previa)) 0 else previa) + length(apartadas)
+        )
+      }
     }
   }
-  perfil
+  resultados
 }
 
 # Las columnas de numeros de la tabla, mientras se la perfila. En R pueden quedar
@@ -31021,6 +31038,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
   if (length(argumentos$periodos)) {
     attr(datos_muestra, "lupa_omitir_periodos_ilegibles_dbi") <- TRUE
   }
+  datos_muestra <- .con_nan_apartados_dbi(datos_muestra, conversion_muestra$nan)
   perfil <- tryCatch(
     .medir_etapa_dbi(
       trazador, "perfilado_muestra",
@@ -31060,9 +31078,6 @@ print.plan_perfilado_dbi <- function(x, ...) {
   perfil <- .ajustar_longitudes_binarias_dbi(
     perfil, datos_muestra, proyeccion_muestra$columnas_binarias,
     proyeccion_muestra$columnas_binarias_prefijo
-  )
-  perfil <- .contar_nan_apartados_dbi(
-    perfil, conversion_muestra$nan, nrow(datos_muestra)
   )
   perfil <- .contar_ausentes_fecha_texto_dbi(
     perfil, datos_muestra, .columnas_texto_guardado_dbi(tipo_mixto), argumentos

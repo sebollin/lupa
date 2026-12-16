@@ -164,14 +164,37 @@ test_that("un NaN no cambia como se leen los enteros de al lado", {
   expect_length(r$nan, 0L)
 })
 
-test_that("los NaN apartados se cuentan donde los cuenta la memoria", {
-  perfil <- list(columnas = data.frame(
-    columna = c("a", "x"), n_nan = c(0L, NA), n_valores_excluidos_resumen = c(0L, 1L)
+test_that("los NaN apartados se cuentan y se publican como en la memoria", {
+  # La columna quedo como texto y sus dos `NaN`, como ausencias.
+  datos <- data.frame(id = 1:7, stringsAsFactors = FALSE, x = c(
+    NA, NA, "9007199254740993", "9007199254740993", "7", NA, "8"
   ))
-  r <- .contar_nan_apartados_dbi(perfil, list(x = c(TRUE, FALSE, TRUE, TRUE)), 3)
-  expect_identical(r$columnas$n_nan, c(0L, 2L))
-  expect_identical(r$columnas$n_valores_excluidos_resumen, c(0L, 3L))
-  expect_identical(.contar_nan_apartados_dbi(perfil, list(), 3), perfil)
+  # La octava fila se leyo y no entro en la muestra recortada.
+  apartados <- list(x = c(TRUE, TRUE, rep(FALSE, 5L), TRUE))
+  con_nan <- .con_nan_apartados_dbi(datos, apartados)
+  memoria <- data.frame(id = 1:7, x = c(NaN, NaN, 5, 5, 7, NA, 8))
+  hallazgo <- function(p) {
+    h <- p$hallazgos[p$hallazgos$tipo_hallazgo == "valores_no_finitos", ]
+    rownames(h) <- NULL
+    h
+  }
+  for (regla in list(NULL, list(x = ~ id != 2))) {
+    a <- .mlo_callar(perfilar(con_nan, aplicabilidad = regla, fecha = "2026-01-15"))
+    b <- .mlo_callar(perfilar(memoria, aplicabilidad = regla, fecha = "2026-01-15"))
+    for (campo in c("n_nan", "n_valores_excluidos_resumen", "n_faltantes")) {
+      expect_identical(a$columnas[[campo]], b$columnas[[campo]], info = campo)
+    }
+    expect_identical(nrow(hallazgo(a)), 1L)
+    for (campo in setdiff(names(hallazgo(b)), "trazabilidad")) {
+      expect_identical(hallazgo(a)[[campo]], hallazgo(b)[[campo]], info = campo)
+    }
+    expect_identical(hallazgo(a)$trazabilidad[[1L]]$indices_fila,
+                     if (is.null(regla)) 1:2 else 1L)
+  }
+  # Sin ninguno no queda marca, y con ella el tamano publicado es el mismo.
+  expect_identical(.con_nan_apartados_dbi(datos, list(x = rep(FALSE, 8L))), datos)
+  expect_identical(.mlo_callar(perfilar(con_nan))$meta$bytes_sonda,
+                   .mlo_callar(perfilar(datos))$meta$bytes_sonda)
 })
 
 test_that("con enteros enormes y un NaN, los distintos y la moda no se funden", {
@@ -196,6 +219,9 @@ test_that("con enteros enormes y un NaN, los distintos y la moda no se funden", 
       expect_equal(as.numeric(z$n_distintos), 3, info = info)
       expect_equal(as.numeric(z$n_faltantes), 1, info = info)
       expect_equal(as.numeric(z$n_nan), 1, info = info)
+      h <- r$perfil_muestra$hallazgos
+      expect_identical(h$evidencia[h$tipo_hallazgo == "valores_no_finitos"],
+                       "NaN: 1; +Inf: 0; -Inf: 0", info = info)
       z <- r$resumen_tabla$columnas
       z <- z[z$columna == "x", ]
       # Una cifra del resumen es la buena o no esta.

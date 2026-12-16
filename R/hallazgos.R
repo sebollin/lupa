@@ -4019,13 +4019,16 @@
     valores_no_finitos = {
       cuantitativos_traza <- obtener_cuantitativos()
       valores <- .numerico_trazable(cuantitativos_traza)
+      apartadas <- resultado$nan_apartados
       if (is.null(valores)) {
-        NULL
+        apartadas
       } else {
         # Un entero escrito que el doble lee como infinito es un valor, como
         # en el resumen (`desbordados`, la clasificacion de la guarda).
-        which((is.nan(valores) | is.infinite(valores)) &
-                !.desbordados_traza(cuantitativos_traza, valores))
+        no_finitos <- (is.nan(valores) | is.infinite(valores)) &
+          !.desbordados_traza(cuantitativos_traza, valores)
+        no_finitos[apartadas] <- TRUE
+        which(no_finitos)
       }
     },
     ceros_no_permitidos = {

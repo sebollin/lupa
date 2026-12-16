@@ -1812,6 +1812,7 @@
       if (length(args$periodos)) {
         attr(datos, "lupa_omitir_periodos_ilegibles_dbi") <- TRUE
       }
+      datos <- .con_nan_apartados_dbi(datos, conversion_muestra$nan)
       perfil <- tryCatch(
         .medir_etapa_dbi(
           trazador, "perfilado_muestra",
@@ -1847,9 +1848,6 @@
           perfil, datos, proyeccion_muestra$columnas_binarias,
           proyeccion_muestra$columnas_binarias_prefijo
         )
-        perfil <- .contar_nan_apartados_dbi(
-          perfil, conversion_muestra$nan, nrow(datos)
-        )
         perfil <- .contar_ausentes_fecha_texto_dbi(
           perfil, datos,
           .columnas_texto_guardado_dbi(preparacion$tipo_mixto), args
@@ -1865,6 +1863,9 @@
         if (length(args$periodos)) {
           attr(datos_completos, "lupa_omitir_periodos_ilegibles_dbi") <- TRUE
         }
+        datos_completos <- .con_nan_apartados_dbi(
+          datos_completos, conversion_muestra$nan
+        )
         # La regla de `aplicabilidad` se resuelve tambien sobre la
         # materializacion completa: la muestra recortada puede no tener las
         # filas que hacen que la regla deje de ser logica.
@@ -1896,9 +1897,6 @@
         perfil_resumen <- tryCatch(
           do.call(perfilar, c(list(datos = datos_completos), args_completos)),
           error = function(e) NULL
-        )
-        perfil_resumen <- .contar_nan_apartados_dbi(
-          perfil_resumen, conversion_muestra$nan, nrow(datos_completos)
         )
         perfil_completo_fallido <- is.null(perfil_resumen)
         resumen_sin_materializacion <- perfil_completo_fallido

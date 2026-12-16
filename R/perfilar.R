@@ -3528,6 +3528,10 @@ perfilar <- function(datos,
   omitir_periodos_ilegibles <- isTRUE(
     attr(datos, "lupa_omitir_periodos_ilegibles_dbi", exact = TRUE)
   )
+  # Los `NaN` que la via DBI no pudo dejar en la clase de su columna (ver
+  # `.con_nan_apartados_dbi()`). Se quita: pesaria en el tamano publicado.
+  nan_apartados <- attr(datos, "lupa_nan_apartados_dbi", exact = TRUE)
+  if (length(nan_apartados)) attr(datos, "lupa_nan_apartados_dbi") <- NULL
 
 
   # la conversion afuera. Se acepta y se convierte, y la conversion queda
@@ -3936,6 +3940,11 @@ perfilar <- function(datos,
   )
   # Cada columna ya lleva la suya, por posiciones (`.mascara_compacta()`).
   ausencias <- NULL
+  if (length(nan_apartados)) {
+    resultados <- .contar_nan_apartados_dbi(
+      resultados, nombres, nan_apartados, aplicabilidad_resuelta$mascaras
+    )
+  }
   dominios_evaluados <- .evaluar_dominios(
     datos, nombres, resultados, dominios_resueltos,
     aplicabilidad_resuelta$mascaras, fecha_hora, fecha_es_date,
