@@ -1367,6 +1367,14 @@
       estado_valores <- "calculado"
       motivo_valores <- NA_character_
     }
+  } else if ("moda" %in% metricas && isTRUE(incluir_valores) &&
+             is.data.frame(mapa) && identical(distintos$estado, "calculado") &&
+             !isTRUE(fila$n_validos > 0)) {
+    # Un mapa completo y vacio: la columna no tiene valores. Es la cuenta de
+    # `perfilar()` y del resumen sin bloques.
+    fila$frecuencia_moda <- 0
+    estado_valores <- "sin_valores"
+    motivo_valores <- .MOTIVO_SIN_NO_NULOS_DBI
   } else if ("moda" %in% metricas && !isTRUE(incluir_valores)) {
     estado_valores <- "omitido_por_privacidad"
     motivo_valores <- "Los valores se omitieron por privacidad."

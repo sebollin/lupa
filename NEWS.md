@@ -1835,6 +1835,9 @@
   Quedan `no_disponible` con el motivo, como en `perfilar()`, que no da ninguna.
   Un BLOB vacío en esa columna ya no aborta el perfil.
 
+- Con `bloque_filas`, una columna sin valores publica `frecuencia_moda = 0`, como
+  `perfilar()` y el resumen sin bloques, y no `NA`.
+
 - `perfilar_dbi()` con `bloque_filas`, en PostgreSQL, ya no publica cifras de
   otros valores en una columna `numeric` que guarda números que no entran en un
   doble: de `1e400`, `2e400`, `2e400`, `5` y `7` salía un máximo de 7 y una moda

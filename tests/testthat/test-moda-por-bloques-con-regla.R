@@ -62,3 +62,22 @@ test_that("por bloques, la moda de una columna con regla no cuenta lo de afuera:
 test_that("por bloques, la moda de una columna con regla no cuenta lo de afuera: SQL Server", {
   .mbr_probar("mssql", c("bigint", "decimal(20,0)"), list("varbinary(4)", c("0x01", "0x02")))
 })
+
+test_that("por bloques, una columna sin valores tiene frecuencia de la moda cero", {
+  skip_if_not_installed("RSQLite")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  DBI::dbWriteTable(con, "t", data.frame(
+    id = 1:8, texto = NA_character_, doble = NA_real_, entero = NA_integer_
+  ))
+  DBI::dbExecute(con, "CREATE TABLE vacia (id INTEGER, texto TEXT, doble REAL)")
+  for (tabla in c("t", "vacia")) for (metricas in list(c("validos", "moda"), "moda")) {
+    r <- suppressWarnings(perfilar_dbi(
+      con, tabla, bloque_filas = 3L, metricas = metricas
+    ))$resumen_tabla
+    sql <- r$sql[r$sql$columna != "id" & r$sql$metrica %in% c("moda", "frecuencia_moda"), ]
+    expect_identical(unique(sql$estado), "sin_valores", info = tabla)
+    expect_true(all(r$columnas$frecuencia_moda[-1L] == 0), info = tabla)
+    expect_true(all(is.na(r$columnas$moda[-1L])), info = tabla)
+  }
+})
