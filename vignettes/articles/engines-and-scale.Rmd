@@ -840,6 +840,34 @@ knitr::kable(data.frame(
 and the median, which are the queries that group or sort.
 `metricas = "validos"` leaves only completeness.
 
+A text column that `perfilar()` reads as a number has its magnitudes too, without another
+query. With `bloque_muestra = "solo_agregados"` on the whole table it does not, because
+no value is read.
+
+The disguised missing values are counted by the engine on the whole table if a finite
+`muestra` is requested. With `muestra = Inf` the summary does not bring that column: the
+figure is in `perfil_muestra`, which already read the table. The 30 ages `-999` are in
+the first rows:
+
+```{r disfrazados-en-el-motor}
+disfrazados <- function(...) {
+  x <- perfilar_dbi(con, "centinelas", orden_muestra = "id_tramite", ...)
+  c(
+    resumen_sql = columnas(x)$n_faltantes_disfrazados[4],
+    perfil_muestra = columnas(x$perfil_muestra)$n_faltantes_disfrazados[4]
+  )
+}
+disfrazados(muestra = 10)
+disfrazados(muestra = Inf)
+```
+
+```{r comprobar-disfrazados, echo = FALSE}
+stopifnot(
+  identical(as.numeric(disfrazados(muestra = 10)), c(30, 10)),
+  identical(as.numeric(disfrazados(muestra = Inf)), 30)
+)
+```
+
 Each row of `resumen_tabla$sql` carries `estado`, `alcance`, `universo`,
 `tamano_muestra`, `fraccion`, `metodo` and `error_esperado`. `estado` tells
 apart what was computed, what was estimated and what is not available, besides

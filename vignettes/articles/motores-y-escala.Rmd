@@ -812,6 +812,33 @@ knitr::kable(data.frame(
 la mediana, que son las consultas que agrupan u ordenan. `metricas = "validos"`
 deja sólo la completitud.
 
+Una columna de texto que `perfilar()` lee como número tiene también sus magnitudes, sin
+otra consulta. Con `bloque_muestra = "solo_agregados"` sobre la tabla completa no, porque
+no se lee ningún valor.
+
+Los faltantes disfrazados los cuenta el motor sobre la tabla entera si se pide una
+`muestra` finita. Con `muestra = Inf` el resumen no trae esa columna: la cifra está en
+`perfil_muestra`, que ya leyó la tabla. Las 30 edades `-999` están en las primeras filas:
+
+```{r disfrazados-en-el-motor}
+disfrazados <- function(...) {
+  x <- perfilar_dbi(con, "centinelas", orden_muestra = "id_tramite", ...)
+  c(
+    resumen_sql = columnas(x)$n_faltantes_disfrazados[4],
+    perfil_muestra = columnas(x$perfil_muestra)$n_faltantes_disfrazados[4]
+  )
+}
+disfrazados(muestra = 10)
+disfrazados(muestra = Inf)
+```
+
+```{r comprobar-disfrazados, echo = FALSE}
+stopifnot(
+  identical(as.numeric(disfrazados(muestra = 10)), c(30, 10)),
+  identical(as.numeric(disfrazados(muestra = Inf)), 30)
+)
+```
+
 Cada fila de `resumen_tabla$sql` lleva `estado`, `alcance`, `universo`,
 `tamano_muestra`, `fraccion`, `metodo` y `error_esperado`. `estado` distingue lo
 calculado, lo estimado y lo no disponible, además de lo omitido por costo o por
