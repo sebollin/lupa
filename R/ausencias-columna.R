@@ -465,7 +465,7 @@
     }
     for (argumento in names(otras)) {
       nombradas <- nombradas_en[[argumento]]
-      ajenas <- unique(nombradas[!.nombres_presentes(nombradas, todas)])
+      ajenas <- unique(nombradas[!.tabla_tiene_declarada(argumento, nombradas, todas)])
       if (length(ajenas)) {
         .detener(
           "`", argumento, "` nombra columnas que no est\u00e1n en ninguna tabla ",
@@ -508,11 +508,7 @@
     }
     for (argumento in names(otras)) {
       faltan <- unique(nombradas_en[[argumento]])
-      faltan <- faltan[!.nombres_presentes(faltan, campos_de[[k]])]
-      if (argumento == "columnas_personales") {
-        faltan <- faltan[!.plegar_para_comparar(faltan) %in%
-                           .plegar_para_comparar(campos_de[[k]])]
-      }
+      faltan <- faltan[!.tabla_tiene_declarada(argumento, faltan, campos_de[[k]])]
       if (length(faltan)) filas[[length(filas) + 1L]] <- data.frame(
         politica = argumento, columna = faltan,
         motivo = "la tabla no tiene esa columna", stringsAsFactors = FALSE
@@ -594,6 +590,15 @@
     },
     avisos = avisos
   )
+}
+
+# Si entre `campos` esta cada columna que nombra un argumento, con la regla con que se
+# reparte: la personal, tambien en otra caja o sin la tilde (`.personales_de_tabla()`).
+# Con otra regla, una que se habria protegido se rechazaba por inexistente.
+.tabla_tiene_declarada <- function(argumento, nombres, campos) {
+  esta <- .nombres_presentes(nombres, campos)
+  if (argumento != "columnas_personales") return(esta)
+  esta | .plegar_para_comparar(nombres) %in% .plegar_para_comparar(campos)
 }
 
 # Las columnas personales declaradas que una tabla tiene. La que no esta con ese

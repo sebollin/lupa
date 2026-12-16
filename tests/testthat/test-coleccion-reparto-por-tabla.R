@@ -146,6 +146,28 @@ test_that("una columna personal declarada no queda sin proteger en otra tabla", 
       cobertura$tabla[cobertura$alcance == "declaracion_no_aplicada"], "c"
     )
   }
+  # Tambien si ninguna tabla la tiene con la grafia declarada: en otra caja, o sin la
+  # tilde.
+  DBI::dbWriteTable(con, "d", datos("Ap\u00f3do_M\u00f3vil"))
+  for (caso in list(list("b", "apodo"), list("b", c(apodo = "nombre_persona")),
+                    list("d", "apodo_movil"), list("d", "AP\u00d3DO_MOVIL"))) {
+    r <- .crt_callar(perfilar_coleccion(
+      coleccion(con, c(caso[[1L]], "c")), fecha = "2026-01-15",
+      conservar_perfiles = TRUE, proteger_datos_personales = TRUE,
+      columnas_personales = caso[[2L]]
+    ))
+    info <- paste(caso[[1L]], caso[[2L]])
+    expect_false(is.null(r$perfiles[[1L]]$perfil_muestra), info = info)
+    expect_false(publica(r$perfiles[[1L]], alias), info = info)
+    expect_identical(
+      r$cobertura_coleccion$tabla[
+        r$cobertura_coleccion$alcance == "declaracion_no_aplicada"
+      ], "c", info = info
+    )
+  }
+  # Los demas argumentos nombran la columna como es.
+  expect_error(correr(columnas_codigo = "ApOdO"), "en ninguna tabla",
+               class = "lupa_error_argumento_dbi")
   # Ni un nombre que solo se parece al de la tabla pasa por el de la columna.
   expect_error(correr(columnas_personales = "apodos"), "en ninguna tabla",
                class = "lupa_error_argumento_dbi")
