@@ -194,9 +194,11 @@ str(lectura[c(
 ```
 
 `reproducible` es `TRUE` porque se declaró `orden_muestra = "id_venta"` y `lupa`
-comprobó en la tabla completa que ese orden es único. Sin orden declarado, un
-`LIMIT` no tiene orden garantizado. Entonces `reproducible` vale `FALSE`, como en la
-llamada por omisión:
+comprobó en la tabla completa que ese orden es único. Sin orden declarado alcanza con
+una clave, la que garantiza el catálogo o la que se declara con `clave =`: el motor
+elige las filas por una huella de ella, y la lectura también se puede repetir. Sin
+orden y sin clave, un `LIMIT` no tiene orden garantizado. Entonces `reproducible` vale
+`FALSE`, como en la llamada por omisión:
 
 ```{r sin-orden}
 sin_orden <- completo$perfil_muestra$meta$origen_dbi$muestreo
@@ -379,8 +381,9 @@ declaró se cuenta aparte, con un aviso de posible fin abierto: no pasa por un
 período cerrado.
 
 `perfilar_dbi()` recibe los mismos argumentos y cuenta lo mismo sobre la tabla
-completa, en SQLite y DuckDB, contra literales y con la misma regla que la
-memoria. Las cuentas van a `resumen_tabla$columnas`, la actualidad a
+completa, en SQLite, DuckDB y MariaDB, contra literales y con la misma regla que la
+memoria. En los demás motores, las cuentas se declaran o se hacen en R por bloques,
+como se ve más abajo. Van a `resumen_tabla$columnas`, la actualidad a
 `resumen_tabla$meta$actualidad` y los períodos a `resumen_tabla$meta$periodos`.
 SQLite no tiene tipo fecha: con `extended_types = TRUE` al conectar, RSQLite
 guarda las fechas como fechas
@@ -408,10 +411,10 @@ stopifnot(
 DBI::dbDisconnect(con_fechas)
 ```
 
-Lo que el SQL no puede contar como lo lee R se declara. Son 3 casos: una columna
-de SQLite que guarda las fechas como texto, instantes a menos de un segundo de una
-centinela lejana con resolución de microsegundos y una columna de texto que la
-muestra lee como fecha. La columna `fecha` de `ventas` es del último caso:
+Lo que el SQL no puede contar como lo lee R se declara. En SQLite y DuckDB son 3
+casos: una columna de SQLite que guarda las fechas como texto, instantes a menos de un
+segundo de una centinela lejana con resolución de microsegundos y una columna de texto
+que la muestra lee como fecha. La columna `fecha` de `ventas` es del último caso:
 
 ```{r fechas-texto}
 texto <- perfilar_dbi(
@@ -442,12 +445,12 @@ stopifnot(
 
 Con `estrategia_no_sql = "no_medible"`, el valor por omisión, esas cuentas quedan
 `no_disponible` en `resumen_tabla$sql` con su motivo, y nunca como cero. Con
-`"bloques"`, `lupa` lee la columna en R por bloques, con el mismo controlador, y
-la cuenta con la misma regla: las 1.000 fechas, no sólo las 200 de la muestra.
-La partición de un período, en cambio, necesita que sus 2 columnas sean fechas en
-el motor: sobre texto queda `no_disponible` con su motivo, también con
-`"bloques"`. `plan_perfilado_dbi()` recibe los mismos argumentos y cuenta esas
-consultas antes de correr.
+`"bloques"`, `lupa` lee la columna en R por bloques, con el mismo controlador, y la
+cuenta con la misma regla: las 1.000 fechas, no sólo las 200 de la muestra. La
+partición de un período sigue la misma regla: sobre 2 columnas de texto queda
+`no_disponible` con su motivo, y con `"bloques"` la cuenta `perfilar()` sobre las
+columnas leídas, si las lee como fechas. `plan_perfilado_dbi()` recibe los mismos
+argumentos y cuenta esas consultas antes de correr.
 
 ## ⚠️ Lo que el resumen no garantiza {#lo-que-el-resumen-no-garantiza}
 

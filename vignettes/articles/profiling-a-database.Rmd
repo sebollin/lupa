@@ -206,8 +206,10 @@ str(lectura[c(
 
 `reproducible` is `TRUE` because `orden_muestra = "id_venta"` (*sample order*)
 was declared and `lupa` checked on the whole table that this order is unique.
-Without a declared order, a `LIMIT` has no guaranteed order. Then
-`reproducible` is `FALSE`, as in the default call:
+Without a declared order a key is enough, the one the catalog guarantees or the
+one declared with `clave =`: the engine chooses the rows by a hash of it, and the
+read can be repeated too. Without an order or a key, a `LIMIT` has no guaranteed
+order. Then `reproducible` is `FALSE`, as in the default call:
 
 ```{r sin-orden}
 sin_orden <- completo$perfil_muestra$meta$origen_dbi$muestreo
@@ -400,7 +402,9 @@ counted apart, with a warning of a possible open end: it does not pass for a
 closed period.
 
 `perfilar_dbi()` takes the same arguments and counts the same on the whole
-table, in SQLite and DuckDB, against literals and with the same rule as memory.
+table, in SQLite, DuckDB and MariaDB, against literals and with the same rule as
+memory. In the other engines the counts are declared, or done in R by blocks, as
+shown below.
 The counts go to `resumen_tabla$columnas`, the recency to
 `resumen_tabla$meta$actualidad` and the periods to
 `resumen_tabla$meta$periodos`. SQLite has no date type: with
@@ -429,9 +433,9 @@ stopifnot(
 DBI::dbDisconnect(con_fechas)
 ```
 
-What SQL cannot count the way R reads it is declared. There are 3 cases: a
-SQLite column that stores dates as text, instants less than a second away from a
-distant sentinel with microsecond resolution, and a text column that the sample
+What SQL cannot count the way R reads it is declared. In SQLite and DuckDB there are 3
+cases: a SQLite column that stores dates as text, instants less than a second away
+from a distant sentinel with microsecond resolution, and a text column that the sample
 reads as a date. The `fecha` column of `ventas` is the last case:
 
 ```{r fechas-texto}
@@ -462,14 +466,14 @@ stopifnot(
 ```
 
 With `estrategia_no_sql = "no_medible"` (*strategy for what is not SQL*; *not
-measurable*), the default, those counts are left `no_disponible` (*not
-available*) in `resumen_tabla$sql` with their reason, and never as zero. With
-`"bloques"` (*blocks*), `lupa` reads the column in R by blocks, with the same
-driver, and counts it with the same rule: the 1,000 dates, not only the 200 of
-the sample. The partition of a period, on the other hand, needs its 2 columns to
-be dates in the engine: on text it is left `no_disponible` with its reason, also
-with `"bloques"`. `plan_perfilado_dbi()` takes the same arguments and counts
-those queries before running.
+measurable*), the default, those counts are left `no_disponible` (*not available*) in
+`resumen_tabla$sql` with their reason, and never as zero. With `"bloques"` (*blocks*),
+`lupa` reads the column in R by blocks, with the same driver, and counts it with the
+same rule: the 1,000 dates, not only the 200 of the sample. The partition of a period
+follows the same rule: on 2 text columns it is left `no_disponible` with its reason,
+and with `"bloques"` `perfilar()` counts it on the columns read, if it reads them as
+dates. `plan_perfilado_dbi()` takes the same arguments and counts those queries before
+running.
 
 ## ⚠️ What the summary does not guarantee {#what-the-summary-does-not-guarantee}
 
