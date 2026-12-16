@@ -2962,6 +2962,12 @@
 .normalizar_numeros_texto <- function(texto, convencion = NULL,
                                       recortado = FALSE) {
   if (!recortado) texto <- .recortar_borde_texto(as.character(texto))
+  # Una celda que no es UTF-8 valido no es un numero y no se lee. El perfil ya la
+  # saca antes de llegar aca; una accion lee la columna como esta, y por esa sola
+  # celda las expresiones de abajo fallaban y la accion quedaba sin correr en
+  # todas las demas filas.
+  ilegibles <- !validUTF8(texto) & Encoding(texto) != "latin1"
+  if (any(ilegibles)) texto[ilegibles] <- NA_character_
   con_separador <- !is.na(texto) & grepl("[.,]", texto, perl = TRUE)
   if (!any(con_separador)) {
     return(texto)

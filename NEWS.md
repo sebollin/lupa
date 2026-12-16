@@ -1874,6 +1874,12 @@
 - `perfilar_dbi()` en SQLite, con la tabla dada por `DBI::Id()` y su esquema, ya no
   manda dos consultas que `max_consultas` no contaba: con un tope de 17 salían 19.
 
+- `aplicar()`: una sola celda que no es UTF-8 válido, en otra fila, ya no deja
+  `fallida` a `convertir_sentinelas_numericos`, a `marcar_outliers` ni a
+  `winsorizar_outliers` sobre una columna de texto. La acción se aplica a las demás
+  filas, `n_cambiadas` cuenta las que cambió y la celda ilegible queda como estaba;
+  el perfil la sigue informando en `codificacion_invalida`.
+
 - En MariaDB, con `NO_BACKSLASH_ESCAPES` en la sesión, `perfilar_dbi()` ya no deja
   fuera las columnas `INVISIBLE` sin avisar: en ese modo el controlador no cita los
   textos y la consulta al catálogo fallaba.

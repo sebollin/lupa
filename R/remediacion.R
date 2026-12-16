@@ -4723,8 +4723,10 @@ rbind.plan_limpieza <- function(..., deparse.level = 1) {
     # Con la convencion decimal que el plan registro, la lectura del detector:
     # ver `.leer_numeros_texto_centinela()`. Y con su borde: el detector lee el
     # texto recortado por `.minusculas_para_comparar()`, que quita tambien los
-    # espacios de Unicode, y la accion tiene que marcar las mismas celdas.
-    texto <- .recortar_borde_texto(.texto_para_operar(x))
+    # espacios de Unicode, y la accion tiene que marcar las mismas celdas. Y de
+    # `.texto_analizable()`, como el: una celda que no es UTF-8 valido no se lee
+    # y queda como esta; leyendola, la accion fallaba para todas las filas.
+    texto <- .recortar_borde_texto(.texto_analizable(x)$valores)
     numeros <- .leer_numeros_texto_centinela(
       texto, parametros$convencion
     )
