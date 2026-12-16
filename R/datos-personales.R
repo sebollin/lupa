@@ -1614,7 +1614,7 @@
                                  .nombres_para_operar(columna)]
     if (!length(nombre_validador) || !nombre_validador[[1L]] %in% names(validadores)) next
     indice <- .indice_nombre(columna, nombres)
-    filas <- hallazgos$trazabilidad[[i]]$indices
+    filas <- hallazgos$trazabilidad[[i]]$indices_fila
     if (is.na(indice) || !length(filas)) next
     textos <- .textos_para_clasificacion_personal(datos[[indice]])[filas]
     cumple <- .cumple_documento(validadores[[nombre_validador[[1L]]]], textos)
@@ -1628,10 +1628,11 @@
     }
     quedan <- filas[!cumple]
     hallazgos$n_afectados[[i]] <- length(quedan)
-    traza <- hallazgos$trazabilidad[[i]]
-    traza$indices <- quedan
-    traza$total <- length(quedan)
-    hallazgos$trazabilidad[[i]] <- traza
+    # La traza se arma de nuevo: corregir campo por campo dejaba en
+    # `indices_fila` las filas retiradas.
+    hallazgos$trazabilidad[[i]] <- .trazabilidad_indices(
+      quedan, hallazgos$trazabilidad[[i]]$alcance, limite = Inf
+    )
     hallazgos$evidencia[[i]] <- paste0(
       sub("cortos: [0-9]+,", paste0("cortos: ", length(quedan), ","),
           hallazgos$evidencia[[i]], perl = TRUE, useBytes = TRUE),
