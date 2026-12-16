@@ -1874,6 +1874,14 @@
 - `perfilar_dbi()` en SQLite, con la tabla dada por `DBI::Id()` y su esquema, ya no
   manda dos consultas que `max_consultas` no contaba: con un tope de 17 salían 19.
 
+- Una fecha-hora guardada como segundos —lo que deja RSQLite con un `POSIXct`— ya no
+  sale `dato_personal_posible`: sus diez cifras tienen la forma de un documento. Se
+  reconoce la serie y no el valor: instantes cargados al minuto, a la hora o al día, y
+  bastantes para que unos teléfonos no coincidan así por azar (cinco horas o nueve
+  minutos distintos). Un teléfono o una cédula conservan su señal aunque caigan en el
+  rango de una fecha, y una columna de instantes con segundos cualesquiera, que por los
+  valores solos no se distingue, también.
+
 - `perfilar()` y `planificar_limpieza()` dicen lo mismo de un teléfono entre
   importes. Junto a `1.234,56`, `099.123.456` contaba como un número escrito como
   texto: `numero_texto_seguro` salía `TRUE`, el hallazgo sugería convertir y el plan

@@ -973,6 +973,41 @@
   "monika", "petra", "sabine", "ursula", "wolfgang", "mia", "zoe"
 )
 
+# SQLite no tiene fecha-hora: RSQLite guarda un `POSIXct` como los segundos desde
+# 1970, diez cifras, y diez cifras tienen tambien la forma de un documento. Lo
+# que los separa no es el valor -un celular de Buenos Aires (`11` y ocho cifras)
+# es un segundo de 2004 a 2008, y una cedula de diez cifras que empieza en 17,
+# uno de estos anios- sino la serie: instantes cargados al minuto, a la hora o al
+# dia difieren todos en un multiplo de 60, 3600 u 86400.
+#
+# Cuantos hacen falta lo decide el azar, y contra el caso dificil: los telefonos
+# de una central terminan todos en 0 o en 00, y la mitad del camino a ser multiplo
+# de 60 ya la tienen hecha. Por eso se descuentan las cifras finales que los
+# valores comparten: cinco numeros terminados en 00 coinciden por minuto una vez
+# en 81, y por hora, una en 1,6 millones. Se pide una en un millon: cinco horas
+# distintas o nueve minutos. Con menos, o con segundos cualesquiera, no se
+# distinguen y la senal queda. El piso de nueve cifras deja afuera las cedulas de
+# ocho.
+.SEGUNDOS_DE_INSTANTE <- c(1e8, 4102444800)
+
+.es_serie_de_instantes <- function(textos) {
+  digitos <- unique(textos[grepl("^[0-9]{7,12}$", textos, perl = TRUE)])
+  segundos <- as.numeric(digitos)
+  if (length(segundos) < 2L || any(segundos < .SEGUNDOS_DE_INSTANTE[[1L]] |
+        segundos >= .SEGUNDOS_DE_INSTANTE[[2L]])) return(FALSE)
+  saltos <- segundos - min(segundos)
+  todos <- function(paso) all(saltos %% paso == 0)
+  compartidas <- if (todos(1000)) 3L else if (todos(100)) 2L else if (todos(10)) 1L else 0L
+  # Cuantos numeros con esas cifras finales hay por cada uno que cumple el paso:
+  # el paso dividido por su maximo comun divisor con 10, 100 o 1000.
+  uno_en <- c(
+    if (todos(60)) c(60, 6, 3, 3)[[compartidas + 1L]],
+    if (todos(3600)) c(3600, 360, 36, 18)[[compartidas + 1L]],
+    if (todos(86400)) c(86400, 8640, 864, 108)[[compartidas + 1L]]
+  )
+  length(uno_en) > 0L && (length(segundos) - 1) * log10(max(uno_en)) >= 6
+}
+
 .clasificar_dato_personal <- function(x, nombre, inferencia,
                                       validadores = list(),
                                       umbral_verificado = 0.9,
@@ -1243,6 +1278,11 @@
       fundamento <- "forma de documento con separadores, sin verificar"
       poder <- "debil"
       proteger <- TRUE
+    } else if (.es_serie_de_instantes(textos_presentes)) {
+      # Ni el nombre ni un digito verificador ni los separadores dicen documento,
+      # y los valores son los segundos de una fecha-hora.
+      tipo <- NA_character_
+      proporcion <- NA_real_
     } else {
       # Digitos pelados. Aca la forma no distingue un documento de un importe,
       # un numero de factura o un identificador de transaccion, y proteger por
