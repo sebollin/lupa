@@ -1835,6 +1835,10 @@
 
 ## Correcciones
 
+- La corroboración entre `resumen_tabla` y `perfil_muestra` ya no da tres divergencias
+  por un decimal de más de quince cifras: R junta celdas que el motor distingue, y
+  `resumen_tabla$cobertura` dice que fue eso.
+
 - `perfilar_dbi()` con `incluir_valores = FALSE` ya no publica una media falsa de una
   columna numérica de SQLite que guarda textos: el motor suma cada texto como 0, o por
   las cifras con que empieza, y de 10, 20, 30, `S/D` y `1,5` salía 12,2. Queda

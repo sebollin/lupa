@@ -13194,7 +13194,8 @@
 .cobertura_corroboracion_bloques_dbi <- function(
     resumen, perfil, protegidas = character(), columnas_codigo = character(),
     columnas_opcionales = character(), aplicabilidad = NULL,
-    sentinelas_numericos = NULL, fechas_como_texto = character()) {
+    sentinelas_numericos = NULL, fechas_como_texto = character(),
+    con_perdida = character()) {
   vacia <- .cobertura_dbi_vacia()
   meta_vacia <- list(
     disponible = FALSE, estado = "no_disponible", filas_resumen = NA_real_,
@@ -13295,6 +13296,24 @@
   # moda con la misma frecuencia. Al reves es imposible y sigue siendo
   # divergencia. La via por bloques compara en R y no tiene esta excusa.
   esperables_cotejamiento <- list()
+  # Lo mismo una columna cuyas celdas R no distingue (`con_perdida`, ver
+  # `.columnas_con_perdida_muestra_dbi()`): juntar celdas da menos distintos, una moda
+  # mas frecuente y otro desvio. Al reves es imposible y sigue siendo divergencia.
+  leidas_con_perdida <- list()
+  explica_perdida <- function(columna, metrica) {
+    leer <- function(columnas, campo) {
+      .numero_corroboracion_dbi(.valor_corroboracion_dbi(columnas, columna, campo))
+    }
+    switch(
+      metrica,
+      desvio = , moda = TRUE,
+      n_distintos = isTRUE(leer(perfil$columnas, metrica) <
+                             leer(resumen$columnas, metrica)),
+      frecuencia_moda = isTRUE(leer(perfil$columnas, metrica) >
+                                 leer(resumen$columnas, metrica)),
+      FALSE
+    )
+  }
   por_cotejamiento <- !identical(resumen$meta$metodo, "dbfetch_bloques")
   explica_cotejamiento <- function(columna, metrica) {
     leer <- function(columnas, campo) {
@@ -13440,6 +13459,11 @@
         }
         next
       }
+      if (columna %in% con_perdida && explica_perdida(columna, metrica)) {
+        leidas_con_perdida[[length(leidas_con_perdida) + 1L]] <-
+          .clave_par_identificador(columna, metrica, sep = "::")
+        next
+      }
       if (por_cotejamiento && tipo_texto &&
           !identical(comparacion$motivo, "faltante_un_lado") &&
           metrica %in% c("n_distintos", "moda", "frecuencia_moda") &&
@@ -13534,6 +13558,27 @@
       NA_character_
     )
   }
+  if (length(leidas_con_perdida)) {
+    claves <- unlist(leidas_con_perdida, use.names = FALSE)
+    registros[[length(registros) + 1L]] <- .registro_cobertura_dbi(
+      "corroboracion", paste(claves, collapse = ", "), "no_corroborada",
+      paste0(
+        "Hay ", length(claves),
+        if (length(claves) == 1L) " comparaci\u00f3n entre `resumen_tabla` y " else
+          " comparaciones entre `resumen_tabla` y ",
+        "`perfil_muestra` que no coinciden y no se declaran divergencia: el ",
+        "controlador entrega la columna con menos cifras de las que guarda la ",
+        "base, y `perfil_muestra` junta celdas distintas. Sus distintos, su moda, ",
+        "su frecuencia y su desv\u00edo son los de lo que ley\u00f3 R; los de ",
+        "`resumen_tabla` los cuenta el motor sobre lo que guarda."
+      ),
+      paste(
+        "Usar las cifras de `resumen_tabla`. Para que la muestra distinga cada",
+        "celda, leer la columna como texto (`CAST` en una vista)."
+      ),
+      NA_character_
+    )
+  }
   if (length(esperables_cotejamiento)) {
     claves <- unlist(esperables_cotejamiento, use.names = FALSE)
     registros[[length(registros) + 1L]] <- .registro_cobertura_dbi(
@@ -13564,9 +13609,42 @@
     as.character(salida$estado) == "divergencia"
   ))
   meta$no_corroboradas <- as.integer(
-    length(no_corroboradas) + length(esperables_cotejamiento)
+    length(no_corroboradas) + length(esperables_cotejamiento) +
+      length(leidas_con_perdida)
   )
   list(cobertura = salida, meta = meta)
+}
+
+# Las columnas de la muestra en las que R no distingue todas las celdas que guarda el
+# motor (`.celdas_exactas_dbi()`): un decimal de mas de quince cifras, un instante con
+# nanosegundos o lejano. Mirar celda por celda cuesta una pasada: se hace solo donde el
+# tipo y los extremos dicen que puede pasar.
+.columnas_con_perdida_muestra_dbi <- function(conexion, datos, columnas,
+                                              tipos_motor, tipos_declarados) {
+  if (!is.data.frame(datos) || !nrow(datos) || !is.data.frame(columnas)) {
+    return(character())
+  }
+  campos <- names(datos)[vapply(datos, is.double, logical(1L))]
+  campos[vapply(campos, function(campo) {
+    x <- datos[[campo]]
+    if (inherits(x, c("integer64", "Date"))) return(FALSE)
+    tipo <- .tipo_instante_columna_dbi(
+      tipos_motor, tipos_declarados, campo, match(campo, names(datos))
+    )
+    if (is.na(tipo)) return(FALSE)
+    if (!inherits(x, "POSIXt")) {
+      if (!.tipo_decimal_o_moneda_dbi(tipo) &&
+          !.tipo_declarado_entero_ancho_dbi(tipo)) return(FALSE)
+      j <- .indice_nombre(campo, as.character(columnas$columna))
+      extremo <- suppressWarnings(max(abs(as.numeric(c(
+        columnas$minimo[j], columnas$maximo[j]
+      )))))
+      escala <- .escala_declarada_dbi(tipo)
+      if (is.finite(extremo) && length(escala) == 1L && !is.na(escala) &&
+          extremo * 10^escala < 1e15) return(FALSE)
+    }
+    !all(.celdas_exactas_dbi(x[!is.na(x)], tipo, conexion) %in% TRUE)
+  }, logical(1L))]
 }
 
 .agregar_cobertura_corroboracion_dbi <- function(resultado,
@@ -13574,7 +13652,8 @@
                                                  columnas_opcionales = character(),
                                                  aplicabilidad = NULL,
                                                  sentinelas_numericos = NULL,
-                                                 fechas_como_texto = character()) {
+                                                 fechas_como_texto = character(),
+                                                 con_perdida = character()) {
   if (!is.list(resultado) || !is.list(resultado$resumen_tabla)) {
     return(resultado)
   }
@@ -13673,7 +13752,7 @@
     columnas_codigo = columnas_codigo,
     columnas_opcionales = columnas_opcionales, aplicabilidad = aplicabilidad,
     sentinelas_numericos = sentinelas_numericos,
-    fechas_como_texto = fechas_como_texto
+    fechas_como_texto = fechas_como_texto, con_perdida = con_perdida
   )
   cobertura <- resumen$cobertura
   resumen$cobertura <- if (is.null(cobertura) || !nrow(cobertura)) {
@@ -31446,6 +31525,9 @@ print.plan_perfilado_dbi <- function(x, ...) {
            columnas_pendientes, names(datos_muestra)
          ), tipos_motor, tipos_declarados, argumentos
        ),
+       con_perdida = .columnas_con_perdida_muestra_dbi(
+         conexion, datos_muestra, perfil$columnas, tipos_motor, tipos_declarados
+       ),
        instantes = .instantes_de_muestra_dbi(
          conexion, datos_muestra,
          intersect(columnas_pendientes, names(datos_muestra)),
@@ -35125,7 +35207,10 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #'   llama divergencia a la diferencia que ese criterio explica —menos
 #'   distintos en el resumen SQL, con la moda y la frecuencia que de ahí se
 #'   siguen, o una moda empatada que cada lado desempata con su orden—: la deja
-#'   en una fila `no_corroborada` con ese motivo.
+#'   en una fila `no_corroborada` con ese motivo. Lo mismo hace cuando el
+#'   controlador entrega la columna con menos cifras de las que guarda la base
+#'   —un decimal de más de quince, que llega como doble—: `perfil_muestra` junta
+#'   celdas distintas, y sus distintos, su moda y su frecuencia son los de lo leído.
 #'   Entre números empatados la moda es el menor por su valor, como en
 #'   [perfilar()], cualquiera sea el tipo, la vía y las `metricas` pedidas.
 #'   En SQL Server, el resumen SQL aplica la igualdad de texto que ignora los
@@ -39676,7 +39761,8 @@ perfilar_dbi <- function(conexion, tabla,
     estructura, columnas_codigo = columnas_codigo,
     columnas_opcionales = columnas_opcionales, aplicabilidad = aplicabilidad,
     sentinelas_numericos = sentinelas_numericos,
-    fechas_como_texto = .columnas_fecha_como_texto_dbi(preparacion)
+    fechas_como_texto = .columnas_fecha_como_texto_dbi(preparacion),
+    con_perdida = as.character(bloque$con_perdida)
   )
   estructura <- .agregar_cobertura_politicas_muestra_dbi(
     estructura, aplicabilidad = aplicabilidad,

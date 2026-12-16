@@ -1665,7 +1665,10 @@ perfil de muestra. Cada \code{resumen_tabla} lo dice en
 llama divergencia a la diferencia que ese criterio explica —menos
 distintos en el resumen SQL, con la moda y la frecuencia que de ahí se
 siguen, o una moda empatada que cada lado desempata con su orden—: la deja
-en una fila \code{no_corroborada} con ese motivo.
+en una fila \code{no_corroborada} con ese motivo. Lo mismo hace cuando el
+controlador entrega la columna con menos cifras de las que guarda la base
+—un decimal de más de quince, que llega como doble—: \code{perfil_muestra} junta
+celdas distintas, y sus distintos, su moda y su frecuencia son los de lo leído.
 Entre números empatados la moda es el menor por su valor, como en
 \code{\link[=perfilar]{perfilar()}}, cualquiera sea el tipo, la vía y las \code{metricas} pedidas.
 En SQL Server, el resumen SQL aplica la igualdad de texto que ignora los

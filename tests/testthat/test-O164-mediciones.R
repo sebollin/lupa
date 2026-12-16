@@ -284,11 +284,16 @@ test_that("M3: un decimal desde 2^53 retiene sus metricas de magnitud aunque el 
   expect_identical(as.numeric(rc$desvio), 0x1.176d9090c79a8p+4)
   # Lo que el motor cuenta sobre el valor exacto se publica.
   expect_identical(as.numeric(rc$n_distintos), 60)
-  # La corroboracion no acusa las magnitudes que el resumen retuvo, y si la
-  # cuenta de distintos que la muestra hizo sobre los dobles.
+  # La corroboracion no acusa las magnitudes que el resumen retuvo. La cuenta de
+  # distintos que la muestra hizo sobre los dobles tampoco es una divergencia: se
+  # declara que no coincide, y que es porque R junto celdas.
   divergencias <- .divergencias_O164(p)
-  expect_false(any(paste0("d::", magnitud) %in% divergencias))
-  expect_true("d::n_distintos" %in% divergencias)
+  expect_false(any(paste0("d::", c(magnitud, "n_distintos")) %in% divergencias))
+  cobertura <- p$resumen_tabla$cobertura
+  fila <- cobertura[cobertura$bloque == "corroboracion" &
+                      grepl("d::n_distintos", cobertura$elemento, fixed = TRUE), ]
+  expect_identical(fila$estado, "no_corroborada")
+  expect_match(fila$motivo, "menos cifras de las que guarda", fixed = TRUE)
 })
 
 test_that("M3: con bloque_filas, un decimal desde 2^53 no publica distintos ni moda contados sobre dobles", {
