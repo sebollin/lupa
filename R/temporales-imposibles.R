@@ -133,6 +133,11 @@
   )
 }
 
+# Lo que tienen en comun todas las formas de fecha con separadores: cifras, un
+# separador y cifras, con un segundo separador salvo en mes y anio.
+.EXPRESION_POSIBLE_FECHA <-
+  "^[0-9]{1,4}(?:[-/][0-9]{1,4}$|[-/.][0-9]{1,2}[-/.][0-9])"
+
 # `nombre` decide si una hora de 24 o mas con minutos validos se acusa: solo en
 # una columna que se llama como una hora del dia. Los minutos o segundos
 # mayores que 59 son invalidos en cualquier columna.
@@ -261,6 +266,16 @@
         valida[forma_mes & meses$validos] <- TRUE
       }
     }
+    # Ninguna de las expresiones sin compactas casa con un valor que no pase
+    # `.EXPRESION_POSIBLE_FECHA`: una columna de numeros escritos como texto se
+    # descarta con una busqueda en vez de una por expresion.
+    posibles <- if (incluir_compactas) {
+      seq_along(unicos)
+    } else {
+      which(grepl(
+        .EXPRESION_POSIBLE_FECHA, forma_texto, perl = TRUE, useBytes = TRUE
+      ))
+    }
     # Marca la forma y valida solo los valores de `objetivo`. Se llama primero
     # con los formatos detectados -y sus lecturas hermanas, como dia/mes y
     # mes/dia, que comparten expresion- y despues con todas las formas solo
@@ -295,10 +310,10 @@
         especificaciones[
           especificaciones$expresion %in% expresiones, , drop = FALSE
         ],
-        seq_along(unicos)
+        posibles
       )
     }
-    restantes <- which(!forma)
+    restantes <- posibles[!forma[posibles]]
     if (length(restantes)) marcar(especificaciones, restantes)
     imposible <- forma & !valida
     # Un `00-00-00` repetido es una marca de ausencia, no una fecha mal

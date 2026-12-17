@@ -93,6 +93,7 @@
 # "unable to translate" o aborta.
 .declarar_utf8_valido <- function(textos, marcas = c("unknown", "bytes")) {
   if (!is.character(textos) || !length(textos)) return(textos)
+  if (.todo_ascii(textos)) return(textos)
   # Solo una cadena con bytes fuera de ASCII puede recibir la marca: a una ASCII
   # R no se la pone, asi que declararla no cambia nada. La declaracion se pide
   # en cada operacion de texto sobre la misma columna -decenas de veces por
@@ -246,6 +247,7 @@
     if (marca %in% marcas && validUTF8(textos)) Encoding(textos) <- "UTF-8"
     return(textos)
   }
+  if (.todo_ascii(textos)) return(textos)
   textos <- .declarar_utf8_valido(textos, marcas = marcas)
   marcas_texto <- Encoding(textos)
   if (!any(marcas_texto == "latin1")) return(textos)

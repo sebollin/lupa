@@ -7,6 +7,25 @@
   length(rango) == 1L && is.finite(rango) && rango > 0 &&
     rango < sqrt(.Machine$double.xmin)
 }
+# Si el vector entero es ASCII, sin leer sus bytes: en una sesion UTF-8 un texto
+# tiene tantos caracteres como bytes solo si todos son ASCII, y las dos cuentas
+# salen de lo que R ya guarda de cada cadena. Cuesta unas diez veces menos que
+# buscarlo con una expresion, y la pregunta se hace decenas de veces por columna.
+# `enc2utf8()` va primero porque un `latin1` ocupa un byte por caracter, y el
+# largo original se compara porque los bytes que Windows-1252 no define salen
+# como el texto ASCII `<81>`. Donde no
+# se puede contestar -otra codificacion nativa, la marca `bytes`, bytes
+# invalidos- da FALSE, que es "no se sabe": quien llama sigue por el camino
+# completo.
+.todo_ascii <- function(x) {
+  if (!is.character(x) || !isTRUE(l10n_info()[["UTF-8"]])) return(FALSE)
+  textos <- tryCatch(enc2utf8(x), error = function(e) NULL)
+  if (is.null(textos)) return(FALSE)
+  caracteres <- nchar(textos, "chars", allowNA = TRUE, keepNA = FALSE)
+  !anyNA(caracteres) &&
+    identical(caracteres, nchar(textos, "bytes", keepNA = FALSE)) &&
+    identical(caracteres, nchar(x, "bytes", keepNA = FALSE))
+}
 
 # El orden por bytes (`method = "radix"`) exige que la codificacion este
 # DECLARADA: R rechaza con "Character encoding must be UTF-8, Latin-1 or bytes"
@@ -46,6 +65,7 @@
   if (!is.character(x)) {
     return(grepl("[^\\001-\\177]", x, useBytes = TRUE, perl = TRUE))
   }
+  if (.todo_ascii(x)) return(rep(FALSE, length(x)))
   salida <- Encoding(x) != "unknown"
   sin_marca <- !salida
   if (any(sin_marca)) {
@@ -3031,6 +3051,13 @@ match <- function(x, table, nomatch = NA_integer_, incomparables = NULL) {
   # identificadores. Es la declaracion compartida con la normalizacion y con las
   # acciones de texto, `.declarar_utf8_valido()`: marcar lo `unknown` antes de
   # convertir no cambia nada, porque `enc2utf8()` deja intacto lo que ya es UTF-8.
+  if (.todo_ascii(valores)) {
+    return(list(
+      valores = valores, invalidos = rep(FALSE, length(valores)),
+      posiciones = integer(), analizable = TRUE, valores_identidad = x,
+      motivo = NA_character_
+    ))
+  }
   valores <- .texto_para_operar(valores)
   invalidos <- !is.na(valores) & !validUTF8(valores)
   posiciones <- which(invalidos)

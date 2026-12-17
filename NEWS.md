@@ -298,6 +298,9 @@ que siguen.
   sean hasta un 20 % de los importes; entonces se convierte con `reversible = FALSE`.
 - `detectar_asociaciones()`, y por ella `analizar()`, agrega `asociacion_con_signo`, el
   coeficiente con su dirección.
+- `perfilar()` es más rápido con columnas `integer64`: sus valores se pasaban a texto de
+  a uno para buscar datos personales, y ahora de una vez. Las columnas de texto que son
+  todas ASCII también se revisan en menos tiempo.
 
 ## Bases de datos
 

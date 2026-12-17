@@ -9,7 +9,9 @@
   if (is.numeric(x) && !inherits(x, c("Date", "POSIXt"))) {
     opciones <- options(OutDec = ".")
     on.exit(options(opciones), add = TRUE)
-    textos <- if (is.double(x) && !inherits(x, "integer64") || is.integer(x)) {
+    textos <- if (inherits(x, "integer64")) {
+      .textos_integer64(x)
+    } else if (is.double(x) || is.integer(x)) {
       .formatear_numeros_uno_a_uno(x)
     } else {
       vapply(
@@ -19,6 +21,15 @@
     }
   }
   trimws(textos)
+}
+
+# `as.character()` de un `integer64` escribe todas sus cifras sin pasar por un
+# doble y de una vez. Valor por valor eran unos 60 microsegundos cada uno: la
+# mitad del tiempo de `perfilar()` con un `BIGINT` de tres millones de filas.
+.textos_integer64 <- function(x) {
+  salida <- as.character(x)
+  salida[is.na(x)] <- NA_character_
+  salida
 }
 
 # Lo mismo que `.formatear_numero_publicado()` valor por valor -15 cifras, sin
@@ -60,8 +71,8 @@
 # No se cambia el denominador -incluir los blancos convertiria toda columna
 # medio vacia en incompatible, que es un falso positivo peor-. Se declara sobre
 # cuantos se calculo, que es lo que faltaba para poder leer el numero.
-.proporcion_compatible <- function(x, patron) {
-  valores <- .textos_para_clasificacion_personal(x)
+.proporcion_compatible <- function(
+    x, patron, valores = .textos_para_clasificacion_personal(x)) {
   presentes <- !is.na(valores) & nzchar(valores)
   if (!any(presentes)) {
     return(structure(NA_real_, evaluados = 0L, totales = length(valores)))
@@ -1169,7 +1180,8 @@
         "^(?:[0-9]{7,12}|",
         "[0-9]{1,2}(?:\\.[0-9]{3}\\.[0-9]{3}|[0-9]{6})-?[0-9Kk]|",
         "[0-9]{2}(?:[ .][0-9]{3}){2}[ .][0-9]{4})$"
-      )
+      ),
+      valores = textos
     )
   } else NA_real_
   # Un entero de ocho digitos y una cedula escrita con puntos y guion caen los
@@ -1183,7 +1195,8 @@
       paste0(
         "^(?:[0-9]{1,2}\\.[0-9]{3}\\.[0-9]{3}-[0-9Kk]|",
         "[0-9]{2}(?:[ .][0-9]{3}){2}[ .][0-9]{4})$"
-      )
+      ),
+      valores = textos
     )
   } else NA_real_
   documentos_distintos <- if (is.finite(proporcion_documento)) {
@@ -1516,9 +1529,12 @@
     r %in% TRUE
   }
   crudo <- una_vez(textos)
-  if (is.null(crudo)) return(NULL)
-  normalizado <- una_vez(.normalizar_documento_exportado(textos))
-  if (is.null(normalizado)) crudo else crudo | normalizado
+  if (is.null(crudo) || all(crudo)) return(crudo)
+  # Solo lo que no cumple como esta escrito se prueba normalizado.
+  falta <- which(!crudo)
+  normalizado <- una_vez(.normalizar_documento_exportado(textos[falta]))
+  if (!is.null(normalizado)) crudo[falta] <- normalizado
+  crudo
 }
 
 .hallazgos_verificador_personal <- function(clasificacion, datos, nombres,
@@ -1546,12 +1562,15 @@
     if (is.null(cumple)) next
     proporcion <- mean(cumple)
     if (proporcion < .MIN_PROPORCION_VERIFICADOR) next
-    otros <- rep(FALSE, length(t))
+    # Los demas verificadores solo cambian el resultado de lo que no cumple el
+    # de la columna: sobre el resto, que es casi todo, no se corren.
+    candidatos <- !cumple
     for (v in validadores[names(validadores) != nombre_validador[[1L]]]) {
-      r <- .cumple_documento(v, t)
-      if (!is.null(r)) otros <- otros | r
+      quedan <- which(candidatos)
+      if (!length(quedan)) break
+      r <- .cumple_documento(v, t[quedan])
+      if (!is.null(r)) candidatos[quedan[r]] <- FALSE
     }
-    candidatos <- !cumple & !otros
     if (!any(candidatos)) next
     cifras <- nchar(gsub("[^0-9]", "", .normalizar_documento_exportado(t),
                          perl = TRUE, useBytes = TRUE), type = "bytes")
