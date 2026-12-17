@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # Pruebas de los tres alcances de la via DBI: los periodos de la muestra, las
 # magnitudes de un texto numerico y RatioCobertura con la entidad vacia.
 

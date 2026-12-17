@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 test_that("la huella textual v2 no colisiona en valores estructurados", {
   testthat::skip_on_cran()
   set.seed(114)

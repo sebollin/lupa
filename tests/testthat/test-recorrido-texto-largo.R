@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # Recorrido: lo que cambia cuando el tope de largo saca valores tiene que estar
 # declarado en la fila del corte, sea el diagnostico que sea. Para cada tipo de
 # hallazgo que emite el paquete hay una tabla que lo dispara, escrita como texto,

@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # Dos centinelas de fecha son iguales para la comparacion si y solo si la regla
 # que el paquete aplica los lee igual: la comparacion usa la misma funcion.
 .tcr_datos <- function() {

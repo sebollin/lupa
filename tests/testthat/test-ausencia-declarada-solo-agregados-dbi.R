@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # Con `bloque_muestra = "solo_agregados"` no se leen celdas: que un texto no
 # escribe su ausencia declarada de una forma que el SQL no reconoce lo dice una
 # cuenta del motor (`.dudosas_ausencia_dbi()`).

@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # Una cifra de `perfil_muestra` puede ir en el resumen solo si R representa cada
 # celda que cuenta (`.celdas_exactas_dbi()`), y un tope de precision decide sobre
 # los valores que la columna mide: no los de filas donde su regla no se cumple,

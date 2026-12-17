@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # Un telefono `099.123.456` entre importes `1.234,56` tiene la forma de un numero
 # con miles, pero la columna no lo lee: los miles no empiezan con cero. El perfil
 # lo contaba igual (`n_numeros_texto = 10` de 10, `numero_texto_seguro = TRUE`) y

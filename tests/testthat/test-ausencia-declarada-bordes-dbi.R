@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # La ausencia declarada sobre celdas que el motor guarda y R o SQL leen de otro
 # modo: bytes invalidos, texto dentro de una columna numerica de SQLite, enteros
 # que no entran en un doble, datos personales.

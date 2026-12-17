@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # Los duplicados y las cifras de una regla que lee un texto con ausencia declarada
 # no dependen de que argumento dejo la muestra en una parte de la tabla.
 

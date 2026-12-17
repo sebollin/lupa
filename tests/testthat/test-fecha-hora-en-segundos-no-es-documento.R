@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # RSQLite guarda un `POSIXct` como los segundos desde 1970: diez cifras, que es la
 # forma de un documento. Una columna de horas salia `dato_personal_posible`. Lo
 # que no puede pasar es lo contrario: un telefono o una cedula sin su senal.

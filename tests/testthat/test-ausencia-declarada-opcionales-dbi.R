@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # Las filas duplicadas de una tabla con textos opcionales y cadenas declaradas,
 # con una muestra que es una parte: sin los valores de la columna la corrida no
 # sabe cuales celdas son ausencia. Los de una opcional los lee para contar sus

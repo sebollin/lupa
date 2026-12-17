@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # Un centinela por omision que se repite como sus vecinos es un valor mas: el
 # cliente 999 de una tabla de pedidos (`.es_un_valor_mas_conteos()`).
 

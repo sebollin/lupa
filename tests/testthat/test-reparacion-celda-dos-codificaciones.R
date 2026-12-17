@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # Una celda con dos codificaciones: el mojibake se repara y el texto bien
 # escrito que tambien forma UTF-8 valido (una letra latina con un espacio duro
 # detras) no se arrastra a otra letra.

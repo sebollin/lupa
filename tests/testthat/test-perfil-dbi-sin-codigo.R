@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # Lo que publica un perfil de base es dato: ni funciones, ni entornos, ni
 # punteros externos. Una funcion publicada arrastra el entorno donde nacio, y
 # en DuckDB eso hacia que un perfil de 200 filas pesara 15 MB serializado en

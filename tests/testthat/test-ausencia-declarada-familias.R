@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # Una celda declarada ausencia -`cadenas_ausencia`, `sentinelas_numericos`- no
 # es un valor en ninguna familia de `perfilar()`: la verdad de cada caso es el
 # perfil de la misma tabla con esas celdas en `NA`. Lo que no esta declarado no

@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # Una corrida de caracteres no ASCII puede juntar mojibake y texto bien escrito
 # pegados por algo que no es parte de ninguna secuencia: un espacio duro o un
 # guion blando agregados despues, un signo, un emoji. Que haya mojibake al lado

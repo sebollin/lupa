@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # Una secuencia leida con cualquiera de las tablas cuenta como letra que pudo
 # quedar sin decodificar salvo que lo que lee no pueda ser texto en ninguna
 # version de Unicode (un no caracter). Leer con todas las tablas encuentra

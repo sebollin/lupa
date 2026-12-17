@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # Un numero con un espacio duro en el borde se lee como con uno comun, y el plan
 # tiene que decir lo mismo de los dos. Si el mismo numero esta tambien sin el
 # espacio, la conversion funde dos textos distintos: bloqueada y destructiva.

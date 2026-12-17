@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # Una regla de `aplicabilidad` que mira otras filas da otra cosa sobre un bloque que
 # sobre la tabla. La verdad de cada caso es la regla sobre la tabla entera contra la
 # misma regla evaluada por partes.

@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # Una celda con mojibake puede tener, al lado, texto bien escrito que leido
 # como bytes tambien forma UTF-8 valido, y con los mismos bytes el texto solo
 # no dice cual de las dos lecturas vale. La celda se repara entera, como

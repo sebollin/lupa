@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # Una prueba que registra primero la desconexion y despues el borrado de su
 # tabla, los dos con `add = TRUE`, borra con la conexion ya cerrada: el error
 # queda tapado por `try(silent = TRUE)` y la tabla se acumula en el servidor en

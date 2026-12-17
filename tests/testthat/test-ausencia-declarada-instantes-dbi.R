@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # La ausencia declarada y lo que un motor guarda y R no lee igual: instantes que
 # el doble no distingue, fechas infinitas. Una cifra que el SQL no puede decidir
 # sale de la muestra, y tiene que ser la que contaria el motor.

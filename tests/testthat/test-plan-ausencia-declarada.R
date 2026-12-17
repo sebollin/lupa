@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # El plan de limpieza sobre una tabla con ausencia declarada: lo que propone y
 # aplica solo tiene que valer sobre las celdas guardadas, que es lo que encuentra
 # al ejecutarse.

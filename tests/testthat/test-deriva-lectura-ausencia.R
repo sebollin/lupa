@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # Dos perfiles que leyeron la ausencia declarada con reglas distintas: uno de una
 # version que no registraba `meta$lectura_ausencia`. Sobre los mismos datos
 # cuentan distinto, y eso no es un cambio de los datos.

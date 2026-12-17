@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # Un hallazgo que esta en un perfil en memoria y no en el otro solo se publica
 # `resuelto` o `aparecido` si la otra lectura cubrio las filas sobre las que se
 # calcula su diagnostico: lo que una muestra no leyo no es algo que se fue ni

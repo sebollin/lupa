@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # Los basicos de `perfilar_dbi()` son una sola consulta -minimo, maximo, media y
 # conteos-, y en DuckDB `AVG(v * 1.0)` desborda con un `HUGEINT` desde 10^37 (es
 # un `DECIMAL(38, 1)`) y con un `UHUGEINT` desde 10^38 (no entra en

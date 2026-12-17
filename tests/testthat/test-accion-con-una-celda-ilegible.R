@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # Una celda que no es UTF-8 valido, en otra fila, dejaba `fallida` a la accion
 # entera: `convertir_sentinelas_numericos`, `marcar_outliers` y
 # `winsorizar_outliers` leian la columna de texto como esta, y la expresion
