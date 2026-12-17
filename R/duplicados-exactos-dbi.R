@@ -550,6 +550,7 @@
     n_consultas = 1L,
     fuente = "sql_groupby_canonico",
     expresiones = exprs,
+    crudas = exprs,
     regla_columnas = data.frame(
       columna = as.character(campos),
       regla = reglas,
@@ -558,6 +559,48 @@
     criterio = .CRITERIO_DUPLICADOS_EXACTOS_DBI,
     motivo = NA_character_
   )
+}
+
+# Si una columna ya dio tantos valores distintos como filas, no hay dos filas iguales y
+# agrupar la tabla entera no agrega nada. Vale si:
+# - las dos cuentas son exactas, de toda la tabla y sin ningun ausente en la columna. Los
+#   valores presentes se contaron dos veces, con el total de filas y con los distintos:
+#   si la tabla cambio entre las dos, no coinciden y se consulta;
+# - la columna se compara en los duplicados igual o mas fino que en `COUNT(DISTINCT)`. No
+#   es asi en un `CHAR`, al que se le quita el relleno, ni en un tipo que se compara por
+#   su texto, ni en una columna con ausencia declarada, que se agrupa como `NULL`.
+#
+# En una tabla chica la consulta cuesta milesimas, y el plan anuncia justo lo que se manda.
+.FILAS_DUPLICADOS_POR_COLUMNA_DBI <- 1e5
+
+.columna_sin_repetidos_dbi <- function(plan, campos, conteos, n_total, universo,
+                                       estrategia) {
+  n_total <- .numero_dbi(n_total)
+  if (!identical(plan$modo, "consulta") || !identical(universo, "tabla_completa") ||
+      !identical(estrategia, "COUNT(DISTINCT)") ||
+      !isTRUE(n_total >= .FILAS_DUPLICADOS_POR_COLUMNA_DBI) ||
+      length(plan$crudas) != length(campos)) {
+    return(NULL)
+  }
+  finas <- plan$regla_columnas$regla %in% c(
+    "texto_binario", "valor_nativo", "decimal_exacto", "temporal_nativo", "flotante_nativo"
+  ) & plan$expresiones == plan$crudas
+  for (campo in campos[finas]) {
+    validos <- conteos[[campo]]$validos
+    distintos <- conteos[[campo]]$distintos
+    cuentas <- list(
+      validos$valor, validos$metadatos$n_total_consulta, distintos$valor,
+      distintos$metadatos$n_validos_guard
+    )
+    if (isTRUE(validos$ok) && isTRUE(distintos$ok) &&
+        isTRUE(distintos$metadatos$cota_comprobable) &&
+        identical(distintos$metadatos$consulta_id_guard, distintos$consulta_id) &&
+        all(lengths(cuentas) == 1L) &&
+        all(vapply(cuentas, .numero_dbi, numeric(1L)) %in% n_total)) {
+      return(list(campo = campo, sql = distintos$sql))
+    }
+  }
+  NULL
 }
 
 .calcular_duplicados_exactos_dbi <- function(conexion, tabla_metricas_sql,
@@ -591,6 +634,22 @@
         paste(plan_dup$columnas_clave, collapse = "`, `"), "`)."
       ),
       sql = NA_character_
+    ))
+  }
+  if (is.list(plan_dup$por_columna)) {
+    return(list(
+      filas_duplicadas = .conteo_dbi(0),
+      filas_en_grupos_duplicados = .conteo_dbi(0),
+      estado = "calculado",
+      alcance = alcance,
+      fuente = "columna_sin_repetidos",
+      criterio = plan_dup$criterio,
+      regla_columnas = plan_dup$regla_columnas,
+      motivo = paste0(
+        "Ning\u00fan valor de `", plan_dup$por_columna$campo, "` se repite ni falta: ",
+        "tiene tantos distintos como filas la tabla."
+      ),
+      sql = plan_dup$por_columna$sql
     ))
   }
   if (!identical(plan_dup$modo, "consulta")) {

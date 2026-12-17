@@ -6989,10 +6989,14 @@
   }
 
   # Las filas duplicadas que el plan anuncia sin saber que guarda una columna con
-  # ausencia declarada (`.duplicados_sin_ausencia_declarada_dbi()`).
+  # ausencia declarada (`.duplicados_sin_ausencia_declarada_dbi()`), y las que no se
+  # piden si una columna no repite ningun valor (`.columna_sin_repetidos_dbi()`).
   duplicados <- preparacion$plan_duplicados
-  if (isTRUE(datos_sql) && is.list(duplicados) &&
-      length(duplicados$depende_lectura)) {
+  if (isTRUE(datos_sql) && is.list(duplicados) && (
+    length(duplicados$depende_lectura) || (
+      identical(duplicados$modo, "consulta") &&
+        identical(as.character(preparacion$universo), "tabla_completa")
+    ))) {
     omitibles <- omitibles + as.numeric(duplicados$n_consultas)
   }
 
@@ -7849,6 +7853,12 @@
       return(paste0(
         "La clase `", clase, "` no corrio porque una columna de texto guarda",
         " celdas que podrian ser su ausencia declarada escrita de otra forma."
+      ))
+    }
+    if (cuantas("columna_unica") > 0) {
+      return(paste0(
+        "La clase `", clase, "` no corrio porque una columna tiene tantos valores",
+        " distintos como filas la tabla: no hay filas repetidas."
       ))
     }
     if (cuantas("sin_lista") > 0) {
@@ -23281,6 +23291,15 @@
     presupuesto$duplicados_sin_lista <- if (
       !identical(plan_duplicados$modo, "consulta")
     ) causa_sin_duplicados
+  }
+  if (is.list(plan_duplicados)) {
+    plan_duplicados$por_columna <- .columna_sin_repetidos_dbi(
+      plan_duplicados, campos, agregados$conteos, n_total, universo,
+      estrategia_distintos$estrategia_resuelta
+    )
+    if (!is.null(plan_duplicados$por_columna) && !is.null(presupuesto)) {
+      presupuesto$duplicados_sin_lista <- "columna_unica"
+    }
   }
   duplicados_exactos <- .calcular_duplicados_exactos_dbi(
     conexion, tabla_metricas_sql, plan_duplicados, dialecto, universo,

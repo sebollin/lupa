@@ -44,9 +44,9 @@ test_that("el total escalar acota una condicional desconocida", {
     expect_equal(nrow(fila), 1L)
     expect_true(is.na(fila$n_consultas))
     expect_equal(fila$n_consultas_max, 3)
-    expect_equal(attr(plan, "total_minimo"),
-                 sum(plan$n_consultas, na.rm = TRUE))
-    expect_equal(attr(plan, "total"), attr(plan, "total_minimo"))
+    expect_equal(attr(plan, "total"), sum(plan$n_consultas, na.rm = TRUE))
+    # La de filas duplicadas no se manda si una columna no repite ningun valor.
+    expect_equal(attr(plan, "total_minimo"), attr(plan, "total") - 1)
 
     perfil <- suppressWarnings(suppressMessages(perfilar_dbi(
       con, "cen1", muestra = 10L,

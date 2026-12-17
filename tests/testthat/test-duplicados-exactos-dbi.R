@@ -602,3 +602,87 @@ test_that("SQL Server agrupa por el ancho de la columna sin cortar ningun valor"
   x <- .de_cuenta(con, "lupa_de_an_v", bloque_muestra = "solo_agregados")
   expect_equal(x$filas_duplicadas, 1)
 })
+
+test_that("una columna sin repetidos prueba que no hay filas repetidas", {
+  skip_if_not_installed("RSQLite")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  e <- function(s) DBI::dbExecute(con, s)
+  n <- 30L
+  # `c` repite al comparar sin el relleno; `x`, al contar como ausente lo declarado.
+  DBI::dbWriteTable(con, "base", data.frame(id = 1:n, k = 1L))
+  e("CREATE TABLE una (id INTEGER, k INTEGER)")
+  e("INSERT INTO una SELECT id, k FROM base")
+  e("CREATE TABLE nula (id INTEGER, k INTEGER)")
+  e("INSERT INTO nula SELECT CASE WHEN id <= 2 THEN NULL ELSE id END, k FROM base")
+  e("CREATE TABLE relleno (c CHAR(8), k INTEGER)")
+  e("INSERT INTO relleno SELECT CASE id WHEN 2 THEN '1 ' ELSE CAST(id AS TEXT) END, k FROM base")
+  cuenta <- function(tabla, ...) suppressWarnings(suppressMessages(
+    perfilar_dbi(con, tabla, fecha = "2026-01-15", ...)
+  ))$resumen_tabla$meta
+  # En una tabla chica se manda la consulta.
+  expect_identical(cuenta("una")$duplicados_exactos$fuente, "sql_groupby_canonico")
+  testthat::local_mocked_bindings(
+    .FILAS_DUPLICADOS_POR_COLUMNA_DBI = 1, .package = "lupa"
+  )
+  plan <- suppressMessages(plan_perfilado_dbi(con, "una"))
+  m <- cuenta("una")
+  x <- m$duplicados_exactos
+  expect_identical(x$fuente, "columna_sin_repetidos")
+  expect_equal(c(x$filas_duplicadas, x$filas_en_grupos_duplicados), c(0, 0))
+  expect_identical(x$estado, "calculado")
+  expect_match(x$motivo, "`id`", fixed = TRUE)
+  # El plan la anuncia y la corrida explica por que falta.
+  expect_equal(m$consultas$emitidas, attr(plan, "total") - 1)
+  expect_gte(m$consultas$emitidas, attr(plan, "total_minimo"))
+  expect_identical(m$consultas$conciliacion$estado, "conciliado")
+  previo <- m$consultas$conciliacion$plan_previo
+  expect_equal(previo$diferencia, -1)
+  expect_true(any(grepl(
+    "tantos valores distintos como filas", previo$detalle$motivo, fixed = TRUE
+  )))
+  # Donde no lo prueba, se consulta.
+  expect_equal(cuenta("nula")$duplicados_exactos$filas_duplicadas, 1)
+  expect_equal(cuenta("relleno")$duplicados_exactos$filas_duplicadas, 1)
+  x <- cuenta("una", sentinelas_numericos = list(id = c(1, 2)))$duplicados_exactos
+  expect_equal(x$filas_duplicadas, 1)
+  expect_identical(x$fuente, "sql_groupby_canonico")
+})
+
+test_that("la columna sin repetidos exige dos cuentas exactas que coincidan", {
+  plan <- list(modo = "consulta", expresiones = "id", crudas = "id",
+               regla_columnas = data.frame(columna = "id", regla = "valor_nativo"))
+  conteos <- function(validos = 1e6, total = 1e6, distintos = 1e6, guarda = 1e6,
+                      comprobable = TRUE, misma = 2L) {
+    list(id = list(
+      validos = list(ok = TRUE, valor = validos, metadatos = list(n_total_consulta = total)),
+      distintos = list(ok = TRUE, valor = distintos, sql = "x", consulta_id = 2L, metadatos = list(
+        n_validos_guard = guarda, cota_comprobable = comprobable, consulta_id_guard = misma
+      ))
+    ))
+  }
+  campo <- function(..., n = 1e6, universo = "tabla_completa", estrategia = "COUNT(DISTINCT)",
+                    p = plan) {
+    .columna_sin_repetidos_dbi(p, "id", conteos(...), n, universo, estrategia)$campo
+  }
+  expect_identical(campo(), "id")
+  # Un ausente, un repetido, o la tabla que cambio entre las dos cuentas.
+  expect_null(campo(validos = 1e6 - 1))
+  expect_null(campo(distintos = 1e6 - 1))
+  expect_null(campo(guarda = 1e6 + 1, distintos = 1e6 + 1))
+  expect_null(campo(total = 1e6 + 1))
+  expect_null(campo(comprobable = FALSE))
+  expect_null(campo(misma = 3L))
+  expect_null(campo(estrategia = "APPROX_COUNT_DISTINCT"))
+  expect_null(campo(universo = "muestra_motor"))
+  expect_null(campo(n = 99999, validos = 99999, total = 99999, distintos = 99999, guarda = 99999))
+  # Una comparacion mas gruesa en los duplicados que en los distintos.
+  for (regla in c("char_sin_espacios_finales_binario", "texto_del_motor")) {
+    otro <- plan
+    otro$regla_columnas$regla <- regla
+    expect_null(campo(p = otro), info = regla)
+  }
+  otro <- plan
+  otro$expresiones <- "CASE WHEN id = 9 THEN NULL ELSE id END"
+  expect_null(campo(p = otro))
+})
