@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # `R CMD check` avisa "code files for non-ASCII characters" cuando un archivo de
 # codigo trae un caracter no ASCII fuera de un comentario. La suite no podia
 # verlo: el barrido de `test-escapes-en-mensajes.R` mira los literales del espacio

@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # Un desempate que consulta la configuracion regional publica cosas distintas en
 # maquinas distintas sobre el mismo dato.
 #

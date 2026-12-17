@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 .valores_fecha_muestra <- function(dos_columnas = FALSE) {
   meses <- c("ene", "feb", "mar", "abr", "may", "jun",
              "jul", "ago", "sep", "oct", "nov", "dic")

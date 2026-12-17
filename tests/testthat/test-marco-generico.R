@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 test_that("un marco ajeno a AGESIC recorre medición evaluación y cobertura", {
   marco <- marco_calidad("Marco de procedencia", list(
     Trazabilidad = c("Origen documentado", "Linaje reproducible"),

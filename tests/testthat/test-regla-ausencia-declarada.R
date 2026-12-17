@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 testthat::test_that("las cadenas numericas salen del resumen y del hallazgo", {
   datos <- data.frame(
     valor = c("-1", "-1", "9007199254740993", "9007199254740994",

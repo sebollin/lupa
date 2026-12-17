@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # Muchas copias de un identificador: cada una es una clave simple, y ninguna
 # combinacion que la contenga es minima. Armar esas combinaciones para
 # descartarlas era cubico en el numero de copias.

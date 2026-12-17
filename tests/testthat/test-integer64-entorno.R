@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # La guarda de `integer64`. Sin el metodo `mtfrm.integer64` -bit64 anterior a
 # 4.6.0- `match()` de base en R 4.2.0 compara los bits del `double` subyacente, en
 # el que todos los negativos de -2^52 a -1 son `NaN`, y los iguala entre si.

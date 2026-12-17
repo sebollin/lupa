@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # El costo fijo de perfilar() y analizar() sobre tablas chicas: armar tablas sin
 # el precio por columna de data.frame(), no probar formatos de fecha que no
 # pueden casar y no clasificar dos veces la misma tabla. Ninguna de esas cosas

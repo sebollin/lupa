@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # Un centinela declarado sale del resumen, y tiene que salir tambien de la
 # concentracion: la misma celda no puede ser ausencia en uno y valor en otra.
 

@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # La memoria del hash se estima antes de `COUNT(DISTINCT)`, pero nunca se
 # publica como derrame medido. Las pruebas de aqui cubren las respuestas que
 # PostgreSQL da cuando faltan estadisticas, permisos o una capacidad nueva.

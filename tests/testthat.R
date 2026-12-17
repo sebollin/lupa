@@ -37,7 +37,24 @@ options(cli.unicode = FALSE, crayon.enabled = FALSE,
 # La granja de CRAN es compartida: no mas de dos hilos, tampoco en data.table.
 data.table::setDTthreads(2L)
 
-test_check("lupa", reporter = testthat::MultiReporter$new(reporters = list(
+
+# Sin NOT_CRAN, casi 800 de los 941 archivos empiezan salteandose, y abrirlos y
+# analizarlos costaba mas que las pruebas que corren. Esos no se abren.
+corren <- NULL
+if (!identical(Sys.getenv("NOT_CRAN"), "true")) {
+  archivos <- list.files("testthat", pattern = "^test-.*[.][rR]$")
+  empieza_salteando <- vapply(file.path("testthat", archivos), function(archivo) {
+    lineas <- readLines(archivo, n = 40L, warn = FALSE, encoding = "UTF-8")
+    codigo <- lineas[!grepl("^[[:space:]]*(#|$)", lineas, useBytes = TRUE)]
+    length(codigo) > 0L &&
+      grepl("^(testthat::)?skip_on_cran\\(\\)", codigo[[1L]], useBytes = TRUE)
+  }, logical(1L))
+  nombres <- sub("[.][rR]$", "", sub("^test-", "", archivos[!empieza_salteando]))
+  corren <- paste0("^(", paste(gsub("([.+])", "[\\1]", nombres), collapse = "|"), ")$")
+}
+
+test_check("lupa", filter = corren,
+           reporter = testthat::MultiReporter$new(reporters = list(
   testthat::CheckReporter$new(),
   testthat::ProgressReporter$new(update_interval = Inf)
 )))

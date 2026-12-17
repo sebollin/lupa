@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # Las cifras concretas de la documentacion envejecen solas, y nadie las mira.
 #
 # El 2026-09-05 las vinetas y los dos README decian "109 campos analiticos"

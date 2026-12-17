@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 test_that("la huella conserva la muestra al permutar filas repetidas", {
   d <- data.frame(
     id = rep(c("a", "b", "c", "d"), each = 30L),

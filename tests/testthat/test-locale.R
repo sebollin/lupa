@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 .codigo_utf8_locale <- function(hexadecimal) {
   codigo <- strtoi(hexadecimal, base = 16L)
   bytes <- if (codigo <= 0x7F) {

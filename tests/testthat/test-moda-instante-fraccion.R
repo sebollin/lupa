@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # La moda de una fecha-hora se publica con la fraccion mas corta que vuelve al
 # mismo instante, y no con todas las cifras del doble.
 

@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 metodo_origen_documentado <- function(tablas, instancia) {
   expect_type(tablas, "list")
   expect_true(all(vapply(tablas, inherits, logical(1L), "data.frame")))

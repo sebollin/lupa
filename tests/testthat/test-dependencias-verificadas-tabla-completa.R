@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # Una muestra solo ve las filas que toma: si las que contradicen una relacion
 # caen todas fuera de ella, la muestra la ve exacta. Lo que la muestra
 # encuentra se recalcula sobre la tabla. (Una muestra a paso fijo lo hacia con

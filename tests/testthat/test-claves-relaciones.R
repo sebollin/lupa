@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 test_that("se encuentran claves simples y combinadas con corte temprano", {
   simple <- data.frame(id = 1:4, grupo = c("a", "a", "b", "b"), valor = 1:4)
   claves_simples <- detectar_claves(simple)

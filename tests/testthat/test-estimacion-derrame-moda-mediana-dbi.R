@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # Pruebas propias de las dos familias nuevas de estimacion.
 
 .stats_familias_derrame <- function(columnas = "x", n = 100000,

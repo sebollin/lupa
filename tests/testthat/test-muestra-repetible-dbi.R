@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 test_that("el muestreo no fija semilla ni separa el desvio", {
   skip_if_not_installed("DBI")
   skip_if_not_installed("RSQLite")

@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 test_that("la validacion separada de clave no pertenece al contrato vigente", {
   argumentos <- names(formals(perfilar_dbi))
 

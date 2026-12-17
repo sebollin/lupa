@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # `n_niveles_observados` es un hecho de la columna: la misma tabla no puede
 # publicar dos cifras segun se pase o no el perfil.
 

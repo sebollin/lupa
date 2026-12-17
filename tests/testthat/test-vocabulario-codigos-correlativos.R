@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # Una columna de codigos correlativos -`valor_1`, `valor_2`, ...- no tiene
 # variantes escritas: dos codigos que difieren en sus digitos son dos entidades,
 # y la regla de secuencias numericas descarta el par. Pero el descarte no es

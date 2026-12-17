@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 test_that("las ramas de normalizacion declaran perfiles y casos limite", {
   expect_error(
     normalizacion(puntuacion = c(TRUE, FALSE)),

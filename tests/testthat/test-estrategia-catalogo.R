@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 test_that("catalogo interpreta la semantica positiva y negativa de n_distinct", {
   unico <- lupa:::.interpretar_n_distintos_catalogo_dbi(-1, 20000, "id")
   cinco <- lupa:::.interpretar_n_distintos_catalogo_dbi(5, 20000, "grupo")

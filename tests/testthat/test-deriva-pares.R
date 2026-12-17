@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # Cada par de filas parecidas es un hallazgo, y ninguna cuenta cambiaba: de 10
 # pares a 70 la comparacion no decia nada.
 

@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 .medida_coleccion <- function(entidad, resultado, granularidad = "coleccion") {
   salida <- data.frame(
     id_medicion = "m", fecha = as.POSIXct("2026-08-20", tz = "UTC"),

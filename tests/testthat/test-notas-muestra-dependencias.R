@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # Las dependencias se buscan en la muestra y las publicadas se recalculan sobre
 # la tabla: el informe y la consola no pueden decir que sus cifras son de la
 # muestra.

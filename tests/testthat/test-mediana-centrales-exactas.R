@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # La mediana de una columna de enteros con algun valor desde 2^53 depende solo
 # de sus centrales. `perfilar_dbi()` la decide por su valor desde que la regla
 # es una (`.causa_mediana_inexacta_dbi()`), y `perfilar()` sobre `integer64`

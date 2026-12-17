@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # Pearson mide asociación lineal. Una relación creciente pero curva la
 # subestima, y quien lea el número puede concluir que las columnas están menos
 # relacionadas de lo que están. Spearman mide asociación monótona sobre los

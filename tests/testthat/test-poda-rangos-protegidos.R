@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # El motivo de una poda es una explicacion, y explicaba publicando los cuatro
 # extremos crudos. Sobre una columna de documentos eso es una fuga: `perfilar()`
 # y `perfilar_dbi()` enmascaran el minimo y el maximo de esa misma columna y por

@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # El paquete habla el idioma del marco —`instanciaAtributo`, `atributo`,
 # `entidad`— y acepta el nombre relacional como sinónimo de entrada: `celda`,
 # `columna`, `tupla`, `tabla`. `metrica()` ya lo hacía; `agregar()` lo rechazaba,

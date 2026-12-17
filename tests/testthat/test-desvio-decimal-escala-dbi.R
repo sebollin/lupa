@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # El desvio de un decimal que llega como doble se niega por bloques y por la
 # muestra del motor cuando el redondeo de cada valor puede moverlo
 # (`.desvio_mal_condicionado_dbi()`). Tres cosas que esa regla dejaba:

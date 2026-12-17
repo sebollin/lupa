@@ -1,3 +1,7 @@
+# Pesada para CRAN: corre en la suite completa, en el CI y en R-hub, que usan
+# NOT_CRAN=true.
+testthat::skip_on_cran()
+
 # `planificar_limpieza()` declara los hallazgos cuya columna no se puede
 # identificar porque su nombre se repite. La pregunta -cuantas columnas del
 # perfil se llaman asi- se hacia por hallazgo, normalizando en cada uno todos los
