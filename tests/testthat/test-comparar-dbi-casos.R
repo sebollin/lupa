@@ -86,6 +86,42 @@ test_that("el tipo de una columna NUMERIC no cambia porque cambia la muestra", {
   expect_false(any(deriva$aspecto %in% c("tipo_declarado", "tipo_inferido")))
 })
 
+test_that("un tipo inferido que sale de una muestra de la base se declara y no se calla", {
+  con <- .cdc_sqlite()
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  n <- 3000L
+  datos <- data.frame(
+    id = seq_len(n), x = as.character(1000L + seq_len(n)),
+    # Todas las filas de la muestra son texto en las dos entregas.
+    igual = rep(c("norte", "sur"), n / 2), stringsAsFactors = FALSE
+  )
+  despues <- datos
+  despues$x <- ifelse(seq_len(n) %% 3L == 0L, datos$x, paste("calle", datos$x))
+  perfil <- function(d, fecha, ...) {
+    DBI::dbWriteTable(con, "t", d, overwrite = TRUE)
+    .cdc_dbi(con, "t", fecha, orden_muestra = "id", metricas = .cdc_metricas, ...)
+  }
+  enero <- perfil(datos, .cdc_enero, muestra = 300L)
+  febrero <- perfil(despues, .cdc_febrero, muestra = 300L)
+  en_memoria <- suppressWarnings(suppressMessages(perfilar(
+    despues, fecha = .cdc_febrero, proteger_datos_personales = FALSE
+  )))
+  entera <- perfil(despues, .cdc_febrero, muestra = Inf)
+  for (actual in list(febrero, en_memoria, entera)) {
+    deriva <- .cdc_comparar(enero, actual)
+    tipo <- deriva[deriva$aspecto == "tipo_inferido", , drop = FALSE]
+    expect_identical(tipo$columna, "x")
+    expect_identical(tipo$cambio, "no_comparable")
+    # La severidad que tendria si se afirmara, como entre dos perfiles en memoria.
+    expect_identical(as.character(tipo$severidad), "error")
+    expect_identical(c(tipo$valor_anterior, tipo$valor_actual), c("entero", "texto"))
+    expect_match(tipo$descripcion, "anterior ley\u00f3 300 de las 3000 filas", fixed = TRUE)
+  }
+  # Con la tabla entera leida en los dos lados, el cambio se afirma.
+  deriva <- .cdc_comparar(perfil(datos, .cdc_enero, muestra = Inf), entera)
+  expect_identical(deriva$cambio[deriva$aspecto == "tipo_inferido"], "modificado")
+})
+
 test_that("con aplicabilidad, los NULL del motor no se suman a la muestra", {
   con <- .cdc_sqlite()
   on.exit(DBI::dbDisconnect(con), add = TRUE)
@@ -384,7 +420,7 @@ test_that("un texto contra una fecha dice que el tipo es distinto, no el cotejam
                     "muestra"))
 })
 
-test_that("dos muestras de la misma tabla no comparan su tipo inferido", {
+test_that("dos muestras de la misma tabla no afirman que cambio su tipo inferido", {
   con <- .cdc_sqlite()
   on.exit(DBI::dbDisconnect(con), add = TRUE)
   DBI::dbExecute(con, "CREATE TABLE t (id INTEGER, orden INTEGER, x TEXT)")
@@ -396,7 +432,12 @@ test_that("dos muestras de la misma tabla no comparan su tipo inferido", {
     .cdc_dbi(con, "t", .cdc_febrero, muestra = 100L, orden_muestra = "orden",
              metricas = .cdc_metricas)
   )
-  expect_false(any(deriva$aspecto == "tipo_inferido"))
+  # La tabla es la misma: no es un cambio. Pero los dos tipos se dicen, que es lo
+  # que hacen dos perfiles en memoria.
+  tipo <- deriva[deriva$aspecto == "tipo_inferido", , drop = FALSE]
+  expect_identical(tipo$columna, "x")
+  expect_identical(tipo$cambio, "no_comparable")
+  expect_identical(c(tipo$valor_anterior, tipo$valor_actual), c("entero", "texto"))
   # Los faltantes disfrazados se estiman en la muestra, y la fila lo dice.
   faltantes <- deriva[deriva$aspecto == "faltantes", , drop = FALSE]
   expect_true(all(faltantes$universo_actual == "mixto"))

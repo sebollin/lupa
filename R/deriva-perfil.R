@@ -5541,9 +5541,10 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' `sospechoso`. Le pasa a un objeto guardado por la 0.1.2, que no contaba los
 #' disfrazados: volver a perfilar esa entrega lo resuelve.
 #'
-#' Los patrones, los hallazgos y el
-#' tipo inferido sólo los mide la muestra, y no se comparan como cambios de la
-#' tabla. Los extremos de una fecha —también la que se guarda como texto— se
+#' Los patrones y los hallazgos sólo los mide la muestra, y no se comparan como
+#' cambios de la tabla: lo dice la fila `muestra`. El tipo inferido de una columna
+#' de texto también sale de la muestra: si no es el mismo, su fila queda
+#' `no_comparable`, con los dos valores. Los extremos de una fecha —también la que se guarda como texto— se
 #' compararían si el resumen SQL los calculara en los dos lados; no los calcula,
 #' y la fila `rango / no_comparable` lo dice con el motivo
 #' `sin_cifra_sql:el_resumen_sql_no_calcula_minimo_fecha_ni_maximo_fecha`. El
@@ -5679,8 +5680,10 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
       descripcion = if (capa_tabla) {
         paste(
           "Al menos uno de los perfiles DBI fue calculado sobre una muestra;",
-          "sus patrones, hallazgos, vocabularios, extremos de fechas y tipos",
-          "inferidos no se comparan como cambios de la tabla fuente. El rango",
+          "sus patrones, hallazgos, vocabularios y extremos de fechas no se",
+          "comparan como cambios de la tabla fuente, y el tipo inferido de una",
+          "columna de texto, si no es el mismo, sale `no_comparable` con sus",
+          "dos valores. El rango",
           "num\u00e9rico y la cardinalidad salen del resumen SQL de la tabla",
           "entera cuando sus cifras se pueden comparar -si no, una fila",
           "`no_comparable` dice por qu\u00e9-, y los",
@@ -5863,7 +5866,8 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     anterior, actual, mapa_a, mapa_b, capa_tabla, muestra_no_comparable,
     marcas_a, marcas_b, campos_protegidos, cambios, bajables = bajables,
     sin_confirmar = sin_confirmar, sin_atribuir = sin_atribuir,
-    lecturas = lecturas, compuertas = compuertas
+    lecturas = lecturas, compuertas = compuertas,
+    muestras = list(a = muestra_a, b = muestra_b)
   )
 }
 
@@ -12006,6 +12010,57 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   invisible(NULL)
 }
 
+# Por que no se afirma que cambio el tipo inferido de una columna de texto.
+.texto_tipo_sin_afirmar_deriva <- function(lectura) {
+  paste0(
+    "El tipo inferido de la columna no es el mismo en los dos perfiles,",
+    " pero no se afirma que cambi\u00f3: el tipo de esta columna se",
+    " infiere de sus valores, sobre las filas le\u00eddas, y ", lectura, "."
+  )
+}
+
+# La fila `tipo_inferido` de una comparacion con algun objeto de una base que
+# leyo una muestra: `no_comparable`, con sus dos valores y la severidad que
+# tenia, si en ese lado el tipo se infirio de los valores leidos. Una columna
+# que no es de texto sale como entro: su tipo es el de la clase que entrega el
+# controlador, que en un `NUMERIC` de SQLite depende de las filas traidas.
+.tipo_inferido_sin_afirmar_deriva <- function(x, anterior, actual, mapa_a,
+                                              mapa_b, muestras) {
+  if (!identical(x$aspecto[[1L]], "tipo_inferido") ||
+      identical(x$cambio[[1L]], "no_comparable")) return(x)
+  de_la_muestra <- function(perfil, mapa, universo, inferido) {
+    if (!identical(universo, "muestra")) return(FALSE)
+    lugar <- match(
+      .nombres_para_operar(as.character(x$columna[[1L]])),
+      .nombres_para_operar(mapa$original)
+    )
+    declarado <- perfil$columnas[["tipo_declarado"]]
+    if (is.na(lugar) || is.null(declarado)) return(TRUE)
+    .fila_infirio_tipo_de_los_valores(
+      declarado[[mapa$indice[[lugar]]]], inferido
+    )
+  }
+  en_a <- de_la_muestra(
+    anterior, mapa_a, x$universo_anterior[[1L]], x$valor_anterior[[1L]]
+  )
+  en_b <- de_la_muestra(
+    actual, mapa_b, x$universo_actual[[1L]], x$valor_actual[[1L]]
+  )
+  if (!en_a && !en_b) return(x)
+  muestra <- if (en_a) muestras$a else muestras$b
+  leidas <- suppressWarnings(as.numeric(muestra$filas_observadas))
+  total <- suppressWarnings(as.numeric(muestra$filas_totales_fuente))
+  x$cambio <- "no_comparable"
+  x$descripcion <- .texto_tipo_sin_afirmar_deriva(paste0(
+    "la lectura ", if (en_a) "anterior" else "nueva", " ley\u00f3 ",
+    if (isTRUE(is.finite(leidas)) && isTRUE(is.finite(total))) paste0(
+      .texto_numero_deriva(leidas), " de las ", .texto_numero_deriva(total),
+      " filas de su tabla"
+    ) else "una muestra de su tabla"
+  ))
+  x
+}
+
 # Severidad `ok` para los hallazgos sobre marcas, poda de lo que la muestra no
 # puede afirmar y armado del objeto `deriva_perfil`.
 .comparar_final_deriva <- function(
@@ -12013,7 +12068,8 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     marcas_a, marcas_b, campos_protegidos, cambios, bajables = NULL,
     sin_confirmar = NULL, sin_atribuir = NULL,
     lecturas = list(a = NULL, b = NULL),
-    compuertas = list(de_muestra = character(), distinta = character())) {
+    compuertas = list(de_muestra = character(), distinta = character()),
+    muestras = list(a = NULL, b = NULL)) {
   cambios <- .juntar_frenos_lectura_ausencia_deriva(lapply(cambios, function(x) {
     attr(x, "sin_probar") <- NULL
     x
@@ -12127,11 +12183,20 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
       "vocabulario", "hallazgo", "severidad_hallazgo", "conteo_hallazgo",
       "deriva_media", "deriva_dispersion", "deriva_categorias"
     )
+    # El de una columna de texto no se calla: sale `no_comparable` con sus dos
+    # valores, como entre dos perfiles en memoria. Medido: una columna que paso
+    # de todos numeros a tres de cada diez no dejaba ninguna fila.
+    cambios <- lapply(
+      cambios, .tipo_inferido_sin_afirmar_deriva, anterior, actual, mapa_a,
+      mapa_b, muestras
+    )
     # Lo que salio del resumen SQL o de un perfil de tabla entera queda: no
     # describe la muestra.
     cambios <- cambios[!vapply(
       cambios, function(x) {
         x$aspecto[[1L]] %in% aspectos_no_comparables &&
+          !(identical(x$aspecto[[1L]], "tipo_inferido") &&
+              identical(x$cambio[[1L]], "no_comparable")) &&
           "muestra" %in% c(x$universo_anterior[[1L]], x$universo_actual[[1L]])
       },
       logical(1L)
@@ -12212,13 +12277,10 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
       }
       if (identical(aspecto, "tipo_inferido") &&
           .columna_entre_deriva(x$columna, compuertas$de_muestra)) {
-        return(sin_afirmar(x, paste0(
-          "El tipo inferido de la columna no es el mismo en los dos perfiles,",
-          " pero no se afirma que cambi\u00f3: el tipo de esta columna se",
-          " infiere de sus valores, sobre las filas le\u00eddas, y ",
+        return(sin_afirmar(x, .texto_tipo_sin_afirmar_deriva(
           if (!lecturas$a$cubre) leyo(lecturas$a, "anterior") else {
             leyo(lecturas$b, "nueva")
-          }, "."
+          }
         )))
       }
       tipo_ajeno <- if (aspecto %in% de_compuerta) {

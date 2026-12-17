@@ -451,11 +451,12 @@ que siguen.
   leídas de a 200, la 0.1.2 afirmaba un cambio de formato en 17 de 20 pares. Un
   hallazgo, un patrón o un tipo inferido que sólo vio una lectura parcial sale
   `no_comparable`, con sus dos valores y el motivo. La severidad de un cambio es la del
-  que la muestra prueba, no la del que midió. `universo_anterior` y `universo_actual`
+  que la muestra prueba, no la del que midió. Con una muestra parcial de
+  `perfilar_dbi()` el tipo inferido sale igual, y los patrones y los hallazgos no se
+  comparan: lo dice la fila `muestra`. `universo_anterior` y `universo_actual`
   dicen de qué filas salió cada lado; `rbind()` une una deriva
   guardada antes con ellas en `NA`. Una tabla de hasta 100.000 filas y un millón de
-  celdas se lee entera por omisión, y en ella nada de esto cambia. Vale también entre un
-  objeto de `perfilar_dbi()` y un perfil en memoria.
+  celdas se lee entera por omisión, y en ella nada de esto cambia.
 - `comparar_perfiles()` **no afirma lo que decide una política que cambió.** Con los
   mismos datos, declarar un centinela, un dominio, `normalizar = FALSE` o una regla de
   aplicabilidad hacía aparecer o resolverse hallazgos. Lo que esa política decide, en

@@ -1012,9 +1012,10 @@ proporciones; si los \code{NULL} solos llegan, se afirma ese cambio, como máxim
 \code{sospechoso}. Le pasa a un objeto guardado por la 0.1.2, que no contaba los
 disfrazados: volver a perfilar esa entrega lo resuelve.
 
-Los patrones, los hallazgos y el
-tipo inferido sólo los mide la muestra, y no se comparan como cambios de la
-tabla. Los extremos de una fecha —también la que se guarda como texto— se
+Los patrones y los hallazgos sólo los mide la muestra, y no se comparan como
+cambios de la tabla: lo dice la fila \code{muestra}. El tipo inferido de una columna
+de texto también sale de la muestra: si no es el mismo, su fila queda
+\code{no_comparable}, con los dos valores. Los extremos de una fecha —también la que se guarda como texto— se
 compararían si el resumen SQL los calculara en los dos lados; no los calcula,
 y la fila \code{rango / no_comparable} lo dice con el motivo
 \code{sin_cifra_sql:el_resumen_sql_no_calcula_minimo_fecha_ni_maximo_fecha}. El
