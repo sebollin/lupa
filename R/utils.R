@@ -1028,7 +1028,7 @@
     return(seq_along(x))
   }
   if (is.character(x)) {
-    return(order(.clave_bytes(x), method = "radix"))
+    return(order(.clave_radix(.clave_bytes(x)), method = "radix"))
   }
   clave <- if (is.raw(x)) as.integer(x) else x
   tryCatch(order(clave), error = function(e) seq_along(x))
@@ -1123,7 +1123,51 @@ match <- function(x, table, nomatch = NA_integer_, incomparables = NULL) {
 
 .ordenar_por_bytes <- function(x) {
   if (!length(x)) return(x)
-  x[order(.clave_bytes(x), method = "radix")]
+  x[order(.clave_radix(.clave_bytes(x)), method = "radix")]
+}
+
+# `order(method = "radix")` de R compara los textos con una llamada recursiva por
+# byte: con tres o mas que comparten cientos de miles de bytes iniciales -las
+# geometrias escritas `MULTIPOLYGON (((...` de una tabla de datos abiertos, con
+# 490.000- agota la pila de C y cierra la sesion, sin que `tryCatch()` la vea. Si
+# algun texto pasa de este largo, la clave es su lugar en el orden por bytes.
+.MAX_BYTES_CLAVE_RADIX <- 4096L
+
+.clave_radix <- function(claves) {
+  if (!is.character(claves) || length(claves) < 3L) return(claves)
+  largos <- nchar(claves, type = "bytes", keepNA = FALSE)
+  if (max(largos) <= .MAX_BYTES_CLAVE_RADIX) return(claves)
+  .lugar_por_bytes(claves)
+}
+
+# El lugar de cada texto entre los distintos, ordenados por sus bytes, y `NA` en
+# los `NA`. Se ordena por el primer tramo, y solo los que empatan siguen con el
+# tramo que viene.
+.lugar_por_bytes <- function(textos, tramo = .MAX_BYTES_CLAVE_RADIX) {
+  unicos <- unique(textos[!is.na(textos)])
+  lugar <- rep(1L, length(unicos))
+  crudos <- unicos
+  # Con la marca `bytes`, `substr()` corta por bytes y no por caracteres.
+  Encoding(crudos) <- "bytes"
+  empatan <- if (length(unicos) > 1L) seq_along(unicos) else integer()
+  desde <- 1
+  while (length(empatan)) {
+    trozos <- substr(crudos[empatan], desde, desde + tramo - 1)
+    orden <- order(lugar[empatan], trozos, method = "radix")
+    empatan <- empatan[orden]
+    trozos <- trozos[orden]
+    previos <- lugar[empatan]
+    n <- length(empatan)
+    cambia_grupo <- c(TRUE, previos[-1L] != previos[-n])
+    cambia <- cambia_grupo | c(TRUE, trozos[-1L] != trozos[-n])
+    inicio_grupo <- which(cambia_grupo)[cumsum(cambia_grupo)]
+    inicio <- which(cambia)[cumsum(cambia)]
+    lugar[empatan] <- previos + (inicio - inicio_grupo)
+    repetidos <- tabulate(cumsum(cambia))[cumsum(cambia)] > 1L
+    empatan <- empatan[repetidos]
+    desde <- desde + tramo
+  }
+  lugar[match(textos, unicos)]
 }
 
 # `order()` y `sort()` del paquete, sin la intercalacion del locale. Sobre
@@ -1161,7 +1205,7 @@ match <- function(x, table, nomatch = NA_integer_, incomparables = NULL) {
     return(unclass(x))
   }
   if (is.factor(x)) return(as.integer(x))
-  if (is.character(x)) return(.clave_bytes(x))
+  if (is.character(x)) return(.clave_radix(.clave_bytes(x)))
   if (is.raw(x)) return(as.integer(x))
   x
 }

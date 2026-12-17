@@ -596,6 +596,12 @@ que siguen.
 
 ## Correcciones
 
+- **Una columna de textos muy largos que empiezan igual ya no cierra la sesión de R.**
+  Pasaba en `perfilar()` y `descubrir_patrones()` con tres o más textos distintos que
+  comparten decenas de miles de caracteres iniciales, como las geometrías escritas
+  `MULTIPOLYGON (((...` de muchas tablas de datos abiertos: el orden por bytes de R
+  agotaba la pila de C, y `tryCatch()` no lo puede atrapar. Ahora se ordenan por tramos,
+  con el mismo resultado.
 - Una fecha-hora guardada como segundos, lo que deja RSQLite con un `POSIXct`, ya no
   sale `dato_personal_posible`. Se reconoce la serie y no el valor: instantes al minuto,
   a la hora o al día, y bastantes para que unos teléfonos no coincidan así por azar. Un
