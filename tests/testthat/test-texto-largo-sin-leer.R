@@ -34,7 +34,7 @@ test_that("la marca no se publica como si fuera el texto", {
   expect_true(is.na(k$moda))
   expect_equal(k$frecuencia_moda, 8)
   expect_identical(p$patrones$x$patron, "a+")
-  expect_false(.tsl_rastros(p[setdiff(names(p), "hallazgos")]))
+  expect_false(.tsl_rastros(p))
 
   cobertura <- p$cobertura_diagnosticos
   base <- cobertura[cobertura$diagnostico == "texto_largo_no_evaluado", ]
@@ -42,6 +42,17 @@ test_that("la marca no se publica como si fuera el texto", {
   # De un texto que no llego no se sabe nada, tampoco si es un dato personal.
   expect_true(all(c("patron_raro", "espacios_sobrantes", "dato_personal_posible",
                     "moda") %in% cobertura$diagnostico))
+})
+
+test_that("una columna con un solo texto sin leer lo cita por lo que mide", {
+  p <- .tsl_perfil(rep(.tsl_marca(1, 12000, 12400), 20))
+  constante <- p$hallazgos[p$hallazgos$tipo_hallazgo == "constante", ]
+  expect_identical(
+    constante$evidencia,
+    "Valor: texto de 12000 caracteres y 12400 bytes, sin leer; frecuencia: 20"
+  )
+  expect_false(.tsl_rastros(p))
+  expect_false(.tsl_rastros(suppressMessages(planificar_limpieza(p))))
 })
 
 test_that("una columna toda de textos sin leer es texto y no un identificador", {

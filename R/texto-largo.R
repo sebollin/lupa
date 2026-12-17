@@ -51,6 +51,17 @@
   salida
 }
 
+# Como se cita un texto que no llego: lo que mide, sin el resumen de su contenido.
+.citar_texto_sin_leer <- function(valor) {
+  valor <- as.character(valor)
+  sin_leer <- which(.extraer_textos_largos_dbi(valor)$es_largo)
+  valor[sin_leer] <- sub(
+    " bytes sin leer md5 [0-9A-Fa-f]{32}$", " bytes, sin leer", valor[sin_leer],
+    perl = TRUE, useBytes = TRUE
+  )
+  valor
+}
+
 .columnas_con_textos_sin_leer <- function(datos, columnas) {
   columnas <- intersect(as.character(columnas), names(datos))
   columnas[vapply(columnas, function(columna) {
@@ -62,7 +73,10 @@
 .largos_de_textos <- function(x) {
   largos <- .nchar_texto_seguro(as.character(x))
   marcas <- .extraer_textos_largos_dbi(x)
-  largos[marcas$es_largo] <- marcas$caracteres[marcas$es_largo]
+  # Sin marcas sigue siendo un entero, como lo da `nchar()`.
+  if (any(marcas$es_largo)) {
+    largos[marcas$es_largo] <- marcas$caracteres[marcas$es_largo]
+  }
   largos
 }
 

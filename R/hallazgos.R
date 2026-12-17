@@ -5304,7 +5304,8 @@
             n_validos
           )
         } else {
-          paste0("Valor: ", fila$moda, "; frecuencia: ", fila$frecuencia_moda)
+          paste0("Valor: ", .citar_texto_sin_leer(fila$moda), "; frecuencia: ",
+                 fila$frecuencia_moda)
         },
         "Confirmar si la columna aporta informaci\u00f3n o si corresponde retirarla."
       ))
