@@ -733,6 +733,10 @@
     }
   }
   texto <- .recortar_bytes(valores[posiciones])
+  # Si todos miden lo mismo, los de un mismo prefijo y sufijo tienen las mismas
+  # cifras: no hay uno corto.
+  bytes <- nchar(texto, type = "bytes")
+  if (all(bytes == bytes[[1L]])) return(NULL)
   forma <- grepl(patron_forma, texto, perl = TRUE, useBytes = TRUE)
   if (mean(forma) < .LARGO_CODIGO_MIN_FORMA) return(NULL)
   posiciones <- posiciones[forma]
