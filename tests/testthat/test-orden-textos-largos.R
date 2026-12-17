@@ -15,7 +15,8 @@ test_that("ordenar textos enormes que empiezan igual no cierra la sesion", {
 
 test_that("el lugar por tramos da el mismo orden que radix sobre textos cortos", {
   set.seed(6)
-  piezas <- c("a", "b", "ab", "", " ", "\\", "ñ", "á", "€", "A")
+  piezas <- c("a", "b", "ab", "", " ", "\\", intToUtf8(0xf1), intToUtf8(0xe1),
+              intToUtf8(0x20ac), "A")
   for (i in seq_len(200L)) {
     n <- sample(1:30, 1L)
     x <- vapply(seq_len(n), function(k) {

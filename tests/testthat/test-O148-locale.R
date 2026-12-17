@@ -266,9 +266,12 @@ test_that("H4: el desempate de formatos y los id de la propuesta siguen los byte
 test_that("H4: ninguna funcion del paquete ordena con order() o sort() de base", {
   # Por construccion: todo pasa por `.orden_por_bytes()` y `.sort_por_bytes()`,
   # que ordenan el texto por sus bytes con `method = "radix"`. Solo esos
-  # ayudantes y los que ya ordenaban por la clave de bytes llaman a base.
+  # ayudantes y los que ya ordenaban por la clave de bytes llaman a base:
+  # `.lugar_por_bytes()` ordena los tramos de los textos muy largos, marcados
+  # `bytes`.
   ns <- asNamespace("lupa")
-  permitidas <- c(".orden_por_bytes", ".orden_seguro", ".ordenar_por_bytes")
+  permitidas <- c(".orden_por_bytes", ".orden_seguro", ".ordenar_por_bytes",
+                  ".lugar_por_bytes")
   nombres <- setdiff(ls(ns, all.names = TRUE), permitidas)
   usa <- vapply(nombres, function(nombre) {
     f <- get(nombre, envir = ns)
