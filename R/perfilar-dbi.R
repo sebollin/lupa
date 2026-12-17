@@ -10892,6 +10892,7 @@
     "AND dbid = (SELECT oid FROM pg_database",
     "WHERE datname = current_database())",
     "AND (query ILIKE '%COUNT(DISTINCT%'",
+    "OR query ILIKE '%lupa_distintos%'",
     "OR query ILIKE '%AS frecuencia%'",
     "OR query ILIKE '%frecuencia%'",
     "OR query ILIKE '%lupa_mediana%'",
@@ -19300,7 +19301,56 @@
     paste0("(SELECT ", .conteo_sql_dbi("COUNT(*)", senas), " FROM ",
            tabla_total_sql, ") AS ", total_alias)
   }
+  # PostgreSQL resuelve `COUNT(DISTINCT x)` ordenando la columna entera en un solo
+  # proceso. Agruparla y contar los grupos da los mismos distintos y los mismos presentes
+  # con un resumen por hash, que ademas se reparte: en diez columnas de 4,5 millones de
+  # filas, de 65 a 17 segundos. Cada columna va en su tabla derivada de la misma
+  # sentencia. No sobre una muestra del motor, que cada una sortearia aparte.
+  agrupar <- is.null(aproximacion_distintos) && !isTRUE(tabla_fuente_es_muestra) &&
+    inherits(conexion, "PqConnection")
+  columna_agrupada <- function(i, grupo) {
+    columna <- columna_operacion_de(lote[[i]])
+    nan <- if (!is.na(nan_por_columna[[i]])) {
+      grep(" AS lupa_nan$", .contar_nan_sql_dbi(
+        conexion, nombres_sql[[lote[[i]]]], "lupa_nan",
+        como_numeric = .tipo_decimal_exacto_dbi(
+          .atributo_columna_dbi(tipos_declarados, lote[[i]], i)
+        ) || .es_lectura_double_exacta_dbi(nombres_sql[[lote[[i]]]]) ||
+          (isTRUE(infinitos_como_numeric) &&
+           lote[[i]] %in% columnas_float8_numeric)
+      ), value = TRUE)
+    } else character()
+    list(
+      expresiones = c(
+        paste0(grupo, ".lupa_presentes AS ", guardian_por_columna[[i]]),
+        if (length(nan)) paste0(grupo, ".lupa_nan AS ", nan_por_columna[[i]]),
+        paste0(grupo, ".lupa_distintos AS ", alias_por_columna[[i]])
+      ),
+      fuente = paste0(
+        "(SELECT CAST(COALESCE(SUM(CASE WHEN lupa_v IS NULL THEN 0 ELSE lupa_n END), 0) ",
+        "AS bigint) AS lupa_presentes, COUNT(lupa_v) AS lupa_distintos",
+        if (length(nan)) ", SUM(lupa_nan) AS lupa_nan",
+        " FROM (SELECT ", columna, " AS lupa_v, COUNT(*) AS lupa_n",
+        if (length(nan)) paste0(", ", nan), " FROM ", tabla_sql, " GROUP BY ", columna,
+        ") AS lupa_valores) AS ", grupo
+      )
+    )
+  }
   construir <- function(indices, con_total = FALSE) {
+    if (agrupar) {
+      partes <- Map(columna_agrupada, indices, paste0("lupa_g", seq_along(indices)))
+      return(paste0(
+        "SELECT ", paste(c(
+          if (isTRUE(con_total)) {
+            if (startsWith(expresion_total, "(")) expresion_total else paste0(
+              "(SELECT COUNT(*) FROM ", tabla_sql, ") AS ", total_alias
+            )
+          },
+          unlist(lapply(partes, `[[`, "expresiones"), use.names = FALSE)
+        ), collapse = ", "),
+        " FROM ", paste(vapply(partes, `[[`, "", "fuente"), collapse = " CROSS JOIN ")
+      ))
+    }
     expresiones <- c(
       if (isTRUE(con_total)) expresion_total,
       unlist(lapply(indices, expresion), use.names = FALSE)
