@@ -37,11 +37,59 @@ test_that("un decimal que pasa de 2^53 tampoco se publica redondeado", {
   z <- .ptv_resumen(c("1.5", "2.5", "9007199254740993.5", "-3.5", "0.0"))
   expect_identical(z$estado_resumen_cuantitativo, "omitidos_precision")
   expect_true(all(is.na(unlist(z[c("minimo", "maximo", "media", "desvio")]))))
-  expect_identical(z$maximo_exacto, NA_character_)
+  # Los extremos salen del texto, con todas sus cifras.
+  expect_identical(z$maximo_exacto, "9007199254740993.5")
+  expect_identical(z$minimo_exacto, "-3.5")
   expect_equal(z$n_ceros, 1)
   expect_equal(z$n_negativos, 1)
   # La central cabe en un doble, y se publica.
   expect_equal(z$mediana, 1.5)
+})
+
+test_that("un decimal en la columna no deja sin extremos exactos", {
+  extremos <- function(x) {
+    z <- .ptv_resumen(x)
+    expect_identical(z$estado_resumen_cuantitativo, "omitidos_precision")
+    c(z$minimo_exacto, z$maximo_exacto)
+  }
+  grande <- "9007199254740993"
+  expect_identical(extremos(c("500", "12.50", "3.75", grande)), c("3.75", grande))
+  expect_identical(extremos(c("500", "12.50", grande, "-9007199254740995")),
+                   c("-9007199254740995", grande))
+  # Empatan en la parte entera: decide la fraccion, y `.5` es mas que `.49`.
+  expect_identical(
+    extremos(c("1.5", "9007199254740993.49", "9007199254740993.5", "1.05")),
+    c("1.05", "9007199254740993.5")
+  )
+  expect_identical(
+    extremos(c("-0.5", "-0.25", "-9007199254740993", "-7")),
+    c("-9007199254740993", "-0.25")
+  )
+  # Con la coma decimal de la columna, y los ceros de mas afuera.
+  expect_identical(extremos(c("1,50", "2,25", "8,125", grande)), c("1.5", grande))
+  # Una notacion cientifica no dice sus cifras: solo tapa el extremo que puede ser.
+  expect_identical(extremos(c("1.5", "2.5", "3e2", grande)), c("1.5", grande))
+  expect_identical(extremos(c("1.5", "2.5", "1e20", grande)), c("1.5", NA))
+})
+
+test_that("el hallazgo no manda a usar un extremo que no informa", {
+  hallazgo <- function(x) {
+    p <- suppressWarnings(suppressMessages(perfilar(
+      data.frame(x = x), fecha = as.POSIXct("2026-01-15", tz = "UTC"),
+      proteger_datos_personales = FALSE
+    )))
+    h <- p$hallazgos
+    h[h$tipo_hallazgo == "integer64_fuera_precision_double", , drop = FALSE]
+  }
+  relleno <- as.character(1001:1200)
+  con_decimal <- hallazgo(c(relleno, "12.50", "9007199254740993"))
+  expect_match(con_decimal$evidencia,
+               "nimo exacto: 12.5; m\u00e1ximo exacto: 9007199254740993", fixed = TRUE)
+  expect_match(con_decimal$sugerencia, "usar los extremos exactos", fixed = TRUE)
+  cientifica <- hallazgo(c(relleno, "12.50", "9007199254740993", "1e20"))
+  expect_match(cientifica$evidencia, "ximo exacto: no se sabe", fixed = TRUE)
+  expect_no_match(cientifica$sugerencia, "usar los extremos exactos", fixed = TRUE)
+  expect_match(cientifica$sugerencia, "cient\u00edfica", fixed = TRUE)
 })
 
 test_that("el limite es el numero y no su parte entera", {

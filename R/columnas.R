@@ -270,9 +270,10 @@
 #
 # La guarda mira lo que entra en las magnitudes, sea cual sea el tipo inferido:
 # un decimal declarado como ausencia hacia inferir `doble` y la apagaba. Con
-# decimales entre los valores que entran, los extremos no se pueden sacar del
-# texto y quedan sin cifra; la mediana y los conteos salen de `valores` (los
-# dobles leidos), y la mediana se publica si sus centrales caben exactas.
+# decimales entre los valores que entran, los extremos salen del texto con sus
+# cifras (`.extremos_exactos_con_fraccion()`); la mediana y los conteos, de
+# `valores` (los dobles leidos), y la mediana se publica si sus centrales caben
+# exactas.
 #
 # Y mira el numero, no como esta escrito: `9007199254740993.0` es el mismo entero
 # que `9007199254740993`, y con la parte decimal no entraba en la guarda: se
@@ -354,8 +355,8 @@
   }
   if (!length(presentes)) return(NULL)
   # Lo que entra en las magnitudes. Los numeros escritos con todas sus cifras se
-  # miran por su texto; una fraccion o una notacion cientifica no tiene extremos
-  # exactos por texto, pero tampoco apaga la guarda.
+  # miran por su texto; una notacion cientifica no dice todas sus cifras, pero
+  # tampoco apaga la guarda.
   escritos <- .partes_numero_escrito(presentes, convencion)
   if (!any(escritos$completo)) return(NULL)
   limite <- "9007199254740991"
@@ -377,9 +378,8 @@
     }
   }
   if (!excede) return(NULL)
-  # Con valores que no son enteros escritos la guarda corre igual, pero los
-  # extremos, la mediana y los conteos no se pueden sacar del texto: todo queda
-  # sin cifra, con el estado `omitidos_precision`.
+  # Con valores que no son enteros escritos la guarda corre igual. Los extremos
+  # salen del texto; la mediana y los conteos, de los dobles leidos.
   if (!all(enteros)) {
     leidos <- if (is.numeric(valores) && length(valores) == length(texto)) {
       as.numeric(valores)[indices_presentes]
@@ -393,8 +393,11 @@
     centrales <- if (n %% 2 == 1) {
       posicion((n + 1) %/% 2)
     } else c(posicion(n %/% 2), posicion(n %/% 2 + 1))
+    extremos <- .extremos_exactos_con_fraccion(
+      presentes, escritos, convencion, leidos
+    )
     return(list(
-      minimo_exacto = NA_character_, maximo_exacto = NA_character_,
+      minimo_exacto = extremos$minimo, maximo_exacto = extremos$maximo,
       n_ceros = contar(filas[leidos == 0]),
       n_negativos = contar(filas[leidos < 0]),
       centrales = centrales,
@@ -456,6 +459,49 @@
     n_sentinelas = n_sentinelas, n_no_finitos = n_no_finitos,
     desglose_no_finitos = desglose
   )
+}
+
+# El menor y el mayor de una columna con algun valor que no es un entero
+# escrito, con todas sus cifras: `9007199254740993`, `-3.5`. Medido: con un solo
+# `12.50` entre enteros no quedaba ninguno de los dos, y el hallazgo mandaba a
+# usarlos. Se comparan como texto: el signo, cuantas cifras enteras, esas cifras y
+# la fraccion sin sus ceros finales. Un numero en notacion cientifica no dice sus
+# cifras: si por su doble (`leidos`; el redondeo es monotono) puede ser el extremo,
+# ese extremo queda en `NA`.
+.extremos_exactos_con_fraccion <- function(presentes, escritos, convencion,
+                                           leidos) {
+  completo <- escritos$completo
+  entera <- escritos$entera[completo]
+  digitos <- .partes_entero_texto(entera)$digitos
+  decimal <- escritos$con_fraccion[completo]
+  fraccion <- character(length(digitos))
+  fraccion[decimal] <- sub("0+$", "", sub("^[^.]*[.]", "", .normalizar_numeros_texto(
+    presentes[completo][decimal], convencion, recortado = TRUE
+  )))
+  negativos <- startsWith(entera, "-") & (digitos != "0" | decimal)
+  dobles <- leidos[completo]
+  sin_cifras <- leidos[!completo]
+  extremo <- function(mayor) {
+    # El maximo es el de mayor magnitud de los que no son negativos o, si no hay,
+    # el de menor magnitud de los que si. El minimo, al reves.
+    de_ese_lado <- if (mayor) !negativos else negativos
+    alejado <- any(de_ese_lado)
+    cuales <- which(if (alejado) de_ese_lado else !de_ese_lado)
+    largo <- nchar(digitos[cuales])
+    cuales <- cuales[largo == if (alejado) max(largo) else min(largo)]
+    cual <- cuales[[.orden_por_bytes(
+      digitos[cuales], fraccion[cuales], method = "radix", decreasing = alejado
+    )[[1L]]]]
+    doble <- dobles[[cual]]
+    if (!isTRUE(all(if (mayor) sin_cifras < doble else sin_cifras > doble))) {
+      return(NA_character_)
+    }
+    paste0(
+      if (negativos[[cual]]) "-", digitos[[cual]],
+      if (decimal[[cual]]) paste0(".", fraccion[[cual]])
+    )
+  }
+  list(minimo = extremo(FALSE), maximo = extremo(TRUE))
 }
 
 # Un numero escrito con todas sus cifras, leido con la convencion de la columna:

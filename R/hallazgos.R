@@ -6680,6 +6680,7 @@
       # Llega tambien una columna de TEXTO con enteros grandes, y decir "la
       # columna integer64" describia un almacenamiento que no es el suyo.
       es_integer64 <- identical(as.character(fila$tipo_declarado), "integer64")
+      exacto <- function(x) if (is.na(x)) "no se sabe" else x
       agregar(.nuevo_hallazgo(
         nombre, "integer64_fuera_precision_double", "sospechoso",
         paste0(
@@ -6689,11 +6690,17 @@
           "representables por double; se omiten estad\u00edsticos aproximados."
         ),
         paste0(
-          "M\u00ednimo exacto: ", fila$minimo_exacto,
-          "; m\u00e1ximo exacto: ", fila$maximo_exacto
+          "M\u00ednimo exacto: ", exacto(fila$minimo_exacto),
+          "; m\u00e1ximo exacto: ", exacto(fila$maximo_exacto)
         ),
         if (es_integer64) {
           "Conservar la clase integer64 y usar los extremos exactos informados."
+        } else if (is.na(fila$minimo_exacto) || is.na(fila$maximo_exacto)) {
+          paste(
+            "No convertirla a double: dejarla como texto. Un extremo no se informa",
+            "porque puede ser un n\u00famero en notaci\u00f3n cient\u00edfica, que no dice",
+            "todas sus cifras."
+          )
         } else {
           paste(
             "No convertirla a double: leerla como integer64 o dejarla como texto,",
