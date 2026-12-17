@@ -23,11 +23,15 @@
 
 # `posiciones` es la fila de cada par valido en los vectores recibidos: la
 # particion descarta los ausentes, y sin ella las filas que rompen una
-# dependencia no se pueden nombrar en la tabla.
-.particion_dependencia <- function(x, y) {
+# dependencia no se pueden nombrar en la tabla. `claves_x` y `claves_y` son las de
+# cada columna entera (`.valores_relacion()`, que las escribe valor por valor):
+# quien compara muchos pares las escribe una vez por columna y no una por par, que
+# era casi toda la busqueda.
+.particion_dependencia <- function(x, y, claves_x = .valores_relacion(x),
+                                   claves_y = .valores_relacion(y)) {
   validos <- !is.na(x) & !is.na(y)
-  x <- .valores_relacion(x[validos])
-  y <- .valores_relacion(y[validos])
+  x <- claves_x[validos]
+  y <- claves_y[validos]
   n <- length(x)
   if (!n) {
     return(list(
@@ -215,9 +219,9 @@
 
 .evidencia_dependencia <- function(resumen, max_ejemplos = 5L) {
   if (!length(resumen$grupos_conflicto)) return("")
-  representantes <- vapply(resumen$grupos_conflicto, function(grupo) {
-    which(resumen$grupo == grupo)[[1L]]
-  }, integer(1L))
+  # La primera fila de cada grupo, en una pasada: de a un grupo recorria la tabla
+  # entera por cada uno de los que tienen un conflicto.
+  representantes <- match(resumen$grupos_conflicto, resumen$grupo)
   orden <- .orden_por_bytes(
     resumen$x[representantes], resumen$grupos_conflicto
   )
@@ -334,6 +338,31 @@
   claves_y <- match(particion$y, unique(particion$y))
   moda_y <- which.max(tabulate(claves_y))
   conformes > sum(claves_y[repetidas] == moda_y)
+}
+
+# Lo mismo sobre la tabla entera, cuando la busqueda leyo una muestra. En una
+# muestra los grupos se parten: un lote de dos filas deja una, y una dependencia
+# que sostienen unos pocos lotes parecia sostenida por filas sueltas. Medido: se
+# dejaba de publicar una dependencia exacta con siete filas fuera de la moda.
+# `x`, los valores del determinante (`.valores_relacion()`); `codigos_y`, los del
+# dependiente como enteros. Solo se miran los grupos con alguna fila fuera de la
+# moda: los demas aciertan lo mismo que ella.
+.ventaja_en_la_tabla <- function(x, codigos_y) {
+  validas <- !is.na(x) & !is.na(codigos_y)
+  moda <- which.max(tabulate(codigos_y[validas]))
+  otras <- which(validas & codigos_y != moda)
+  if (!length(otras)) return(FALSE)
+  grupos <- unique(x[otras])
+  de_la_moda <- which(validas & codigos_y == moda)
+  con_la_moda <- tabulate(match(x[de_la_moda], grupos), length(grupos))
+  grupo <- match(x[otras], grupos)
+  clave <- (grupo - 1) * max(codigos_y[otras]) + codigos_y[otras]
+  pareja <- match(clave, unique(clave))
+  conteos <- tabulate(pareja)
+  grupo_pareja <- grupo[!duplicated(pareja)]
+  # Un grupo de una fila no prueba nada.
+  con_mas_de_una <- con_la_moda + tabulate(grupo, length(grupos)) > 1L
+  any(con_mas_de_una[grupo_pareja] & conteos > con_la_moda[grupo_pareja])
 }
 
 .poda_dependencia_pares <- function(particion, umbral) {
@@ -706,8 +735,10 @@ detectar_dependencias <- function(datos, umbral = 0.995, muestra = 1e5,
   presupuesto_agotado <- FALSE
 
   if (length(seleccion) >= 2L && length(determinantes)) {
+    codigos_tabla <- vector("list", length(seleccion))
     for (i in determinantes) {
       x <- muestra_datos[[i]]
+      x_tabla <- NULL
       for (j in seq_along(seleccion)) {
         if (i == j || !dependientes_variables[[j]]) next
         if (is.finite(max_comparaciones_efectivo) &&
@@ -723,7 +754,9 @@ detectar_dependencias <- function(datos, umbral = 0.995, muestra = 1e5,
         if (.poda_dependencia_cardinalidad(
             estadisticas[[i]], estadisticas[[j]], filas_trabajo, umbral
         )) next
-        particion <- .particion_dependencia(x, muestra_datos[[j]])
+        particion <- .particion_dependencia(
+          x, muestra_datos[[j]], normalizados[[i]], normalizados[[j]]
+        )
         if (.poda_dependencia_pares(particion, umbral)) next
         resumen <- .resumen_dependencia(
           x, muestra_datos[[j]], particion = particion
@@ -752,10 +785,22 @@ detectar_dependencias <- function(datos, umbral = 0.995, muestra = 1e5,
         # aplica a un determinante con tasa de distintos alta -muchos grupos de
         # una fila-: una `ciudad` con 40 valores en 1000 filas, donde dos
         # aparecen una vez, es una relacion real con categorias raras.
+        # Con una muestra se decide sobre la tabla (`.ventaja_en_la_tabla()`).
         if (isTRUE(estadisticas[[j]]$proporcion_moda >= umbral_casi_constante) &&
             isTRUE(estadisticas[[i]]$tasa_distintos >=
-                     .MIN_TASA_DETERMINANTE_VACUO) &&
-            !.ventaja_en_grupos_repetidos(particion)) next
+                     .MIN_TASA_DETERMINANTE_VACUO)) {
+          gana <- if (isTRUE(muestreo$muestreado)) {
+            if (is.null(x_tabla)) {
+              x_tabla <- .valores_relacion(.subset2(datos, seleccion[[i]]))
+            }
+            if (is.null(codigos_tabla[[j]])) {
+              y <- .valores_relacion(.subset2(datos, seleccion[[j]]))
+              codigos_tabla[[j]] <- match(y, unique(y[!is.na(y)]))
+            }
+            .ventaja_en_la_tabla(x_tabla, codigos_tabla[[j]])
+          } else .ventaja_en_grupos_repetidos(particion)
+          if (!gana) next
+        }
         k <- k + 1L
         pares_publicados[[k]] <- c(seleccion[[i]], seleccion[[j]])
         filas[[k]] <- data.frame(
@@ -1016,12 +1061,25 @@ detectar_dependencias <- function(datos, umbral = 0.995, muestra = 1e5,
     seq_along(filas)
   )
   conservar <- rep(TRUE, length(filas))
-  for (posicion in seq_along(orden)) {
-    if (posicion > cupo) break
-    f <- orden[[posicion]]
-    x <- .subset2(datos, pares[[f]][[1L]])
-    y <- .subset2(datos, pares[[f]][[2L]])
-    particion <- .particion_dependencia(x, y)
+  # Las claves de una columna se escriben una vez y se sueltan despues del ultimo
+  # par que la usa.
+  orden <- orden[seq_len(min(length(orden), cupo))]
+  por_usar <- unlist(pares[orden])
+  claves <- list()
+  for (f in orden) {
+    par <- pares[[f]]
+    for (columna in as.character(par)) {
+      if (is.null(claves[[columna]])) {
+        claves[[columna]] <- .valores_relacion(.subset2(datos, as.integer(columna)))
+      }
+    }
+    x <- .subset2(datos, par[[1L]])
+    y <- .subset2(datos, par[[2L]])
+    particion <- .particion_dependencia(
+      x, y, claves[[as.character(par[[1L]])]], claves[[as.character(par[[2L]])]]
+    )
+    por_usar <- por_usar[-(1:2)]
+    claves <- claves[names(claves) %in% as.character(por_usar)]
     resumen <- .resumen_dependencia(x, y, particion = particion)
     verificadas[[f]] <- TRUE
     conformes <- resumen$n - resumen$violaciones

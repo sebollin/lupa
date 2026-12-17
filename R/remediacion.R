@@ -5173,7 +5173,6 @@ rbind.plan_limpieza <- function(..., deparse.level = 1) {
 .proteccion_texto_valores <- function(valores, codificacion = NULL) {
   trabajo <- .texto_para_operar(valores)
   candidatos <- .ftfy_mascara_para_texto(valores, trabajo = trabajo)
-  posiciones_ambiguas <- .ftfy_posiciones_ambiguas_vector(trabajo)
   mascaras <- vector("list", length(valores))
   indices <- which(candidatos)
   if (length(indices)) {
@@ -5223,10 +5222,27 @@ rbind.plan_limpieza <- function(..., deparse.level = 1) {
     }
     mascaras[indices] <- calculadas
   }
-  list(
-    candidatos = candidatos, mascaras = mascaras,
-    posiciones_ambiguas = posiciones_ambiguas
-  )
+  # Sin las posiciones ambiguas: `.proteger_accion_texto()` las calcula de las
+  # celdas que la accion toca. Guardar un logico por caracter de cada celda de una
+  # columna de un millon de filas costaba la tercera parte de `aplicar()`.
+  list(candidatos = candidatos, mascaras = mascaras)
+}
+
+# Que celdas tienen alguna posicion ambigua (`.ftfy_posiciones_ambiguas()`), sobre
+# la salida de `.texto_para_operar()`. Todo par ambiguo empieza con uno de pocos
+# caracteres, asi que solo se recorren las celdas que traen alguno de ellos.
+.celdas_con_posicion_ambigua <- function(textos) {
+  primeros <- unique(sub(":.*$", "", c(
+    .ftfy_claves_pares_invisibles_ambiguos, .ftfy_claves_pares_signos_caja_ambiguos
+  )))
+  patron <- paste(intToUtf8(as.integer(primeros), multiple = TRUE), collapse = "|")
+  salida <- logical(length(textos))
+  posibles <- which(!is.na(textos) &
+                      grepl(patron, textos, perl = TRUE, useBytes = TRUE))
+  salida[posibles] <- vapply(textos[posibles], function(texto) {
+    any(.ftfy_posiciones_ambiguas(texto))
+  }, logical(1L), USE.NAMES = FALSE)
+  salida
 }
 
 # El perfil usa la misma puerta que la accion para contar una celda: la misma
@@ -5260,8 +5276,7 @@ rbind.plan_limpieza <- function(..., deparse.level = 1) {
   } else if (length(proteccion$candidatos) == length(textos)) {
     proteccion <- list(
       candidatos = proteccion$candidatos[indices],
-      mascaras = proteccion$mascaras[indices],
-      posiciones_ambiguas = proteccion$posiciones_ambiguas[indices]
+      mascaras = proteccion$mascaras[indices]
     )
   }
   textos_candidatos <- textos[indices]
@@ -5315,25 +5330,14 @@ rbind.plan_limpieza <- function(..., deparse.level = 1) {
   if (!any(tocar)) return(resultado(nuevo, tocar))
   indices <- which(tocar & !is.na(anterior))
   if (!length(indices)) return(resultado(nuevo, tocar))
-  posiciones_ambiguas <- if (!is.null(proteccion) &&
-                              is.list(proteccion$posiciones_ambiguas) &&
-                              length(proteccion$posiciones_ambiguas) ==
-                              length(anterior)) {
-    proteccion$posiciones_ambiguas
-  } else {
-    .ftfy_posiciones_ambiguas_vector(.texto_para_operar(anterior))
-  }
+  tocados <- .texto_para_operar(anterior[indices])
   candidatos <- if (!is.null(proteccion) &&
                     length(proteccion$candidatos) == length(anterior)) {
     proteccion$candidatos[indices]
   } else {
     .ftfy_mascara_para_texto(anterior[indices])
   }
-  ambiguas_en_indices <- vapply(indices, function(i) {
-    posiciones <- posiciones_ambiguas[[i]]
-    length(posiciones) > 0L && any(posiciones)
-  }, logical(1L), USE.NAMES = FALSE)
-  candidatos <- candidatos | ambiguas_en_indices
+  candidatos <- candidatos | .celdas_con_posicion_ambigua(tocados)
   nuevas <- logical(length(indices))
   indices_nuevas <- which(!candidatos)
   if (length(indices_nuevas) && identical(revisar_nuevas, "siempre")) {
@@ -5364,8 +5368,10 @@ rbind.plan_limpieza <- function(..., deparse.level = 1) {
       solo = tocar
     )
   }
-  for (i in indices) {
-    posiciones <- posiciones_ambiguas[[i]]
+  posiciones_ambiguas <- .ftfy_posiciones_ambiguas_vector(tocados)
+  for (j in seq_along(indices)) {
+    i <- indices[[j]]
+    posiciones <- posiciones_ambiguas[[j]]
     if (!length(posiciones)) next
     mascara <- consumidos[[i]]
     if (length(mascara) != length(posiciones)) {

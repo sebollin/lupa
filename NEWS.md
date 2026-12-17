@@ -109,9 +109,11 @@ que siguen.
   - Si las filas de afuera comparten otra constante (otro tipo de cambio, otra tasa), la
     evidencia la dice.
   - No se informa una dependencia hacia una columna casi constante que sólo explican
-    valores que aparecen una vez.
+    valores que aparecen una vez en la tabla. En una tabla con más filas que `muestra`,
+    los pares informados pueden ser otros también porque la muestra es otra.
   - `casi_duplicados_vocabulario` no toma dos valores de un solo carácter como errata
-    uno del otro.
+    uno del otro. Una columna de códigos de un carácter (`0`, `1`, `2`) tampoco trae ya
+    el hallazgo `ok` que decía que no se formaron grupos.
 - **`perfilar_dbi()` aplica en el resumen SQL lo que se declara.** La 0.1.2 no aplicaba
   nada y lo avisaba en la cobertura.
   - Los `sentinelas_numericos` declarados salen de las magnitudes y siguen contando en

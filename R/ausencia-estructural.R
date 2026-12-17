@@ -1326,6 +1326,13 @@
     distintos <- unique(valores)
   }
   candidatos <- list()
+  # El codigo de cada fila de la tabla, 0 donde el determinante falta: se cuentan
+  # las ausencias de un objetivo por sus filas, que suelen ser pocas.
+  en_la_tabla <- function(codigos) {
+    completos <- integer(n)
+    completos[usable] <- codigos
+    completos
+  }
 
   if (is.factor(x) || is.character(x) || is.logical(x) ||
       is.numeric(x) || inherits(x, c("Date", "POSIXt"))) {
@@ -1337,7 +1344,7 @@
       n_por <- tabulate(codigos, nlevels(niveles))
       if (min(n_por) >= .min_grupo_ausencia_dependiente) {
         candidatos[[length(candidatos) + 1L]] <- list(
-          tipo = "niveles", codigos = codigos, n_por = n_por,
+          tipo = "niveles", codigos = en_la_tabla(codigos), n_por = n_por,
           etiquetas = levels(niveles)
         )
       }
@@ -1356,7 +1363,7 @@
           n_resto >= .min_grupo_ausencia_dependiente) {
         candidatos[[length(candidatos) + 1L]] <- list(
           tipo = "tope",
-          codigos = ifelse(en_tope, 1L, 2L),
+          codigos = en_la_tabla(ifelse(en_tope, 1L, 2L)),
           n_por = c(n_tope, n_resto),
           etiquetas = c(.etiqueta_numero_reversible(maximo), "resto")
         )
@@ -1455,10 +1462,11 @@
   c(alto = alto, bajo = bajo)
 }
 
-.ajuste_simple_ausencia <- function(ausente, determinante, candidato,
+# `filas`, las de la tabla donde falta el objetivo.
+.ajuste_simple_ausencia <- function(filas, determinante, candidato,
                                     con_p = TRUE) {
   n_ausentes_grupo <- tabulate(
-    candidato$codigos[ausente[determinante$usable]],
+    candidato$codigos[filas],
     length(candidato$n_por)
   )
   prueba <- .prueba_global_ausencia(n_ausentes_grupo, candidato$n_por, con_p)
@@ -1524,6 +1532,9 @@
 # que una grilla de veinte por veinte consume mas y ofrece mas oportunidades de
 # encontrar una diferencia por azar. El orden por bytes hace que el tope sea
 # reproducible entre locales.
+#
+# La grilla de cada pareja la arma `.con_grilla_ausencia()`, y solo a las que se
+# examinan: con cuarenta determinantes hay 780 parejas y se examinan 120.
 .pares_interaccion_ausencia <- function(determinantes) {
   if (length(determinantes) < 2L) return(list())
   tiene_niveles <- vapply(determinantes, function(det) {
@@ -1539,42 +1550,18 @@
     }, logical(1L)))[[1L]]]]
   })
   usables <- lapply(determinantes[indices], `[[`, "usable")
-  codigos_completos <- lapply(seq_along(indices), function(i) {
-    codigos <- integer(length(usables[[i]]))
-    codigos[usables[[i]]] <- nivel[[i]]$codigos
-    codigos
-  })
   nombres <- vapply(determinantes[indices], `[[`, character(1L), "nombre")
   pares <- list()
   for (i in seq_len(length(indices) - 1L)) {
     for (j in seq.int(i + 1L, length(indices))) {
-      n_niveles_primero <- length(nivel[[i]]$n_por)
-      n_niveles_segundo <- length(nivel[[j]]$n_por)
-      usable <- usables[[i]] & usables[[j]]
-      n_celdas <- n_niveles_primero * n_niveles_segundo
-      cache <- list(usable = usable, n_celdas = n_celdas)
-      if (sum(usable) >= 2L * .min_grupo_ausencia_dependiente) {
-        celdas <- (codigos_completos[[i]][usable] - 1L) *
-          n_niveles_segundo + codigos_completos[[j]][usable]
-        por_celda <- tabulate(celdas, nbins = n_celdas)
-        observadas <- which(por_celda > 0L)
-        cache$celdas <- celdas
-        cache$por_celda <- por_celda
-        cache$observadas <- observadas
-        cache$soporte <- length(observadas) >= .min_celdas_interaccion_ausencia &&
-          length(observadas) >= n_celdas * .min_prop_celdas_interaccion_ausencia &&
-          !any(por_celda[observadas] < .min_grupo_ausencia_dependiente)
-      } else {
-        cache$soporte <- FALSE
-      }
       pares[[length(pares) + 1L]] <- list(
         primero = indices[[i]], segundo = indices[[j]],
         candidato_primero = nivel[[i]], candidato_segundo = nivel[[j]],
-        codigos_primero = codigos_completos[[i]],
-        codigos_segundo = codigos_completos[[j]],
-        cardinalidad = n_celdas,
-        clave = paste(nombres[[i]], nombres[[j]], sep = "\001"),
-        cache = cache
+        codigos_primero = nivel[[i]]$codigos,
+        codigos_segundo = nivel[[j]]$codigos,
+        usable_primero = usables[[i]], usable_segundo = usables[[j]],
+        cardinalidad = length(nivel[[i]]$n_por) * length(nivel[[j]]$n_por),
+        clave = paste(nombres[[i]], nombres[[j]], sep = "\001")
       )
     }
   }
@@ -1586,20 +1573,45 @@
   pares[orden]
 }
 
+# La celda de la grilla de cada fila donde los dos determinantes de la pareja estan
+# presentes. No se guarda: es un vector del largo de la tabla por pareja.
+.celdas_pareja_ausencia <- function(par) {
+  usable <- par$usable_primero & par$usable_segundo
+  list(usable = usable, celdas = (par$codigos_primero[usable] - 1L) *
+         length(par$candidato_segundo$n_por) + par$codigos_segundo[usable])
+}
+
+# Una pareja con las filas de cada celda de su grilla y si tiene soporte.
+.con_grilla_ausencia <- function(par) {
+  if (!is.null(par$cache)) return(par)
+  n_celdas <- par$cardinalidad
+  celdas <- .celdas_pareja_ausencia(par)$celdas
+  cache <- list(n_celdas = n_celdas, soporte = FALSE)
+  if (length(celdas) >= 2L * .min_grupo_ausencia_dependiente) {
+    por_celda <- tabulate(celdas, nbins = n_celdas)
+    observadas <- which(por_celda > 0L)
+    cache$por_celda <- por_celda
+    cache$observadas <- observadas
+    cache$soporte <- length(observadas) >= .min_celdas_interaccion_ausencia &&
+      length(observadas) >= n_celdas * .min_prop_celdas_interaccion_ausencia &&
+      !any(por_celda[observadas] < .min_grupo_ausencia_dependiente)
+  }
+  par$cache <- cache
+  par
+}
+
 # Cuantas ausencias tiene cada objetivo en cada celda de la pareja, una columna
 # por objetivo; `NULL` si la pareja no tiene soporte. `filas`, las de cada
 # objetivo donde falta: son las unicas que suman, y suelen ser pocas.
 .conteos_pareja_ausencia <- function(par, filas) {
   if (!isTRUE(par$cache$soporte)) return(NULL)
-  n_segundo <- length(par$candidato_segundo$n_por)
   n_celdas <- par$cache$n_celdas
+  # La celda de cada fila de la tabla, 0 donde falta alguno de los dos.
+  celdas <- (par$codigos_primero - 1L) * length(par$candidato_segundo$n_por) +
+    par$codigos_segundo
+  celdas[par$codigos_primero == 0L | par$codigos_segundo == 0L] <- 0L
   vapply(filas, function(i) {
-    primero <- par$codigos_primero[i]
-    segundo <- par$codigos_segundo[i]
-    usable <- primero > 0L & segundo > 0L
-    as.numeric(tabulate(
-      (primero[usable] - 1L) * n_segundo + segundo[usable], nbins = n_celdas
-    ))
+    as.numeric(tabulate(celdas[i], nbins = n_celdas))
   }, numeric(n_celdas))
 }
 
@@ -1627,46 +1639,19 @@
        ajuste$v_cramer >= .min_v_cramer_interaccion_ausencia)
 }
 
-# Evalua una pareja sobre las filas donde ambos determinantes estan presentes.
-# Las celdas sin filas no se rellenan: una interaccion no puede sostenerse en un
-# nivel que no aparecio en la muestra.
-.determinacion_interaccion_ausencia <- function(presente, primero, segundo,
-                                                candidato_primero,
-                                                candidato_segundo,
-                                                cache = NULL, con_p = TRUE) {
-  n_niveles_primero <- length(candidato_primero$n_por)
+# Evalua una pareja con grilla (`.con_grilla_ausencia()`) sobre las filas donde
+# ambos determinantes estan presentes. Las celdas sin filas no se rellenan: una
+# interaccion no puede sostenerse en un nivel que no aparecio en la muestra.
+# `ausentes`, las ausencias del objetivo en cada celda (`.conteos_pareja_ausencia()`).
+.determinacion_interaccion_ausencia <- function(presente, par, ausentes,
+                                                con_p = TRUE) {
+  if (!isTRUE(par$cache$soporte)) return(NULL)
+  candidato_primero <- par$candidato_primero
+  candidato_segundo <- par$candidato_segundo
   n_niveles_segundo <- length(candidato_segundo$n_por)
-  if (is.null(cache)) {
-    codigo_primero <- integer(length(presente))
-    codigo_segundo <- integer(length(presente))
-    codigo_primero[primero$usable] <- candidato_primero$codigos
-    codigo_segundo[segundo$usable] <- candidato_segundo$codigos
-    usable <- primero$usable & segundo$usable
-    if (sum(usable) < 2L * .min_grupo_ausencia_dependiente) return(NULL)
-    celdas <- (codigo_primero[usable] - 1L) * n_niveles_segundo +
-      codigo_segundo[usable]
-    n_celdas <- n_niveles_primero * n_niveles_segundo
-    por_celda <- tabulate(celdas, nbins = n_celdas)
-    observadas <- which(por_celda > 0L)
-    soporte <- length(observadas) >= .min_celdas_interaccion_ausencia &&
-      length(observadas) >= n_celdas * .min_prop_celdas_interaccion_ausencia &&
-      !any(por_celda[observadas] < .min_grupo_ausencia_dependiente)
-  } else {
-    usable <- cache$usable
-    n_celdas <- cache$n_celdas
-    celdas <- cache$celdas
-    por_celda <- cache$por_celda
-    observadas <- cache$observadas
-    soporte <- cache$soporte
-  }
-  if (!isTRUE(soporte)) {
-    return(NULL)
-  }
-  ausentes <- if (!is.null(cache) && !is.null(cache$ausentes)) {
-    cache$ausentes
-  } else {
-    tabulate(celdas[!presente[usable]], nbins = n_celdas)
-  }
+  n_celdas <- par$cache$n_celdas
+  por_celda <- par$cache$por_celda
+  observadas <- par$cache$observadas
   prueba <- .prueba_global_ausencia(
     ausentes[observadas], por_celda[observadas], con_p
   )
@@ -1676,6 +1661,9 @@
   alto <- observadas[[extremos[["alto"]]]]
   bajo <- observadas[[extremos[["bajo"]]]]
   diferencia <- prueba$diferencia
+  grilla <- .celdas_pareja_ausencia(par)
+  usable <- grilla$usable
+  celdas <- grilla$celdas
   # La misma pareja de celdas tiene que sostener el efecto en dos mitades
   # alternas de cada celda. La particion evita que la eleccion de la celda mas
   # extrema se justifique solo con las filas que la eligieron; cada mitad
@@ -1725,7 +1713,7 @@
     proporcion_baja = proporciones[[bajo]], diferencia = diferencia,
     razon = razon, n_grupos = length(observadas),
     n_celdas = n_celdas, n_evaluados = sum(usable),
-    n_afectados = sum(ausentes[observadas]), usable = usable,
+    n_afectados = sum(ausentes[observadas]),
     p_valor = prueba$p_valor, v_cramer = prueba$v_cramer,
     metodo_prueba = prueba$metodo, p_ajustado = NA_real_
   )
@@ -1995,16 +1983,16 @@
   pares <- Filter(function(par) de_los_dos(par, cuentan), pares)
   pares_omitidos <- Filter(function(par) de_los_dos(par, cuentan), pares_omitidos)
   hechos <- vapply(pares, de_los_dos, logical(1L), contaban)
-  pares_omitidos <- c(pares_omitidos, pares[!hechos])
-  pares <- pares[hechos]
+  pares_omitidos <- lapply(c(pares_omitidos, pares[!hechos]), .con_grilla_ausencia)
+  pares <- lapply(pares[hechos], .con_grilla_ausencia)
 
   # `piso`, el efecto del que se elige sin esa prueba: con menos no le gana.
   puede_simple <- function(objetivo, dets, piso) {
+    filas <- which(ausentes[[objetivo]])
     for (det in determinantes[dets]) {
       if (det$indice == objetivo) next
       for (candidato in det$candidatos) {
-        ajuste <- .ajuste_simple_ausencia(ausentes[[objetivo]], det, candidato,
-                                          con_p = FALSE)
+        ajuste <- .ajuste_simple_ausencia(filas, det, candidato, con_p = FALSE)
         if (!is.null(ajuste) && ajuste$diferencia >= piso &&
             .efecto_elegible_ausencia(ajuste)) return(TRUE)
       }
@@ -2025,11 +2013,8 @@
       for (k in separan) {
         objetivo <- objetivos[[faltan[[k]]]]
         if (objetivo %in% c(primero$indice, segundo$indice)) next
-        cache <- par$cache
-        cache$ausentes <- conteos[, k]
         ajuste <- .determinacion_interaccion_ausencia(
-          !ausentes[[objetivo]], primero, segundo, par$candidato_primero,
-          par$candidato_segundo, cache = cache, con_p = FALSE
+          !ausentes[[objetivo]], par, conteos[, k], con_p = FALSE
         )
         if (is.null(ajuste)) next
         ajuste$familia <- "interaccion"
@@ -2413,16 +2398,14 @@
   pruebas <- list()
   n_candidatos_prueba <- 0L
   for (objetivo in indices_dependencia) {
-    ausente_objetivo <- ausentes[[objetivo]]
+    filas_objetivo <- which(ausentes[[objetivo]])
     for (det in determinantes) {
       if (det$indice == objetivo) next
       if (nombres_operativos[[det$indice]] %in% excluidas_determinante ||
           posicion_marca[[det$indice]]) next
       for (candidato in det$candidatos) {
         n_candidatos_prueba <- n_candidatos_prueba + 1L
-        ajuste <- .ajuste_simple_ausencia(
-          ausente_objetivo, det, candidato
-        )
+        ajuste <- .ajuste_simple_ausencia(filas_objetivo, det, candidato)
         if (is.null(ajuste)) next
         ajuste$familia <- "simple"
         ajuste$objetivo <- objetivo
@@ -2454,6 +2437,7 @@
     pares_omitidos <- .fuera_del_tope(pares, .max_pares_interaccion_ausencia)
     pares <- pares[seq_len(.max_pares_interaccion_ausencia)]
   }
+  pares <- lapply(pares, .con_grilla_ausencia)
   if (length(pares) && length(indices_dependencia)) {
     conteos_pares <- lapply(
       pares, .conteos_pareja_ausencia, lapply(ausentes[indices_dependencia], which)
@@ -2484,12 +2468,8 @@
         if (!isTRUE(par$cache$soporte)) next
         cual <- match(objetivo, indices_dependencia)
         if (!isTRUE(separan[[indice_par]][[cual]])) next
-        cache <- par$cache
-        cache$ausentes <- conteos_pares[[indice_par]][, cual]
         ajuste <- .determinacion_interaccion_ausencia(
-          !ausente_objetivo, primero, segundo,
-          par$candidato_primero, par$candidato_segundo,
-          cache = cache
+          !ausente_objetivo, par, conteos_pares[[indice_par]][, cual]
         )
         if (is.null(ajuste)) next
         ajuste$familia <- "interaccion"
@@ -2538,7 +2518,7 @@
       nombres_texto[[objetivo]], nombres_texto[[primero$indice]],
       nombres_texto[[segundo$indice]]
     )
-    filas <- which(ausentes[[objetivo]] & mejor$usable)
+    filas <- which(ausentes[[objetivo]] & primero$usable & segundo$usable)
     hallazgo <- .con_filas_de_ausencia(hallazgo, filas,
                                         columnas = c(
                                           nombres[[objetivo]], primero$nombre,
