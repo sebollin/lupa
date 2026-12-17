@@ -19,7 +19,7 @@
     falt = NA, val = NA, dist = NA, moda = NA, min = NA, max = NA,
     media = NA, med = NA, desv = NA, ceros = NA, neg = NA, disfr = NA,
     excl = NA) {
-  setNames(
+  stats::setNames(
     as.list(c(
       falt, val, dist, moda, min, max, media, med, desv, ceros, neg,
       disfr, excl
@@ -45,7 +45,7 @@
 # todavia no tienen fila medida conservan `nulo` y dejan las demas partes sin
 # decidir, en vez de inventar un efecto.
 .efectos_ausencia_memoria <- function(clase) {
-  efectos <- setNames(
+  efectos <- stats::setNames(
     rep(list(.fila_efectos_ausencia()), length(.partes_efectos_ausencia)),
     .partes_efectos_ausencia
   )

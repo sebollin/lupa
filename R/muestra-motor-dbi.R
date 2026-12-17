@@ -1056,7 +1056,7 @@
       "WHERE NAME = CONCAT(", partes$esquema_sql, ", '/', ",
       partes$tabla_lit, ") LIMIT 1)"
     )
-    del_catalogo <- function(expresion) paste0(
+    de_la_tabla_mysql <- function(expresion) paste0(
       "(SELECT ", expresion, " FROM information_schema.TABLES ",
       "WHERE TABLE_SCHEMA = ", partes$esquema_sql,
       " AND TABLE_NAME = ", partes$tabla_lit,
@@ -1084,14 +1084,14 @@
           clave = "update_time",
           etiqueta_dif = "update_time",
           alias = "lupa_est_upd_time",
-          sql = del_catalogo("CAST(UPDATE_TIME AS CHAR)"),
+          sql = de_la_tabla_mysql("CAST(UPDATE_TIME AS CHAR)"),
           obligatorio = FALSE
         ),
         # `CREATE_TIME` cambia si la tabla se reconstruye, y en MyISAM y Aria
         # `CHECK_TIME` con `CHECK` y `REPAIR`, que tambien mueven `UPDATE_TIME`.
         list(
           clave = "identidad", alias = "lupa_est_creada", interno = TRUE,
-          sql = del_catalogo(paste0(
+          sql = de_la_tabla_mysql(paste0(
             "CONCAT(COALESCE(CREATE_TIME, ''), '/', COALESCE(CHECK_TIME, ''))"
           ))
         ),

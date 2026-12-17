@@ -34,7 +34,7 @@
         "GRANT ", permiso, " ON `", base, "`.`lupa_coc` TO '", usuario, "'@'%'"
       ))
       lector <- DBI::dbConnect(
-        if (motor == "mysql") RMySQL::MySQL() else RMariaDB::MariaDB(),
+        .mlo_controlador(if (motor == "mysql") "RMySQL" else "RMariaDB"),
         host = if (motor == "mysql") {
           Sys.getenv("LUPA_MYSQL_HOST", "127.0.0.1")
         } else servidor$host,

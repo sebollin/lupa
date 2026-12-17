@@ -6798,7 +6798,7 @@
 
 .capacidad_etapa_dbi <- function(nombre) paste0("son", "da_", nombre)
 
-.CLASES_CAPACIDAD_DBI <- setNames(c(
+.CLASES_CAPACIDAD_DBI <- stats::setNames(c(
   "capacidad de collation",
   "capacidad de lectura por bloques",
   "capacidad de desvio (formas candidatas)",

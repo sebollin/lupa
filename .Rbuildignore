@@ -25,5 +25,6 @@
 ^man/figures/banco-.*\.png$
 ^man/figures/perfil-console\.png$
 ^tests/testthat/test-local-.*\.R$
+^tests/testthat/helper-local-.*\.R$
 ^CITATION\.cff$
 ^codecov\.yml$

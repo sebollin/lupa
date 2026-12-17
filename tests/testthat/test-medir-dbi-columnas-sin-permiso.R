@@ -41,7 +41,7 @@ testthat::skip_on_cran()
   ejecutar(paste("GRANT SELECT (b) ON lupa_msp_r TO", para))
   if (es_mysql) ejecutar(paste("GRANT INSERT (secreto) ON lupa_msp TO", para))
   lector <- if (es_mysql) .mlo_callar(DBI::dbConnect(
-    if (motor == "mysql") RMySQL::MySQL() else RMariaDB::MariaDB(),
+    .mlo_controlador(if (motor == "mysql") "RMySQL" else "RMariaDB"),
     host = DBI::dbGetInfo(duenio)$host %||% "127.0.0.1",
     port = as.integer(if (motor == "mysql") {
       Sys.getenv("LUPA_MYSQL_PORT", "33307")

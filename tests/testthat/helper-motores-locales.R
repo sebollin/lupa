@@ -1,3 +1,12 @@
+# Los controladores de MySQL y MariaDB estan en `helper-local-mysql.R`, que no viaja
+# en el paquete: no se declaran en `DESCRIPTION`, y sin un servidor no sirven.
+.mlo_controlador <- function(paquete) {
+  if (!exists(".controlador_mysql", mode = "function")) {
+    skip("las pruebas con MySQL y MariaDB no viajan en el paquete")
+  }
+  .controlador_mysql(paquete)
+}
+
 # Una conexion de prueba a cada motor, con el controlador que usa la gente. Se
 # saltea si falta el paquete, la clave o el servidor. `mysql_rmariadb` es el
 # servidor MySQL por RMariaDB: su clase se llama como la de RMySQL, y con los dos
@@ -32,19 +41,19 @@
       dbname = Sys.getenv("LUPA_PG_DBNAME", "lupa")
     ),
     mysql = DBI::dbConnect(
-      RMySQL::MySQL(), host = Sys.getenv("LUPA_MYSQL_HOST", "127.0.0.1"),
+      .mlo_controlador("RMySQL"), host = Sys.getenv("LUPA_MYSQL_HOST", "127.0.0.1"),
       port = as.integer(Sys.getenv("LUPA_MYSQL_PORT", "33307")),
       dbname = Sys.getenv("LUPA_MYSQL_NAME", "lupa"),
       username = Sys.getenv("LUPA_MYSQL_USER", "root"), password = clave
     ),
     mysql_rmariadb = DBI::dbConnect(
-      RMariaDB::MariaDB(), host = Sys.getenv("LUPA_MYSQL_HOST", "127.0.0.1"),
+      .mlo_controlador("RMariaDB"), host = Sys.getenv("LUPA_MYSQL_HOST", "127.0.0.1"),
       port = as.integer(Sys.getenv("LUPA_MYSQL_PORT", "33307")),
       dbname = Sys.getenv("LUPA_MYSQL_NAME", "lupa"),
       username = Sys.getenv("LUPA_MYSQL_USER", "root"), password = clave
     ),
     mariadb = DBI::dbConnect(
-      RMariaDB::MariaDB(), host = Sys.getenv("LUPA_MARIA_HOST", "127.0.0.1"),
+      .mlo_controlador("RMariaDB"), host = Sys.getenv("LUPA_MARIA_HOST", "127.0.0.1"),
       port = as.integer(Sys.getenv("LUPA_MARIA_PORT", "33306")),
       dbname = Sys.getenv("LUPA_MARIA_NAME", "lupa"),
       username = Sys.getenv("LUPA_MARIA_USER", "root"), password = clave
