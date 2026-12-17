@@ -2969,7 +2969,8 @@
       frecuencia_moda = paste0(top[[1L]], " AS ", aliases$frecuencia_moda),
       stats::setNames(top_con_alias, names(aliases$top)),
       .vecinos_centinelas_sql_dbi(
-        policy$candidatos, valor_columna, sin_candidatos, senas, aliases$vecinos
+        policy$candidatos, valor_columna, sin_candidatos, senas, aliases$vecinos,
+        con_bits = .cuenta_vecinos_con_bits_dbi(conexion)
       )
     )
     pedidos <- attr(aliases, "guardas_pedidas", exact = TRUE)
@@ -3139,8 +3140,13 @@
 # redondos ni los otros centinelas-, contados con dos agregados por candidato en la
 # consulta de la guarda, que ya se emitia. La ventana va en un `CASE` de afuera porque un
 # `DECIMAL(38, 0)` de SQL Server desborda al dividir un valor grande.
+#
+# `con_bits`: los distintos sin un `COUNT(DISTINCT)`, que le impide a PostgreSQL repartir
+# la consulta entre procesos: con cuatro columnas de 4,5 millones de filas la triplicaba.
+# La ventana tiene 401 enteros como maximo, y cada vecino prende el suyo. Solo se lee si
+# la columna guarda nada mas que enteros (`n_no_enteras`), y ahi es la misma cuenta.
 .vecinos_centinelas_sql_dbi <- function(candidatos, columna, sin_candidatos,
-                                        senas, aliases) {
+                                        senas, aliases, con_bits = FALSE) {
   redondeo <- .entero_sql_dbi(.REDONDEO_VECINOS_CENTINELA)
   partes <- lapply(seq_along(candidatos), function(i) {
     ventana <- vapply(
@@ -3151,12 +3157,30 @@
       ventana[[2L]], " THEN CASE WHEN ", columna, " <> ", redondeo, " * FLOOR(",
       columna, " / ", redondeo, ") AND ", sin_candidatos, " THEN ", valor, " END END"
     )
+    distintos <- if (isTRUE(con_bits)) {
+      ancho <- diff(.ventana_vecinos_centinela(candidatos[[i]])) + 1
+      paste0(
+        "COALESCE(LENGTH(REPLACE(CAST(BIT_OR(", vecino(paste0(
+          "CAST(B'1' AS bit(", .entero_sql_dbi(ancho), ")) >> CAST(", columna, " - (",
+          ventana[[1L]], ") AS integer)"
+        )), ") AS text), '0', '')), 0)"
+      )
+    } else paste0("COUNT(DISTINCT ", vecino(columna), ")")
     c(
-      .conteo_sql_dbi(paste0("COUNT(DISTINCT ", vecino(columna), ")"), senas),
+      .conteo_sql_dbi(distintos, senas),
       .conteo_sql_dbi(paste0("COUNT(", vecino("1"), ")"), senas)
     )
   })
   stats::setNames(paste0(unlist(partes), " AS ", unlist(aliases)), names(aliases))
+}
+
+# Si los vecinos se cuentan con bits: en PostgreSQL desde la 9.6, la primera que reparte
+# una consulta. Un servidor que solo habla su protocolo puede no tener `bit(n)`.
+.cuenta_vecinos_con_bits_dbi <- function(conexion) {
+  senas <- .senas_conexion_dbi(conexion)
+  inherits(conexion, "PqConnection") &&
+    !grepl("redshift|cockroach|yugabyte", senas, perl = TRUE) &&
+    isTRUE(.version_servidor_postgresql_dbi(conexion) >= 90600L)
 }
 
 # La regla es la unica entrada publica del compilador. La politica conserva
