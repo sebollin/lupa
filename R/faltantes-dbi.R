@@ -3236,10 +3236,15 @@
 # Si los vecinos se cuentan con bits: en PostgreSQL desde la 9.6, la primera que reparte
 # una consulta. Un servidor que solo habla su protocolo puede no tener `bit(n)`.
 .cuenta_vecinos_con_bits_dbi <- function(conexion) {
-  senas <- .senas_conexion_dbi(conexion)
+  .es_postgresql_desde_dbi(conexion, 90600L)
+}
+
+# Si el servidor es PostgreSQL y de esa version en adelante. Los que solo hablan su
+# protocolo no cuentan, ni uno del que no se sabe la version.
+.es_postgresql_desde_dbi <- function(conexion, version) {
   inherits(conexion, "PqConnection") &&
-    !grepl("redshift|cockroach|yugabyte", senas, perl = TRUE) &&
-    isTRUE(.version_servidor_postgresql_dbi(conexion) >= 90600L)
+    !grepl("redshift|cockroach|yugabyte", .senas_conexion_dbi(conexion), perl = TRUE) &&
+    isTRUE(.version_servidor_postgresql_dbi(conexion) >= version)
 }
 
 # La regla es la unica entrada publica del compilador. La politica conserva

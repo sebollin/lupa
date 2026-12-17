@@ -402,8 +402,8 @@ que siguen.
 - `perfilar_dbi()` con `bloque_filas` es más rápido: en SQLite, 2.000.000 de filas en
   bloques de 10.000 pasan de 33 a 13 segundos de procesador. En PostgreSQL 9.3, 50.000
   filas por 20 columnas de punto flotante pasan de 207 a 100 segundos.
-- `perfilar_dbi()` cuenta más rápido los distintos en PostgreSQL: diez columnas de
-  4.500.000 filas pasan de 65 a 17 segundos en el servidor.
+- `perfilar_dbi()` cuenta más rápido los distintos: desde PostgreSQL 13, agrupa cada
+  columna en vez de usar `COUNT(DISTINCT)`.
 
 ## Medir la calidad
 

@@ -19306,8 +19306,12 @@
   # con un resumen por hash, que ademas se reparte: en diez columnas de 4,5 millones de
   # filas, de 65 a 17 segundos. Cada columna va en su tabla derivada de la misma
   # sentencia. No sobre una muestra del motor, que cada una sortearia aparte.
+  #
+  # Solo desde PostgreSQL 13, donde ese resumen baja a disco si no entra en `work_mem`.
+  # Hasta la 12 crece en la memoria del servidor sin tope, y una tabla sin estadisticas
+  # lo elige igual aunque la columna no repita ningun valor. Ordenar si usa el disco.
   agrupar <- is.null(aproximacion_distintos) && !isTRUE(tabla_fuente_es_muestra) &&
-    inherits(conexion, "PqConnection")
+    .es_postgresql_desde_dbi(conexion, 130000L)
   columna_agrupada <- function(i, grupo) {
     columna <- columna_operacion_de(lote[[i]])
     nan <- if (!is.na(nan_por_columna[[i]])) {
