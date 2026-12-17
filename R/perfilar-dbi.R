@@ -19938,6 +19938,7 @@
             resultado <- resultado_desvio[[campo]]
             desvio <- if (is.null(resultado)) NULL else resultado$desvio
             if (!is.null(desvio) && isTRUE(desvio$ok)) {
+              desvio$centro <- centros[[campo]]
               agregados$desvio[[campo]] <- desvio
             }
           }
@@ -19982,10 +19983,17 @@
         .expresion_texto_guardado_dbi(nombres_sql_originales[[campo]])
       } else nombres_sql[[campo]]
       usadas_antes <- if (is.null(presupuesto)) 0 else presupuesto$usadas
-      crudos <- .faltantes_dbi_texto_crudos(
+      crudos <- .lista_sobre_la_cota_dbi(
+        presupuesto$distintos_sabidos[[campo]], policy, .motor_faltantes_dbi(senas),
+        universo
+      ) %||% .faltantes_dbi_texto_crudos(
         conexion, tabla_sql, columna_crudos, policy, presupuesto,
         etapa = "conteos", universo = universo, alias = alias
       )
+      if (!is.null(presupuesto) && identical(universo, "tabla_completa") &&
+          isTRUE(crudos$metadatos$n_distintos_crudos > crudos$metadatos$cota)) {
+        presupuesto$textos_sobre_la_cota <- union(presupuesto$textos_sobre_la_cota, campo)
+      }
       # Las escrituras declaradas valen para la tabla que se leyo: cada
       # consulta sobre una muestra del motor lee otras filas. Y para la columna
       # entera: con una regla adentro, la consulta no vio las demas filas.
@@ -22565,12 +22573,17 @@
             fila$media, .escalar_finito_dbi(desvio$valor), fila$minimo,
             fila$maximo, fila$n_distintos
           )) {
-        centrado <- .desvio_columna_dbi(
-          conexion, tabla_sql, columna_sql, alias, presupuesto$forma_desvio,
-          presupuesto, centro = fila$media, tipo = tipo_declarado,
-          numeric_exact = numeric_desvio,
-          infinitos_como_numeric = infinitos_como_numeric
-        )
+        # Donde el desvio va en su propia sentencia ya salio centrado en esta media:
+        # pedirlo otra vez recorria la tabla para traer el mismo numero.
+        centrado <- if (length(desvio$centro) == 1L &&
+                        isTRUE(desvio$centro == fila$media)) desvio else {
+          .desvio_columna_dbi(
+            conexion, tabla_sql, columna_sql, alias, presupuesto$forma_desvio,
+            presupuesto, centro = fila$media, tipo = tipo_declarado,
+            numeric_exact = numeric_desvio,
+            infinitos_como_numeric = infinitos_como_numeric
+          )
+        }
         if (isTRUE(centrado$ok)) {
           motivo_desvio <- if (isTRUE(.escalar_finito_dbi(desvio$valor) == 0)) {
             paste(

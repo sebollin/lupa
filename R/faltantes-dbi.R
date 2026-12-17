@@ -867,10 +867,7 @@
   pesos <- pesos_todos[presentes]
   if (length(raw) > cota || length(raw_todos) > cota + 1L) {
     decision <- vacio
-    decision$motivo <- paste0(
-      "La cardinalidad de valores crudos supera la cota de ", cota,
-      "; no se publica una cifra de faltantes disfrazados."
-    )
+    decision$motivo <- .motivo_cota_crudos_dbi(cota)
     return(list(
       ok = FALSE, decision = decision, sql = sql,
       # Los pares leidos alcanzan para reconocer evidencia de numero y
@@ -972,6 +969,51 @@
       n_distintos_crudos = length(raw), cota = cota, motor = motor,
       n_faltantes_r = cuenta
     )
+  )
+}
+
+.motivo_cota_crudos_dbi <- function(cota) paste0(
+  "La cardinalidad de valores crudos supera la cota de ", cota,
+  "; no se publica una cifra de faltantes disfrazados."
+)
+
+# Los distintos que el resumen ya conto de cada columna, exactos, con la consulta que
+# los conto: los usa `.lista_sobre_la_cota_dbi()`.
+.distintos_sabidos_dbi <- function(resumen) {
+  sql <- resumen$sql
+  columnas <- resumen$columnas
+  if (!is.data.frame(sql) || !"n_distintos" %in% names(columnas)) return(list())
+  filas <- which(as.character(sql$metrica) == "n_distintos" &
+                   as.character(sql$estado) %in% c("calculado", "garantizado"))
+  i <- .indice_nombre(as.character(sql$columna[filas]), as.character(columnas$columna))
+  stats::setNames(lapply(seq_along(filas), function(k) list(
+    n = .numero_dbi(columnas$n_distintos[[i[[k]]]]),
+    sql = as.character(sql$sql[[filas[[k]]]])
+  )), as.character(sql$columna[filas]))
+}
+
+# Lo que devuelve `.faltantes_dbi_texto_crudos()` de una columna con mas valores que la
+# cota, sin pedirlos: si el resumen ya conto mas distintos que esos, la lista vendria
+# cortada y no se usaria. Con cadenas declaradas si se usa, y se pide. `NULL` si hay que
+# pedirla. El motor cuenta los distintos con la comparacion de la columna, que junta lo
+# mismo o mas que la de la lista; en MySQL y MariaDB no siempre -la de la lista no mira
+# los espacios del final, y la de una columna puede mirarlos-, y ahi se pide.
+.lista_sobre_la_cota_dbi <- function(sabidos, policy, motor, universo) {
+  cota <- .COTA_CARDINALIDAD_AUSENCIA_DBI
+  if (!is.list(sabidos) || !isTRUE(sabidos$n > cota) || length(policy$cadenas) ||
+      isTRUE(policy$texto_guardado) || isTRUE(policy$parte_de_la_columna) ||
+      !identical(universo, "tabla_completa") ||
+      !motor %in% c("postgresql", "sqlserver", "duckdb", "sqlite")) {
+    return(NULL)
+  }
+  list(
+    ok = FALSE, sql = sabidos$sql,
+    decision = list(
+      exacta = FALSE, parcial = FALSE, n = NA_real_, universo = universo,
+      motivo = .motivo_cota_crudos_dbi(cota)
+    ),
+    crudos = list(valores = character(), cuentas = numeric()),
+    metadatos = list(n_distintos_crudos = cota + 1L, cota = cota, motor = motor)
   )
 }
 
@@ -2437,7 +2479,7 @@
           mas_ancho(tipo) || mas_ancho(tipo_motor) || decimal ||
           (.es_mysql_dbi(senas) && (de_64_bits(tipo) || de_64_bits(tipo_motor)))
       )
-    ))
+    ) || .decimal_sin_doble_dbi(senas, tipo_motor, sentinelas))
     # Un tipo de 4 bytes con centinelas declarados se compara con el `float32`
     # del centinela: la celda guarda ese numero (`-9.9` es
     # `-9.8999996185302734`), y contra el doble declarado no coincide. Es la
@@ -2706,6 +2748,23 @@
   .resultado_faltantes_lote_dbi(
     consulta, resultado$sql %||% NA_character_, aliases, metadatos
   )
+}
+
+# Si un decimal de PostgreSQL se compara con sus centinelas sin pasarlo a doble. Convertir
+# cada celda costaba mas que todo lo demas: la condicion va en cada agregado de la
+# columna, y con cuatro sobre 4,5 millones de filas llevaba el resumen de 7 a 25
+# segundos. Con hasta quince cifras declaradas, dos decimales distintos son dos dobles
+# distintos, y la celda es igual al centinela si y solo si su doble lo es, siempre que el
+# centinela se escriba con esas cifras.
+.decimal_sin_doble_dbi <- function(senas, tipo_motor, sentinelas) {
+  if (!grepl("postgres|pqconnection", senas, useBytes = TRUE) ||
+      length(tipo_motor) != 1L || is.na(tipo_motor)) return(FALSE)
+  precision <- sub("^(numeric|decimal)\\(([0-9]+)(,[0-9]+)?\\)$", "\\2",
+                   .minusculas_ascii(gsub(" ", "", tipo_motor, fixed = TRUE)), perl = TRUE)
+  precision <- if (grepl("^[0-9]+$", precision)) as.numeric(precision) else Inf
+  valores <- as.numeric(sentinelas)
+  precision <= 15 && all(is.finite(valores)) &&
+    all(as.numeric(format(valores, digits = 15, scientific = FALSE, trim = TRUE)) == valores)
 }
 
 .compilar_primitivas_ausencia_sql <- function(
@@ -5205,7 +5264,9 @@
   leer <- function(campo, etapa) {
     i <- .indice_nombre(campo, campos)
     politica <- politicas[[campo]]
-    if (is.na(i) || !is.list(politica) || !isTRUE(politica$exacta)) return(FALSE)
+    # Una lista que ya vino cortada por la cota vendria igual.
+    if (is.na(i) || !is.list(politica) || !isTRUE(politica$exacta) ||
+        campo %in% presupuesto$textos_sobre_la_cota) return(FALSE)
     leida <- preparacion$campos_sql[[i]]
     crudos <- .faltantes_dbi_texto_crudos(
       conexion, tabla_sql, if (isTRUE(politica$texto_guardado)) {
@@ -5390,11 +5451,12 @@
   presupuesto$cifras_por_confirmar <- NULL
   antes <- presupuesto$usadas
   presupuesto$etapa_tardia <- "faltantes_disfrazados"
+  presupuesto$distintos_sabidos <- .distintos_sabidos_dbi(resumen)
   # El cierre de estabilidad va despues y tambien tiene que caber.
   reserva <- presupuesto$reserva
   presupuesto$reserva <- max(1, reserva %||% 0)
   on.exit({
-    presupuesto$etapa_tardia <- NULL
+    presupuesto$etapa_tardia <- presupuesto$distintos_sabidos <- NULL
     presupuesto$reserva <- reserva
   }, add = TRUE)
   preparacion$muestra <- max(1, nrow(resumen$columnas))
