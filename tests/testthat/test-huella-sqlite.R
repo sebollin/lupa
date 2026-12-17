@@ -143,7 +143,8 @@ test_that("la muestra de cuarenta filas esta dentro de la de doscientas", {
 
 test_that("la sentencia no depende de las opciones de la sesion", {
   antes <- .huella_sqlite_dbi(c("t.a", "t.b"))
-  viejas <- options(scipen = -20L, OutDec = ",", digits = 3L)
+  # R avisa que -20 queda en -9, que alcanza.
+  viejas <- suppressWarnings(options(scipen = -20L, OutDec = ",", digits = 3L))
   on.exit(options(viejas), add = TRUE)
   expect_identical(.huella_sqlite_dbi(c("t.a", "t.b")), antes)
   expect_false(grepl("e+", antes, fixed = TRUE))

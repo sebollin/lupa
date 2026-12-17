@@ -142,11 +142,12 @@ test_that("el infinito de un decimal se escribe como el de un doble", {
 
 test_that("un NaN no cambia como se leen los enteros de al lado", {
   skip_if_not_installed("bit64")
-  leer <- function(x) {
+  # El aviso es de bit64: un entero de estos no entra en un doble.
+  leer <- function(x) suppressWarnings(
     .convertir_enteros_ancho_muestra_dbi(
       data.frame(x = x, stringsAsFactors = FALSE), "x", c(x = "numeric")
-    )
-  }
+    ), classes = "warning"
+  )
   # Lo que no entra en un doble queda en la clase de siempre, sin el `NaN`, y la
   # cuenta de los `NaN` va aparte.
   anchos <- c("10", "9223372036854775808", "9223372036854775809")

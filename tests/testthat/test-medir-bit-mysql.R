@@ -40,5 +40,6 @@ test_that("un BIT se mide por su numero en MariaDB", {
 })
 
 test_that("con RMySQL un BIT queda sin medir", {
-  .mbm_probar("mysql")
+  # Los avisos son del controlador, que no sabe leer un BIT ancho.
+  suppressWarnings(.mbm_probar("mysql"))
 })
