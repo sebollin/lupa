@@ -401,7 +401,7 @@ y las bandas](evidencia-y-rendimiento_files/figure-html/banco-tamiz.png)
 
 El camino LSH es un tamiz, no un sustituto del exhaustivo. Esta figura
 dimensiona la advertencia que declara `alcance`. Es de la revisión
-`R/ md5 e6fc60599598`, del 2026-12-17. Se mide contra la comparación
+`R/ md5 cdfa6d5378ae`, del 2026-12-17. Se mide contra la comparación
 exhaustiva sobre la misma entrada, con las otras causas de pérdida
 neutralizadas:
 
