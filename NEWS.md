@@ -65,10 +65,11 @@ que siguen.
   - Los topes de celdas y de bytes se miden sobre las filas elegidas y no sobre una
     sonda: una tabla de 50.000 filas con un factor de 50.000 niveles se leía hasta la
     fila 16.631, y ahora entera.
-  - Sobre una tabla que se recorta, `perfilar()` tarda entre un 1 y un 12 % más, y su
-    pico de memoria va de un 10 % menos a un 29 % más. Una función suelta sobre millones
-    de textos distintos tarda más: `descubrir_patrones()` sobre 2.000.000 pasa de 0,2 a
-    6,5 segundos (`benchmark/medir_costo_huella.R`).
+  - Elegir las filas cuesta, y aun así `perfilar()` tarda entre un 1 y un 32 % menos que
+    la 0.1.2 sobre una tabla que se recorta, por lo que se aceleró lo demás. Su pico de
+    memoria va de un 19 % menos a un 37 % más. Una función suelta sobre millones de
+    textos distintos sí tarda más: `descubrir_patrones()` sobre 2.000.000 pasa de 0,3 a
+    6,8 segundos (`benchmark/medir_costo_huella.R`).
 - **Los duplicados aproximados de una tabla de más de 10.000 filas son siempre los
   mismos.** Por encima de ese tamaño la búsqueda usa LSH, que propone los pares que
   comparten trozos de texto, y ver un par dependía de las demás filas y de su orden: la
