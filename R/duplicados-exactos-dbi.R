@@ -18,7 +18,8 @@
   "CHAR sin los espacios finales de relleno y con may\u00fasculas y acentos distintos; ",
   "decimales por valor num\u00e9rico exacto (1.0 igual a 1.00, sin redondeo a doble); ",
   "punto flotante por valor almacenado (-0.0 igual a 0.0); fechas y horas con toda ",
-  "la precisi\u00f3n del motor (con zona horaria por instante UTC); NULL igual a NULL."
+  "la precisi\u00f3n del motor (con zona horaria por instante UTC); los dem\u00e1s tipos, ",
+  "por el texto con que el motor escribe el valor; NULL igual a NULL."
 )
 
 # Las columnas que declara un `CREATE TABLE`, en su orden: el nombre, en la forma
@@ -177,6 +178,68 @@
   FALSE
 }
 
+# Los tipos cuyo `=` es identidad: dos valores que el motor da por iguales son el mismo
+# valor (los numeros, por su valor; un instante con zona, por el instante). Es una lista
+# de los que se midieron y no de las excepciones, porque el `=` lo define cada tipo: un
+# mes es igual a treinta dias en un `interval`, `1.0` a `1.00` dentro de un `jsonb`, un
+# entero a un decimal en un `sql_variant`, y la geometria de PostGIS anterior a la 2.4
+# compara su caja. Uno que no esta se compara por el texto que escribe el motor, o se
+# declara.
+.TIPOS_IGUALDAD_IDENTIDAD_DBI <- list(
+  postgresql = c(
+    "bool", "boolean", "int2", "int4", "int8", "smallint", "integer", "bigint", "oid",
+    "float4", "float8", "real", "double precision", "numeric", "decimal", "money",
+    "date", "time", "timetz", "timestamp", "timestamptz", "time without time zone",
+    "time with time zone", "timestamp without time zone", "timestamp with time zone",
+    "bytea", "uuid", "bit", "varbit", "bit varying", "inet", "cidr", "macaddr"
+  ),
+  mysql = c(
+    "tinyint", "smallint", "mediumint", "int", "integer", "bigint", "decimal",
+    "numeric", "float", "double", "real", "bit", "year", "date", "datetime",
+    "timestamp", "time", "binary", "varbinary", "tinyblob", "blob", "mediumblob",
+    "longblob"
+  ),
+  sqlserver = c(
+    "bit", "tinyint", "smallint", "int", "bigint", "decimal", "numeric", "money",
+    "smallmoney", "float", "real", "date", "time", "datetime", "datetime2",
+    "smalldatetime", "datetimeoffset", "uniqueidentifier", "timestamp", "rowversion",
+    "binary"
+  ),
+  duckdb = c(
+    "boolean", "tinyint", "smallint", "integer", "bigint", "hugeint", "utinyint",
+    "usmallint", "uinteger", "ubigint", "uhugeint", "float", "real", "double",
+    "decimal", "numeric", "date", "time", "time_ns", "time with time zone", "timestamp",
+    "timestamp_s", "timestamp_ms", "timestamp_ns", "timestamp with time zone", "blob",
+    "bit", "varint", "bignum", "uuid"
+  )
+)
+
+# Si de la columna no se sabe el nombre de su tipo: el controlador da la clase de R, un
+# codigo o nada.
+.sin_nombre_de_tipo_dbi <- function(tipo) {
+  length(tipo) != 1L || is.na(tipo) || grepl(
+    "^(-?[0-9]*|character|numeric|integer64|logical|posixct|difftime|list|raw|<unknown>)$",
+    .minusculas_ascii(trimws(as.character(tipo))), perl = TRUE
+  )
+}
+
+.igualdad_identidad_dbi <- function(motor, tipo, prototipo = NULL) {
+  base <- if (length(tipo) == 1L && !is.na(tipo)) {
+    .minusculas_ascii(trimws(as.character(tipo)))
+  } else ""
+  # `decimal(10,2) unsigned zerofill`, `timestamp(3) with time zone`.
+  base <- gsub("\\s*\\([^)]*\\)|\\s+(unsigned|zerofill)\\b", "", base, perl = TRUE)
+  conocidos <- .TIPOS_IGUALDAD_IDENTIDAD_DBI[[
+    if (identical(motor, "mariadb")) "mysql" else motor
+  ]]
+  if (trimws(base) %in% conocidos) return(TRUE)
+  # Sin el nombre del tipo, lo dice la clase con que llega la columna.
+  .sin_nombre_de_tipo_dbi(base) && !is.factor(prototipo) && (
+    is.numeric(prototipo) || is.logical(prototipo) ||
+      inherits(prototipo, c("Date", "POSIXct", "difftime", "integer64"))
+  )
+}
+
 .es_tipo_submicro_dbi <- function(tipo) {
   if (length(tipo) != 1L || is.na(tipo) || !nzchar(tipo)) return(FALSE)
   base <- .minusculas_ascii(gsub("[[:space:]]+", "", as.character(tipo)))
@@ -209,7 +272,11 @@
     tipo_motor = tipo_motor, tipo_declarado = tipo_declarado,
     sql_tabla = sql_tabla, campo = campo, tipos_pragma = tipos_pragma
   )
-  es_texto <- es_char || .es_tipo_texto_duplicados_dbi(tipo, prototipo)
+  # En SQL Server los bytes de un tipo que no es texto no dicen de que tipo son: un
+  # `sql_variant` llega como texto, y sus bytes juntan un `97` y una `a`. La clase con que
+  # llega la columna solo decide sin el nombre del tipo.
+  por_clase <- !identical(motor, "sqlserver") || .sin_nombre_de_tipo_dbi(tipo)
+  es_texto <- es_char || .es_tipo_texto_duplicados_dbi(tipo, if (por_clase) prototipo)
 
   if (es_texto) {
     if (identical(motor, "postgresql")) {
@@ -237,11 +304,9 @@
       ))
     }
     if (identical(motor, "sqlserver")) {
-      expr <- if (es_char) {
-        paste0("CONVERT(varbinary(max), RTRIM(", campo_sql, "))")
-      } else {
-        paste0("CONVERT(varbinary(max), ", campo_sql, ")")
-      }
+      expr <- .sql_bytes_sqlserver_dbi(
+        if (es_char) paste0("RTRIM(", campo_sql, ")") else campo_sql
+      )
       return(list(
         ok = TRUE, expr = expr,
         regla = if (es_char) "char_sin_espacios_finales_binario" else "texto_binario",
@@ -295,7 +360,41 @@
   } else {
     "valor_nativo"
   }
-  list(ok = TRUE, expr = campo_sql, regla = regla, motivo = NA_character_)
+  if (.igualdad_identidad_dbi(motor, tipo, prototipo)) {
+    return(list(ok = TRUE, expr = campo_sql, regla = regla, motivo = NA_character_))
+  }
+  # Lo demas, por el texto con que lo escribe el motor. SQLite no tiene tipos con un `=`
+  # propio: compara lo guardado, y un texto con la intercalacion de la columna.
+  expr <- switch(
+    motor,
+    postgresql = paste0("CAST(", campo_sql, " AS TEXT) COLLATE \"C\""),
+    mysql = , mariadb = paste0("CAST(CAST(", campo_sql, " AS CHAR) AS BINARY)"),
+    duckdb = .sql_texto_por_bytes_dbi(paste0("CAST(", campo_sql, " AS VARCHAR)"), motor),
+    sqlite = paste0(campo_sql, " COLLATE BINARY"),
+    sqlserver = if (grepl("^varbinary", .minusculas_ascii(tipo))) {
+      .sql_bytes_sqlserver_dbi(campo_sql)
+    }
+  )
+  if (is.null(expr)) {
+    return(list(
+      ok = FALSE, expr = NA_character_, regla = "no_comparable",
+      motivo = paste0(
+        "La columna `", campo, "` tiene tipo `", tipo, "`, y no hay una comparaci\u00f3n ",
+        "verificada en `", motor, "` que distinga todos sus valores."
+      )
+    ))
+  }
+  list(
+    ok = TRUE, expr = expr,
+    regla = if (motor %in% c("sqlite", "sqlserver")) regla else "texto_del_motor",
+    motivo = NA_character_
+  )
+}
+
+# Los bytes de un valor, para agrupar. SQL Server da por iguales dos binarios que solo
+# difieren en ceros al final (`0x01 = 0x0100`): con un byte detras dejan de ser finales.
+.sql_bytes_sqlserver_dbi <- function(expresion) {
+  paste0("CONVERT(varbinary(max), ", expresion, ") + 0x01")
 }
 
 .planificar_duplicados_exactos_dbi <- function(conexion, campos, campos_sql,

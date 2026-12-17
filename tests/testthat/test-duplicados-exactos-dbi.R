@@ -386,3 +386,163 @@ test_that("SQL Server cuenta los duplicados con DATETIME2 y ausencia declarada e
   on.exit(DBI::dbDisconnect(con), add = TRUE)
   .de_ausencia_submicro(con, "lupa_de_submicro", "NVARCHAR(20)", "DATETIME2", "N")
 })
+
+# El `=` de un tipo no siempre es identidad: un mes es igual a treinta dias, y un tipo
+# propio puede comparar una parte. Agrupar por el campo crudo contaba como repetidas filas
+# que no lo son, `calculado`.
+.de_cuenta <- function(con, tabla, ...) {
+  x <- suppressWarnings(suppressMessages(perfilar_dbi(con, tabla, ...)))
+  x$resumen_tabla$meta$duplicados_exactos
+}
+
+.de_regla <- function(x, columna = "v") {
+  as.character(x$regla_columnas$regla[x$regla_columnas$columna == columna])
+}
+
+test_that("un tipo que no se midio no se agrupa con su propio `=`", {
+  citado <- c(postgresql = "\"v\"", mysql = "`v`", mariadb = "`v`", sqlserver = "\"v\"",
+              duckdb = "v")
+  for (motor in names(citado)) {
+    x <- .expresion_duplicados_columna_dbi(motor, "v", citado[[motor]], "geometria", NA)
+    info <- motor
+    if (motor == "sqlserver") {
+      expect_false(x$ok, info = info)
+      expect_match(x$motivo, "geometria", info = info)
+    } else {
+      expect_identical(x$regla, "texto_del_motor", info = info)
+      expect_match(x$expr, "TEXT|CHAR", info = info)
+    }
+    # Y uno medido, si.
+    expect_identical(
+      .expresion_duplicados_columna_dbi(motor, "v", citado[[motor]], "bigint", NA)$expr,
+      citado[[motor]], info = info
+    )
+  }
+  # Sin el tipo del motor, por la clase con que llega la columna.
+  expect_true(.igualdad_identidad_dbi("mysql", NA, 1L))
+  expect_true(.igualdad_identidad_dbi("sqlserver", "-5", 1))
+  expect_false(.igualdad_identidad_dbi("postgresql", NA, structure("a", class = "pq_x")))
+  expect_false(.igualdad_identidad_dbi("postgresql", "lupa_forma", 1L))
+})
+
+test_that("DuckDB y SQLite no juntan valores que guardan distintos", {
+  .saltar_con_duckdb_viejo()
+  skip_if_not_installed("duckdb")
+  con <- DBI::dbConnect(.duckdb_prueba(), ":memory:")
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  DBI::dbExecute(con, "CREATE TABLE t (k INTEGER, v INTERVAL)")
+  DBI::dbExecute(con, paste(
+    "INSERT INTO t VALUES (1, INTERVAL '1 month'), (1, INTERVAL '30 days'),",
+    "(1, INTERVAL '720 hours'), (1, INTERVAL '30 days')"
+  ))
+  x <- .de_cuenta(con, "t")
+  expect_equal(x$filas_duplicadas, 1)
+  expect_identical(.de_regla(x), "texto_del_motor")
+  expect_match(x$criterio, "por el texto con que el motor escribe el valor", fixed = TRUE)
+  # Ni `medir_dbi()` los da por repetidos.
+  m <- modelo(instanciar(especializar(
+    metricas_nucleo()$AtributoDuplicado, "unico"
+  ), "t", "v"))
+  medido <- suppressWarnings(medir_dbi(m, con))
+  expect_identical(nrow(medido), 0L)
+  expect_match(attr(medido, "cobertura_metricas")$motivo, "INTERVAL", fixed = TRUE)
+  skip_if_not_installed("RSQLite")
+  lite <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(lite), add = TRUE)
+  DBI::dbExecute(lite, "CREATE TABLE t (k INTEGER, v BLOB COLLATE NOCASE)")
+  DBI::dbExecute(lite, "INSERT INTO t VALUES (1, 'a'), (1, 'A'), (1, x'61'), (1, 'a')")
+  expect_equal(.de_cuenta(lite, "t")$filas_duplicadas, 1)
+})
+
+.de_probar_igualdad_pg <- function(puerto) {
+  con <- .de_conectar_pg(puerto)
+  e <- function(s) suppressMessages(DBI::dbExecute(con, s))
+  limpiar <- function() {
+    for (s in c(
+      "DROP TABLE IF EXISTS lupa_de_ig", "DROP TYPE IF EXISTS lupa_de_forma CASCADE",
+      "DROP TYPE IF EXISTS lupa_de_par CASCADE"
+    )) try(e(s), silent = TRUE)
+  }
+  on.exit({ limpiar(); try(DBI::dbDisconnect(con), silent = TRUE) }, add = TRUE)
+  limpiar()
+  # Un tipo cuyo `=` compara una parte, como la geometria de PostGIS anterior a la 2.4.
+  e("CREATE TYPE lupa_de_par AS (a numeric, b text)")
+  e("CREATE TYPE lupa_de_forma AS (caja int, detalle text)")
+  operadores <- c(eq = "=", lt = "<", le = "<=", gt = ">", ge = ">=")
+  for (f in names(operadores)) {
+    e(sprintf(paste(
+      "CREATE FUNCTION lupa_de_%s(lupa_de_forma, lupa_de_forma) RETURNS boolean",
+      "LANGUAGE sql IMMUTABLE AS 'SELECT ($1).caja %s ($2).caja'"
+    ), f, operadores[[f]]))
+    e(sprintf(paste(
+      "CREATE OPERATOR %s (LEFTARG = lupa_de_forma, RIGHTARG = lupa_de_forma,",
+      "PROCEDURE = lupa_de_%s)"
+    ), operadores[[f]], f))
+  }
+  e(paste(
+    "CREATE FUNCTION lupa_de_cmp(lupa_de_forma, lupa_de_forma) RETURNS integer LANGUAGE",
+    "sql IMMUTABLE AS 'SELECT sign(($1).caja - ($2).caja)::int'"
+  ))
+  e(paste(
+    "CREATE OPERATOR CLASS lupa_de_ops DEFAULT FOR TYPE lupa_de_forma USING btree AS",
+    "OPERATOR 1 <, OPERATOR 2 <=, OPERATOR 3 =, OPERATOR 4 >=, OPERATOR 5 >,",
+    "FUNCTION 1 lupa_de_cmp(lupa_de_forma, lupa_de_forma)"
+  ))
+  # Dos valores que el `=` junta y se escriben distinto, y el primero repetido.
+  casos <- list(
+    lupa_de_forma = c("ROW(1, 'x')::lupa_de_forma", "ROW(1, 'y')::lupa_de_forma"),
+    interval = c("'1 month'", "'30 days'"), "numeric[]" = c("'{1.0}'", "'{1.00}'"),
+    numrange = c("'[1.0,2]'", "'[1.00,2]'"),
+    lupa_de_par = c("ROW(1.0, 'a')::lupa_de_par", "ROW(1.00, 'a')::lupa_de_par")
+  )
+  for (tipo in names(casos)) {
+    e("DROP TABLE IF EXISTS lupa_de_ig")
+    e(paste0("CREATE TABLE lupa_de_ig (k integer, v ", tipo, ")"))
+    for (v in casos[[tipo]][c(1L, 2L, 1L)]) {
+      e(paste0("INSERT INTO lupa_de_ig VALUES (1, ", v, ")"))
+    }
+    expect_equal(as.numeric(DBI::dbGetQuery(
+      con, "SELECT COUNT(*) AS n FROM (SELECT v FROM lupa_de_ig GROUP BY v) z"
+    )$n), 1, info = tipo)
+    # El controlador nombra los tipos que existian al abrir la conexion.
+    DBI::dbDisconnect(con)
+    con <- .de_conectar_pg(puerto)
+    for (muestra in c(100L, 2L)) {
+      x <- .de_cuenta(con, "lupa_de_ig", muestra = muestra)
+      expect_equal(x$filas_duplicadas, 1, info = paste(puerto, tipo, muestra))
+      expect_equal(x$filas_en_grupos_duplicados, 2, info = paste(puerto, tipo))
+      expect_identical(x$estado, "calculado", info = tipo)
+      expect_identical(.de_regla(x), "texto_del_motor", info = tipo)
+    }
+  }
+}
+
+test_that("PostgreSQL no cuenta repetidas las filas que solo el `=` del tipo junta", {
+  .de_probar_igualdad_pg(Sys.getenv("LUPA_PG_PORT", "55432"))
+})
+
+test_that("PostgreSQL 9.3 tampoco", {
+  .de_probar_igualdad_pg(Sys.getenv("LUPA_PG93_PORT", "55493"))
+})
+
+test_that("SQL Server distingue los ceros finales de un binario y declara un sql_variant", {
+  con <- .de_conectar_mssql()
+  limpiar <- function() try(DBI::dbExecute(con, "DROP TABLE IF EXISTS lupa_de_ig"), silent = TRUE)
+  on.exit({ limpiar(); try(DBI::dbDisconnect(con), silent = TRUE) }, add = TRUE)
+  limpiar()
+  DBI::dbExecute(con, "CREATE TABLE lupa_de_ig (k INT, v VARBINARY(5), t VARCHAR(5))")
+  DBI::dbExecute(con, paste(
+    "INSERT INTO lupa_de_ig VALUES (1, 0x01, 'a'), (1, 0x0100, 'a'), (1, 0x01, 'a'),",
+    "(2, 0x01, 'a'), (2, 0x01, 'a ')"
+  ))
+  expect_equal(.de_cuenta(con, "lupa_de_ig")$filas_duplicadas, 1)
+  limpiar()
+  DBI::dbExecute(con, "CREATE TABLE lupa_de_ig (k INT, v SQL_VARIANT)")
+  DBI::dbExecute(con, paste(
+    "INSERT INTO lupa_de_ig VALUES (1, CAST(1 AS INT)), (1, CAST(1 AS DECIMAL(5, 2)))"
+  ))
+  x <- .de_cuenta(con, "lupa_de_ig")
+  expect_true(is.na(x$filas_duplicadas))
+  expect_identical(x$estado, "no_disponible")
+  expect_match(x$motivo, "sql_variant", fixed = TRUE)
+})

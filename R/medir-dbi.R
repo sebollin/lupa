@@ -1891,6 +1891,14 @@
       "`) como texto; el motor no compara texto sobre un tipo temporal como R"
     )
   }
+  # Para DuckDB un mes es igual a treinta dias, y su controlador los lee igual.
+  if (identical(motor, "duckdb") && length(tipo_completo) == 1L &&
+      .minusculas_ascii(trimws(tipo_completo)) %in% "interval") {
+    .no_traducible_dbi(
+      "la columna `", columna, "` es `INTERVAL`: el motor da por iguales valores ",
+      "que guarda distintos, como un mes y treinta d\u00edas"
+    )
+  }
   if (motor %in% c("mysql", "mariadb") && identical(tp, "timestamp") &&
       !isTRUE(sesion$es_utc)) {
     .no_traducible_dbi(
