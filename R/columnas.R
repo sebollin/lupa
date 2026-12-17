@@ -4429,7 +4429,12 @@
   if (!is.null(sobre) && identical(sobre$estado, "calculado")) {
     return(as.integer(nrow(sobre$resultado)))
   }
-  tryCatch(as.integer(length(unique(x[validos]))),
+  presentes <- x[validos]
+  # Los bytes de un BLOB se comparan como los de una lista cualquiera: el `unique()`
+  # de la clase `blob` falla con `raw` en vctrs 0.6.5 sobre R 4.2, y la columna
+  # quedaba sin distintos.
+  if (is.list(presentes) && inherits(presentes, "blob")) presentes <- c(unclass(presentes))
+  tryCatch(as.integer(length(unique(presentes))),
            error = function(e) NA_integer_)
 }
 
