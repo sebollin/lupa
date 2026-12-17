@@ -177,6 +177,8 @@ test_that("una plantilla que termina en un numero entero no esta cortada", {
     sum(p$hallazgos$tipo_hallazgo == "texto_truncado")
   }
   expect_identical(hallazgos(sanos), 0L)
+  # Un solo numero muy largo en un valor corto no cambia nada.
+  expect_identical(hallazgos(c(sanos, "Nota N. 123456789")), 0L)
   # Las mismas, cortadas por un campo de 25: el numero queda a medias o no esta.
   expect_identical(hallazgos(substr(sanos, 1L, 25L)), 1L)
   # Una direccion termina en el numero de puerta, y la cortada no llega a el.

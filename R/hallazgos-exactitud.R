@@ -33,7 +33,10 @@
   }
   del_pico <- cifras(pico)
   de_cortos <- cifras(sub("[[:space:]]+$", "", cortos, perl = TRUE, useBytes = TRUE))
-  mean(de_cortos > 0L) >= 0.8 && mean(del_pico >= max(de_cortos)) >= 0.8
+  # El mas largo, sin el 5 % de arriba: un solo numero de nueve cifras en una
+  # caratula corta no dice nada de las demas.
+  mean(de_cortos > 0L) >= 0.8 &&
+    mean(del_pico >= stats::quantile(de_cortos, 0.95, type = 1L, names = FALSE)) >= 0.8
 }
 
 .detectar_texto_truncado <- function(valores, patrones = NULL,
