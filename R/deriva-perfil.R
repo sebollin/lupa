@@ -1125,28 +1125,38 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
   .sort_por_bytes(unique(valores), na.last = TRUE)
 }
 
-# Un extremo exacto es un entero escrito en decimal y nada mas: es lo que el
+# Un extremo exacto es un numero escrito con todas sus cifras: es lo que el
 # perfil conserva en `minimo_exacto` y `maximo_exacto` cuando el valor no entra
-# en un doble. Se normaliza -sin `+` ni ceros a la izquierda- para que la
-# igualdad sea la de los valores y no la de su escritura.
+# en un doble. Se normaliza -sin `+`, ceros a la izquierda ni ceros al final de la
+# fraccion- para que la igualdad sea la de los valores y no la de su escritura.
 .extremo_exacto_deriva <- function(fila, campo) {
   if (!campo %in% names(fila)) return(NA_character_)
   valor <- fila[[campo]][[1L]]
   if (length(valor) != 1L || is.na(valor)) return(NA_character_)
   texto <- trimws(as.character(valor))
-  if (!grepl("^[+-]?[0-9]+$", texto)) return(NA_character_)
+  if (!grepl("^[+-]?[0-9]+([.][0-9]+)?$", texto)) return(NA_character_)
   negativo <- startsWith(texto, "-")
   digitos <- sub("^0+(?=[0-9])", "", sub("^[+-]", "", texto), perl = TRUE)
+  if (grepl(".", digitos, fixed = TRUE)) digitos <- sub("[.]?0+$", "", digitos)
   if (negativo && !identical(digitos, "0")) paste0("-", digitos) else digitos
 }
 
-# La diferencia EXACTA `x - y` entre dos enteros escritos en decimal, devuelta
-# como doble. Hace falta para los extremos que no entran en un doble:
+# La diferencia EXACTA `x - y` entre dos numeros escritos con todas sus cifras,
+# devuelta como doble. Hace falta para los extremos que no entran en un doble:
 # `as.numeric()` los redondea a multiplos de 256 cerca de 2^60, y entre
 # `1152921504606846996` y `1152921504606847976` la diferencia salia cero. Se
 # restan las cifras, que no necesita `bit64` -esta en Suggests- y vale para
 # cualquier largo; lo que se convierte a doble es la diferencia, que si entra.
 .diferencia_entera_exacta <- function(x, y) {
+  # Con fraccion, las dos con la misma cantidad de decimales y sin el punto.
+  decimales <- function(s) nchar(sub("^[^.]*[.]?", "", s))
+  escala <- max(decimales(x), decimales(y))
+  if (escala > 0L) {
+    sin_punto <- function(s) {
+      paste0(sub(".", "", s, fixed = TRUE), strrep("0", escala - decimales(s)))
+    }
+    return(.diferencia_entera_exacta(sin_punto(x), sin_punto(y)) / 10^escala)
+  }
   partes <- function(s) {
     list(
       signo = if (startsWith(s, "-")) -1L else 1L,

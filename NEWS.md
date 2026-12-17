@@ -84,8 +84,8 @@ que siguen.
   había un `S/D` declarado, un decimal, un texto o un infinito. Ahora el máximo exacto
   va en `maximo_exacto` y las medidas en doble quedan sin cifra (`omitidos_precision`),
   también con parte decimal (`9007199254740993.0`). Un extremo decimal se publica con sus
-  cifras (`3.75` en `minimo_exacto`), y el que puede ser un número en notación científica
-  queda en `NA`. El desglose de los no finitos y los
+  cifras (`3.75` en `minimo_exacto`), `comparar_perfiles()` los compara exactos, y el que
+  puede ser un número en notación científica queda en `NA`. El desglose de los no finitos y los
   límites de Tukey que no dependen de esos valores se conservan.
 - **`TRUE` es `1` y `FALSE` es `0` en la pertenencia por valor**, como en `%in%`: los
   dominios de `ValoresPosiblesPorExtension` y de `Formato` con diccionario, y los

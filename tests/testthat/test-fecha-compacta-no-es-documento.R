@@ -29,3 +29,27 @@ test_that("los documentos de ocho cifras con ausencias declaradas se siguen vien
     )
   }
 })
+
+test_that("unas pocas fechas entre documentos no les quitan la proteccion", {
+  digito <- function(base) {
+    cifras <- matrix(
+      as.integer(strsplit(paste(base, collapse = ""), "")[[1L]]), nrow = 7L
+    )
+    (10L - colSums(cifras * c(2L, 9L, 8L, 7L, 6L, 3L, 4L)) %% 10L) %% 10L
+  }
+  # Cedulas de siete cifras: las unicas de ocho de la columna son las fechas.
+  base <- sprintf("%07d", 100000L + 211L * (0:494))
+  documentos <- sub("^0", "", paste0(base, digito(base)))
+  expect_true(all(nchar(documentos) == 7L))
+  expect_true(all(validar_ci_uy(documentos)))
+  datos <- data.frame(
+    codigo = c(documentos, sprintf("2000010%d", 1:5)), stringsAsFactors = FALSE
+  )
+  perfil <- suppressMessages(suppressWarnings(
+    perfilar(datos, proteger_datos_personales = TRUE)
+  ))
+  expect_identical(
+    perfil$columnas$tipo_dato_personal[[1L]], "documento_identidad"
+  )
+  expect_true(perfil$columnas$dato_personal_protegido[[1L]])
+})

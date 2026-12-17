@@ -63,7 +63,7 @@ test_that("una fecha imposible escrita en otro formato que la columna se sigue v
   expect_identical(r$indices, c(201L, 202L))
 })
 
-test_that("los demas verificadores solo miran lo que no cumple el de la columna", {
+test_that("los verificadores del paquete se abrevian y los de quien lo usa ven la columna", {
   digito <- function(base) {
     cifras <- matrix(
       as.integer(strsplit(paste(base, collapse = ""), "")[[1L]]), nrow = 7L
@@ -76,31 +76,34 @@ test_that("los demas verificadores solo miran lo que no cumple el de la columna"
   documentos[malos] <- paste0(
     base[malos], (digito(base[malos]) + 1L) %% 10L
   )
-  vistos <- 0L
-  otro <- function(x) {
-    vistos <<- vistos + length(x)
-    rep(FALSE, length(x))
-  }
   clasificacion <- data.frame(
     columna = "documento", tipo = "documento_identidad",
     stringsAsFactors = FALSE
   )
   attr(clasificacion, "validador_por_columna") <- c(documento = "ci_uy")
-  h <- .hallazgos_verificador_personal(
-    clasificacion, data.frame(documento = documentos, stringsAsFactors = FALSE),
-    "documento", list(ci_uy = validar_ci_uy, otro = otro)
-  )
-  expect_length(h, 1L)
-  expect_identical(h[[1L]]$n_afectados, 3)
-  # Como estan escritos y normalizados: dos pasadas sobre los tres.
-  expect_lte(vistos, 2L * length(malos))
-  # Un valor que cumple otro verificador no se acusa.
-  acepta <- function(x) x %in% documentos[[malos[[1L]]]]
-  h <- .hallazgos_verificador_personal(
-    clasificacion, data.frame(documento = documentos, stringsAsFactors = FALSE),
-    "documento", list(ci_uy = validar_ci_uy, otro = acepta)
-  )
-  expect_identical(h[[1L]]$n_afectados, 2)
+  invalidos <- function(otro) {
+    h <- .hallazgos_verificador_personal(
+      clasificacion, data.frame(documento = documentos, stringsAsFactors = FALSE),
+      "documento", list(ci_uy = validar_ci_uy, otro = otro)
+    )
+    if (length(h)) h[[1L]]$n_afectados else 0
+  }
+  expect_true(.verificador_por_valor(validar_ci_uy))
+  expect_true(all(vapply(validadores_uruguay(), .verificador_por_valor, NA)))
+  expect_false(.verificador_por_valor(function(x) rep(TRUE, length(x))))
+  expect_false(.verificador_por_valor(is.na))
+
+  largos <- integer()
+  expect_identical(invalidos(function(x) {
+    largos <<- c(largos, length(x))
+    rep(FALSE, length(x))
+  }), 3)
+  expect_identical(unique(largos), 400L)
+  # Uno que cumple otro verificador no se acusa, tampoco si ese mira la posicion
+  # o los demas valores.
+  expect_identical(invalidos(function(x) x %in% documentos[[malos[[1L]]]]), 2)
+  expect_identical(invalidos(function(x) seq_along(x) == 90L), 2)
+  expect_identical(invalidos(function(x) seq_along(x) <= length(x) / 2), 1)
 })
 
 test_that("el atajo de una columna ASCII no confunde lo que no lo es", {

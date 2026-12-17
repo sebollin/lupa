@@ -1169,9 +1169,11 @@
   # estan: una columna de fechas `20120131` entre muchos `S/D` llega como texto,
   # y sus ocho cifras tienen el largo de un documento.
   if (!parece_fecha && length(longitudes) && (is.character(x) || is.factor(x))) {
-    parece_fecha <- .es_fecha_compacta_confiable(
-      .fechas_compactas_texto(textos_presentes)
-    )
+    # Casi todos los presentes tienen que ser de ocho cifras: cinco fechas entre
+    # mil documentos de siete no hacen de la columna una de fechas.
+    compactas <- .fechas_compactas_texto(textos_presentes)
+    compactas$presente <- rep(TRUE, length(textos_presentes))
+    parece_fecha <- .es_fecha_compacta_confiable(compactas, numerica = TRUE)
   }
   forma_documento_posible <- length(longitudes) &&
     mean(longitudes >= 7L & longitudes <= 12L) >= 0.8 &&
@@ -1528,6 +1530,13 @@
   salida <- sub("[.]$", "", salida, perl = TRUE, useBytes = TRUE)
   gsub(",", ".", salida, fixed = TRUE, useBytes = TRUE)
 }
+# Si el verificador es uno del paquete, que miran cada valor por separado: solo
+# esos se pueden correr sobre una parte de la columna. Uno de quien usa el paquete
+# recibe la columna entera, porque puede mirar la posicion o los demas valores.
+.verificador_por_valor <- function(validador) {
+  entorno <- environment(validador)
+  !is.null(entorno) && identical(entorno, topenv())
+}
 
 # Cumple el validador con el texto tal cual o normalizado.
 .cumple_documento <- function(validador, textos) {
@@ -1539,9 +1548,9 @@
   crudo <- una_vez(textos)
   if (is.null(crudo) || all(crudo)) return(crudo)
   # Solo lo que no cumple como esta escrito se prueba normalizado.
-  falta <- which(!crudo)
+  falta <- if (.verificador_por_valor(validador)) which(!crudo) else seq_along(crudo)
   normalizado <- una_vez(.normalizar_documento_exportado(textos[falta]))
-  if (!is.null(normalizado)) crudo[falta] <- normalizado
+  if (!is.null(normalizado)) crudo[falta] <- crudo[falta] | normalizado
   crudo
 }
 
@@ -1571,11 +1580,11 @@
     proporcion <- mean(cumple)
     if (proporcion < .MIN_PROPORCION_VERIFICADOR) next
     # Los demas verificadores solo cambian el resultado de lo que no cumple el
-    # de la columna: sobre el resto, que es casi todo, no se corren.
+    # de la columna: los del paquete no se corren sobre el resto, que es casi todo.
     candidatos <- !cumple
     for (v in validadores[names(validadores) != nombre_validador[[1L]]]) {
-      quedan <- which(candidatos)
-      if (!length(quedan)) break
+      if (!any(candidatos)) break
+      quedan <- if (.verificador_por_valor(v)) which(candidatos) else seq_along(t)
       r <- .cumple_documento(v, t[quedan])
       if (!is.null(r)) candidatos[quedan[r]] <- FALSE
     }
