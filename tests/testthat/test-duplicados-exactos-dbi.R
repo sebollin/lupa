@@ -546,3 +546,59 @@ test_that("SQL Server distingue los ceros finales de un binario y declara un sql
   expect_identical(x$estado, "no_disponible")
   expect_match(x$motivo, "sql_variant", fixed = TRUE)
 })
+
+test_that("SQL Server agrupa por el ancho de la columna sin cortar ningun valor", {
+  con <- .de_conectar_mssql()
+  e <- function(s) DBI::dbExecute(con, s)
+  limpiar <- function() for (s in c(
+    "DROP VIEW IF EXISTS lupa_de_an_v", "DROP TABLE IF EXISTS lupa_de_an",
+    "DROP TYPE IF EXISTS lupa_de_alias"
+  )) try(e(s), silent = TRUE)
+  on.exit({ limpiar(); try(DBI::dbDisconnect(con), silent = TRUE) }, add = TRUE)
+  limpiar()
+  e("CREATE TYPE lupa_de_alias FROM nvarchar(6)")
+  # Dos valores del largo maximo que difieren en el ultimo byte, y el primero repetido.
+  lleno <- function(n, fin, N = "N") paste0("REPLICATE(", N, "'x', ", n - 1, ") + ", fin)
+  casos <- list(
+    "varchar(10)" = lleno(10, c("'a'", "'b'"), ""),
+    "char(10)" = lleno(10, c("'a'", "'b'"), ""),
+    "nvarchar(10)" = lleno(10, c("NCHAR(26085)", "NCHAR(26341)")),
+    "nchar(10)" = lleno(10, c("NCHAR(241)", "NCHAR(497)")),
+    "varchar(8000)" = lleno(8000, c("'a'", "'b'"), ""),
+    "varchar(7999)" = lleno(7999, c("'a'", "'b'"), ""),
+    "nvarchar(4000)" = lleno(4000, c("NCHAR(26085)", "NCHAR(26341)")),
+    "varchar(max)" = paste0("REPLICATE(CAST('x' AS varchar(max)), 9000) + ", c("'a'", "'b'")),
+    "varchar(6) COLLATE Latin1_General_100_CI_AS_SC_UTF8" = lleno(
+      4, c("NCHAR(26085)", "NCHAR(26086)")
+    ),
+    lupa_de_alias = lleno(6, c("NCHAR(26085)", "NCHAR(26341)")),
+    sysname = lleno(128, c("NCHAR(26085)", "NCHAR(26341)")),
+    "varbinary(6)" = c("0x010203040506", "0x010203040507"),
+    "binary(6)" = c("0x010203040506", "0x010203040507")
+  )
+  for (tipo in names(casos)) {
+    e("DROP TABLE IF EXISTS lupa_de_an")
+    e(paste0("CREATE TABLE lupa_de_an (k INT, v ", tipo, ")"))
+    for (v in casos[[tipo]][c(1L, 2L, 1L)]) {
+      e(paste0("INSERT INTO lupa_de_an VALUES (1, ", v, ")"))
+    }
+    largo <- as.numeric(DBI::dbGetQuery(
+      con, "SELECT MIN(DATALENGTH(v)) AS n, COUNT(DISTINCT HASHBYTES('MD5', CAST(v AS varbinary(max)))) AS d FROM lupa_de_an"
+    ))
+    expect_equal(largo[[2L]], 2, info = tipo)
+    x <- .de_cuenta(con, "lupa_de_an", bloque_muestra = "solo_agregados")
+    expect_equal(x$filas_duplicadas, 1, info = tipo)
+    sin_tope <- grepl("max|8000|4000", tipo)
+    if (!grepl("^binary", tipo)) {
+      expect_identical(grepl("varbinary(max)", x$sql, fixed = TRUE), sin_tope, info = tipo)
+    }
+  }
+  # El catalogo de una vista guarda el ancho de cuando se creo.
+  e("DROP TABLE IF EXISTS lupa_de_an")
+  e("CREATE TABLE lupa_de_an (k INT, v VARCHAR(3))")
+  e("CREATE VIEW lupa_de_an_v AS SELECT k, v FROM lupa_de_an")
+  e("ALTER TABLE lupa_de_an ALTER COLUMN v VARCHAR(10)")
+  e("INSERT INTO lupa_de_an VALUES (1, 'abcdef'), (1, 'abcxyz'), (1, 'abcdef')")
+  x <- .de_cuenta(con, "lupa_de_an_v", bloque_muestra = "solo_agregados")
+  expect_equal(x$filas_duplicadas, 1)
+})

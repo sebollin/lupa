@@ -251,7 +251,8 @@
                                               tipo_motor, tipo_declarado,
                                               prototipo = NULL,
                                               sql_tabla = NULL,
-                                              tipos_pragma = NULL) {
+                                              tipos_pragma = NULL,
+                                              ancho = NA_real_) {
   tipo <- if (length(tipo_motor) == 1L && !is.na(tipo_motor) && nzchar(tipo_motor)) {
     as.character(tipo_motor)
   } else if (length(tipo_declarado) == 1L && !is.na(tipo_declarado)) {
@@ -305,7 +306,7 @@
     }
     if (identical(motor, "sqlserver")) {
       expr <- .sql_bytes_sqlserver_dbi(
-        if (es_char) paste0("RTRIM(", campo_sql, ")") else campo_sql
+        if (es_char) paste0("RTRIM(", campo_sql, ")") else campo_sql, ancho
       )
       return(list(
         ok = TRUE, expr = expr,
@@ -372,7 +373,7 @@
     duckdb = .sql_texto_por_bytes_dbi(paste0("CAST(", campo_sql, " AS VARCHAR)"), motor),
     sqlite = paste0(campo_sql, " COLLATE BINARY"),
     sqlserver = if (grepl("^varbinary", .minusculas_ascii(tipo))) {
-      .sql_bytes_sqlserver_dbi(campo_sql)
+      .sql_bytes_sqlserver_dbi(campo_sql, ancho)
     }
   )
   if (is.null(expr)) {
@@ -393,8 +394,18 @@
 
 # Los bytes de un valor, para agrupar. SQL Server da por iguales dos binarios que solo
 # difieren en ceros al final (`0x01 = 0x0100`): con un byte detras dejan de ser finales.
-.sql_bytes_sqlserver_dbi <- function(expresion) {
-  paste0("CONVERT(varbinary(max), ", expresion, ") + 0x01")
+#
+# Agrupar por un `varbinary(max)` cuesta varias veces lo que por uno con ancho. `ancho` es
+# el de la columna en bytes, `sys.columns.max_length`: el doble de las letras en un
+# `nvarchar`, y `-1` sin tope. `CONVERT()` corta sin avisar lo que no entra, y dos textos
+# cortados serian iguales: sin ese ancho, o si con el byte de mas no entra en los 8000 que
+# admite, va sin tope.
+.sql_bytes_sqlserver_dbi <- function(expresion, ancho = NA_real_) {
+  con_ancho <- length(ancho) == 1L && isTRUE(ancho >= 1 && ancho < 8000)
+  paste0(
+    "CONVERT(varbinary(", if (con_ancho) sprintf("%.0f", ancho) else "max", "), ",
+    expresion, ") + 0x01"
+  )
 }
 
 .planificar_duplicados_exactos_dbi <- function(conexion, campos, campos_sql,
@@ -405,7 +416,8 @@
                                                enmascaradas = character(),
                                                sql_tabla = NULL,
                                                tipos_pragma = NULL,
-                                               ocultas = FALSE) {
+                                               ocultas = FALSE,
+                                               anchos = NULL) {
   motor <- .motor_clave_primaria(conexion)
   ident <- if (is.list(catalogo_garantias)) catalogo_garantias$identificacion else NULL
   garantizado_unico <- identical(universo, "tabla_completa") &&
@@ -513,7 +525,8 @@
     res <- .expresion_duplicados_columna_dbi(
       motor = motor, campo = campo, campo_sql = col_sql,
       tipo_motor = tm, tipo_declarado = td, prototipo = proto,
-      sql_tabla = declaradas, tipos_pragma = tipos_pragma
+      sql_tabla = declaradas, tipos_pragma = tipos_pragma,
+      ancho = if (length(anchos) == length(campos)) anchos[[i]] else NA_real_
     )
     if (!isTRUE(res$ok)) {
       return(list(

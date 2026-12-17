@@ -606,7 +606,8 @@
       "THEN TYPE_NAME(c.system_type_id) + '(' + CAST(c.precision AS VARCHAR(3)) + ",
       "',' + CAST(c.scale AS VARCHAR(3)) + ')' ELSE TYPE_NAME(c.system_type_id) ",
       "END AS tipo_motor, TYPE_NAME(c.system_type_id) AS tipo_declarado_motor, ",
-      "o.type AS tipo_objeto, CASE WHEN c.is_nullable = 0 THEN 1 ELSE 0 END AS not_null ",
+      "o.type AS tipo_objeto, CASE WHEN c.is_nullable = 0 THEN 1 ELSE 0 END AS not_null, ",
+      "c.max_length AS ancho_bytes ",
       "FROM tempdb.sys.columns c JOIN tempdb.sys.objects o ",
       "ON o.object_id = c.object_id WHERE c.object_id = OBJECT_ID(N", temporal,
       ") ORDER BY c.column_id"
@@ -640,7 +641,8 @@
       "',' + CAST(c.scale AS VARCHAR(3)) + ')' ELSE COALESCE(TYPE_NAME(c.system_type_id), ",
       "TYPE_NAME(c.user_type_id)) END AS tipo_motor, ",
       "TYPE_NAME(c.user_type_id) AS tipo_declarado_motor, ",
-    "o.type AS tipo_objeto, CASE WHEN c.is_nullable = 0 THEN 1 ELSE 0 END AS not_null ",
+    "o.type AS tipo_objeto, CASE WHEN c.is_nullable = 0 THEN 1 ELSE 0 END AS not_null, ",
+    "c.max_length AS ancho_bytes ",
     "FROM ", vistas, "sys.columns c ",
     "JOIN ", vistas, "sys.objects o ON o.object_id = c.object_id WHERE c.object_id = OBJECT_ID(", objeto,
     ") AND ", misma_base, " ORDER BY c.column_id"
@@ -1294,6 +1296,11 @@
   } else character()
   objetos <- objetos[!is.na(objetos) & nzchar(objetos)]
   attr(salida, "tipo_objeto") <- if (length(objetos)) objetos[[1L]] else NA_character_
+  # Solo de una tabla: el catalogo de una vista guarda el ancho de cuando se creo, y el
+  # de la tabla de abajo puede haber crecido.
+  if ("ancho_bytes" %in% names(columnas) && identical(objetos, "U")) {
+    salida$ancho_bytes <- suppressWarnings(as.numeric(as.character(columnas$ancho_bytes)))
+  }
   salida
 }
 
@@ -1533,6 +1540,9 @@
     catalogo = TRUE, sql_catalogo = attr(permisos, "sql"),
     tipos_motor = tipos_motor,
     not_null = not_null_cols,
+    anchos_bytes = if ("ancho_bytes" %in% names(permisos)) {
+      stats::setNames(permisos$ancho_bytes[posiciones], campos)
+    },
     tipo_objeto = attr(permisos, "tipo_objeto"),
     es_temporal = attr(permisos, "es_temporal", exact = TRUE) %||% NA,
     # Los nombres de la temporal salen de `SHOW COLUMNS` (o de `DESCRIBE`,
@@ -34395,7 +34405,12 @@ print.plan_perfilado_dbi <- function(x, ...) {
     universo = universo, metricas_ejecucion = metricas_ejecucion,
     ilegibles = esquema$ilegibles, enmascaradas = enmascaradas,
     ocultas = identical(lista_campos$permisos_sin_consultar, "ocultas"),
-    sql_tabla = sql_tabla_dup, tipos_pragma = tipos_pragma_dup
+    sql_tabla = sql_tabla_dup, tipos_pragma = tipos_pragma_dup,
+    anchos = if (length(permisos$anchos_bytes)) {
+      unname(permisos$anchos_bytes[
+        .indice_nombre(campos, names(permisos$anchos_bytes))
+      ])
+    }
   )
   # Las filas duplicadas se agrupan con la ausencia declarada en `NULL`, como
   # las cuenta `perfilar()`; se decide aca, con el plan, para que lo que el plan
