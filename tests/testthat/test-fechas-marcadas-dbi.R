@@ -237,7 +237,9 @@ test_that("un entero sin signo de MariaDB que da la vuelta llega con su valor", 
   datos <- data.frame(id = 1:4)
   datos$u <- bit64::as.integer64(c("-1", NA, "5", NA))
   datos[[m$auxiliar[[1L]]]] <- c("18446744073709551615", "9223372036854775808", NA, NA)
-  expect_identical(.fma_armar(datos, m)$u, c(2^64, 2^63, 5, NA))
+  # Sin `long double` -macOS en ARM-, `as.numeric("9223372036854775808")` queda a un
+  # ulp de 2^63.
+  expect_equal(.fma_armar(datos, m)$u, c(2^64, 2^63, 5, NA), tolerance = 1e-15)
   expect_identical(.fma_armar(datos, marcadas(comparar = TRUE))$u,
                    c("18446744073709551615", "9223372036854775808", "5", NA))
   # Sin ninguno, la columna es la que llego.

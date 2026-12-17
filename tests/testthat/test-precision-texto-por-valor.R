@@ -54,9 +54,14 @@ test_that("el limite es el numero y no su parte entera", {
                 info = celda)
   }
   # La que se lee por debajo de 2^53 es un decimal como los demas.
+  # Sin `long double` -macOS en ARM- R la lee 2^53, y no se publica.
   z <- .ptv_resumen(c("1.5", "2.5", "9007199254740991.25", "4.5"))
-  expect_identical(z$estado_resumen_cuantitativo, "calculados")
-  expect_equal(z$maximo, 9007199254740991)
+  if (as.numeric("9007199254740991.25") < 2^53) {
+    expect_identical(z$estado_resumen_cuantitativo, "calculados")
+    expect_equal(z$maximo, 9007199254740991)
+  } else {
+    expect_identical(z$estado_resumen_cuantitativo, "omitidos_precision")
+  }
   # El limite justo, con la parte decimal en cero, se sigue leyendo exacto.
   z <- .ptv_resumen(c("1.5", "2.5", "9007199254740991.00", "-9007199254740991.0"))
   expect_identical(z$estado_resumen_cuantitativo, "calculados")

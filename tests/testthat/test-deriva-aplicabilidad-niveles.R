@@ -1202,13 +1202,14 @@ test_that("la identidad de un paquete sale de lo que su codigo puede leer, no de
   .niveles_reinstalar_archivo(file.path(propia, ".escala"), "1")
   expect_identical(identidad(), uno)
   # Un archivo cambiado con el mismo tamano y la misma fecha: la fecha de
-  # cambio lo delata, tambien en la misma sesion.
+  # cambio lo delata, tambien en la misma sesion. Windows no la guarda: ahi
+  # `ctime` es la de creacion.
   oculto <- file.path(propia, ".escala")
   fecha <- file.info(oculto)$mtime
   writeLines("7", oculto)
   Sys.setFileTime(oculto, fecha)
   expect_identical(file.info(oculto)$mtime, fecha)
-  expect_false(identical(identidad(), uno))
+  if (.Platform$OS.type != "windows") expect_false(identical(identidad(), uno))
   .niveles_reinstalar_archivo(file.path(propia, ".escala"), "1")
   .niveles_reinstalar_archivo(file.path(segunda, "R", "depfalsodos"), "dos, otro")
   expect_false(identical(identidad(), uno))
