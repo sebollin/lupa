@@ -869,6 +869,7 @@ test_that("la identidad de un metodo cubre el codigo de su paquete", {
 })
 
 test_that("la regla se evalua con las opciones de la sesion, que se registran y no salen de los datos", {
+  .saltar_con_r_viejo()
   skip_on_cran()
   # Sin un `mtfrm()` propio, `match()` compara los textos que escribe
   # `as.character()`, que siguen `scipen` y `OutDec`: `100000` es `"1e+05"` o
@@ -934,6 +935,7 @@ test_that("la regla se evalua con las opciones de la sesion, que se registran y 
 })
 
 test_that("dos perfiles con las mismas opciones tienen la misma regla, elijan lo que elijan sus datos", {
+  .saltar_con_r_viejo()
   skip_on_cran()
   # Con `scipen = 999` en las dos entregas: en la primera no hay `100000` y las
   # opciones no cambian lo que elige la regla; en la segunda si. La identidad no

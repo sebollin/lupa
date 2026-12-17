@@ -1067,6 +1067,7 @@ test_that("la huella de la muestra del motor lee la clave sin la ausencia declar
 })
 
 test_that("DuckDB compara exacto el centinela integer64 de una regla", {
+  .saltar_con_duckdb_viejo()
   skip_if_not_installed("DBI")
   skip_if_not_installed("duckdb")
   skip_if_not_installed("bit64")
@@ -2006,7 +2007,7 @@ test_that("los duplicados del motor reconocen toda escritura declarada que la co
     d <- data.frame(id = 1L, k = k, stringsAsFactors = FALSE)
     con <- if (identical(motor, "sqlite")) {
       DBI::dbConnect(RSQLite::SQLite(), ":memory:")
-    } else DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), ":memory:")
+    } else DBI::dbConnect(.duckdb_prueba(), ":memory:")
     DBI::dbWriteTable(con, "t", d)
     memoria <- suppressWarnings(do.call(perfilar, c(list(d), argumentos)))$general
     p <- suppressMessages(suppressWarnings(do.call(
@@ -2114,7 +2115,7 @@ test_that("una regla que lee un texto con centinelas se publica si la lectura co
     d <- data.frame(k = c("a", "b", forma, "c", NA, "999 x"), v = 1:6 * 10)
     con <- if (identical(motor, "sqlite")) {
       DBI::dbConnect(RSQLite::SQLite(), ":memory:")
-    } else DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), ":memory:")
+    } else DBI::dbConnect(.duckdb_prueba(), ":memory:")
     DBI::dbWriteTable(con, "t", d)
     memoria <- suppressWarnings(do.call(perfilar, c(list(d), argumentos)))$columnas
     memoria <- memoria[memoria$columna == "v", ]

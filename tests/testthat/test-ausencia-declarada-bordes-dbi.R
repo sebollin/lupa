@@ -91,7 +91,7 @@ test_that("un texto de una columna numerica de SQLite no es un centinela por su 
 
 test_that("lo que el motor no midio por filas que no aplican sale de la muestra", {
   skip_if_not_installed("duckdb")
-  con <- DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), ":memory:")
+  con <- DBI::dbConnect(.duckdb_prueba(), ":memory:")
   on.exit(DBI::dbDisconnect(con), add = TRUE)
   DBI::dbExecute(con, "CREATE TABLE t (k VARCHAR, n BIGINT, dni VARCHAR)")
   DBI::dbExecute(con, paste(
@@ -173,7 +173,7 @@ test_that("una regla que lee un texto con cadenas declaradas se comprueba al lee
   for (motor in names(motores)) {
     if (!requireNamespace(motores[[motor]], quietly = TRUE)) next
     con <- if (identical(motor, "duckdb")) {
-      DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), ":memory:")
+      DBI::dbConnect(.duckdb_prueba(), ":memory:")
     } else DBI::dbConnect(RSQLite::SQLite(), ":memory:")
     for (caso in list(
       list(textos = c("S", "N"), publica = TRUE),
@@ -268,7 +268,7 @@ test_that("la moda de numeros escritos recorta el borde del paquete y no lee byt
 
 test_that("los instantes escritos no entran en una lista que pasa el tope del motor", {
   skip_if_not_installed("duckdb")
-  con <- DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), ":memory:")
+  con <- DBI::dbConnect(.duckdb_prueba(), ":memory:")
   on.exit(DBI::dbDisconnect(con), add = TRUE)
   campos <- c("k", "f")
   prototipo <- data.frame(k = character(), f = as.POSIXct(character(), tz = "UTC"))
@@ -298,7 +298,7 @@ test_that("se retira todo lo que el SQL concluyo con una regla sin confirmar", {
       x = c(c(5, 8)[seq_len(nulas)], 10, 20, 999, 1000)
     )
     con <- if (motor == "duckdb") {
-      DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), ":memory:")
+      DBI::dbConnect(.duckdb_prueba(), ":memory:")
     } else DBI::dbConnect(RSQLite::SQLite(), ":memory:")
     DBI::dbWriteTable(con, "t", datos)
     argumentos <- list(cadenas_ausencia = "s/d",

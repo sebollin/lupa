@@ -82,7 +82,7 @@ test_that("se reconoce por lo que hace y no por las funciones que nombra", {
 
 .aof_con <- function(motor) {
   if (motor == "sqlite") return(DBI::dbConnect(RSQLite::SQLite(), ":memory:"))
-  DBI::dbConnect(duckdb::duckdb(shared_home = FALSE))
+  DBI::dbConnect(.duckdb_prueba())
 }
 
 test_that("leida por partes, la columna queda sin cifras y dice por que", {

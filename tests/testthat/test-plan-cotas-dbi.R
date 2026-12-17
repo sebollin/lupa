@@ -123,6 +123,7 @@ testthat::skip_on_cran()
 
 testthat::test_that(
   "las cotas encierran la grilla de metricas en SQLite y DuckDB", {
+  .saltar_con_duckdb_viejo()
     testthat::skip_if_not_installed("DBI")
     testthat::skip_if_not_installed("RSQLite")
     testthat::skip_if_not_installed("duckdb")
@@ -143,6 +144,7 @@ testthat::test_that(
 
 testthat::test_that(
   "las cotas cubren bloques y muestra del motor", {
+  .saltar_con_duckdb_viejo()
     testthat::skip_if_not_installed("DBI")
     testthat::skip_if_not_installed("RSQLite")
     testthat::skip_if_not_installed("duckdb")

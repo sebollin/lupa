@@ -88,6 +88,7 @@ test_that("cada metrica del modelo lleva su sello, tambien la que no se midio", 
 })
 
 test_that("la huella es la misma en otra sesion: su valor esta escrito", {
+  .saltar_con_r_viejo("4.5.0")
   # Este numero es la promesa: una huella calculada en otra maquina, en otro
   # proceso o con otra version de lupa tiene que dar esto mismo mientras la
   # definicion no cambie. Si una version nueva lo mueve, toda serie existente
@@ -919,6 +920,7 @@ test_that("una tabla grande en el entorno se resume rapido y por su contenido", 
 # --- Sellar no despacha, no falla, y ve las lecturas escondidas -------------
 
 test_that("sellar no ejecuta los metodos de una clase de quien llama", {
+  .saltar_con_r_viejo()
   llamadas <- new.env()
   llamadas$n <- 0L
   contar <- function(x, ...) {

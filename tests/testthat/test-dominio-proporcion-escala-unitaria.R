@@ -524,7 +524,7 @@ test_that("se decide en un lugar: los grupos de perfilar_por y los motores dicen
   }
   if (requireNamespace("duckdb", quietly = TRUE)) {
     conexiones$duckdb <- function() {
-      DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), dbdir = ":memory:")
+      DBI::dbConnect(.duckdb_prueba(), dbdir = ":memory:")
     }
   }
   skip_if(!length(conexiones), "sin RSQLite ni duckdb")

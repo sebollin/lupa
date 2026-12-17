@@ -12,6 +12,12 @@ testthat::skip_on_cran()
     "CREATE TABLE t (id INTEGER, v INTEGER, w INTEGER, s VARCHAR,",
     "u UNION(n INTEGER, s VARCHAR), f DATE, g DATE)"
   ))
+  # Un duckdb anterior a 1.2 no prepara ninguna sentencia que nombre una `UNION`, y
+  # no se puede ni enumerar las columnas.
+  if (inherits(try(DBI::dbListFields(con, "t"), silent = TRUE), "try-error")) {
+    DBI::dbDisconnect(con)
+    skip("Este duckdb no lee una tabla con una columna UNION.")
+  }
   DBI::dbExecute(con, paste(
     "INSERT INTO t SELECT i, CASE WHEN i % 3 = 0 THEN NULL ELSE i % 5 END, i % 2,",
     "'x' || (i % 4), i::INTEGER, DATE '2024-01-01' + i::INTEGER, DATE '2024-02-01'",

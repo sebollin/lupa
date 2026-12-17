@@ -83,6 +83,7 @@ testthat::skip_on_cran()
 }
 
 test_that("ningun tipo de DuckDB hace abortar perfilar_dbi() ni medir_dbi()", {
+  .saltar_con_duckdb_viejo()
   skip_if_not_installed("DBI")
   skip_if_not_installed("duckdb")
   nucleo <- metricas_nucleo()

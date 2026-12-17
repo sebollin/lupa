@@ -24,6 +24,7 @@ testthat::skip_on_cran()
 
 for (motor in names(.pnf_casos)) {
   test_that(paste("el maximo del plan alcanza, y con el no se pierde nada:", motor), {
+    if (motor == "duckdb") .saltar_con_duckdb_viejo()
     metricas <- list(
       omision = NULL, desvio = "desvio", mediana = "mediana",
       varias = c("mediana", "desvio"),

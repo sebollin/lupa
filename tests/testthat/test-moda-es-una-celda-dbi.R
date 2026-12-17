@@ -49,6 +49,7 @@ test_that("la moda de un instante con fraccion de segundo conserva la fraccion",
 })
 
 test_that("un `TIMESTAMP_NS` sin nanosegundos en la celda publica su moda", {
+  .saltar_con_duckdb_viejo()
   skip_if_not_installed("DBI")
   skip_if_not_installed("duckdb")
   con <- DBI::dbConnect(duckdb::duckdb(), ":memory:")
@@ -91,6 +92,7 @@ test_that("un `TIMESTAMP_NS` sin nanosegundos en la celda publica su moda", {
 })
 
 test_that("la muestra leida en R decide la moda de un `TIMESTAMP_NS` por la celda", {
+  .saltar_con_duckdb_viejo()
   skip_if_not_installed("DBI")
   skip_if_not_installed("duckdb")
   con <- DBI::dbConnect(duckdb::duckdb(), ":memory:")
@@ -121,6 +123,7 @@ test_that("la muestra leida en R decide la moda de un `TIMESTAMP_NS` por la celd
 })
 
 test_that("un arreglo leido como matriz no publica su primer elemento", {
+  .saltar_con_duckdb_viejo()
   skip_if_not_installed("DBI")
   skip_if_not_installed("duckdb")
   con <- DBI::dbConnect(duckdb::duckdb(), ":memory:", array = "matrix")
@@ -165,6 +168,7 @@ test_that("la frecuencia de la moda de un compuesto o un BLOB tiene un solo esta
 })
 
 test_that("el perfil de la muestra cuenta un `TIMESTAMP_NS` por la celda", {
+  .saltar_con_duckdb_viejo()
   skip_if_not_installed("DBI")
   skip_if_not_installed("duckdb")
   con <- DBI::dbConnect(duckdb::duckdb(), ":memory:")

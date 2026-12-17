@@ -37,7 +37,7 @@
   conexiones <- list()
   if (requireNamespace("duckdb", quietly = TRUE)) {
     conexiones$duckdb <- function() {
-      DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), dbdir = ":memory:")
+      DBI::dbConnect(.duckdb_prueba(), dbdir = ":memory:")
     }
   }
   if (requireNamespace("RSQLite", quietly = TRUE)) {

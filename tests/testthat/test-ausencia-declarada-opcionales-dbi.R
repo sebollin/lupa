@@ -11,7 +11,7 @@ testthat::skip_on_cran()
 conexion_opcionales <- function(motor = "sqlite") {
   if (identical(motor, "duckdb")) {
     testthat::skip_if_not_installed("duckdb")
-    return(DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), ":memory:"))
+    return(DBI::dbConnect(.duckdb_prueba(), ":memory:"))
   }
   testthat::skip_if_not_installed("RSQLite")
   DBI::dbConnect(RSQLite::SQLite(), ":memory:")

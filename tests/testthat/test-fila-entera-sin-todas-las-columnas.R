@@ -5,6 +5,7 @@ testthat::skip_on_cran()
 skip_if_not_installed("duckdb")
 
 test_that("con una columna que no se lee no se afirman filas repetidas ni vacias", {
+  .saltar_con_duckdb_viejo()
   con <- DBI::dbConnect(.duckdb_prueba(), ":memory:")
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
   # El controlador no trae un arreglo de largo fijo.

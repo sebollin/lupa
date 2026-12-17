@@ -186,6 +186,7 @@ test_that("el resumen en memoria ordena igual que la medicion completa", {
 }
 
 test_that("SQLite y DuckDB miden por bytes lo mismo que la memoria", {
+  .saltar_con_duckdb_viejo()
   skip_if_not_installed("DBI")
   skip_if_not_installed("RSQLite")
   skip_if_not_installed("duckdb")
@@ -214,6 +215,7 @@ test_that("SQLite y DuckDB miden por bytes lo mismo que la memoria", {
 })
 
 test_that("sin 'bytes' la regla de texto sigue no_medible en el motor, y con 'bytes' no", {
+  .saltar_con_duckdb_viejo()
   skip_if_not_installed("DBI")
   skip_if_not_installed("RSQLite")
   skip_if_not_installed("duckdb")
@@ -260,6 +262,7 @@ test_that("una base SQLite en UTF-16 no traduce el orden por bytes", {
 })
 
 test_that("con texto que no es UTF-8 valido, memoria y motor dan los mismos numeros", {
+  .saltar_con_duckdb_viejo()
   skip_if_not_installed("DBI")
   skip_if_not_installed("RSQLite")
   skip_if_not_installed("duckdb")

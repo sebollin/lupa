@@ -31,7 +31,7 @@ test_that("ningun tope de la muestra cambia los duplicados ni las cifras de una 
     if (!requireNamespace(motor, quietly = TRUE)) next
     con <- if (motor == "RSQLite") {
       DBI::dbConnect(RSQLite::SQLite(), ":memory:")
-    } else DBI::dbConnect(duckdb::duckdb(shared_home = FALSE))
+    } else DBI::dbConnect(.duckdb_prueba())
     DBI::dbWriteTable(con, "t", d)
     for (lee in c("g", "k")) {
       memoria <- suppressWarnings(do.call(perfilar, c(list(d), args(lee))))
@@ -83,7 +83,7 @@ conexion_topes <- function(motor) {
   testthat::skip_if_not_installed("DBI")
   testthat::skip_if_not_installed(if (motor == "sqlite") "RSQLite" else motor)
   if (motor == "sqlite") DBI::dbConnect(RSQLite::SQLite(), ":memory:") else
-    DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), ":memory:")
+    DBI::dbConnect(.duckdb_prueba(), ":memory:")
 }
 
 cerrar_topes <- function(con, motor) {

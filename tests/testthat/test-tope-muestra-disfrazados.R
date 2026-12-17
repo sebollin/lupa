@@ -16,7 +16,7 @@
 
 .tmd_con <- function(motor) {
   if (motor == "sqlite") return(DBI::dbConnect(RSQLite::SQLite(), ":memory:"))
-  DBI::dbConnect(duckdb::duckdb(shared_home = FALSE))
+  DBI::dbConnect(.duckdb_prueba())
 }
 
 .tmd_motores <- function() {

@@ -87,7 +87,7 @@ test_that("el motor cuenta duplicados con acentos, emoji y barras como la memori
   for (motor in c("RSQLite", "duckdb")) {
     if (!requireNamespace(motor, quietly = TRUE)) next
     con <- if (identical(motor, "duckdb")) {
-      DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), ":memory:")
+      DBI::dbConnect(.duckdb_prueba(), ":memory:")
     } else DBI::dbConnect(RSQLite::SQLite(), ":memory:")
     DBI::dbExecute(con, "CREATE TABLE t (v VARCHAR(40), c CHAR(8))")
     DBI::dbAppendTable(con, "t", d)
@@ -117,6 +117,7 @@ test_that("el motor cuenta duplicados con acentos, emoji y barras como la memori
 })
 
 test_that("DuckDB reconcilia decimales anchos, NOCASE, float y TIMESTAMP_NS", {
+  .saltar_con_duckdb_viejo()
   skip_if_not_installed("duckdb")
   con <- DBI::dbConnect(duckdb::duckdb(), ":memory:")
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
@@ -355,7 +356,7 @@ test_that("SQL Server vence _CI_ y PAD SPACE, reconcilia DATETIME2(7) y declara 
 
 test_that("el criterio nombra los centinelas numericos solo si el motor agrupa", {
   skip_if_not_installed("duckdb")
-  con <- DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), ":memory:")
+  con <- DBI::dbConnect(.duckdb_prueba(), ":memory:")
   on.exit(DBI::dbDisconnect(con), add = TRUE)
   DBI::dbExecute(con, "CREATE TABLE micro (k VARCHAR, n DOUBLE, f TIMESTAMP_MS)")
   DBI::dbExecute(con, "CREATE TABLE nano (k VARCHAR, n DOUBLE, f TIMESTAMP_NS)")
@@ -375,7 +376,7 @@ test_that("el criterio nombra los centinelas numericos solo si el motor agrupa",
 
 test_that("DuckDB cuenta los duplicados con TIMESTAMP_NS y ausencia declarada en un texto", {
   skip_if_not_installed("duckdb")
-  con <- DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), ":memory:")
+  con <- DBI::dbConnect(.duckdb_prueba(), ":memory:")
   on.exit(DBI::dbDisconnect(con), add = TRUE)
   .de_ausencia_submicro(con, "lupa_de_submicro", "VARCHAR", "TIMESTAMP_NS", "")
 })

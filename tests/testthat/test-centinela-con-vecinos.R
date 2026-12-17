@@ -218,7 +218,7 @@ test_that("SQLite cuenta lo mismo que la memoria", {
 test_that("DuckDB cuenta lo mismo que la memoria", {
   skip_on_cran()
   skip_if_not_installed("duckdb")
-  con <- DBI::dbConnect(duckdb::duckdb(shared_home = FALSE))
+  con <- DBI::dbConnect(.duckdb_prueba())
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
   .cv_contra_la_memoria(con, c("BIGINT", "DECIMAL(38,0)", "DOUBLE"))
 })

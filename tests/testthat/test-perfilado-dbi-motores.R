@@ -1347,6 +1347,7 @@ test_that("medir_dbi() con el tope corto mide lo que lee y declara lo demas", {
 })
 
 test_that("una columna que el controlador no lee no hace abortar un perfil con tope bajo", {
+  .saltar_con_duckdb_viejo()
   skip_on_cran()
   skip_if_not_installed("duckdb")
   duck <- DBI::dbConnect(duckdb::duckdb(), ":memory:")

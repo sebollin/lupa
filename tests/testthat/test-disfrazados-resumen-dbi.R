@@ -9,7 +9,7 @@ skip_if_not_installed("DBI")
     return(DBI::dbConnect(RSQLite::SQLite(), ":memory:"))
   }
   skip_if_not_installed("duckdb")
-  DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), ":memory:")
+  DBI::dbConnect(.duckdb_prueba(), ":memory:")
 }
 
 .dsr_cerrar <- function(con) {
@@ -183,7 +183,7 @@ test_that("un entero ancho se compara con su centinela sin pasar por el doble", 
 test_that("una fecha cuenta 0, y un centinela mas ancho que 64 bits es sus cifras", {
   skip_on_cran()
   skip_if_not_installed("duckdb")
-  con <- DBI::dbConnect(duckdb::duckdb(shared_home = FALSE))
+  con <- DBI::dbConnect(.duckdb_prueba())
   on.exit(DBI::dbDisconnect(con), add = TRUE)
   DBI::dbExecute(con, paste(
     "CREATE TABLE t AS SELECT i AS id, DATE '2024-01-01' + CAST(i AS INTEGER) AS f,",

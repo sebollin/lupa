@@ -8,7 +8,7 @@ testthat::skip_on_cran()
 
 conexion_instantes <- function() {
   testthat::skip_if_not_installed("duckdb")
-  DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), ":memory:")
+  DBI::dbConnect(.duckdb_prueba(), ":memory:")
 }
 
 perfil_instantes <- function(con, tabla, ...) {

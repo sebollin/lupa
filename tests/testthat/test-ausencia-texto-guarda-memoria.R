@@ -59,7 +59,7 @@ testthat::skip_on_cran()
   }
   if (requireNamespace("duckdb", quietly = TRUE)) {
     out$duckdb <- function() DBI::dbConnect(
-      duckdb::duckdb(shared_home = FALSE), ":memory:"
+      .duckdb_prueba(), ":memory:"
     )
   }
   out

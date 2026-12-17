@@ -252,6 +252,7 @@ test_that("una columna numerica toda nula en una tabla con datos: concilia, y el
 })
 
 test_that("la cuenta concilia con cualquier seleccion de metricas, tambien sobre la tabla vacia", {
+  .saltar_con_duckdb_viejo()
   # Con las metricas por omision la corrida sabe cuantos valores no nulos tiene
   # cada columna. Sin `validos` no lo sabe, y los mismos datos activan otras
   # cosas: el promedio nulo de una columna sin valores hace preguntar por
@@ -374,6 +375,7 @@ test_that("SQLite: una fecha guardada como texto se cuenta en sus dos clases, si
 })
 
 test_that("una columna que guarda infinitos: lo que se vuelve a pedir sobre los finitos se cuenta en su clase", {
+  .saltar_con_duckdb_viejo()
   # Las magnitudes de una columna con infinitos se piden de nuevo sobre los
   # valores finitos: consultas que el plan no cuenta, porque lo dicen los
   # datos. Quedaban de mas, sin clase, anotadas en los portones.

@@ -23,7 +23,7 @@ testthat::skip_if_not_installed("RSQLite")
   motores <- list(sqlite = function() DBI::dbConnect(RSQLite::SQLite(), ":memory:"))
   if (requireNamespace("duckdb", quietly = TRUE)) {
     motores$duckdb <- function() {
-      DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), ":memory:")
+      DBI::dbConnect(.duckdb_prueba(), ":memory:")
     }
   }
   motores

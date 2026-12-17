@@ -10,7 +10,7 @@ testthat::skip_on_cran()
   }
   if (requireNamespace("duckdb", quietly = TRUE)) {
     salida$duckdb <- function() DBI::dbConnect(
-      duckdb::duckdb(shared_home = FALSE), ":memory:"
+      .duckdb_prueba(), ":memory:"
     )
   }
   salida

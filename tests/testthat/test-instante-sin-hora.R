@@ -44,6 +44,7 @@ test_that("la moda y la distribucion escriben igual un infinito", {
 })
 
 test_that("una fecha o un instante sin ano se escribe por su numero en toda salida", {
+  .saltar_con_r_viejo()
   lejanas <- list(
     "9.2e+18 segundos desde 1970" = .ish_instante(c(.ish_lejos, .ish_lejos, 0)),
     "-1e+20 segundos desde 1970" = .ish_instante(c(-1e20, -1e20, 0)),
@@ -63,6 +64,7 @@ test_that("una fecha o un instante sin ano se escribe por su numero en toda sali
 })
 
 test_that("una fila con un instante sin ano se compara y se cita por su numero", {
+  .saltar_con_r_viejo()
   datos <- data.frame(
     a = .ish_instante(c(Inf, .ish_lejos, .ish_lejos, 0, NA)),
     b = .ish_instante(c(0, 0, .ish_lejos, 0, NA))
@@ -84,6 +86,7 @@ test_that("una fila con un instante sin ano se compara y se cita por su numero",
 })
 
 test_that("las fechas con ano se escriben como antes", {
+  .saltar_con_r_viejo()
   x <- c(a = as.Date("2024-05-01"), b = as.Date(NA), c = as.Date(1e9, origin = "1970-01-01"))
   expect_identical(lupa:::.texto_fecha(x), format(x, "%Y-%m-%d"))
   expect_identical(lupa:::.etiqueta_numero_reversible(x), as.character(x))
@@ -91,6 +94,7 @@ test_that("las fechas con ano se escriben como antes", {
 })
 
 test_that("un grupo cuyo instante no se puede escribir no es el de los ausentes", {
+  .saltar_con_r_viejo()
   g <- c(.ish_lejos, 9.1e18, Inf, 0, NA)
   grupos <- function(x) {
     r <- suppressWarnings(perfilar_por(

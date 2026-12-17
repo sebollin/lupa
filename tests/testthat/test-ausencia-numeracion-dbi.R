@@ -17,7 +17,7 @@ testthat::test_that("la cuenta del motor coincide con la cuenta en memoria", {
     con <- if (motor == "sqlite") {
       DBI::dbConnect(RSQLite::SQLite(), ":memory:")
     } else {
-      DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), ":memory:")
+      DBI::dbConnect(.duckdb_prueba(), ":memory:")
     }
     on.exit(DBI::dbDisconnect(con, shutdown = motor == "duckdb"), add = TRUE)
 

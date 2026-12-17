@@ -143,7 +143,7 @@ test_that("el resumen SQL publica las magnitudes de un texto numerico", {
       con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
     } else {
       skip_if_not_installed("duckdb")
-      con <- DBI::dbConnect(duckdb::duckdb(shared_home = FALSE),
+      con <- DBI::dbConnect(.duckdb_prueba(),
                             dbdir = ":memory:")
     }
     DBI::dbWriteTable(con, "datos", datos)
@@ -1041,7 +1041,7 @@ test_that("el spool de una tabla vacia conserva la clase de las fechas", {
     probar(con, "sqlite", function() DBI::dbDisconnect(con))
   }
   if (requireNamespace("duckdb", quietly = TRUE)) {
-    con <- DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), dbdir = ":memory:")
+    con <- DBI::dbConnect(.duckdb_prueba(), dbdir = ":memory:")
     probar(con, "duckdb", function() DBI::dbDisconnect(con, shutdown = TRUE))
   }
 })

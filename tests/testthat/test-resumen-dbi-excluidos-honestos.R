@@ -8,7 +8,7 @@ testthat::skip_on_cran()
     return(DBI::dbConnect(RSQLite::SQLite(), ":memory:"))
   }
   testthat::skip_if_not_installed("duckdb")
-  DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), ":memory:")
+  DBI::dbConnect(.duckdb_prueba(), ":memory:")
 }
 
 .reh_cerrar <- function(con, motor) {
@@ -90,7 +90,7 @@ testthat::test_that(
   "la moda de FLOAT usa el centinela declarado con muestra finita", {
     testthat::skip_if_not_installed("DBI")
     testthat::skip_if_not_installed("duckdb")
-    con <- DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), ":memory:")
+    con <- DBI::dbConnect(.duckdb_prueba(), ":memory:")
     on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
     DBI::dbExecute(con, "CREATE TABLE t_real (id INTEGER, f FLOAT)")
     DBI::dbExecute(con, paste(

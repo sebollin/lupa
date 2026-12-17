@@ -50,6 +50,7 @@ test_that("juntar celdas al leer no es una divergencia, y se dice que fue eso", 
 })
 
 test_that("un conteo imposible en una muestra parcial no se atribuye al muestreo", {
+  .saltar_con_duckdb_viejo()
   # `abc0` y `ABC0` son el mismo valor para el motor y dos para R.
   valores <- "CASE WHEN i % 2 = 0 THEN 'abc' ELSE 'ABC' END || CAST(i % 10 // 2 AS VARCHAR)"
   r <- .cpc_corroborar("s VARCHAR COLLATE NOCASE", valores, 20)

@@ -9,7 +9,7 @@ testthat::skip_on_cran()
 conexion_solo <- function(motor) {
   if (motor == "duckdb") {
     testthat::skip_if_not_installed("duckdb")
-    DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), ":memory:")
+    DBI::dbConnect(.duckdb_prueba(), ":memory:")
   } else {
     testthat::skip_if_not_installed("RSQLite")
     DBI::dbConnect(RSQLite::SQLite(), ":memory:")

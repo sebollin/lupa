@@ -61,6 +61,7 @@ test_that("perfilar_dbi() corta en cualquier llamada al controlador (SQLite)", {
 })
 
 test_that("perfilar_dbi() corta en cualquier llamada al controlador (DuckDB)", {
+  .saltar_con_duckdb_viejo()
   skip_if_not_installed("duckdb")
   barrido <- .cpd_barrer(
     .cp_abrir_duckdb,
@@ -632,6 +633,7 @@ test_that("con RPostgres decide la gravedad: un ERROR con el texto de un corte n
 })
 
 test_that("con RSQLite y duckdb el texto de un corte se confirma: con la conexion abierta no corta ni marca", {
+  .saltar_con_duckdb_viejo()
   skip_if_not_installed("RSQLite")
   fecha <- .CP_FECHA
   # SQLite: el `RAISE(ABORT, ...)` de un disparador. Las sentencias que manda

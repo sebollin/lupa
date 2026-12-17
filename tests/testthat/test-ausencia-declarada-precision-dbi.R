@@ -10,7 +10,7 @@ testthat::skip_on_cran()
 conexion_precision <- function(motor = "duckdb") {
   testthat::skip_if_not_installed(if (motor == "duckdb") "duckdb" else "RSQLite")
   if (motor == "duckdb") {
-    DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), ":memory:")
+    DBI::dbConnect(.duckdb_prueba(), ":memory:")
   } else DBI::dbConnect(RSQLite::SQLite(), ":memory:")
 }
 
@@ -53,6 +53,7 @@ test_that("R representa una celda segun su valor y el tipo del motor", {
 })
 
 test_that("el resumen con ausencia declarada es el del motor en todos los tipos", {
+  .saltar_con_duckdb_viejo()
   skip_on_cran()
   con <- conexion_precision()
   on.exit(DBI::dbDisconnect(con), add = TRUE)
@@ -329,6 +330,7 @@ test_that("un centinela ancho declarado para la columna retiene como el de la ta
 })
 
 test_that("la muestra del motor cuenta aparte las celdas que el doble junta", {
+  .saltar_con_duckdb_viejo()
   con <- conexion_precision()
   on.exit(DBI::dbDisconnect(con), add = TRUE)
   leer <- function(tipo, valores, ...) {
@@ -408,6 +410,7 @@ test_that("los duplicados con ausencia declarada los cuenta el motor en todos lo
 })
 
 test_that("la muestra cuenta duplicados solo con un controlador comprobado", {
+  .saltar_con_duckdb_viejo()
   con <- conexion_precision()
   on.exit(DBI::dbDisconnect(con), add = TRUE)
   otra <- structure(list(), class = "MariaDBConnection")
@@ -446,7 +449,7 @@ test_that("la muestra cuenta duplicados solo con un controlador comprobado", {
 
 test_that("un intervalo largo no pierde sus distintos en la muestra del motor", {
   skip_if_not_installed("duckdb")
-  con <- DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), ":memory:")
+  con <- DBI::dbConnect(.duckdb_prueba(), ":memory:")
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
   distintos <- function(dias) {
     DBI::dbWriteTable(con, "t", data.frame(
