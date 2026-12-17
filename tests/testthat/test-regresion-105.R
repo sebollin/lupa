@@ -77,6 +77,17 @@ resumen_r_columna_r105 <- function(x) {
         unicos_en_rango <- sentinelas >= rango[[1L]] &
           sentinelas <= rango[[2L]] & cuentas == 1
         cuentas[unicos_en_rango] <- 0
+        # Un centinela que se repite como sus vecinos es un valor mas: el `-9` de
+        # una columna de -15 a 15.
+        if (is.integer(x)) for (k in which(cuentas > 0)) {
+          v <- sentinelas[[k]]
+          cerca <- valores[abs(valores - v) <= 200 & sign(valores) == sign(v) &
+                             valores %% 5 != 0 & !valores %in% sentinelas]
+          if (v >= rango[[1L]] && v <= rango[[2L]] && length(unique(cerca)) >= 10 &&
+              cuentas[[k]] <= 4 * length(cerca) / length(unique(cerca))) {
+            cuentas[[k]] <- 0
+          }
+        }
       }
       sum(cuentas)
     } else 0,
