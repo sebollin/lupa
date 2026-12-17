@@ -1165,6 +1165,14 @@
     ))
   } else integer()
   parece_fecha <- inferencia$tipo %in% c("fecha", "fecha-hora")
+  # El tipo se infiere contando las celdas declaradas ausentes y aca ya no
+  # estan: una columna de fechas `20120131` entre muchos `S/D` llega como texto,
+  # y sus ocho cifras tienen el largo de un documento.
+  if (!parece_fecha && length(longitudes) && (is.character(x) || is.factor(x))) {
+    parece_fecha <- .es_fecha_compacta_confiable(
+      .fechas_compactas_texto(textos_presentes)
+    )
+  }
   forma_documento_posible <- length(longitudes) &&
     mean(longitudes >= 7L & longitudes <= 12L) >= 0.8 &&
     (!parece_fecha || "documento_identidad" %in% por_nombre)
