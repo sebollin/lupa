@@ -677,7 +677,20 @@
   alias_n <- .citar_identificador_dbi(conexion, "lupa_dup_n")
   alias_ex <- .citar_identificador_dbi(conexion, "filas_duplicadas")
   alias_gr <- .citar_identificador_dbi(conexion, "filas_en_grupos_duplicados")
-  sql <- paste0(
+  sql <- if (.agrupa_en_memoria_dbi(conexion)) {
+    # Numerar las filas de cada grupo obliga a ordenar, y ordenar usa el disco. La segunda
+    # de un grupo es la que dice que se repite: cuenta por ella y por la primera.
+    caso <- function(segunda) paste0(
+      "COALESCE(SUM(CASE WHEN ", alias_n, " = 2 THEN ", segunda, " WHEN ", alias_n,
+      " > 2 THEN 1 ELSE 0 END), 0)"
+    )
+    paste0(
+      "SELECT ", caso("1"), " AS ", alias_ex, ", ", caso("2"), " AS ", alias_gr,
+      " FROM (SELECT ROW_NUMBER() OVER (PARTITION BY ",
+      paste(plan_dup$expresiones, collapse = ", "), ") AS ", alias_n,
+      " FROM ", tabla_metricas_sql, ")", dialecto$alias_tabla("lupa_dup_grupos")
+    )
+  } else paste0(
     "SELECT ",
     .conteo_sql_dbi(paste0("COALESCE(SUM(", alias_n, " - 1), 0)"), senas),
     " AS ", alias_ex, ", ",

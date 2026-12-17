@@ -20042,7 +20042,9 @@
         universo
       ) %||% .faltantes_dbi_texto_crudos(
         conexion, tabla_sql, columna_crudos, policy, presupuesto,
-        etapa = "conteos", universo = universo, alias = alias
+        etapa = "conteos", universo = universo, alias = alias,
+        pocos = isTRUE(presupuesto$distintos_sabidos[[campo]]$n <=
+                         .COTA_CARDINALIDAD_AUSENCIA_DBI)
       )
       if (!is.null(presupuesto) && identical(universo, "tabla_completa") &&
           isTRUE(crudos$metadatos$n_distintos_crudos > crudos$metadatos$cota)) {

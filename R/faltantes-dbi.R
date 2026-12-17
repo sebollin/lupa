@@ -1019,7 +1019,7 @@
 
 .faltantes_dbi_texto_crudos <- function(conexion, tabla_sql, columna_sql,
                                         policy, presupuesto, etapa,
-                                        universo, alias) {
+                                        universo, alias, pocos = FALSE) {
   senas <- .senas_conexion_dbi(conexion)
   motor <- .motor_faltantes_dbi(senas)
   if (is.na(motor)) {
@@ -1040,9 +1040,20 @@
   # columna, que deciden si la regla entera se puede reproducir en R (ver
   # `.plegar_distintos_faltantes_dbi()`). Por eso el limite deja lugar para el
   # NULL ademas de la cota y un valor de mas.
+  #
+  # `pocos`: ya se sabe que los distintos entran en la cota. Si no, y el servidor los
+  # juntaria en memoria, se agrupa la columna ya ordenada: ahi no arma el resumen.
+  fuente <- tabla_sql
+  if (!isTRUE(pocos) && .agrupa_en_memoria_dbi(conexion)) {
+    fuente <- paste0(
+      "(SELECT ", binaria, " AS ", raw_alias, " FROM ", tabla_sql, " ORDER BY 1) ",
+      alias("lupa_fd_orden")
+    )
+    binaria <- raw_alias
+  }
   sql <- paste0(
     "SELECT ", binaria, " AS ", raw_alias, ", COUNT(*) AS ", peso_alias,
-    " FROM ", tabla_sql, " GROUP BY ", binaria
+    " FROM ", fuente, " GROUP BY ", binaria
   )
   # Con `cadenas_ausencia` declaradas para la columna, los pares tambien
   # deciden las magnitudes de un texto numerico
@@ -3237,6 +3248,15 @@
 # una consulta. Un servidor que solo habla su protocolo puede no tener `bit(n)`.
 .cuenta_vecinos_con_bits_dbi <- function(conexion) {
   .es_postgresql_desde_dbi(conexion, 90600L)
+}
+
+# Si agrupar puede ocupar memoria del servidor sin tope. Hasta PostgreSQL 12, el resumen
+# por hash no baja a disco, y el planificador lo elige por las filas que estima: en una
+# tabla sin estadisticas cree que son pocas. Ordenar respeta `work_mem` y usa el disco. Si
+# no se sabe la version, se supone que puede.
+.agrupa_en_memoria_dbi <- function(conexion) {
+  identical(.motor_faltantes_dbi(.senas_conexion_dbi(conexion)), "postgresql") &&
+    !isTRUE(.version_servidor_postgresql_dbi(conexion) >= 130000L)
 }
 
 # Si el servidor es PostgreSQL y de esa version en adelante. Los que solo hablan su
