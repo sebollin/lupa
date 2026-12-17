@@ -2847,16 +2847,20 @@
 }
 
 .sql_crudos_no_nulos_medicion_dbi <- function(esq, columna_sql, universo_sql,
-                                              motor, cota, tipo = NULL) {
+                                              motor, cota, tipo = NULL,
+                                              ordenar = FALSE) {
   binaria <- .sql_texto_binario_dbi(
     columna_sql, motor, tipo = tipo
   )
   alias_raw <- "lupa_m_raw"
   base <- paste0(
     "SELECT ", binaria, " AS ", alias_raw, " FROM ", esq$sql,
-    " WHERE ", .sql_y(universo_sql, paste0(columna_sql, " IS NOT NULL")),
-    " GROUP BY ", binaria
+    " WHERE ", .sql_y(universo_sql, paste0(columna_sql, " IS NOT NULL"))
   )
+  # `ordenar`: si el servidor agruparia en memoria (`.agrupa_en_memoria_dbi()`).
+  base <- if (isTRUE(ordenar)) {
+    paste0("SELECT ", alias_raw, " FROM (", base, " ORDER BY 1) lupa_m_orden GROUP BY ", alias_raw)
+  } else paste0(base, " GROUP BY ", binaria)
   sql <- if (identical(motor, "sqlserver")) {
     sub("^SELECT ", paste0("SELECT TOP (", as.integer(cota + 1L), ") "), base)
   } else {
@@ -2869,7 +2873,8 @@
                                           universo_sql, motor, cota,
                                           contador = NULL, tipo = NULL) {
   sql <- .sql_crudos_no_nulos_medicion_dbi(
-    esq, columna_sql, universo_sql, motor, cota, tipo = tipo
+    esq, columna_sql, universo_sql, motor, cota, tipo = tipo,
+    ordenar = .agrupa_en_memoria_dbi(conexion)
   )
   if (!is.null(contador) && contador$n >= contador$tope) {
     return(list(
@@ -3299,7 +3304,7 @@
           if (length(objetivos) && !isTRUE(leer_datos)) {
             crudos_anunciados <- .sql_crudos_no_nulos_medicion_dbi(
               esq, x, universo, motor, .COTA_CARDINALIDAD_AUSENCIA_DBI,
-              tipo = tipo_texto
+              tipo = tipo_texto, ordenar = .agrupa_en_memoria_dbi(conexion)
             )
           } else if (length(objetivos)) {
             crudos <- .crudos_objetivo_medicion_dbi(
@@ -3629,6 +3634,14 @@
         paste0(
           "SELECT CAST(COALESCE(SUM(CASE WHEN lupa_c > 1 THEN lupa_c ELSE 0 END), 0) AS CHAR)",
           " AS num, CAST(COALESCE(SUM(lupa_c), 0) AS CHAR) AS den FROM (", sub, ") lupa_g"
+        )
+      } else if (.agrupa_en_memoria_dbi(conexion)) {
+        # Numerar las filas de cada grupo obliga a ordenar, y ordenar usa el disco.
+        paste0(
+          "SELECT COALESCE(SUM(CASE WHEN lupa_c = 2 THEN 2 WHEN lupa_c > 2 THEN 1 ELSE 0 END), 0)",
+          " AS num, COUNT(*) AS den FROM (SELECT ROW_NUMBER() OVER (PARTITION BY ",
+          paste(cols_grupo, collapse = ", "), ") AS lupa_c FROM ", esq$sql, " WHERE ",
+          .sql_y(U$sql, filtro), ") lupa_g"
         )
       } else {
         paste0(

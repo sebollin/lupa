@@ -80,6 +80,41 @@ test_that("obligar a ordenar da las mismas repetidas y la misma lista de textos"
   }
 })
 
+test_that("obligar a ordenar da las mismas metricas de duplicados", {
+  testthat::skip_if_not_installed("RSQLite")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  testthat::skip_if(
+    utils::compareVersion(DBI::dbGetQuery(con, "SELECT sqlite_version() AS v")$v, "3.25") < 0,
+    "SQLite sin funciones de ventana"
+  )
+  nuc <- metricas_nucleo()
+  mod <- modelo(
+    instanciar(especializar(nuc$AtributoDuplicado, "D"), "lupa_asd", "n"),
+    instanciar(especializar(nuc$AtributoDuplicado, "T"), "lupa_asd", "a"),
+    instanciar(especializar(nuc$ConjuntoAtributosDuplicado, "C"), "lupa_asd", c("a", "n"))
+  )
+  medir <- function(en_memoria) {
+    testthat::local_mocked_bindings(
+      .agrupa_en_memoria_dbi = function(...) en_memoria, .package = "lupa"
+    )
+    m <- suppressWarnings(medir_dbi(mod, con, id_medicion = "m", fecha = as.Date("2026-01-01")))
+    sql <- attr(m, "ejecucion_dbi")$sql
+    expect_identical(any(grepl("PARTITION BY", sql, fixed = TRUE)), en_memoria)
+    attr(m, "ejecucion_dbi") <- NULL
+    m
+  }
+  tablas <- list(
+    data.frame(a = c(NA, NA, "x", "x", "x", "X", "y"), n = c(NA, 1, 2, 2, 2, 3, 3)),
+    data.frame(a = c("x", "y"), n = c(1, 2)),
+    data.frame(a = c(NA_character_, NA), n = c(NA_real_, NA))
+  )
+  for (d in tablas) {
+    DBI::dbWriteTable(con, "lupa_asd", d, overwrite = TRUE)
+    expect_identical(medir(TRUE), medir(FALSE))
+  }
+})
+
 test_that("en PostgreSQL 9.3, sobre una tabla sin estadisticas, no se arma el resumen por hash", {
   testthat::skip_on_cran()
   .mlo_con_tablas("pg93", "lupa_asd", function(con) {
