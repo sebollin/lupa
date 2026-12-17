@@ -73,7 +73,7 @@ que se midió, con el hogar abreviado a `~`.
 **Procedencia de los CSV que hay hoy en `datos/`**, dicha sin redondear: los de
 `medir_figuras.R` salen de la corrida del 2026-10-24 sobre la revisión
 `R/ md5 08c0a1af7ccb`, y los dos de `perdida_lsh.R`, de la del 2026-12-16 sobre
-`R/ md5 e6fc60599598`: entre una y otra cambió qué pares propone LSH. La
+`R/ md5 cdfa6d5378ae`: entre una y otra cambió qué pares propone LSH. La
 instalación medida se armó desde el código versionado: su sello `Built` es
 posterior al último commit del código, y la huella de `R/` que firma los CSV es
 la del árbol. Los conteos —candidatos, pares, exhaustividad, pérdida— son

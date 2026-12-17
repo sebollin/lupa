@@ -1,7 +1,7 @@
 # Cuánto pierde el tamiz LSH
 
 Medido con `benchmark/perdida_lsh.R`, reproducible. La corrida publicada es la
-del 2026-12-17 sobre la revisión `R/ md5 e6fc60599598`, y queda en
+del 2026-12-17 sobre la revisión `R/ md5 cdfa6d5378ae`, y queda en
 `datos/perdida_lsh_bandas.csv` y `datos/perdida_lsh_umbral.csv`, de donde
 `graficar_figuras.R` dibuja la figura del tamiz. Los conteos son deterministas:
 cada q-grama se numera por su contenido y la familia MinHash sale de un hash
