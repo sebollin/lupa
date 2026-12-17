@@ -1208,7 +1208,8 @@ test_that("la identidad de un paquete sale de lo que su codigo puede leer, no de
   fecha <- file.info(oculto)$mtime
   writeLines("7", oculto)
   Sys.setFileTime(oculto, fecha)
-  expect_identical(file.info(oculto)$mtime, fecha)
+  # Windows la escribe con milisegundos y puede quedar uno de menos.
+  expect_lt(abs(as.numeric(file.info(oculto)$mtime) - as.numeric(fecha)), 0.01)
   if (.Platform$OS.type != "windows") expect_false(identical(identidad(), uno))
   .niveles_reinstalar_archivo(file.path(propia, ".escala"), "1")
   .niveles_reinstalar_archivo(file.path(segunda, "R", "depfalsodos"), "dos, otro")
