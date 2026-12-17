@@ -1008,7 +1008,7 @@ primeras filas de una tabla no son un sorteo: lo que se empezó a cargar como
 contó: un lógico y una fecha no tienen, un marcador no se repite más que la moda,
 y si la muestra vio todos los valores distintos no hay otros. Si con eso el
 cambio no llega a \code{umbral_cambio}, la fila sale \code{no_comparable} con las dos
-proporciones; si los \code{NULL} solos llegan, se afirma ese cambio, como máximo
+proporciones, y dice cuánto cambiaron los \code{NULL}, que sí se contaron; si los \code{NULL} solos llegan, se afirma ese cambio, como máximo
 \code{sospechoso}. Le pasa a un objeto guardado por la 0.1.2, que no contaba los
 disfrazados: volver a perfilar esa entrega lo resuelve.
 

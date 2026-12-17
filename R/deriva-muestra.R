@@ -662,6 +662,28 @@
   list(probado = FALSE, minimo = 0, solo_nulos = FALSE, aviso = paste0(
     "los disfrazados de una de las dos tablas no se contaron enteros. Con lo que la",
     " muestra vio y lo que cont\u00f3 el motor, ", leyo(a, "anterior"), " y ",
-    leyo(b, "nueva"), "."
+    leyo(b, "nueva"), ".", .texto_nulos_exactos_deriva(antes$nulos, ahora$nulos)
   ))
+}
+
+# Lo que si se sabe cuando no se afirma un cambio de faltantes: la proporcion de
+# `NULL`, si el motor la conto sobre la tabla entera en los dos lados. Medido: con
+# 2 puntos mas de `NULL` en cinco columnas, la fila solo decia que no se sabia.
+# Vacio si falta la de alguno. Dos proporciones distintas no salen iguales por el
+# redondeo.
+.texto_nulos_exactos_deriva <- function(antes, ahora) {
+  if (!isTRUE(is.finite(antes)) || !isTRUE(is.finite(ahora))) return("")
+  for (cifras in c(4L, 6L, 8L, 12L)) {
+    texto <- vapply(
+      c(antes, ahora), .formatear_decimal_publicado, character(1L), cifras
+    )
+    if (antes == ahora || texto[[1L]] != texto[[2L]]) break
+  }
+  paste0(
+    " Los `NULL` s\u00ed se compararon, porque el motor los cont\u00f3 en las dos tablas",
+    " enteras: ",
+    if (antes == ahora) paste0("son la misma proporci\u00f3n (", texto[[1L]], ").") else {
+      paste0("pasaron de ", texto[[1L]], " a ", texto[[2L]], ".")
+    }
+  )
 }

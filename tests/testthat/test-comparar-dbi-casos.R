@@ -247,6 +247,8 @@ test_that("un lado que estima los disfrazados y otro que los cuenta no es un cam
   expect_null(igual$limpia)
   expect_identical(igual$tarde$cambio, "no_comparable")
   expect_match(igual$tarde$descripcion, "no se contaron enteros", fixed = TRUE)
+  # Los `NULL` si se contaron enteros en los dos, y la fila dice que son los mismos.
+  expect_match(igual$tarde$descripcion, "son la misma proporci\u00f3n (0.0000)", fixed = TRUE)
   expect_false(igual$tarde$significativo)
   # Lo que cambia se dice: `N/D` nuevos donde no habia lugar para ninguno, y los
   # `NULL`, que se cuentan enteros en los dos. De estos, 60 eran `S/D`: los
@@ -263,6 +265,39 @@ test_that("un lado que estima los disfrazados y otro que los cuenta no es un cam
   expect_identical(as.character(cambios$tarde$severidad), "sospechoso")
   expect_equal(as.numeric(cambios$tarde$valor_actual), 0.15)
   expect_match(cambios$tarde$descripcion, "los `NULL`", fixed = TRUE)
+})
+
+test_that("lo que no se afirma de los faltantes dice cuanto cambiaron los NULL", {
+  texto <- lupa:::.texto_nulos_exactos_deriva
+  expect_match(texto(0.02, 0.0704), "pasaron de 0.0200 a 0.0704.", fixed = TRUE)
+  expect_match(texto(0.5, 0.5), "son la misma proporci\u00f3n (0.5000).", fixed = TRUE)
+  # Dos proporciones distintas no salen iguales por el redondeo.
+  expect_match(texto(0.1, 0.1000004), "pasaron de 0.10000000 a 0.10000040.", fixed = TRUE)
+  # Si el motor no los conto en los dos, no se dice nada.
+  expect_identical(texto(NA_real_, 0.5), "")
+  expect_identical(texto(0.5, NA_real_), "")
+  expect_identical(texto(NULL, 0.5), "")
+
+  con <- .cdc_sqlite()
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  n <- 600L
+  base <- data.frame(
+    id = seq_len(n),
+    # Los `S/D` estan en la segunda mitad, que la muestra no lee.
+    x = ifelse(seq_len(n) > 300L & seq_len(n) %% 3L == 0L, "S/D",
+               rep(c("a", "b", "c"), n / 3L)), stringsAsFactors = FALSE
+  )
+  perfil <- function(d, fecha) {
+    DBI::dbWriteTable(con, "t", d, overwrite = TRUE)
+    .cdc_dbi(con, "t", fecha, muestra = 100L, orden_muestra = "id")
+  }
+  viejo <- .cdc_sin_disfrazados(perfil(base, .cdc_enero))
+  nueva <- base
+  nueva$x[which(base$x != "S/D")[1:12]] <- NA
+  fila <- .cdc_comparar(viejo, perfil(nueva, .cdc_febrero))
+  fila <- fila[fila$aspecto == "faltantes", , drop = FALSE]
+  expect_identical(fila$cambio, "no_comparable")
+  expect_match(fila$descripcion, "pasaron de 0.0000 a 0.0200.", fixed = TRUE)
 })
 
 test_that("una tabla sin filas se compara sin una proporcion que acotar", {

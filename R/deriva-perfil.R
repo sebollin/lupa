@@ -5537,7 +5537,7 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' contó: un lógico y una fecha no tienen, un marcador no se repite más que la moda,
 #' y si la muestra vio todos los valores distintos no hay otros. Si con eso el
 #' cambio no llega a `umbral_cambio`, la fila sale `no_comparable` con las dos
-#' proporciones; si los `NULL` solos llegan, se afirma ese cambio, como máximo
+#' proporciones, y dice cuánto cambiaron los `NULL`, que sí se contaron; si los `NULL` solos llegan, se afirma ese cambio, como máximo
 #' `sospechoso`. Le pasa a un objeto guardado por la 0.1.2, que no contaba los
 #' disfrazados: volver a perfilar esa entrega lo resuelve.
 #'

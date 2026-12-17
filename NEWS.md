@@ -490,7 +490,9 @@ que siguen.
   que no entró en los que el perfil muestra ya no sale `resuelto`.
 - `comparar_perfiles()` acepta objetos de `perfilar_dbi()` y de `analizar()`. Con una
   muestra parcial, el rango, la cardinalidad y los faltantes, con los disfrazados y la
-  `aplicabilidad` declarada, salen de lo que el motor contó sobre la tabla entera. Antes
+  `aplicabilidad` declarada, salen de lo que el motor contó sobre la tabla entera. Una
+  entrega guardada por la 0.1.2 no trae la cuenta de los disfrazados: ahí los faltantes
+  pueden salir `no_comparable`, y la fila dice cuánto cambiaron los `NULL`. Antes
   había que pasar
   `$perfil_muestra`, y lo que la muestra no leía no se comparaba.
 - Los patrones cuentan los textos que superan `max_largo_valor_vocabulario`: 10 de 100
