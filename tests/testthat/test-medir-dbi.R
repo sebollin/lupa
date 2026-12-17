@@ -103,6 +103,9 @@ test_that("tabla de operadores SQL coincide con memoria y declina lo no traducib
     func_nchar = ~ nchar(t) > 1,
     op_andand = ~ n > 2 && t == "x"
   )
+  # Un `&&` de mas de un valor es un error desde R 4.3. En 4.2 usa el primero, y bajo
+  # `R CMD check --as-cran` aborta el proceso.
+  if (getRversion() < "4.3.0") formulas$op_andand <- NULL
 
   for (motor in c("sqlite", "sqlite_ext", "duckdb")) {
     con <- .conectar_prueba_medir_dbi(motor)
