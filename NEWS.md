@@ -319,8 +319,10 @@ que siguen.
   como por omisión, esa columna no está: la cifra es la de `perfil_muestra$columnas`.
 - `perfilar_dbi()` cuenta en el motor las filas repetidas exactas
   (`meta$duplicados_exactos`), con una regla igual en R y en los seis motores: texto
-  byte a byte, `CHAR` sin relleno, decimales y fechas con su valor exacto, y una
-  ausencia declarada igual a un `NULL`. Donde el motor no puede, la cifra sale de la
+  byte a byte, `CHAR` sin relleno, números y fechas con su valor exacto, y una ausencia
+  declarada igual a un `NULL`. Los demás tipos (un intervalo, un `jsonb`, una geometría,
+  un tipo propio) se comparan por el texto con que los escribe el motor, porque su `=`
+  puede dar por iguales valores distintos. Donde el motor no puede, la cifra sale de la
   muestra si leyó la tabla entera, o queda `NA` con el motivo.
 - `perfilar_dbi()` lee del catálogo las claves únicas (con su semántica de `NULL`), las
   claves foráneas y si el motor las valida, y las columnas `NOT NULL` (`meta$catalogo`).
@@ -400,6 +402,8 @@ que siguen.
 - `perfilar_dbi()` con `bloque_filas` es más rápido: en SQLite, 2.000.000 de filas en
   bloques de 10.000 pasan de 33 a 13 segundos de procesador. En PostgreSQL 9.3, 50.000
   filas por 20 columnas de punto flotante pasan de 207 a 100 segundos.
+- `perfilar_dbi()` cuenta más rápido los distintos en PostgreSQL: diez columnas de
+  4.500.000 filas pasan de 65 a 17 segundos en el servidor.
 
 ## Medir la calidad
 

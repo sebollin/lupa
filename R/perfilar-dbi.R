@@ -27673,8 +27673,9 @@
 #'   El costo no se declara como un número sino como un rango: `total_minimo` es
 #'   el extremo inferior, que supone que la política omite la moda cuya
 #'   cardinalidad no se conoce, y `total_maximo` el superior, que supone que la
-#'   ejecuta. `total` conserva el extremo inferior para no cambiar a los
-#'   consumidores que usan la cuenta esperada; `print()` y los atributos
+#'   ejecuta. `total` es la cuenta esperada; `total_minimo` puede quedar por debajo en
+#'   las consultas que los datos hacen innecesarias, como la de filas repetidas si una
+#'   columna no repite ningún valor. `print()` y los atributos
 #'   `total_minimo` y `total_maximo` publican el intervalo completo cuando una
 #'   condicional puede agregar consultas. La mediana queda fuera de ese supuesto
 #'   proporcional y se cuenta según las columnas numéricas solicitadas. Ambos
@@ -36810,8 +36811,12 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #'   `no_solicitado`), el `criterio` textual de igualdad aplicado y
 #'   `regla_columnas` por columna; la misma regla canónica se aplica en la
 #'   muestra en R y, si el motor o la muestra no pueden reproducirla sin perder
-#'   distinciones, la cifra queda `NA` con su `motivo`. `fuente` dice de dónde
-#'   sale. Las cuenta el motor; con ausencia declarada en un texto, después de
+#'   distinciones, la cifra queda `NA` con su `motivo`. Un tipo del que no se sabe que
+#'   su `=` distinga todos sus valores se compara por el texto con que lo escribe el
+#'   motor (`texto_del_motor`). `fuente` dice de dónde sale: desde 100.000 filas, si una
+#'   columna tiene tantos valores distintos como filas la tabla, no hay filas repetidas y
+#'   la consulta no se manda (`columna_sin_repetidos`). Las cuenta el motor; con ausencia
+#'   declarada en un texto, después de
 #'   la muestra, que si lee la tabla entera dice cómo está escrita. Sólo si el
 #'   motor no puede (una columna de SQLite sin tipo, más escrituras de las que
 #'   entran en una consulta) sale de `perfil_muestra`, y ahí únicamente si R

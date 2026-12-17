@@ -458,8 +458,9 @@ SQL de resumen.
 El costo no se declara como un número sino como un rango: \code{total_minimo} es
 el extremo inferior, que supone que la política omite la moda cuya
 cardinalidad no se conoce, y \code{total_maximo} el superior, que supone que la
-ejecuta. \code{total} conserva el extremo inferior para no cambiar a los
-consumidores que usan la cuenta esperada; \code{print()} y los atributos
+ejecuta. \code{total} es la cuenta esperada; \code{total_minimo} puede quedar por debajo en
+las consultas que los datos hacen innecesarias, como la de filas repetidas si una
+columna no repite ningún valor. \code{print()} y los atributos
 \code{total_minimo} y \code{total_maximo} publican el intervalo completo cuando una
 condicional puede agregar consultas. La mediana queda fuera de ese supuesto
 proporcional y se cuenta según las columnas numéricas solicitadas. Ambos
