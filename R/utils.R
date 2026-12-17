@@ -2209,6 +2209,31 @@ match <- function(x, table, nomatch = NA_integer_, incomparables = NULL) {
   texto
 }
 
+# El texto de un instante que se publica. El doble de `10:13:00.123` es
+# `10:13:00.12299990653991699`, y asi lo escribe `.texto_instante_utc()`, que se
+# usa para comparar. Para leerlo alcanza la fraccion mas corta, de hasta seis
+# cifras, que vuelve al mismo instante; si ninguna vuelve, la exacta.
+.texto_instante_publicado <- function(x) {
+  x <- as.POSIXct(x)
+  numero <- as.numeric(x)
+  salida <- .texto_instante_utc(x)
+  segundo <- floor(numero)
+  faltan <- which(is.finite(numero) & numero != segundo & endsWith(salida, " UTC"))
+  entero <- sub("[.][0-9]+ UTC$", "", salida[faltan], perl = TRUE)
+  for (cifras in seq_len(6L)) {
+    if (!length(faltan)) break
+    fraccion <- sprintf("%.*f", cifras, numero[faltan] - segundo[faltan])
+    vuelve <- startsWith(fraccion, "0") &
+      segundo[faltan] + as.numeric(fraccion) == numero[faltan]
+    salida[faltan[vuelve]] <- paste0(
+      entero[vuelve], substring(fraccion[vuelve], 2L), " UTC"
+    )
+    faltan <- faltan[!vuelve]
+    entero <- entero[!vuelve]
+  }
+  salida
+}
+
 .texto_valor <- function(x) {
   # Un BLOB se escribe por sus bytes en hexadecimal, como un `raw`
   # (`.texto_analizable()`): `x[[1L]]` es un vector de bytes, no un valor.
@@ -2219,12 +2244,12 @@ match <- function(x, table, nomatch = NA_integer_, incomparables = NULL) {
   if (length(x) == 0L || is.na(x[[1L]])) {
     return(NA_character_)
   }
-  # Un instante se escribe como en todo el paquete (`.texto_instante_utc()`):
-  # al segundo y con la fraccion exacta si la tiene. Al segundo solo, la moda de
+  # Un instante se escribe al segundo y con su fraccion si la tiene
+  # (`.texto_instante_publicado()`). Al segundo solo, la moda de
   # `2024-02-29 10:13:00.123456` salia `2024-02-29 10:13:00 UTC`, que no es la
   # celda, y dos instantes del mismo segundo se escribian igual.
   if (inherits(x, "POSIXt")) {
-    return(.texto_instante_utc(x[[1L]]))
+    return(.texto_instante_publicado(x[[1L]]))
   }
   if (inherits(x, "Date")) {
     return(.texto_fecha(x[[1L]]))

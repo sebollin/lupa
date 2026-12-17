@@ -2223,7 +2223,8 @@
 # de uno en uno.
 .texto_valor_vector <- function(x) {
   if (!length(x)) return(character())
-  # La misma escritura que `.texto_valor()`: con la fraccion de segundo exacta.
+  # Con la fraccion de segundo exacta: la corta de `.texto_valor()` la agrega quien
+  # arma el inventario.
   if (inherits(x, "POSIXt")) return(.texto_instante_utc(x))
   if (inherits(x, "Date")) {
     return(.texto_fecha(x))
@@ -2407,7 +2408,9 @@
     formateados <- tryCatch(c(
       format(x, digits = 15L, trim = TRUE, scientific = FALSE),
       format(x, digits = 8L, trim = TRUE, scientific = FALSE),
-      .texto_valor_vector(x)
+      .texto_valor_vector(x),
+      # Un instante con fraccion se publica de dos formas: la corta y la exacta.
+      if (inherits(x, "POSIXt")) .texto_instante_publicado(x)
     ), error = function(e) character())
     # Recortado: `format()` de un texto lo rellena con espacios hasta el ancho
     # de la columna, y "99999999   " no es "99999999". Y la aguja tampoco va

@@ -189,6 +189,8 @@ que siguen.
 - **`perfil_muestra` cuenta un `TIMESTAMP_NS` de DuckDB y un `datetime2` de SQL Server por
   la celda**, y no por lo que el doble de R distingue: dos celdas distintas eran una, con
   otra moda, otros distintos y filas duplicadas que no lo son.
+- **La moda de una fecha-hora lleva su fracción de segundo**, con hasta seis cifras si
+  alcanzan para volver al mismo instante: la de `10:13:00.123` salía `10:13:00`.
 - **Con `bloque_filas`, la moda de un instante es la celda**, con su fracción de segundo:
   se publicaba cortada al segundo. Si la columna guarda celdas que R no distingue, los
   distintos y la moda quedan `no_disponible`.
