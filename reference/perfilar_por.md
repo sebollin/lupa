@@ -27,11 +27,13 @@ perfilar_por(datos, por, clave = NULL, min_filas = 30L, ...)
 - por:
 
   Nombre de una columna atómica cuyos valores definen los grupos. Los
-  ausentes forman un grupo propio, con la etiqueta `"(ausente)"`. Si la
-  columna trae ese mismo texto como valor real **y además hay
-  ausentes**, los dos caen en un solo grupo —no se pierde ninguna fila—
-  y la colisión se declara en `cobertura_grupos`, con cuántas filas
-  aporta cada una. Sin ausentes no hay colisión y no se declara ninguna.
+  ausentes forman un grupo propio, con la etiqueta `"(ausente)"`; una
+  celda declarada ausencia en `...` (`cadenas_ausencia`,
+  `sentinelas_numericos`) es un ausente más. Si la columna trae ese
+  mismo texto como valor real **y además hay ausentes**, los dos caen en
+  un solo grupo —no se pierde ninguna fila— y la colisión se declara en
+  `cobertura_grupos`, con cuántas filas aporta cada una. Sin ausentes no
+  hay colisión y no se declara ninguna.
 
   La etiqueta de cada grupo **vuelve a su valor**. En una columna de
   dobles, [`as.character()`](https://rdrr.io/r/base/character.html) usa
@@ -158,12 +160,13 @@ nombrar la columna de agrupación, y se recorta de lo que se envía a
 [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
 para cada grupo, donde esa columna ya no está. El recorte se publica por
 grupo en `cobertura_grupos$columnas_descartadas`, junto con el nombre de
-la declaración y el motivo. Para `aplicabilidad`, también se recorta una
-regla cuando alguna variable de su fórmula —según
-[`all.vars()`](https://rdrr.io/r/base/allnames.html)— es una columna
-original ausente de la rebanada; las referencias que no son columnas
-originales se conservan como referencias posibles al entorno de la
-fórmula.
+la declaración y el motivo. Una regla de `aplicabilidad` cuya fórmula
+lee la columna de agrupación —según
+[`all.vars()`](https://rdrr.io/r/base/allnames.html)— no se recorta: la
+lee con su valor en el grupo, como
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
+sobre esas filas; las referencias que no son columnas originales se
+conservan como referencias posibles al entorno de la fórmula.
 
 El atributo `cobertura_diagnosticos` declara, **por grupo**, los
 diagnósticos que no se evaluaron y por qué. Cada grupo se perfila por
@@ -196,9 +199,13 @@ numeración y no se cuenta ni en `faltantes_disfrazados` ni en
 `faltantes`, aunque dentro del grupo la numeración tenga huecos. Lo que
 así se deja de contar se declara en esta cobertura, con el diagnóstico
 `centinelas_numericos`, y el motivo dice si contado habría hecho cruzar
-el umbral de `faltantes`. Las ausencias escritas con texto —un `"0"`
-declarado en `cadenas_ausencia`, por ejemplo— son del grupo y se siguen
-contando.
+el umbral de `faltantes`. Vale lo mismo para un centinela que en la
+tabla completa es un valor más porque se repite como sus vecinos (ver
+`sentinelas_numericos` en
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)):
+un grupo de pocas filas no alcanza para verlo. Las ausencias escritas
+con texto —un `"0"` declarado en `cadenas_ausencia`, por ejemplo— son
+del grupo y se siguen contando.
 
 Las marcas de
 [`aplicar()`](https://sebollin.github.io/lupa/reference/planificar_limpieza.md)
@@ -249,12 +256,15 @@ columnas compuestas, y la `clave` declarada sólo si ningún grupo llegó a
 perfilarse (si alguno lo hizo, cada grupo ya la informa). Las
 declaraciones que nombran columnas retiradas se recortan para ese grupo
 y el nombre de cada recorte, con su motivo, se declara en
-`cobertura_grupos$columnas_descartadas`. En `aplicabilidad` también se
-recorta una regla si
-[`all.vars()`](https://rdrr.io/r/base/allnames.html) de su fórmula
-menciona una columna original que no está en la rebanada; una variable
-que no es columna de la tabla se conserva porque puede venir
-legítimamente del entorno de la fórmula.
+`cobertura_grupos$columnas_descartadas`. En `aplicabilidad` se recorta
+la regla de una columna que no está en la rebanada. Una regla cuya
+columna sigue en la rebanada no se recorta aunque su fórmula lea una
+columna retirada (una enteramente ausente en el grupo, o la de
+agrupación): la lee con sus valores en el grupo, sin la ausencia
+declarada, y el universo es el de
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
+sobre esas filas. Una variable que no es columna de la tabla sigue
+viniendo del entorno de la fórmula.
 
 La función no adivina cuál es la columna de agrupación: la declara quien
 conoce el dato, igual que

@@ -130,19 +130,19 @@ medicion_desde_estimaciones(
   fuente = "survey 4.4, diseno complejo declarado por el equipo"
 )
 #>                                                                             id_medida
-#> 1           estimaciones-20261215T035811-ech2024-Estimacion@ech2024$Montevideo-000001
-#> 2             estimaciones-20261215T035811-ech2024-Estimacion@ech2024$Interior-000001
-#> 3 estimaciones-20261215T035811-ech2024-CoeficienteVariacion@ech2024$Montevideo-000001
-#> 4   estimaciones-20261215T035811-ech2024-CoeficienteVariacion@ech2024$Interior-000001
-#> 5        estimaciones-20261215T035811-ech2024-TamanoMuestra@ech2024$Montevideo-000001
-#> 6          estimaciones-20261215T035811-ech2024-TamanoMuestra@ech2024$Interior-000001
+#> 1           estimaciones-20261217T061346-ech2024-Estimacion@ech2024$Montevideo-000001
+#> 2             estimaciones-20261217T061346-ech2024-Estimacion@ech2024$Interior-000001
+#> 3 estimaciones-20261217T061346-ech2024-CoeficienteVariacion@ech2024$Montevideo-000001
+#> 4   estimaciones-20261217T061346-ech2024-CoeficienteVariacion@ech2024$Interior-000001
+#> 5        estimaciones-20261217T061346-ech2024-TamanoMuestra@ech2024$Montevideo-000001
+#> 6          estimaciones-20261217T061346-ech2024-TamanoMuestra@ech2024$Interior-000001
 #>                            id_medicion               fecha              metrica
-#> 1 estimaciones-20261215T035811-ech2024 2026-12-15 03:58:11           Estimacion
-#> 2 estimaciones-20261215T035811-ech2024 2026-12-15 03:58:11           Estimacion
-#> 3 estimaciones-20261215T035811-ech2024 2026-12-15 03:58:11 CoeficienteVariacion
-#> 4 estimaciones-20261215T035811-ech2024 2026-12-15 03:58:11 CoeficienteVariacion
-#> 5 estimaciones-20261215T035811-ech2024 2026-12-15 03:58:11        TamanoMuestra
-#> 6 estimaciones-20261215T035811-ech2024 2026-12-15 03:58:11        TamanoMuestra
+#> 1 estimaciones-20261217T061346-ech2024 2026-12-17 06:13:46           Estimacion
+#> 2 estimaciones-20261217T061346-ech2024 2026-12-17 06:13:46           Estimacion
+#> 3 estimaciones-20261217T061346-ech2024 2026-12-17 06:13:46 CoeficienteVariacion
+#> 4 estimaciones-20261217T061346-ech2024 2026-12-17 06:13:46 CoeficienteVariacion
+#> 5 estimaciones-20261217T061346-ech2024 2026-12-17 06:13:46        TamanoMuestra
+#> 6 estimaciones-20261217T061346-ech2024 2026-12-17 06:13:46        TamanoMuestra
 #>     metrica_especifica          metrica_instanciada dimension
 #> 1           Estimacion           Estimacion@ech2024 Precision
 #> 2           Estimacion           Estimacion@ech2024 Precision

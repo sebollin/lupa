@@ -303,17 +303,19 @@ mide la instalación de `lupa` visible en
   commit como última columna.
 
 `benchmark/graficar_figuras.R` dibuja sólo lo que hay en esos CSV, con R
-base. Cada figura lleva al pie el commit, la fecha y la máquina. Las
-cifras de este apartado se leen de los mismos CSV al construir la
-página.
+base. Cada figura lleva al pie el commit y la fecha, y las que
+cronometran, la máquina. Las cifras de este apartado se leen de los
+mismos CSV al construir la página.
 
-Las 4 describen la revisión `R/ md5 08c0a1af7ccb`, medida el 2026-10-24
-en una máquina con Intel(R) Core(TM) i9-14900HX, 30 núcleos y 31 GiB de
-memoria, con R 4.6.1. Los conteos (candidatos, pares, exhaustividad,
-pérdida) son deterministas y se reproducen en cualquier equipo. Los
-tiempos y la memoria son de esa máquina y sirven como orden de magnitud,
-no como promesa. La comparación es Jaro-Winkler con umbral 0,10 y 2
-hilos.
+Las 3 primeras describen la revisión `R/ md5 08c0a1af7ccb`, medida el
+2026-10-24 en una máquina con Intel(R) Core(TM) i9-14900HX, 30 núcleos y
+31 GiB de memoria, con R 4.6.1. Los conteos (candidatos, pares,
+exhaustividad, pérdida) son deterministas y se reproducen en cualquier
+equipo con esa revisión. Después de la 0.1.2, LSH numera los trozos de
+texto por su contenido, y los candidatos y los pares que pierde no son
+los mismos. Los tiempos y la memoria son de esa máquina y sirven como
+orden de magnitud, no como promesa. La comparación es Jaro-Winkler con
+umbral 0,10 y 2 hilos.
 
 ![Escala: candidatos, tiempo, memoria e hilos sobre un padrón sintético
 de 20.000 a 500.000
@@ -398,19 +400,20 @@ anticipa y el motivo de que el paquete estime antes de recorrer.
 y las bandas](evidencia-y-rendimiento_files/figure-html/banco-tamiz.png)
 
 El camino LSH es un tamiz, no un sustituto del exhaustivo. Esta figura
-dimensiona la advertencia que declara `alcance`. Se mide contra la
-comparación exhaustiva sobre la misma entrada, con las otras causas de
-pérdida neutralizadas:
+dimensiona la advertencia que declara `alcance`. Es de la revisión
+`R/ md5 e6fc60599598`, del 2026-12-17. Se mide contra la comparación
+exhaustiva sobre la misma entrada, con las otras causas de pérdida
+neutralizadas:
 
-- con 12 bandas, el valor por omisión, el tamiz deja afuera entre el 63
-  % y el 74 % de los pares que acepta Jaro-Winkler. El umbral es 0,10, y
-  el corpus, de 400 y 800 filas;
-- con 20 bandas, la pérdida baja a entre el 46 % y el 57 %, a cambio de
+- con 12 bandas de 3 filas de firma, los valores por omisión, el tamiz
+  deja afuera entre el 38 % y el 44 % de los pares que acepta
+  Jaro-Winkler. El umbral es 0,10, y el corpus, de 400 y 800 filas;
+- con 20 bandas, la pérdida baja a entre el 24 % y el 26 %, a cambio de
   más comparaciones.
 
 La pérdida no es una propiedad del tamiz, sino la distancia entre lo que
-propone y lo que el método final acepta. A umbral 0,02 pierde 1 de 2
-pares, y a 0,20 pierde 22.912 de 31.609 (el 72 %). Quien necesite
+propone y lo que el método final acepta. A umbral 0,02 pierde 0 de 2
+pares, y a 0,20 pierde 15.469 de 31.609 (el 49 %). Quien necesite
 exhaustividad tiene el camino exhaustivo, con su costo. El diseño
 experimental y sus límites están en
 [`benchmark/perdida_lsh.md`](https://github.com/sebollin/lupa/blob/main/benchmark/perdida_lsh.md).

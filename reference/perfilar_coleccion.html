@@ -12,7 +12,7 @@ no se solicitó."><meta property="og:image" content="https://sebollin.github.io/
 
     <a class="navbar-brand me-2" href="../index.html">lupa</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.2.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.3</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -298,25 +298,25 @@ muestra, en vez de presentarse como cifras de la tabla entera.</p>
 identidad, aunque <code>conservar_perfiles = FALSE</code>. <code><a href="accesores_perfil.html">sql_perfil()</a></code> lo devuelve
 como una tabla unica; los perfiles completos siguen disponibles por tabla
 cuando se pidio conservarlos.</p>
-<p><strong>Limitación conocida: las declaraciones por columna valen para todas las
-tablas.</strong> <code>columnas_codigo</code>, <code>columnas_personales</code> y las demás llegan por
-<code>...</code> iguales a cada <code><a href="perfilar_dbi.html">perfilar_dbi()</a></code>, y <code><a href="coleccion.html">coleccion()</a></code> no tiene declaraciones
-por tabla. Una tabla que no tiene una columna declarada en <code>columnas_codigo</code>
-no se perfila —sale de <code>resumen_coleccion</code> y <code>cobertura_coleccion</code> nombra la
-causa, «<code>columnas_codigo</code> nombra columnas inexistentes», aunque
-<code>como_resolverlo</code> hable de permisos—; con <code>columnas_personales</code> la tabla
-conserva su resumen y pierde la muestra. <code>columnas_sin_ceros</code> y
-<code>columnas_no_negativas</code> no la afectan. Para declarar columnas que no están
-en todas las tablas, perfilar esas tablas por separado o partir la colección.</p>
-<p><strong><code>columnas_opcionales</code> y <code>aplicabilidad</code> se reparten por tabla.</strong> Cada tabla
-recibe las que nombran columnas suyas. Donde una no corresponde —la tabla no
+<p><strong>Los argumentos que nombran columnas se reparten por tabla.</strong> Son
+<code>columnas_opcionales</code>, <code>aplicabilidad</code>, <code>clave</code>, <code>orden_muestra</code>, <code>dominios</code>,
+<code>periodos</code>, <code>columnas_codigo</code> y <code>columnas_personales</code>. Cada tabla recibe lo que
+nombra columnas suyas; una <code>clave</code> o un <code>orden_muestra</code> de varias columnas, sólo
+la que las tiene todas. Donde una no corresponde —la tabla no
 tiene la columna declarada, o alguna de las que su regla nombra— no se
 aplica: la tabla se perfila completa, con resumen y con muestra,
 <code>cobertura_coleccion</code> lo dice con el alcance <code>declaracion_no_aplicada</code> y la
 colección avisa una vez por declaración. Una columna que no está en ninguna
 tabla es un nombre mal escrito y se rechaza antes de leer. Para saberlo, la
 colección pregunta las columnas de cada tabla por metadatos, sólo cuando se
-usa alguno de esos dos argumentos.</p>
+usa alguno de esos argumentos. <code>columnas_sin_ceros</code>, <code>columnas_no_negativas</code> y
+<code>normalizar</code> no afectan a la tabla que no tiene la columna, y, como en
+<code><a href="perfilar.html">perfilar()</a></code>, un nombre que no está en ninguna no se rechaza.</p>
+<p>Una declaración vale en toda tabla que tenga una columna con ese nombre:
+<code><a href="coleccion.html">coleccion()</a></code> no tiene declaraciones por tabla, salvo las de ausencia. Si un
+nombre significa cosas distintas en dos tablas, perfilarlas por separado. Con
+<code>columnas_personales</code>, la tabla que no tiene el nombre exacto pero sí uno que
+sólo difiere en mayúsculas o tildes protege esa columna.</p>
 <p><strong>La declaración de ausencias, por tabla.</strong> <code>sentinelas_numericos</code> y
 <code>cadenas_ausencia</code> aceptan, además del vector que vale para todas las tablas,
 una lista nombrada por identificador de tabla —como <code>columnas_candidatas</code> de

@@ -52,7 +52,7 @@ vectores integer64 se tratan como enteros semánticos."><meta property="og:image
 
     <a class="navbar-brand me-2" href="../index.html">lupa</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.2.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.3</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -156,7 +156,9 @@ vectores <code>integer64</code> se tratan como enteros semánticos.</p>
 <dt id="arg-perfil">perfil<a class="anchor" aria-label="anchor" href="#arg-perfil"></a></dt>
 <dd><p>Perfil producido por <code><a href="perfilar.html">perfilar()</a></code> para heredar la comparación
 y la política de faltantes disfrazados —<code>sentinelas_numericos</code> y
-<code>cadenas_ausencia</code>—.</p></dd>
+<code>cadenas_ausencia</code>—. La tabla se lee con esa ausencia declarada en <code>NA</code>,
+como la lee el perfil: una columna con una celda declarada tiene una
+ausencia y no es clave exacta.</p></dd>
 
 </dl></div>
     <div class="section level2">

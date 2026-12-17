@@ -29,7 +29,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">lupa</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.2.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.3</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -659,21 +659,25 @@ números. Sus valores aparecen como <code>faltantes_disfrazados</code>,
 pero siguen dentro de la media. Es una conjetura, y una conjetura no
 mueve un promedio. Tampoco mueve la prueba de Benford, pero si sin esos
 valores la columna no se desvía, <code>desviacion_benford</code> lo dice
-y publica la prueba sin ellos.</li>
+y publica la prueba sin ellos. Uno que se repite como los valores
+vecinos no aparece: el cliente <code>999</code> de una tabla de pedidos
+es un cliente. Queda en <code>meta$centinelas_con_vecinos</code>, y si
+es un faltante, se declara.</li>
 <li>
 <strong>Una lista declarada</strong> excluye. Sus valores salen de
 <code>media</code>, <code>mediana</code>, <code>minimo</code>,
 <code>maximo</code> y <code>desvio</code>.
 <code>n_valores_excluidos_resumen</code> dice cuántos quedaron afuera,
 igual que los <code>NA</code> y las filas que <code>aplicabilidad</code>
-deja fuera del universo. También salen de la ley de Benford, de las
-relaciones aritméticas y de <code>valor_concentrado</code>, y las
-dependencias funcionales y las asociaciones no evalúan la fila que los
-tiene. La misma celda no puede ser ausencia en el resumen y valor en un
-diagnóstico. En una columna de texto, <code>"-999"</code>,
-<code>"-999.0"</code> y <code>"-9.99e2"</code> son el mismo centinela
-<code>-999</code>. <code>moda</code> y <code>n_distintos</code> siguen
-describiendo lo que está guardado.</li>
+deja fuera del universo. Tampoco los lee como valor ningún diagnóstico:
+ni los patrones, los largos o el orden entre columnas, ni la ley de
+Benford, las relaciones aritméticas, las dependencias o las
+asociaciones. La misma celda no puede ser ausencia en el resumen y valor
+en un diagnóstico. Vale igual para los textos de
+<code>cadenas_ausencia</code>. En una columna de texto,
+<code>"-999"</code>, <code>"-999.0"</code> y <code>"-9.99e2"</code> son
+el mismo centinela <code>-999</code>. <code>moda</code> y
+<code>n_distintos</code> siguen describiendo lo que está guardado.</li>
 <li>
 <strong><code>posible_centinela_numerico</code></strong> informa un
 valor que reúne 3 rasgos: queda fuera de los límites, se repite y tiene

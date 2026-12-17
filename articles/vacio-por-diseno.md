@@ -252,6 +252,42 @@ columnas(pd)[
 #> 2            2           1                             1
 ```
 
+## Faltar juntas, o según otra columna
+
+Otras 2 señales describen la ausencia sin llegar a una regla. También
+son `ok`: no prueban un defecto.
+
+- `faltantes_conjuntos`: varias columnas faltan en las mismas filas.
+- `ausencia_dependiente`: la proporción de faltantes cambia según el
+  valor de otra columna.
+
+En estas visitas, 3 medidas faltan juntas y el teléfono falta sobre todo
+en una oficina:
+
+``` r
+
+set.seed(2)
+visitas <- data.frame(
+  oficina = rep(c("Norte", "Sur", "Este"), each = 100),
+  peso = round(rnorm(300, 70, 9), 1),
+  talla = round(rnorm(300, 168, 8)),
+  presion = round(rnorm(300, 120, 11)),
+  telefono = sprintf("T%03d", sample(999, 300))
+)
+visitas[sample(300, 45), c("peso", "talla", "presion")] <- NA
+visitas$telefono[sample(which(visitas$oficina == "Sur"), 60)] <- NA
+h <- hallazgos(perfilar(visitas, analizar_dependencias = FALSE))
+h <- h[h$tipo_hallazgo %in% c("faltantes_conjuntos", "ausencia_dependiente"), ]
+h[, c("columna", "tipo_hallazgo", "severidad", "n_afectados")]
+#>               columna        tipo_hallazgo severidad n_afectados
+#> 10 peso,talla,presion  faltantes_conjuntos        ok          36
+#> 11           telefono ausencia_dependiente        ok          60
+```
+
+Puede ser un bloque que no se cargó, o columnas que sólo se completan en
+ciertos casos. Si es lo segundo, la regla se declara con
+`aplicabilidad`, como arriba.
+
 ## El formato largo: `perfilar_por()`
 
 Una tabla en formato largo no es una tabla: son muchas apiladas.
@@ -394,9 +430,12 @@ las demás vías de perfilado los reciben por `argumentos_perfil` o `...`:
 | en qué filas corresponde una columna | `aplicabilidad` | las filas fuera del universo no cuentan como faltantes; aparece `valor_fuera_de_aplicabilidad`; la regla queda en [`cobertura()`](https://sebollin.github.io/lupa/reference/accesores_perfil.md) |
 | que la ausencia nunca es defecto | `columnas_opcionales` | los faltantes no se informan; si la columna sigue muy vacía, `regla_silencia_ausencia` |
 | que un número es un código, no una magnitud | `columnas_codigo` | sin media, mediana, desvío, límites de Tukey ni Benford; se conservan mínimo, máximo, moda y conteos; en [`analizar()`](https://sebollin.github.io/lupa/reference/analizar.md), escala nominal |
-| qué números significan “sin dato” | `sentinelas_numericos` | se cuentan como faltantes disfrazados y salen de media, mediana, mínimo, máximo, desvío y de los cuantiles de [`analizar()`](https://sebollin.github.io/lupa/reference/analizar.md); las dependencias y las asociaciones no evalúan la fila que los tiene |
-| qué textos significan “sin dato” | `cadenas_ausencia` | se suman a los que el paquete reconoce y se cuentan como faltantes disfrazados |
+| qué números significan “sin dato” | `sentinelas_numericos` | se cuentan como faltantes disfrazados y ninguna otra familia los lee como valor: salen de media, mediana, mínimo, máximo, desvío, de los cuantiles de [`analizar()`](https://sebollin.github.io/lupa/reference/analizar.md), de los patrones, las reglas entre columnas, las dependencias y las asociaciones, y el predicado de `aplicabilidad` que los lee deja la fila indeterminada. Las cuentas de presencia (`n_distintos`, la moda) siguen contando la celda guardada |
+| qué textos significan “sin dato” | `cadenas_ausencia` | se suman a los que el paquete reconoce, se cuentan como faltantes disfrazados y, como los centinelas declarados, ninguna otra familia los lee como valor |
 | dónde un cero o un negativo no es admisible | `columnas_sin_ceros`, `columnas_no_negativas` | aparecen `ceros_no_permitidos` y `negativos_no_permitidos` |
+| qué valores puede tomar una columna | `dominios` | lo que cae afuera sale `valor_fuera_dominio`, con severidad `error`. Sin declararlo, el nombre de la columna alcanza para edades, porcentajes, coordenadas y fechas; `FALSE` lo apaga |
+| qué fechas significan “sin dato” | `centinelas_fecha` | se acusan como `error` desde la primera aparición |
+| qué columnas son el inicio y el fin de un período | `periodos` | `general$periodos` cuenta los válidos, los abiertos y los que terminan antes de empezar |
 | qué columnas identifican una fila | `clave` | la trazabilidad trae el valor de la clave de cada fila señalada; una clave repetida o con ausentes es un `error` (`clave_no_unica`, `clave_con_ausentes`) |
 | qué columnas traen datos personales | `columnas_personales` | se clasifican como datos personales aunque ni el nombre ni la forma los delaten, y con `proteger_datos_personales = TRUE` sus valores salen enmascarados |
 | en qué unidad está una magnitud | atributo `units` de la columna | [`columnas()`](https://sebollin.github.io/lupa/reference/accesores_perfil.md) publica la unidad junto a las cifras, y [`clasificar_variables()`](https://sebollin.github.io/lupa/reference/clasificar_variables.md) la usa para proponer la escala |

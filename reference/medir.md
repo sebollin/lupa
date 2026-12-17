@@ -213,8 +213,9 @@ medir(
   Si la base es un archivo, la tabla lleva la ruta del archivo en lugar
   del nombre con que se adjuntó: el mismo archivo con dos alias es una
   sola base. Una lectura del motor cuya tabla no se resolvió (`tabla`
-  `NA`; en motores distintos de SQLite y DuckDB, todavía todas) no
-  prueba nada: el control de sus cifras es `desconocido`.
+  `NA`: el catálogo no la encuentra, o el motor no es SQLite, DuckDB,
+  PostgreSQL, MySQL, MariaDB ni SQL Server) no prueba nada: el control
+  de sus cifras es `desconocido`.
   [`write.csv()`](https://rdrr.io/r/utils/write.table.html) exporta las
   columnas, no los atributos: lecturas, sello, cobertura y consolidación
   no viajan en un CSV.
@@ -513,13 +514,13 @@ especifica <- especializar(nucleo$NoNulo, nombre_especifico = "NoNuloEdad")
 instancia <- instanciar(especifica, "personas", "edad")
 medir(modelo(instancia), data.frame(edad = c(20, NA, 35)))
 #>                                                              id_medida
-#> 1 medicion-20261215T035811.825315-9411-NoNuloEdad@personas.edad-000001
-#> 2 medicion-20261215T035811.825315-9411-NoNuloEdad@personas.edad-000002
-#> 3 medicion-20261215T035811.825315-9411-NoNuloEdad@personas.edad-000003
+#> 1 medicion-20261217T061347.212498-9247-NoNuloEdad@personas.edad-000001
+#> 2 medicion-20261217T061347.212498-9247-NoNuloEdad@personas.edad-000002
+#> 3 medicion-20261217T061347.212498-9247-NoNuloEdad@personas.edad-000003
 #>                            id_medicion               fecha metrica
-#> 1 medicion-20261215T035811.825315-9411 2026-12-15 03:58:11  NoNulo
-#> 2 medicion-20261215T035811.825315-9411 2026-12-15 03:58:11  NoNulo
-#> 3 medicion-20261215T035811.825315-9411 2026-12-15 03:58:11  NoNulo
+#> 1 medicion-20261217T061347.212498-9247 2026-12-17 06:13:47  NoNulo
+#> 2 medicion-20261217T061347.212498-9247 2026-12-17 06:13:47  NoNulo
+#> 3 medicion-20261217T061347.212498-9247 2026-12-17 06:13:47  NoNulo
 #>   metrica_especifica      metrica_instanciada   dimension   factor orientacion
 #> 1         NoNuloEdad NoNuloEdad@personas.edad Completitud Densidad conformidad
 #> 2         NoNuloEdad NoNuloEdad@personas.edad Completitud Densidad conformidad

@@ -62,7 +62,10 @@ medir_dbi(
 - aplicabilidad:
 
   Lista con nombre de fórmulas de un solo lado por columna, igual que en
-  [`medir()`](https://sebollin.github.io/lupa/reference/medir.md).
+  [`medir()`](https://sebollin.github.io/lupa/reference/medir.md). Una
+  regla que mira otras filas (`~ !duplicated(g)`) elige sobre un bloque
+  otras que sobre la tabla: leídas por bloques, las métricas de su
+  columna quedan `no_medible`.
 
 - estrategia_no_sql:
 
@@ -74,7 +77,12 @@ medir_dbi(
   encendido, y una regla sobre sus valores queda `no_medible` en las dos
   vías. [`medir()`](https://sebollin.github.io/lupa/reference/medir.md)
   sobre una tabla que el usuario leyó con RMySQL no puede saberlo: mide
-  esos `0`.
+  esos `0`. Con RMariaDB, un `BIT(n)` de varios bits se mide por el
+  número que guarda, como en
+  [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md);
+  ese controlador lo entrega como bytes, y
+  [`medir()`](https://sebollin.github.io/lupa/reference/medir.md) sobre
+  la tabla leída compara esos bytes.
 
 - bloque_filas:
 
@@ -185,9 +193,10 @@ negarle a una credencial sin permisos extra —`performance_schema` en
 MySQL, `INNODB_SYS_TABLESTATS` en MariaDB,
 `sys.dm_db_index_operational_stats` en SQL Server— se lee en una
 sentencia aparte antes y otra después de las consultas de la tabla,
-nunca dentro de una que mide: si el motor lo niega, la tabla se mide
-igual, sus lecturas quedan `solo_filas_agregadas_o_quitadas` y el motivo
-queda en `attr(x, "ejecucion_dbi")$contador_motor`. En SQL Server con
+nunca dentro de una que mide: si el motor lo niega, o lo reinicia
+durante la medición, la tabla se mide igual, sus lecturas quedan
+`solo_filas_agregadas_o_quitadas` y el motivo queda en
+`attr(x, "ejecucion_dbi")$contador_motor`. En SQL Server con
 `READ COMMITTED` por bloqueo una sola sentencia tampoco es una
 instantánea. La tabla de cada lectura es la que el motor resuelve para
 su nombre al leer su esquema, una vez por llamada —si la base es un
@@ -201,11 +210,10 @@ servidor sale de lo que la conexión declara (el anfitrión o la carpeta
 del socket, el puerto, la base, el nombre del servidor): dos conexiones
 al mismo servidor por rutas distintas —el socket y TCP, o dos nombres
 del mismo anfitrión— se tratan como tablas distintas y sus lecturas no
-se comparan. En MySQL el catálogo no lista las tablas temporales, y la
-lectura de una temporal que tapa a una permanente del mismo nombre se
-registra con la tabla (y los tipos) de la permanente; en MariaDB, si el
-catálogo la lista, esa lectura queda sin tabla resuelta. Dos o más
-lecturas de la misma tabla nunca son `una_lectura`.
+se comparan. En MySQL y MariaDB, la lectura de una tabla temporal que
+tapa a una permanente del mismo nombre queda sin tabla resuelta, y no
+toma los tipos de la permanente. Dos o más lecturas de la misma tabla
+nunca son `una_lectura`.
 
 ## Details
 
@@ -214,6 +222,10 @@ declara `no_medible` en `attr(resultado, "cobertura_metricas")` —nunca
 se aproxima ni se interpreta como cero— o, cuando la métrica es
 separable por fila y se indica `estrategia_no_sql = "bloques"`, se mide
 en R proyectando sólo sus columnas y leyendo por bloques.
+
+Si la credencial no puede leer todas las columnas de una tabla, se miden
+las reglas sobre las que sí lee; la que nombra una sin permiso queda
+`no_medible` con ese motivo.
 
 En SQL Server, una columna con enmascaramiento dinámico (`MASKED WITH`)
 que la credencial lee enmascarada: las reglas que traduce el motor miden

@@ -14,7 +14,7 @@ Los cuantiles se calculan sólo para números ordinarios finitos."><meta propert
 
     <a class="navbar-brand me-2" href="../index.html">lupa</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.2.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.3</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -98,7 +98,8 @@ Los cuantiles se calculan sólo para números ordinarios finitos.</p>
 
 <dt id="arg-perfil">perfil<a class="anchor" aria-label="anchor" href="#arg-perfil"></a></dt>
 <dd><p>Perfil opcional de los mismos datos; evita repetir la
-clasificación de posibles datos personales. Si el perfil declaró
+clasificación de posibles datos personales, y la tabla se lee con la ausencia que el perfil declara
+(<code>sentinelas_numericos</code>, <code>cadenas_ausencia</code>) en <code>NA</code>, como la lee el perfil. Si el perfil declaró
 <code>columnas_codigo</code>, esas columnas publican en <code>cuantiles</code> sólo los extremos
 —probabilidad 0 y 1, el tramo de códigos—; los intermedios quedan en <code>NA</code>
 con <code>estado = "codigo_declarado"</code>, como <code>mediana</code> en el perfil.</p></dd>

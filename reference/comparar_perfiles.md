@@ -63,23 +63,23 @@ que
 buscó en una `muestra` menor que la tabla— o `"mixto"` —los faltantes de
 un objeto de
 [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
-cuya muestra no cubre la tabla: los `NULL` que cuenta el motor más los
-faltantes disfrazados estimados sobre la muestra—. Las columnas
-presentes son las del esquema. El conteo de filas es de la tabla entera:
-el total de la fuente o el de un perfil que la cubre; sin ninguno de los
-dos —el presupuesto de consultas no alcanzó para el `COUNT(*)`— la fila
-`filas` sale `no_comparable`, porque lo que queda es el tamaño de la
-muestra. El tipo declarado y la unidad salen de la clase con que R leyó
-las filas: de un perfil que no cubre la tabla se rotulan `muestra`,
-salvo que el tipo que declara el motor respalde el cambio. Son `NA` en
-las filas de configuración, en la fila `muestra` y en las que declaran
-algo que no se comparó. La fila de una columna que no se afirma
-—`no_comparable`— los conserva: que el cambio no se afirme no quita de
-qué filas salió cada lado. Un hallazgo se rotula con las filas del
-perfil; el diagnóstico que trabaja sobre una submuestra lo declara en
-`cobertura_diagnosticos`. [`rbind()`](https://rdrr.io/r/base/cbind.html)
-une una deriva guardada antes de que existieran estas columnas con ellas
-en `NA`.
+cuya muestra no cubre la tabla y cuyo resumen no contó los disfrazados:
+los `NULL` que cuenta el motor más los disfrazados estimados sobre la
+muestra—. Las columnas presentes son las del esquema. El conteo de filas
+es de la tabla entera: el total de la fuente o el de un perfil que la
+cubre; sin ninguno de los dos —el presupuesto de consultas no alcanzó
+para el `COUNT(*)`— la fila `filas` sale `no_comparable`, porque lo que
+queda es el tamaño de la muestra. El tipo declarado y la unidad salen de
+la clase con que R leyó las filas: de un perfil que no cubre la tabla se
+rotulan `muestra`, salvo que el tipo que declara el motor respalde el
+cambio. Son `NA` en las filas de configuración, en la fila `muestra` y
+en las que declaran algo que no se comparó. La fila de una columna que
+no se afirma —`no_comparable`— los conserva: que el cambio no se afirme
+no quita de qué filas salió cada lado. Un hallazgo se rotula con las
+filas del perfil; el diagnóstico que trabaja sobre una submuestra lo
+declara en `cobertura_diagnosticos`.
+[`rbind()`](https://rdrr.io/r/base/cbind.html) une una deriva guardada
+antes de que existieran estas columnas con ellas en `NA`.
 
 ## Details
 
@@ -118,8 +118,12 @@ también muestrea: cuando la tabla supera `muestra` o
 `meta$filas_totales`), una parte de sus diagnósticos —el dominio, los
 patrones, los formatos de fecha, el tipo inferido— lee sólo las filas
 elegidas, y el resto sigue leyendo la columna entera. Lo que una lectura
-no vio no es algo que se fue ni algo que llegó, y una muestra nunca
-prueba una ausencia. Lo que sigue vale entre dos perfiles en memoria y
+no vio no es algo que se fue ni algo que llegó.
+
+**Una muestra prueba que lo que leyó existe, nunca que algo falta, y de
+una proporción —o de lo que el perfil decide con ella: una severidad, un
+tipo, que un patrón sea raro— sólo lo que vale para todas las tablas de
+las que pudo salir.** Lo que sigue vale entre dos perfiles en memoria y
 entre un objeto de
 [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
 y un perfil en memoria: el de la base entra con su perfil de muestra,
@@ -167,14 +171,36 @@ formas Unicode, columnas duplicadas— se comparan como siempre. En las
 demás columnas el tipo es el de su clase, que no depende de los valores,
 y se compara como siempre.
 
+Que los dos perfiles decidan lo mismo tampoco alcanza: con el 79 % de
+una columna de texto en números, dos muestras pueden inferir `doble` y
+la tabla entera es de texto. El perfil trae con qué saberlo, porque el
+resumen se calcula sobre la columna entera y cuenta los valores que no
+cumplen el tipo (`n_valores_excluidos_resumen`). Si lo cumple menos del
+80 % que exige
+[`inferir_tipo()`](https://sebollin.github.io/lupa/reference/inferir_tipo.md),
+o esas cuentas no lo deciden y la muestra tampoco lo prueba, lo que sólo
+existe con ese tipo sale `no_comparable`: el rango, el alcance del
+resumen, la media y la dispersión, los atípicos, las fechas y las horas
+inválidas y los demás diagnósticos de números y de fechas —con un tipo
+de fecha, también los faltantes, que suman los centinelas de fecha
+escritos—. Los que salen igual con cualquier tipo, como la cardinalidad
+alta o un número escrito como texto, se comparan como siempre.
+
 Si además las dos lecturas son de distinta cantidad de filas y alguna es
 una muestra —otra `muestra`, otro `max_celdas_muestra`, otra cantidad de
 columnas, o una tabla que cruzó el tope—, la salida agrega la fila
 `muestra / no_comparable`, con las filas leídas y el total de cada
-tabla. Nada se quita. Rangos, cardinalidades, faltantes, vocabulario,
-derivas y la severidad y la cuenta de un hallazgo que sigue salen de la
-columna entera y se comparan como siempre, con la salvedad de esas
-decisiones.
+tabla. Nada se quita. Rangos, cardinalidades, faltantes, vocabulario y
+derivas salen de la columna entera y se comparan como siempre, con la
+salvedad de esas decisiones. También la severidad y la cuenta de un
+hallazgo que sigue, si su diagnóstico lee la columna entera. Las de uno
+que lee la muestra —un valor fuera de dominio, una fecha futura— salen
+de la proporción de lo leído, y su cambio se afirma con la regla de las
+proporciones (abajo). Cinco valores son los que hacen falta para decidir
+si una regla de dominio inferida falla en valores sueltos o en la
+columna entera: de una muestra con menos no se afirma el cambio de una
+lectura a la otra, ni si con las cotas de su proporción la tabla puede
+quedar del otro lado del tope que las separa.
 
 Los patrones se buscan en las filas leídas, así que uno que está en un
 solo perfil sale `aparecido` sólo si la lectura anterior cubría su tabla
@@ -184,7 +210,25 @@ de toda la columna sigue siendo un `error`, aunque no se afirme—. Vale
 también con la misma cantidad de filas leídas, y entonces sin fila
 `muestra`: dos muestras del mismo tamaño no son las mismas filas cuando
 la tabla cambió —una fila vieja sale de la muestra desplazada por una
-nueva, y entra cuando otras cambian o se van—.
+nueva, y entra cuando otras cambian o se van—. La proporción de uno que
+está en los dos es la de las filas leídas: con esa cuenta, la de la
+tabla puede estar entre dos cotas, y el cambio se afirma si las de una
+entrega y las de la otra no se tocan (al nivel 0,001, con la
+distribución hipergeométrica: cuenta cuántas filas quedaron sin leer).
+Si se tocan, la diferencia cabe en lo que cambia una muestra de las
+mismas filas a otra, y la fila sale `no_comparable` con su `delta`, su
+severidad y las cotas. Con 100.000 filas leídas, la `muestra` por
+omisión, las cotas están a menos de un punto; con 35, a más de veinte.
+La severidad de un cambio afirmado es la del cambio que esas cotas
+prueban y no la de `delta`: si la muestra ve 20,2 puntos y prueba 17,5,
+es `sospechoso`, y `evidencia` lo dice.
+
+Que un patrón sea **raro** también es un juicio sobre esa proporción: el
+que es el 4 % de una muestra puede ser el 6 % de la tabla, y no ser
+raro. Un `patron_raro` de una muestra sale `aparecido` o `resuelto`,
+contra una lectura que cubre su tabla, sólo si alguno de sus patrones es
+raro y el dominante lo es con las cotas del 99 %; y el cambio de su
+cuenta, si las de una entrega y las de la otra no se tocan.
 
 Los nombres de columnas y las configuraciones que contienen texto del
 usuario se comparan por sus bytes, no por la marca de codificación ni
@@ -225,8 +269,8 @@ Que la **moda** no se compare es una **decisión**, no un pendiente: la
 moda es un valor, no una propiedad medida, y cambia con cualquier
 corrimiento normal de los datos, así que compararla llenaría la deriva
 de filas que no son deterioro. Quien necesite detectar una relectura
-corrompida tiene el remedio de una línea que está dos párrafos más
-abajo, que la evita en lugar de detectarla.
+corrompida tiene el remedio de una línea que está más arriba, que la
+evita en lugar de detectarla.
 
 El **vocabulario** de una columna categórica sí se compara: el conjunto
 de sus valores, que
@@ -274,11 +318,11 @@ el vocabulario se guarda hasta 20 valores distintos. Si un lado tiene
 más de 20, la fila dice `no_comparable` con severidad `ok`; si los dos
 tienen más de 20 no hay fila de vocabulario, así que una columna de 21
 valores que reemplaza uno solo de ellos, o todos por otros de la misma
-forma, puede no dar ninguna fila. Un perfil sin `general$vocabulario`
-—de una versión anterior— se declara con la fila de campos ausentes, y
-el de una columna protegida o sin valores publicados
-(`incluir_valores = FALSE`) no se guarda y se declara en
-`campos_protegidos`.
+forma, puede no dar ninguna fila. Un perfil sin `general$vocabulario` se
+declara con la fila de campos ausentes: `sospechoso` si es de la 0.1.2 o
+anterior, que no lo guardaban, y `error` si su versión sí. El de una
+columna protegida o sin valores publicados (`incluir_valores = FALSE`)
+no se guarda y se declara en `campos_protegidos`.
 
 ### Deriva de la distribución
 
@@ -360,7 +404,18 @@ en la medida y su valor, los umbrales y el ruido en `evidencia`:
   contra la fecha de la corrida). Tampoco se compara un conteo si cambió
   su universo: los faltantes de la columna (o de cualquiera, en un
   hallazgo de la tabla) o la resolución de una columna numérica, que
-  cambia los repetidos.
+  cambia los repetidos. De los pares de `duplicados_aproximados` —cada
+  uno es un hallazgo— se compara cuántos hay: los pares por fila, con
+  los mismos umbrales, y sólo si el cambio también supera el que explica
+  el tamaño de la tabla (los pares por par posible, que tienen que
+  cambiar al menos 1,25 veces) y el que explica cómo se agrupan: una
+  fila más en un grupo de cincuenta iguales son cincuenta pares más. Si
+  un perfil de una versión anterior no dice cómo se agrupan, la fila
+  sale `no_comparable`. Cuentan todos los que halló la búsqueda, no los
+  que el perfil muestra (`max_resultados`): que los más cercanos dejen a
+  los demás fuera de los que se muestran no los hace `resuelto`. Con LSH
+  del lado que tiene menos, si el otro no buscó igual, la fila sale
+  `no_comparable`.
 
 Nada de esto se publica si cambió el tipo declarado o la unidad de la
 columna, si la comparación ya publica para esa columna una fila
@@ -511,13 +566,28 @@ quedar por debajo del corte, y no se afirma que apareció o desapareció:
 la fila dice `no_comparable`, con severidad `ok`, salvo que el cambio
 que sí se puede garantizar —contra la menor proporción que guardaba ese
 resumen— alcance el umbral; entonces dice `modificado` y `delta` es esa
-cota.
+cota. De un patrón que no está en ninguno de los dos resúmenes no se
+sabe nada: si alguno puede tener `umbral_cambio` de los valores o más,
+una fila `no_comparable` de la columna, sin patrón, lo dice con lo que
+puede tener a lo sumo. Con los veinte patrones por omisión no pasa.
 
 La **cardinalidad** no tiene una dirección buena: que caiga la tasa de
 valores distintos de un identificador es un deterioro, y que suba la de
 una columna de categorías también. Por **decisión**, un cambio
 significativo de cardinalidad es `sospechoso` en los dos sentidos. Los
 faltantes sí la tienen: que bajen es una mejora y queda `ok`.
+
+Una columna que cambia de **familia de tipo** —una fecha que llega como
+los días que la cuentan, un lógico como 0 y 1— tiene su fila de tipo,
+con severidad `error`. No tiene otro rango ni otros problemas: son otros
+los diagnósticos que corren. El rango sale `no_comparable` con los dos
+valores, porque días y fechas no se comparan, y también los hallazgos
+que sólo encuentra uno de los dos tipos, como una fecha futura o un
+posible dato personal. Los que salen iguales con cualquiera —faltantes,
+constantes, atípicos, claves repetidas— se comparan como siempre. Pasa
+al comparar una tabla de SQLite, que guarda fechas y lógicos como
+números, con la misma en memoria o en otro motor. Una columna que llegó
+sin ningún valor no tiene tipo, y se compara como siempre.
 
 Las columnas que aparecen o desaparecen generan cambios estructurales de
 severidad `error`, pero no impiden comparar las columnas compartidas. Un
@@ -553,14 +623,88 @@ otras columnas, una columna retirada de `columnas_sin_ceros`,
 `columnas_no_negativas`, `columnas_personales` o `aplicabilidad`, y
 `duplicados_aproximados` apagado o corrido sobre otras columnas —lo que
 corrió queda en `perfil$duplicados_aproximados`; si corrió sobre las
-mismas columnas con otros parámetros, la fila
-`configuracion_duplicados_aproximados` lo declara—; la descripción
-nombra el argumento. Al revés, un hallazgo que aparece porque el perfil
-nuevo encendió o declaró lo que lo habilita sigue saliendo `aparecido`,
-y su descripción dice que el anterior no lo evaluaba. Un hallazgo de
-varias columnas —un grupo de columnas duplicadas, una relación entre
-columnas— se compara por el contenido de sus columnas, no por sus
-posiciones en la tabla: reordenar columnas no hace aparecer ni
+mismas columnas con otros parámetros, también con otro `bloquear_por` o
+con las columnas en otro orden, la fila
+`configuracion_duplicados_aproximados` lo declara y lo que encontraron
+no se afirma—; la descripción nombra el argumento. Con la estrategia
+LSH, la que usa `"auto"` con más de 10.000 filas, un par cercano que no
+está puede ser uno que LSH no vio. Que vea un par depende sólo de sus
+dos textos, así que entre dos perfiles que buscaron igual —la misma
+`lsh_version_busqueda` y los mismos parámetros, en
+`perfil$duplicados_aproximados$alcance`— se afirma que apareció o que se
+resolvió, de los que esa búsqueda ve. Contra la comparación de todos los
+pares, que es la de una tabla más chica, o contra un perfil de la 0.1.2
+o anterior, no se afirma. Al revés, un hallazgo que aparece porque el
+perfil nuevo encendió o declaró lo que lo habilita sigue saliendo
+`aparecido`, y su descripción dice que el anterior no lo evaluaba. Lo
+que un diagnóstico decide en una columna donde la cobertura de alguno de
+los dos perfiles dice que no recorrió todo su insumo —le faltaba un
+paquete opcional, como `stringdist`, o un tope lo cortó:
+`max_largo_valor_vocabulario`, que deja afuera los textos más largos y
+forma los patrones sin ellos, `max_trabajo_vocabulario`, los topes de la
+búsqueda de dependencias funcionales, de las relaciones de orden y
+aritméticas, de la ausencia estructural y de la geometría (la lista, en
+`cobertura_diagnosticos` de
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md))—
+se afirma sólo si el perfil que no lo tiene prueba que tampoco estaba en
+lo que no miró. Sin esa prueba, un hallazgo que aparece, se resuelve o
+cambia, y los patrones de esa columna, salen `no_comparable` con el
+motivo, y uno que ya no está, `no_evaluado`; la cobertura nombra lo que
+faltó en `dependencia`. Que los dos perfiles hayan dejado afuera lo
+mismo no es una prueba: el mismo documento con `&amp;` en las dos
+entregas esconde la misma entidad en las dos. De los textos más largos
+que `max_largo_valor_vocabulario` la prueba la da el perfil: guarda, por
+diagnóstico, si alguno puede tener un carácter de control, un salto de
+línea, una entidad HTML, texto mal decodificado, una forma Unicode
+partida o una variante de mayúsculas —con la misma búsqueda que usa el
+diagnóstico para descartar valores, que se equivoca sólo hacia «puede»—,
+y los patrones que tienen, sin decir ningún valor. Un documento limpio
+no frena nada. La proporción de un patrón es la de la columna entera,
+con los textos que no entraron: es la que se compara, y por eso puede no
+ser la que muestra el resumen del perfil; la cuenta de `patron_raro`,
+igual. Se guardan los cincuenta patrones más frecuentes de esos textos,
+de hasta cien caracteres, y de los demás una huella y cuántas filas los
+tienen: alcanza para saber si uno apareció, se fue o cambió su
+proporción, y la fila lo dice sin escribirlo
+(`[patrón que el perfil no escribe]`). Si uno que se compara puede ser
+de los que no entraron en la lista o no se leyeron enteros, o quedó por
+debajo de un resumen lleno, se afirma lo menos que cambió, si alcanza el
+umbral, y si no sale `no_comparable`. Ningún cambio que alcance
+`umbral_cambio` queda sin una fila: si uno de los perfiles no guarda con
+qué comparar —una columna protegida, una versión anterior— y esos textos
+pesan lo bastante, una fila lo dice. En una columna protegida no se
+guarda nada que distinga un texto de otro: ni sus patrones ni qué puede
+haber en ellos, y lo que el corte decide no se afirma. No hay prueba de
+los duplicados aproximados en un texto largo, ni del vocabulario
+recortado por `max_trabajo_vocabulario`, ni de la geometría recortada
+por su presupuesto, ni en un perfil guardado por una versión que no la
+registraba. La 0.1.2 y las anteriores escribían la fila de cobertura sin
+nombrar el tope: si su motivo dice que la búsqueda no llegó al final,
+frena ese diagnóstico en las columnas que nombra (los de la ausencia, en
+toda la tabla); si explica que no aplicaba, o por qué no publicó algo
+que sí miró, no frena nada. De los topes de la ausencia la prueba es
+correr lo que quedó afuera sin su p-valor, que es lo que cuesta: un par
+de columnas que no alcanza el efecto mínimo no puede dar el hallazgo, ni
+una columna sin ausencias suficientes, ni cambia un bloque de faltantes
+conjuntos una que no falta en sus filas. Si una columna que quedó afuera
+cambia lo que un diagnóstico le deja al siguiente —la cubre un bloque, o
+la explica otra—, se frenan las columnas donde eso cambia el hallazgo y
+no toda la tabla. En una tabla muy grande no se prueba y no se afirma.
+Si a los dos perfiles les faltó el mismo paquete opcional, se compara lo
+que los dos buscaron. Un corte frena sólo lo que pudo esconder, inventar
+o contar mal. El presupuesto de geometrías decide las inválidas y las
+que caen fuera del dominio; el CRS sin declarar, los tipos mezclados y
+las vacías se leen de la columna entera y se comparan, salvo que la
+columna llegue como texto o WKB, donde deja valores sin leer. Un texto
+largo que aparece no frena el carácter de control, la entidad HTML o la
+variante de mayúsculas que se encontró en los otros valores. El
+presupuesto de pares de las dependencias frena los pares que no comparó,
+en el sentido en que no los comparó. Y el tope de un diagnóstico de la
+ausencia frena también los que corren después de él: una columna que no
+entró en los faltantes conjuntos se publica como ausencia estructural.
+Un hallazgo de varias columnas —un grupo de columnas duplicadas, una
+relación entre columnas— se compara por el contenido de sus columnas, no
+por sus posiciones en la tabla: reordenar columnas no hace aparecer ni
 desaparecer un grupo. Sólo no se presenta como resuelto si alguna de sus
 columnas desapareció. Un grupo de columnas duplicadas que se separa sólo
 porque una de sus columnas cambió de tipo declarado —un entero que llega
@@ -583,80 +727,374 @@ de las dependencias funcionales, los del vocabulario y
 `datos_personales_permitidos`, `validadores_personales`,
 `umbral_documento_verificado` y `muestra_validadores`—, tiene su propia
 fila de configuración, acota el trabajo y lo declara en
-`cobertura_diagnosticos`, o no cambia los hallazgos. Una vara que uno de
-los dos perfiles no registra —un perfil de una versión anterior— no se
-compara. Una política con fila propia decide qué hallazgos se emiten, y
-que su fila avise no alcanza: si la fila se publica, un hallazgo que esa
-política decide en una columna que alcanza y que está en un solo perfil,
-o cuya severidad o cuenta cambió, sale `no_comparable` con sus dos
-valores —`sospechoso` si era del perfil anterior, con su severidad si es
-del nuevo— y la descripción nombra la fila. Con los mismos datos,
-`normalizar = FALSE` ya no resuelve los casi duplicados que la
-normalización encuentra ni `distinguir_mayusculas = FALSE` el patrón
-raro de unas mayúsculas. Qué decide cada una y dónde:
-`distinguir_mayusculas` y `expandir`, el patrón raro y el texto
-truncado; `normalizar`, el vocabulario y los duplicados aproximados —no
-los exactos, que son los mismos con cualquier normalización— en las
-columnas donde cambió la normalización que se usa, la general o la
-propia de la columna (`normalizar = list(ciudad = FALSE)` también se
-declara, y la regla de una columna vale para la columna que nombra:
-`list(ciudad = FALSE)` y `list(Ciudad = FALSE)` son dos políticas
-distintas); `dominios`, los hallazgos de dominio de las columnas cuya
-regla declarada cambió, también por el nombre de su columna (una regla
-que se infiere de los datos es parte de la lectura, y no frena nada); el
-umbral, el método y `p` de `duplicados_aproximados`, sus pares
-aproximados, y su largo máximo, también los exactos, salvo que el largo
-máximo de las dos lecturas no supere ninguno de los dos topes;
-`columnas_opcionales`, en las columnas que entraron o salieron de la
-declaración y tienen algún faltante, lo que se cuenta sobre las filas
-—los faltantes y lo que los explica, la constancia, los faltantes
-disfrazados, los espacios sobrantes—, no lo que se mide sobre los
-valores —atípicos, mayúsculas, patrones, cardinalidad, Benford—, y la
-ausencia conjunta de cualquier columna, porque la opcional sale del
-grupo; `aplicabilidad`, todos los hallazgos de las columnas que
-entraron, salieron o siguen con otra regla, y la ausencia conjunta; y
-`sentinelas_numericos`, `cadenas_ausencia` y `centinelas_fecha`, todos
-los hallazgos de las columnas donde puede estar uno de los valores que
-las dos listas tratan distinto. Ese valor se busca entero y con el
-pliegue de la detección —sin mayúsculas ni blancos en los bordes; `nana`
-no está en `banana`—: uno que el perfil contó como faltante disfrazado o
-centinela está; uno que su lista declara y no contó, no está; uno que no
-declara está si cae entre el mínimo y el máximo, entre las fechas
-extremas o en el vocabulario de la columna; y si el perfil no lo dice
-—el vocabulario no se guardó, la evidencia muestra sólo los más
-frecuentes—, la columna se alcanza. Una cadena incorporada (`N/D`) se
-cuenta con cualquier lista y no alcanza nada; un centinela que está en
-las dos listas alcanza sólo si una lo declara y la otra es la lista por
-omisión, que lo trata con otra reserva; y lo que está fuera del universo
-aplicable no entra en ninguna cifra. Dos reglas de aplicabilidad son la
-misma si lo son por su forma: sin paréntesis de sobra, con los lados de
-`==` y `!=` y las partes de `&` y `|` en cualquier orden, y `x > 0`
-igual a `0 < x`. Una regla que lee un valor de su entorno (`~ g <= k`)
-es la misma sólo si ese valor es el mismo en el entorno que guardó cada
-perfil; el del entorno global no viaja con el perfil, y no se sabe. Con
-las mismas columnas y otra regla, la fila sale `no_comparable` con
-severidad `error`: casi siempre es otro universo, pero el texto no lo
-prueba —dos reglas distintas pueden elegir las mismas filas—. Ninguna
-decide un hallazgo de la tabla —filas repetidas o vacías, una clave
-repetida—, ni lo que pasa en columnas que no alcanza. `muestra` y sus
-topes sólo deciden qué filas se leen: lo que una lectura que muestreó no
-puede probar lo decide la regla de la lectura. La protección de datos
-personales y `max_patrones` no cambian qué hallazgos se emiten. Una
-política que uno de los dos perfiles no registra —un perfil de una
-versión que no guardaba ese campo de `meta`— no se sabe si cambió: su
-fila sale `no_comparable`, con `no_registrado` del lado que no la tiene,
-y lo que decide no se afirma.
+`cobertura_diagnosticos` —su cambio, en la fila `configuracion_limites`,
+si cortó en alguno de los dos perfiles—, o no cambia los hallazgos. Una
+vara que uno de los dos perfiles no registra —todas las versiones
+publicadas las registran— no se compara en esa fila: se declara en otra,
+`no_registrado`, y no se afirma ningún hallazgo (no se sabe cuál movió).
+Una política que decide todo en una columna decide también sus medidas,
+y las que puede mover salen `no_comparable` con sus dos valores si su
+fila se publica. La regla de aplicabilidad las mueve todas: el rango, la
+cardinalidad, los faltantes, el vocabulario, los patrones, el tipo
+inferido y la deriva de la distribución. Una lista de centinelas o de
+cadenas de ausencia, los faltantes, el alcance del resumen, el
+vocabulario, los patrones y la distribución; la cardinalidad y el tipo,
+no, porque se miden sobre la celda guardada. El rango, sólo si mueve un
+extremo: si el valor declarado es el mínimo o el máximo del perfil que
+no lo declara, o si cae fuera del rango del que lo declara, que no lo
+muestra porque lo sacó. Uno de adentro no lo mueve, esté o no en la
+columna. Una columna opcional mueve sólo los faltantes, y una fecha
+centinela, ninguna medida. Sobre la misma tabla, otra regla mueve la
+media y las categorías sin que cambien los datos. La regla de
+aplicabilidad, y una columna opcional, deciden las medidas sólo por las
+filas que eligen, y sin regla el universo es la tabla entera: en una
+columna donde los dos perfiles registran que no hubo filas `no_aplica`
+ni indeterminadas —con dos reglas, con una de un solo lado, o opcional
+en uno y sin celdas vacías en ninguno—, los dos leyeron la tabla entera,
+y las medidas y la deriva de su distribución se comparan; sus hallazgos
+siguen la política. La misma cantidad de filas afuera no alcanza, porque
+pueden ser otras. Que dos columnas sean iguales lo decide sólo una
+ausencia declarada que cambió en una de ellas, porque esas celdas se
+leen como `NA`. Es un límite que una lista de centinelas que cambia con
+un número dentro del rango de una columna, y ausente de sus datos, frene
+sus hallazgos y la deriva de su distribución: el perfil no dice qué
+valores hay entre el mínimo y el máximo, y un `outliers` que se resolvió
+de verdad sale `no_comparable`. Lo mismo con una fecha declarada y
+`fecha_centinela`. Una política con fila propia decide qué hallazgos se
+emiten, y que su fila avise no alcanza: si la fila se publica, un
+hallazgo que esa política decide en una columna que alcanza y que está
+en un solo perfil, o cuya severidad o cuenta cambió, sale
+`no_comparable` con sus dos valores —`sospechoso` si era del perfil
+anterior, con su severidad si es del nuevo— y la descripción nombra la
+fila. Con los mismos datos, `normalizar = FALSE` ya no resuelve los casi
+duplicados que la normalización encuentra ni
+`distinguir_mayusculas = FALSE` el patrón raro de unas mayúsculas. Qué
+decide cada una y dónde: `distinguir_mayusculas` y `expandir`, el patrón
+raro y el texto truncado; `normalizar`, el vocabulario y los duplicados
+aproximados —no los exactos, que son los mismos con cualquier
+normalización— en las columnas donde cambió la normalización que se usa,
+la general o la propia de la columna
+(`normalizar = list(ciudad = FALSE)` también se declara, y la regla de
+una columna vale para la columna que nombra: `list(ciudad = FALSE)` y
+`list(Ciudad = FALSE)` son dos políticas distintas); `dominios`, los
+hallazgos de dominio de las columnas cuya regla declarada cambió,
+también por el nombre de su columna, con los centinelas de la regla en
+cualquier orden; el umbral, el método y `p` de `duplicados_aproximados`,
+sus pares aproximados, y su largo máximo, también los exactos, salvo que
+el largo máximo de las dos lecturas no supere ninguno de los dos topes
+(con el tope en `Inf` el perfil no mide ese largo, y se acota con el
+largo de cada columna por lo más que su normalización alarga un
+carácter); `columnas_opcionales`, en las columnas que entraron o
+salieron de la declaración y tienen algún faltante, lo que se cuenta
+sobre las filas —los faltantes y lo que los explica, la constancia, los
+faltantes disfrazados, los espacios sobrantes, las fechas inválidas—, no
+lo que se mide sobre los valores —atípicos, mayúsculas, patrones,
+cardinalidad, Benford, dominio, ceros, negativos, fechas centinela o
+futuras—; `aplicabilidad`, todos los hallazgos de las columnas que
+entraron, salieron o siguen con otra regla; y `sentinelas_numericos`,
+`cadenas_ausencia` y `centinelas_fecha`, los hallazgos de las columnas
+donde puede estar uno de los valores que las dos listas tratan distinto
+—todos para los centinelas; para las cadenas, todos salvo los espacios
+sobrantes y los invisibles, que se cuentan sobre el texto de cada celda;
+para las fechas, todos salvo los atípicos, las fechas futuras o
+inválidas, la cardinalidad, los casi duplicados y el tipo, que una fecha
+centinela no cambia—. Ese valor se busca entero y con el pliegue de la
+detección —sin mayúsculas ni blancos en los bordes; `nana` no está en
+`banana`—: uno que el perfil contó como faltante disfrazado o centinela
+está; uno que su lista declara y no contó, no está; uno que no declara
+está si cae entre el mínimo y el máximo, entre las fechas extremas o en
+el vocabulario de la columna (un número de más de quince cifras escrito
+como texto, sólo si se escribe exacto, como lo cuenta el perfil); y si
+el perfil no lo dice —el vocabulario no se guardó, la evidencia muestra
+sólo los más frecuentes—, la columna se alcanza. Una cadena incorporada
+(`N/D`) se cuenta con cualquier lista y no alcanza nada; un centinela
+que está en las dos listas alcanza sólo si una lo declara y la otra es
+la lista por omisión, que lo trata con otra reserva; y lo que está fuera
+del universo aplicable no entra en ninguna cifra. Dos listas de cadenas
+que la detección pliega igual (`"baja"` y `"BAJA"`) son la misma
+política y no publican la fila; fuera de eso, una política se compara
+exacta —un `maximo` de 100 contra uno de 100 + 1e-7 es otra—. Las
+columnas de un hallazgo de varias columnas se leen de su lista y no de
+su nombre, que las une con comas: una columna `"a "` o `"a,b"` es la que
+es. Las cinco políticas que deciden qué es una ausencia —columnas
+opcionales, aplicabilidad, centinelas, cadenas y fechas centinela—
+cambian también lo que relaciona la ausencia de varias columnas: contar
+`"baja"` como ausencia en `estado` mueve un grupo de faltantes conjuntos
+y quita la explicación de la ausencia de otra columna que dependía de
+`estado`. Fuera de las columnas que alcanzan, frenan la ausencia
+explicada (`posible_ausencia_estructural`, `ausencia_dependiente`) de
+una columna cuya evidencia nombra una alcanzada, y todos los faltantes
+conjuntos si alguna de esas columnas puede entrar en la cuenta de grupos
+—puede tener suficientes ausencias en alguno de los dos perfiles, con su
+configuración o con la del otro—, y con ellos la ausencia explicada de
+las columnas de un grupo, que deja de explicarse aparte al entrar en él.
+Una columna opcional con una sola ausencia no frena ningún grupo. Los
+grupos se cuentan por patrón de filas, y el perfil no guarda las filas
+de lo que una política cuenta en el otro perfil: no se frena menos sin
+afirmar de más. Una regla de aplicabilidad sólo se da por la misma que
+otra si se puede certificar, y
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
+registra al perfilar, en `meta$huellas_aplicabilidad`, su nivel y su
+forma: nivel a si lee sólo columnas de un tipo de base y constantes
+atómicas y llama sólo operadores y funciones de R base puras —primitivas
+o sin [`UseMethod()`](https://rdrr.io/r/base/UseMethod.html), cuyo
+resultado depende sólo de sus argumentos y no del locale, de las
+opciones ni del azar: comparaciones, `!`, `&`, `|`, aritmética, `%in%`,
+[`match()`](https://rdrr.io/r/base/match.html),
+[`is.na()`](https://rdrr.io/r/base/NA.html),
+[`is.finite()`](https://rdrr.io/r/base/is.finite.html),
+[`c()`](https://rdrr.io/r/base/c.html), `:`,
+[`seq_len()`](https://rdrr.io/r/base/seq.html),
+[`length()`](https://rdrr.io/r/base/length.html),
+[`abs()`](https://rdrr.io/r/base/MathFun.html),
+[`round()`](https://rdrr.io/r/base/Round.html),
+[`sqrt()`](https://rdrr.io/r/base/MathFun.html),
+[`ifelse()`](https://rdrr.io/r/base/ifelse.html), `[`,
+[`names()`](https://rdrr.io/r/base/names.html) y pocas más—; nivel b si
+además toma de afuera nombres que al perfilar valían un valor atómico
+sin clase, que se escriben en la forma como constantes; nivel c todo lo
+demás —una función del usuario o de otro paquete, una fórmula o una
+función escrita dentro de la regla, una asignación,
+[`get()`](https://rdrr.io/r/base/get.html), un método propio, una
+columna de otra clase que no sea un vector atómico de base, ordenar
+textos (depende del locale; una fecha contra un texto escrito no:
+`Ops.Date` lo lee como fecha), un texto contra un número no entero (el
+número se escribe como texto según `scipen` y `OutDec`; un entero no),
+una fecha-hora contra un texto, una columna de texto o un factor, o en
+`%in%` (depende de la zona horaria), una fecha contra una columna de
+texto ([`as.Date()`](https://rdrr.io/r/base/as.Date.html) elige el
+formato con el primer valor, así que depende del orden de las filas), un
+texto no ASCII sin marca de codificación (R lo lee según la sesión),
+[`nchar()`](https://rdrr.io/r/base/nchar.html) (depende de la
+codificación), una fecha contra una fecha-hora bajo un método de un
+paquete, también con una cuenta en un lado (`fe + 1 > h`,
+`trunc(fe) <= h`: el de `lubridate` lleva la fecha a la zona de la
+fecha-hora, que sin zona es la de la sesión)—. `%in%`,
+[`match()`](https://rdrr.io/r/base/match.html) o
+[`is.element()`](https://rdrr.io/r/base/sets.html) sobre algo con clase
+sin [`mtfrm()`](https://rdrr.io/r/base/mtfrm.html) propio, salvo un
+factor —una `difftime`, también dentro de
+[`abs()`](https://rdrr.io/r/base/MathFun.html), una columna etiquetada
+de `haven`, una clase sobre enteros— comparan los textos que escribe
+[`as.character()`](https://rdrr.io/r/base/character.html): su método
+para esa clase entra por su identidad. La regla se evalúa como en R, con
+las opciones de la sesión —al perfilar, en la muestra de
+[`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md),
+en la remediación y al medir sus partes—, y lo que elige son sus
+valores: un lógico con clase se lee sin ella; lo que
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
+evalúa del usuario —una regla, un método de la clase de una columna— no
+deja cambiadas las opciones de la sesión, ni la zona horaria (`TZ`) ni
+el locale. Una opción que agrega se quita, salvo que en el medio se haya
+cargado un paquete, que puede agregar las suyas al cargarse y
+necesitarlas. `scipen` y `OutDec` escriben los números como texto:
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
+los registra con cada regla certificada, y si con ellos la regla eligió
+sobre sus datos otras filas que con los neutros (`scipen = 0`,
+`OutDec = "."`). La identidad no sale de los datos: dos perfiles con las
+mismas opciones tienen la misma regla, elija lo que elija cada entrega.
+Con otras opciones, la fila declara la regla con otra identidad
+(`cambia: OutDec=,, scipen=999`) sólo si en alguno de los dos perfiles
+cambiaron lo que eligió; si no, cada uno eligió lo que habría elegido
+con los neutros, y se comparan. Saberlo cuesta evaluar la regla una vez
+más con los neutros, sólo con otras opciones en la sesión. La clase y el
+tipo de cada parte de la regla no se deducen de cómo se escribe: al
+perfilar, cada parte se evalúa sobre las primeras mil filas de los datos
+(sin `[`, que en una clase puede devolver otra) y lo que se decide —los
+métodos, qué se reescribe, qué se compara como texto— se decide con la
+clase que da; una parte que sobre ellas no se puede evaluar
+(`x[[1200]]`) se evalúa sobre los datos enteros, y lo que tampoco así
+deja la regla en nivel c. Una clase que depende de filas posteriores a
+esas mil no se ve. Los métodos que la regla despacha sobre esas clases
+—los de cada función que llama y su grupo, y
+[`as.Date.character()`](https://rdrr.io/r/base/as.Date.html) para una
+fecha contra un texto escrito— entran en la forma por su identidad. Lo
+que despacha cada función no se escribe a mano: se enumeró por
+construcción, con una clase que define un método para cada genérica de R
+y conserva la clase en lo que devuelve, para ver también lo que se
+despacha después —`[` tras [`rep()`](https://rdrr.io/r/base/rep.html) en
+[`ifelse()`](https://rdrr.io/r/base/ifelse.html), `!` tras `|` en
+[`xor()`](https://rdrr.io/r/base/Logic.html),
+[`mtfrm()`](https://rdrr.io/r/base/mtfrm.html) y `[` en
+[`is.element()`](https://rdrr.io/r/base/sets.html),
+[`as.Date()`](https://rdrr.io/r/base/as.Date.html) en
+[`c()`](https://rdrr.io/r/base/c.html)—; sola y sobre `Date`, `POSIXct`,
+`difftime` y `factor`, con uno y con dos argumentos con clase, en R
+4.2.0 a 4.6.2. Una prueba lo rehace. Uno de R base no se anota; uno de
+un paquete, con el paquete, su versión, la huella de su código y la
+identidad de la instalación del paquete: el md5 de los archivos de su
+carpeta instalada que su código puede ejecutar o leer —su base de código
+R con `sysdata.rda`, el compilado, `data/` y lo que vino de `inst/`, con
+sus archivos ocultos— y la misma identidad de cada paquete de `Depends`
+e `Imports` de su `DESCRIPTION`, hasta el final de la cadena. También
+las opciones de la sesión que el método lee con `getOption("x")` u
+`options("x")`, en su código o en el de las funciones de su paquete que
+llama —también con el nombre entre comillas, como en
+`do.call("f", ...)`—, con la huella del valor que tenían al perfilar:
+`bit64`, por ejemplo, lee `integer64_semantics`. Una opción o una
+función cuyo nombre se calcula al correr no se ve. Entran también
+`doc/`, `html/`, `INDEX`, las noticias y lo que el paquete escribe en su
+carpeta después de instalado: el código puede leerlos, y si lo escrito
+cambia, la fila declara (de las 422 carpetas instaladas de una máquina
+de trabajo, 2 escriben adentro). No entra lo que cambia cada vez que se
+instala el mismo fuente —medido instalándolo dos veces—: la ayuda
+(`help/`, que guarda la carpeta temporal de la instalación),
+`Meta/package.rds`, los campos del `DESCRIPTION` que dicen cuándo y cómo
+se construyó o instaló (`Built`, `Packaged`, `Date/Publication`,
+`Repository`, los `Remote*`) y el archivo `MD5`. Es un límite: un método
+que lea su ayuda o esos campos puede cambiar sin que cambie la
+identidad. Un archivo de más en la raíz de la carpeta instalada cuenta
+como lo que vino de `inst/`, porque no se distingue de él y el código lo
+puede leer con
+[`system.file()`](https://rdrr.io/r/base/system.file.html). Sale sólo de
+lo instalado: lo que esté cargado en la sesión, un método que otro
+paquete registre para otra clase o el locale no la cambian; un método
+que otro paquete registre para la clase que la regla usa, sí. Dos
+instalaciones que se comportan distinto dan otra. Reinstalar el mismo
+fuente en la misma biblioteca da la misma identidad a la base de código
+R; el compilado sale igual si se compila en la misma carpeta, y distinto
+desde un paquete comprimido (la carpeta temporal donde se compila queda
+en el compilado). El mismo fuente instalado en otra biblioteca da otra
+base de código R, porque guarda la carpeta donde se instaló. En los dos
+casos la fila declara. No cubre el estado de la sesión que un método lee
+—una opción con un nombre calculado, variables de entorno, la zona
+horaria, el idioma y el orden de los textos, la semilla—, lo que lea
+fuera de su carpeta y de las de sus dependencias declaradas —un paquete
+sólo de `Suggests` o que no declara, un archivo del sistema—, un método
+que otro paquete registre para una genérica que el método llama por
+dentro, una función del paquete cambiada en la sesión (con
+[`assignInNamespace()`](https://rdrr.io/r/utils/getFromNamespace.html))
+que no sea el método mismo, un paquete reinstalado mientras la sesión lo
+tiene cargado (la identidad sale de los archivos y lo que corre, de lo
+cargado), ni R mismo (`lubridate`, por ejemplo, registra `==.Date`); uno
+escrito fuera de un paquete deja la regla en nivel c, porque su entorno
+puede cambiar sin que cambie su código. Igual una función de la lista
+que un paquete adjunto tapa (`bit64` tapa `%in%`,
+[`match()`](https://rdrr.io/r/base/match.html),
+[`is.element()`](https://rdrr.io/r/base/sets.html) y `:`; `terra`,
+`%in%`, [`match()`](https://rdrr.io/r/base/match.html),
+[`isTRUE()`](https://rdrr.io/r/base/Logic.html) e
+[`isFALSE()`](https://rdrr.io/r/base/Logic.html) con genéricas S4):
+entra por su identidad y por la del método que despacha para las clases
+de sus argumentos; [`base::match()`](https://rdrr.io/r/base/match.html)
+es siempre la de base. Y una columna con una clase de un paquete sobre
+un vector atómico de base —`IDate` de `data.table`, una fecha sobre
+enteros; no un objeto S4, cuyos métodos S4 no se revisan— se lee como el
+tipo de base que hereda, con los métodos que la regla despacha para su
+clase. La misma regla con otro método —otro paquete, otra versión o sin
+él— es otra. Dos reglas certificadas son la misma si su forma canónica
+es el mismo texto: sin paréntesis ni llaves de sobra, con los lados de
+`==` y `!=` y las partes de `&` y `|` en cualquier orden, `x > 0` igual
+a `0 < x`, `!(x <= 50)` igual a `50 < x`, y `x > 0L` igual a `x > 0` si
+`x` es numérica. Una comparación se reescribe sólo si sus dos lados
+despachan las comparaciones de R base: un método de un paquete puede
+decidir por la operación (que `!=` no sea la contraria de `==`), así que
+con `lubridate` cargado `fe > 20458` y `20458 < fe` son dos reglas. Cada
+constante entra como la huella de su valor, que distingue el tipo, `NA`
+de `NaN`, los atributos, el signo del cero (`1/0` no es `1/-0`) y la
+marca `bytes` de un texto, que R compara byte a byte; `latin1` y UTF-8
+son el mismo texto, porque R los traduce al comparar. Una regla de nivel
+c no se compara nunca, aunque se escriba igual: la fila sale
+`no_comparable` con severidad `error` y dice que la regla usa algo que
+no se puede comparar, y lo que decide en su columna no se afirma. Un
+perfil de una versión anterior, sin la huella, sólo certifica el nivel a
+sobre columnas sin clase: lo que la regla tomó de su entorno, y los
+métodos de un factor, una fecha o una fecha-hora, no se pueden leer como
+eran al perfilar; si la regla se escribe igual en los dos, la fila sale
+`no_comparable` con severidad `sospechoso` y dice
+`huella: no_registrado` del lado que no la tiene, no que la regla
+cambió. Escrita igual y con la misma forma, si sólo cambia lo que lee
+—un método de un paquete con otra identidad u otra opción—, la fila sale
+`no_comparable` con severidad `sospechoso`, dice que la regla es la
+misma y pone en cada valor lo que cambió (`cambia:`): el método con su
+identidad o, si su código es el mismo, el paquete de la cadena de sus
+dependencias que cambió, con su versión. Con las mismas columnas y otra
+regla certificada, la fila sale igual `no_comparable` con severidad
+`error`: casi siempre es otro universo, pero el texto no lo prueba —dos
+reglas distintas pueden elegir las mismas filas—. Ninguna decide un
+hallazgo de la tabla —filas repetidas o vacías, una clave repetida—, ni
+lo que pasa en columnas que no alcanza, salvo lo que relaciona
+ausencias. `muestra` y sus topes sólo deciden qué filas se leen: lo que
+una lectura que muestreó no puede probar lo decide la regla de la
+lectura. La protección de datos personales y `max_patrones` no cambian
+qué hallazgos se emiten. Una política que uno de los dos perfiles no
+registra —un perfil de una versión que no guardaba ese campo de `meta`—
+no se sabe si cambió: su fila sale `no_comparable`, con `no_registrado`
+del lado que no la tiene, y lo que decide no se afirma.
 [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md) y
 [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
 registran los dominios aunque ninguna columna tenga uno: un perfil sin
-`meta$dominios` es de una versión anterior. Lo que se encendió o se
-declaró sigue saliendo `aparecido` como se dice arriba, y lo que se
-apagó, `no_evaluado`. La comparación no sabe de versiones: un perfil
-guardado por una versión que todavía no emitía un tipo de hallazgo no lo
-trae, y comparado con uno nuevo de los mismos datos ese hallazgo sale
-`aparecido`. Pasa con `relacion_funcional_columnas` frente a un perfil
-anterior a ese hallazgo: una fila `aparecido` por cada dependencia casi
-exacta, en cada sentido.
+`meta$dominios` es de una versión anterior. La fila de dominios compara
+la política —si se infieren y las reglas declaradas—; las reglas que se
+infirieron de los datos son parte de la lectura y no la publican.
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
+registra las fechas centinela siempre, vacías si no se declara ninguna:
+un perfil sin el campo es de una versión anterior —que sólo lo guardaba
+si se declaraba alguna— y su fila sale `no_comparable` con
+`no_registrado`, como la de los dominios. Lo mismo con la declaración
+por columna de `sentinelas_numericos` y `cadenas_ausencia`
+(`meta$ausencias_por_columna`), que se registra vacía si no se declaró
+nada por columna. Cada campo de `meta` que un perfil registra y el otro
+no frena exactamente lo que decide: lo de su política en las columnas
+que alcanza, y lo que habilitan `clave`, `columnas_sin_ceros`,
+`columnas_no_negativas`, `ausencia_estructural`,
+`analizar_dependencias`, `casi_duplicados_vocabulario`,
+`variantes_equifrecuentes_vocabulario` y `columnas_personales`, que se
+declaran en la fila `configuracion_declaraciones`, cada vara, en la fila
+`configuracion_umbrales`, y `duplicados_aproximados`, que el perfil
+guarda sólo si se pidió (un perfil con sus hallazgos y sin el registro
+no dice sobre qué columnas corrió). Guardado sin haber comparado todo lo
+pedido —sin `stringdist`, con una columna excluida porque un valor
+supera `max_largo_valor`, o sobre una muestra de filas, que es como
+corta el tope de pares— tampoco dice qué habría encontrado: en
+cualquiera de los dos perfiles, su fila dice `no_corrio` con la razón y
+sus hallazgos no se afirman. Las filas sin texto no cuentan como un
+corte. Un campo que todas las versiones publicadas registran —todos
+salvo los dominios, las fechas centinela, la declaración por columna de
+ausencias y la huella de las reglas— tampoco se sabe qué decía si falta
+en los dos perfiles. Sin la declaración por columna, alcanza las
+columnas donde ese perfil contó un faltante disfrazado que el otro no
+contaría con su lista; una entrada por columna que quitaba un valor de
+la lista no deja rastro en lo que se midió y no se frena. Un perfil de
+la 0.1.2 o anterior es otro caso: las fechas centinela y la declaración
+por columna no existían, así que se sabe que no declaró ninguna, y lo
+que deciden se compara. Lo que se encendió o se declaró sigue saliendo
+`aparecido` como se dice arriba, y lo que se apagó, `no_evaluado`. La
+ausencia declarada (`cadenas_ausencia`, `sentinelas_numericos`) se lee
+hoy como `NA` en toda la tabla, y cada perfil lo registra en
+`meta$lectura_ausencia`. Un perfil que no lo registra es de una versión
+que la leía de otro modo, y sobre los mismos datos cuenta distinto. Si
+alguna columna con una declaración guarda celdas declaradas
+—`n_faltantes_disfrazados`— en alguno de los dos perfiles, la fila
+`configuracion_lectura_ausencia` lo dice y lo que esas celdas deciden
+sale `no_comparable`, una fila por columna y aspecto; las demás columnas
+se comparan como siempre. Volver a perfilar los datos anteriores lo
+resuelve. El `NULL` de una columna de lista se cuenta hoy como un
+faltante, y cada perfil lo registra en `meta$lectura_listas`. Contra un
+perfil que no lo registra, lo que cambió en una columna que ése leyó
+como lista sale `no_comparable`. Un centinela de la lista por omisión
+que un perfil no contó por ser un valor más de su columna (ver
+`sentinelas_numericos` en
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md))
+queda en `meta$centinelas_con_vecinos`. Contra un perfil que lo contaba
+—todos los de la 0.1.2— se suma, para leer los dos con la misma regla:
+que los faltantes bajen sólo por eso no es un cambio, y los hallazgos
+que esa cuenta decide salen `no_comparable`.
+
+Cada perfil registra además, en `meta$hallazgos_buscados`, qué tipos de
+hallazgo sabe buscar la versión que lo hizo. Uno que está en un perfil y
+que la versión del otro no buscaba sale `no_comparable` y la descripción
+lo dice: no se sabe si es nuevo en los datos. De un perfil que no lo
+registra se lee `meta$version`: la 0.1.2 no buscaba dieciséis de los de
+hoy (entre ellos `fecha_futura`, `valor_fuera_dominio`,
+`faltantes_conjuntos`, `ausencia_dependiente` y `texto_truncado`), y las
+anteriores tampoco `relacion_funcional_columnas`. Un hallazgo que las
+dos buscaban sigue saliendo `aparecido` o `resuelto`. Dos de ellos,
+contra un perfil de la 0.1.2, pueden salir por un cambio del paquete y
+no de los datos: `outliers` `aparecido` en una columna de texto con
+enteros de más de 2^53, que antes no se miraba, y
+`casi_duplicados_vocabulario` `resuelto` entre dos valores de una sola
+letra, que ya no se agrupan.
 
 Los hallazgos que cuentan filas de la tabla y no pertenecen a una
 columna concreta tampoco se declaran resueltos si aparecieron o
@@ -686,18 +1124,35 @@ universo más amplio que lo mide. El rango de las columnas numéricas y la
 cardinalidad salen del resumen SQL cuando la cifra tiene estado
 `calculado` sobre la tabla completa en los dos lados; del lado de un
 perfil en memoria, de ese perfil. Los faltantes conservan su definición
-—los `NULL` y los disfrazados—: los primeros los cuenta el motor sobre
-la tabla y los segundos se estiman sobre la muestra, porque el resumen
-SQL no reconoce centinelas ni cadenas de ausencia; por eso **un faltante
-disfrazado que entra en filas que la muestra no lee no aparece**, y la
-fila `muestra` lo dice. Las dos partes se suman sólo si miden sobre el
-mismo denominador: con una declaración de aplicabilidad o de columnas
-opcionales —que el resumen SQL no aplica— queda la estimación de la
-muestra, rotulada `muestra`. Los patrones, los hallazgos y el tipo
-inferido sólo los mide la muestra, y no se comparan como cambios de la
-tabla. Los extremos de una fecha —también la que se guarda como texto—
-se compararían si el resumen SQL los calculara en los dos lados; no los
-calcula, y la fila `rango / no_comparable` lo dice con el motivo
+—los `NULL` y los disfrazados—, y los dos los cuenta el motor sobre la
+tabla entera: uno que entra en filas que la muestra no lee también se
+ve. Con `aplicabilidad` o `columnas_opcionales`, la proporción es sobre
+las filas donde la columna se aplica. Si el resumen no trae los
+disfrazados de una columna —porque no los pudo contar, o porque se leyó
+con `bloque_filas`—, se estiman sobre la muestra y se suman a los `NULL`
+del motor (`mixto`). Si el resumen no dice que aplicó la declaración
+(`resumen_tabla$meta$politica_ausencia`) —una regla que el motor no
+traduce, o un objeto de una versión que no lo hacía—, queda la
+proporción de la muestra, rotulada `muestra`, y **un faltante disfrazado
+que entra en filas que la muestra no lee no aparece**; la fila `muestra`
+lo dice.
+
+En esos dos casos el cambio se afirma sólo si es de las tablas enteras.
+Las primeras filas de una tabla no son un sorteo: lo que se empezó a
+cargar como `S/D` está al final. Cuántos disfrazados puede haber sale de
+lo que el motor sí contó: un lógico y una fecha no tienen, un marcador
+no se repite más que la moda, y si la muestra vio todos los valores
+distintos no hay otros. Si con eso el cambio no llega a `umbral_cambio`,
+la fila sale `no_comparable` con las dos proporciones; si los `NULL`
+solos llegan, se afirma ese cambio, como máximo `sospechoso`. Le pasa a
+un objeto guardado por la 0.1.2, que no contaba los disfrazados: volver
+a perfilar esa entrega lo resuelve.
+
+Los patrones, los hallazgos y el tipo inferido sólo los mide la muestra,
+y no se comparan como cambios de la tabla. Los extremos de una fecha
+—también la que se guarda como texto— se compararían si el resumen SQL
+los calculara en los dos lados; no los calcula, y la fila
+`rango / no_comparable` lo dice con el motivo
 `sin_cifra_sql:el_resumen_sql_no_calcula_minimo_fecha_ni_maximo_fecha`.
 El vocabulario tampoco: el resumen SQL no guarda valores, y sus columnas
 se declaran en una fila `vocabulario / no_comparable` con el motivo
@@ -713,12 +1168,13 @@ con su motivo, `estado_sql:<anterior>_vs_<actual>` o
 la cifra y, si un lado no la pidió, la métrica de
 [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
 que falta (por ejemplo `basicos` para el rango). La que la protección
-omitió se declara en `campos_protegidos`. Una columna `INTEGER` de
-DuckDB que un perfil declara con el entero `-2^31` leído como faltante
-(`resumen_tabla$meta$entero_minimo_duckdb`) no publica las cifras de su
-muestra: en cualquiera de los dos lados, su faltantes, su cardinalidad y
-su rango no se comparan, y una fila `no_comparable` por aspecto lo dice
-con el motivo `entero_minimo_duckdb`.
+omitió se declara en `campos_protegidos`. Hasta la 0.1.2,
+[`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+contaba como faltante el entero `-2^31`, que es el faltante de los
+enteros de R. Contra un perfil de esas versiones, los faltantes, la
+cardinalidad y el rango de una columna que lo guarda
+(`resumen_tabla$meta$entero_minimo`) no se comparan, y una fila
+`no_comparable` por aspecto lo dice con el motivo `entero_minimo`.
 
 El rango y la cardinalidad del resumen SQL se comparan sólo entre
 columnas de la misma familia de tipo —número, texto, fecha, lógico—: un

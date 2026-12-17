@@ -237,17 +237,35 @@ no dice nada sobre la composición: medido sobre
 recupera uniendo el registro con el plan por `id_accion`, que los dos
 publican. `reversible` indica si la conversión conserva la identidad de
 cada valor. Las conversiones se comprueban sobre todos los valores de
-`datos`: las numéricas bloquean ceros iniciales, colisiones no
-inyectivas y valores con más cifras significativas de las que guarda un
-número de doble precisión —un decimal se compara con la precisión con
-que vino escrito—, mientras que fechas, fechas-hora y lógicos sólo
-bloquean conversiones no ejecutables o no inyectivas. Las fechas pueden
-cambiar a la representación canónica del tipo sin que eso sea una
-pérdida. Sin `datos` no se puede hacer la comprobación y la acción queda
-bloqueada. Cuando **una conversión de tipo** se ejecuta y no es
-reversible se marca `destructiva` —también si la columna no era segura y
-se activa a mano—, no se activa por defecto y el registro conserva
-`n_no_reversibles` y la justificación de la decisión.
+`datos`: las numéricas bloquean ceros de relleno —también después del
+signo, de la moneda o con una unidad o el porcentaje detrás (`-0012,50`,
+`USD 000101`, `0012%`)—, colisiones no inyectivas y valores con más
+cifras significativas de las que guarda un número de doble precisión —un
+decimal se compara con la precisión con que vino escrito—, mientras que
+fechas, fechas-hora y lógicos sólo bloquean conversiones no ejecutables
+o no inyectivas. Las fechas pueden cambiar a la representación canónica
+del tipo sin que eso sea una pérdida. Sin `datos` no se puede hacer la
+comprobación y la acción queda bloqueada. Cuando **una conversión de
+tipo** se ejecuta y no es reversible se marca `destructiva` —también si
+la columna no era segura y se activa a mano—, no se activa por defecto y
+el registro conserva `n_no_reversibles` y la justificación de la
+decisión. Hay una excepción, la del importe aislado: en una columna de
+importes con la moneda delante, los que llevan ceros de relleno
+(`USD 000101`) pueden ser códigos de documento o importes mal escritos,
+y lo decide la forma dominante de la columna con el umbral de
+[`inferir_tipo()`](https://sebollin.github.io/lupa/reference/inferir_tipo.md).
+Si son hasta un 20 % de los importes —medido en el universo de
+`aplicabilidad`, si lo hay, y cero también cuenta— se convierten con los
+demás: la acción queda recomendada y no destructiva, declara
+`reversible = FALSE`, su justificación dice cuántos importes de la
+columna pierden los ceros —la conversión opera sobre la columna entera,
+los de fuera del universo incluidos— y el registro los cuenta en
+`n_no_reversibles`. Si son más, la conversión queda `lista` sin activar,
+destructiva, con la misma cuenta. Con `aplicabilidad`, la conversión
+regional se decide igual dentro del universo aplicable: si ahí no pierde
+nada y sólo pierde fuera —ceros de relleno o escrituras que se vuelven
+iguales—, queda recomendada y no destructiva, declara
+`reversible = FALSE` y cuenta esas pérdidas.
 
 `destructiva` no es sinónimo de "pierde algo": marca las acciones que el
 usuario tiene que activar a mano —las que retiran filas o columnas y las
@@ -594,7 +612,12 @@ una protegida —el `99999999` que se repite en la cédula de una tabla de
 movimientos—: no se publica, se declara y se resuelve con los rellenos
 de esa columna, o la acción queda `bloqueada`. Un centinela declarado
 que no aparece en ninguna protegida se publica: es la declaración del
-usuario.
+usuario. Todas las acciones llevan la declaración en
+`parametros$ausencia_declarada` y leen con ella lo que necesitan para
+decidir —la regla de `aplicabilidad`, qué filas o columnas son iguales,
+los límites de los atípicos—; si el centinela es un valor protegido, la
+acción que lo necesita sale `lista` sólo cuando se puede demostrar que
+sin él toca las mismas celdas, y si no, `bloqueada`.
 
 `marcar_filas_duplicadas` añade dos columnas. `.fila_duplicada`
 reproduce la semántica de
@@ -603,27 +626,28 @@ las apariciones posteriores; `.grupo_duplicado` identifica a **todas**
 las filas que participan en cada grupo de contenido idéntico. Las
 acciones de duplicados comparan las filas con la misma igualdad que el
 perfil, también con columnas `integer64`, matrices, `data.frame`
-anidados o `POSIXlt`; una tabla con columnas de lista deja las acciones
-bloqueadas. Las de columnas duplicadas comparan el contenido como el
-perfil: un factor con nivel `NA` y el mismo factor sin ese nivel, un
-`POSIXlt` y su `POSIXct`, o dos factores sin orden con los mismos
-niveles en otro orden, son la misma columna también al aplicar. Si
-alguna columna del grupo se llama como otra de la tabla, no se propone
-acción: el hallazgo queda en `hallazgos_sin_accion_por_columna_ambigua`,
-con el remedio. Hay una decisión por grupo de columnas iguales, no por
-par: marcarlo, o eliminar las repetidas y conservar la primera del
-grupo. `columna_1` nombra la que se conserva, y `columna_2` y
-`eliminar`, todas las repetidas; el atributo
-`columnas_duplicadas_marcadas` lleva una fila por repetida, junto a la
-primera. Marcar no elimina filas. Con las dos columnas incluidas, las
-marcas distinguen la primera aparición de las repetidas, pero no a las
-repetidas entre sí: en un grupo de tres o más filas un perfil posterior
-sigue contando duplicadas. Para saber si los duplicados siguen en la
-tabla hay que quitar las columnas de marca antes de perfilarla.
-`marcar_claves_duplicadas` añade `.clave_duplicada` y marca todas las
-filas que participan en una colisión de la clave declarada, incluso
-cuando sus demás valores no son iguales. Conserva las filas y no cambia
-sus celdas; una clave compuesta se evalúa sólo entre sus filas
+anidados o `POSIXlt`, y con las celdas que el perfil tuvo por declaradas
+ausentes (`cadenas_ausencia`, `sentinelas_numericos`) como `NA`; una
+tabla con columnas de lista deja las acciones bloqueadas. Las de
+columnas duplicadas comparan el contenido como el perfil: un factor con
+nivel `NA` y el mismo factor sin ese nivel, un `POSIXlt` y su `POSIXct`,
+o dos factores sin orden con los mismos niveles en otro orden, son la
+misma columna también al aplicar. Si alguna columna del grupo se llama
+como otra de la tabla, no se propone acción: el hallazgo queda en
+`hallazgos_sin_accion_por_columna_ambigua`, con el remedio. Hay una
+decisión por grupo de columnas iguales, no por par: marcarlo, o eliminar
+las repetidas y conservar la primera del grupo. `columna_1` nombra la
+que se conserva, y `columna_2` y `eliminar`, todas las repetidas; el
+atributo `columnas_duplicadas_marcadas` lleva una fila por repetida,
+junto a la primera. Marcar no elimina filas. Con las dos columnas
+incluidas, las marcas distinguen la primera aparición de las repetidas,
+pero no a las repetidas entre sí: en un grupo de tres o más filas un
+perfil posterior sigue contando duplicadas. Para saber si los duplicados
+siguen en la tabla hay que quitar las columnas de marca antes de
+perfilarla. `marcar_claves_duplicadas` añade `.clave_duplicada` y marca
+todas las filas que participan en una colisión de la clave declarada,
+incluso cuando sus demás valores no son iguales. Conserva las filas y no
+cambia sus celdas; una clave compuesta se evalúa sólo entre sus filas
 completas.
 
 Al volver a planificar sobre lo aplicado, el plan no propone acciones
@@ -667,7 +691,9 @@ ordena la marca después de la conversión, así que el idioma documentado
 `plan$aplicar <- plan$recomendada` no produce esa marca falsa. Por la
 misma razón, `eliminar_filas_ausentes` también va después: eliminar
 antes deja sin eliminar las filas cuyo ausente todavía estaba
-disfrazado.
+disfrazado. Una celda declarada en `cadenas_ausencia` o
+`sentinelas_numericos` cuenta como ausente en las dos, aunque ninguna
+acción la haya convertido.
 
 `convertir_ausencias_textuales` convierte exactamente los textos de
 `parametros$valores`, comparados sin mayúsculas ni espacios al borde, y

@@ -145,17 +145,23 @@ plan_perfilado_dbi(
   `alcance_reproducibilidad = "entre_motores_md5"`; en SQLite, en SQL
   Server anterior a 2019 o con otros tipos dependientes del motor se
   publica `alcance_reproducibilidad = "motor"` (reproducible en ese
-  motor, sin prometer la misma selección en otros motores). Si no hay
-  clave disponible ni `clave =`, DBI no garantiza el orden ni la
-  pertenencia de la muestra limitada y `meta` lo declara expresamente.
-  No se usa cuando `bloque_muestra = "solo_agregados"`. Con la lectura
-  por bloques, la identidad de la fuente por bloques gobierna el
-  recorrido y este pedido queda declarado en `meta$orden_muestra` con el
-  motivo estable de que no gobierna esa vía. Si el motor falla al
-  evaluar una columna del `ORDER BY`, la vía prueba cada componente,
-  recupera las columnas legibles sin ese orden cuando puede y publica
-  `alcance_distinto` con el motivo de que el orden pedido no se pudo
-  aplicar; no lo presenta como si ninguna columna fallara. Además,
+  motor, sin prometer la misma selección en otros motores).
+  `perfil_muestra$meta$muestra_huella$regla` nombra la regla que eligió
+  las filas (`"sqlite_v2"` en SQLite): dos muestras con la misma regla y
+  la misma clave traen las mismas filas de la misma tabla. Las versiones
+  de desarrollo anteriores a ese campo elegían en SQLite otras filas. Y
+  una base SQLite creada en UTF-16 elige otras que la misma tabla en
+  UTF-8 si la clave es de texto. Si no hay clave disponible ni
+  `clave =`, DBI no garantiza el orden ni la pertenencia de la muestra
+  limitada y `meta` lo declara expresamente. No se usa cuando
+  `bloque_muestra = "solo_agregados"`. Con la lectura por bloques, la
+  identidad de la fuente por bloques gobierna el recorrido y este pedido
+  queda declarado en `meta$orden_muestra` con el motivo estable de que
+  no gobierna esa vía. Si el motor falla al evaluar una columna del
+  `ORDER BY`, la vía prueba cada componente, recupera las columnas
+  legibles sin ese orden cuando puede y publica `alcance_distinto` con
+  el motivo de que el orden pedido no se pudo aplicar; no lo presenta
+  como si ninguna columna fallara. Además,
   `resumen_tabla$meta$estabilidad` informa si la tabla cambió durante la
   lectura cuando la corrida emite dos o más consultas de datos sobre la
   tabla completa (con o sin recorte de muestra): usa contadores
@@ -167,11 +173,19 @@ plan_perfilado_dbi(
   exclusiones) y `threads` (sin hilos no instrumentados) en MySQL,
   `INNODB_SYS_TABLESTATS` y `UPDATE_TIME` en MariaDB) y emite el cierre
   más barato posible (`"sin_cambio_observado"` / `"cambio_detectado"`).
-  En PostgreSQL y SQL Server un `UPDATE` que reescribe el mismo valor —y
-  en PostgreSQL 9.3 un `VACUUM FREEZE`, que reescribe `xmin`— se
-  informan de forma conservadora como `"cambio_detectado"` porque avanza
-  la versión física o el contador de escrituras. En PostgreSQL sobre
-  tablas de un millón de filas, la selección por huella y la
+  En PostgreSQL y SQL Server un `UPDATE` que reescribe el mismo valor se
+  informa de forma conservadora como `"cambio_detectado"` porque avanza
+  la versión física o el contador de escrituras; y en MySQL y SQL
+  Server, también una escritura que después se deshizo (`ROLLBACK`), que
+  el contador no distingue y el motivo lo dice. Lo que el motor hace
+  solo con sus contadores no es un cambio: si los reinicia durante la
+  lectura (MariaDB al recalcular las estadísticas de una tabla recién
+  cargada, una tabla que se reconstruye, `VACUUM FREEZE` en PostgreSQL
+  9.3) y no queda otra prueba, el estado es
+  `"sin_cambio_en_los_controles"` y el motivo lo explica. Un contador
+  que se reinició y volvió a subir sí prueba escrituras, salvo en una
+  tabla de SQL Server reconstruida o con particiones. En PostgreSQL
+  sobre tablas de un millón de filas, la selección por huella y la
   verificación por `xmin` agregan en conjunto alrededor de 6 a 10 % al
   tiempo total del perfil completo. Cuando no existe un contador activo
   de modificaciones por tabla (por ejemplo en SQLite, DuckDB, vistas,
@@ -441,8 +455,11 @@ plan_perfilado_dbi(
 
 - aplicabilidad:
 
-  Lista nombrada de reglas de aplicabilidad. Sus nombres se excluyen de
-  la predicción de consultas exactas de faltantes.
+  Lista nombrada de reglas de aplicabilidad, la misma de
+  [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md).
+  Una regla que se traduce al SQL no cambia la cuenta de consultas. La
+  columna de una que no se traduce no entra en los conteos de faltantes
+  disfrazados.
 
 - sentinelas_numericos:
 
@@ -518,10 +535,7 @@ plan_perfilado_dbi(
   columnas que el motor guarda como texto, fechas guardadas como texto
   en SQLite, una columna que no corresponde a todas las filas
   (`aplicabilidad` o `columnas_opcionales`), que la consulta del motor
-  no traduce, o, en DuckDB, un `infinity` en un periodo cuyas dos
-  columnas son de tipos distintos (R lee el infinito de cada tipo como
-  una fecha lejana distinta; con las dos del mismo tipo el motor lo
-  cuenta como R lo lee). Un periodo contado en R lo cuenta
+  no traduce. Un periodo contado en R lo cuenta
   [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
   sobre las columnas leídas enteras, con las mismas declaraciones: da lo
   que da la memoria o no se publica. Si
@@ -583,19 +597,22 @@ una condicional puede agregar consultas. La mediana queda fuera de ese
 supuesto proporcional y se cuenta según las columnas numéricas
 solicitadas. Ambos extremos incluyen la preparación y el perfilado; el
 rechazo de lotes puede agregar las sondas de bisección declaradas por
-`total_lotes_rechazados`. El costo real cae entre los extremos cuando
-`universo` es `"tabla_completa"` o `attr(plan, "muestreo")$estado` es
-`"disponible"`; en `"no_sondeado"` la forma sólo se construyó localmente
-y el intervalo queda condicionado a que la sonda de la corrida la
-acepte. Si la forma muestreada no se puede construir, el plan declara
-ese caso, excluye sus métricas del rango y `attr(plan, "supuesto")` dice
-por qué. El extremo superior incluye además, con
-`universo = "muestra_motor"` y una forma `TABLESAMPLE`, el reintento del
-resumen cuando la muestra vuelve con menos de la mitad de lo pedido, que
-depende de las páginas que sortee el motor. La cuenta es la de
-`max_consultas` y la de `resumen_tabla$meta$consultas$emitidas`: toda
-sentencia que el perfilado manda al motor, salvo las de la guarda de
-transacción, las lecturas de `pg_stat_statements` de `instrumentar` y
+`total_lotes_rechazados`. Una columna con infinitos, `NaN` o números que
+no entran en un doble repite consultas sobre sus valores finitos: eso lo
+dicen los datos, que el plan no lee, y el máximo lo cuenta en toda
+columna cuyo tipo puede guardarlos. El costo real cae entre los extremos
+cuando `universo` es `"tabla_completa"` o
+`attr(plan, "muestreo")$estado` es `"disponible"`; en `"no_sondeado"` la
+forma sólo se construyó localmente y el intervalo queda condicionado a
+que la sonda de la corrida la acepte. Si la forma muestreada no se puede
+construir, el plan declara ese caso, excluye sus métricas del rango y
+`attr(plan, "supuesto")` dice por qué. El extremo superior incluye
+además, con `universo = "muestra_motor"` y una forma `TABLESAMPLE`, el
+reintento del resumen cuando la muestra vuelve con menos de la mitad de
+lo pedido, que depende de las páginas que sortee el motor. La cuenta es
+la de `max_consultas` y la de `resumen_tabla$meta$consultas$emitidas`:
+toda sentencia que el perfilado manda al motor, salvo las de la guarda
+de transacción, las lecturas de `pg_stat_statements` de `instrumentar` y
 las que algunos controladores mandan para contestar
 [`DBI::dbGetInfo()`](https://dbi.r-dbi.org/reference/dbGetInfo.html) o
 [`DBI::dbIsValid()`](https://dbi.r-dbi.org/reference/dbIsValid.html)
@@ -648,6 +665,20 @@ Las garantías de grado `total` permiten omitir consultas redundantes
 (`COUNT(col)` en `NOT NULL`, `COUNT(DISTINCT)` en unicidad simple,
 verificación de `orden_muestra` y conteo de duplicados exactos en tabla
 completa) y quedan reflejadas en el conteo de consultas.
+`attr(plan, "duplicados_exactos")` dice cómo se van a contar las filas
+duplicadas. Con ausencia declarada en un texto, la consulta necesita
+saber cómo está escrita en la columna: en `modo = "lista_muestra"` va
+después de la muestra, que lo dice si lee la tabla entera —si un tope la
+deja en una parte, va antes una consulta por cada uno de esos textos—, y
+en `modo = "lista"` depende de leer enteros los valores distintos del
+texto; ninguna de las dos entra en `total_minimo`. Con
+`bloque_muestra = "solo_agregados"`, que no lee celdas,
+`modo = "confirmada"`: la consulta va si los agregados dicen que ninguna
+celda puede ser esa ausencia escrita de una forma que el SQL no
+reconoce. Sólo en `modo = "perfil_muestra"`, cuando el motor no puede
+leer la columna como
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md),
+la cifra sale de la muestra, sin consulta.
 
 Contar sólo el motor daría juicios falsos con números ciertos: una tabla
 chica con una columna de geometría en texto pide pocas lecturas

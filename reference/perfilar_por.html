@@ -16,7 +16,7 @@ dominios que no tienen nada que ver entre sí."><meta property="og:image" conten
 
     <a class="navbar-brand me-2" href="../index.html">lupa</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.2.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.3</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -95,7 +95,9 @@ renómbrelas, por ejemplo con <code>names(datos) &lt;- make.unique(names(datos))
 
 <dt id="arg-por">por<a class="anchor" aria-label="anchor" href="#arg-por"></a></dt>
 <dd><p>Nombre de una columna atómica cuyos valores definen los grupos.
-Los ausentes forman un grupo propio, con la etiqueta <code>"(ausente)"</code>. Si la
+Los ausentes forman un grupo propio, con la etiqueta <code>"(ausente)"</code>; una
+celda declarada ausencia en <code>...</code> (<code>cadenas_ausencia</code>,
+<code>sentinelas_numericos</code>) es un ausente más. Si la
 columna trae ese mismo texto como valor real <strong>y además hay ausentes</strong>, los
 dos caen en un solo grupo —no se pierde ninguna fila— y la colisión se
 declara en <code>cobertura_grupos</code>, con cuántas filas aporta cada una. Sin
@@ -205,9 +207,9 @@ léxico no reconoce el nombre de la columna, decláresela con
 nombrar la columna de agrupación, y se recorta de lo que se envía a
 <code><a href="perfilar.html">perfilar()</a></code> para cada grupo, donde esa columna ya no está. El recorte se
 publica por grupo en <code>cobertura_grupos$columnas_descartadas</code>, junto con el
-nombre de la declaración y el motivo. Para <code>aplicabilidad</code>, también se
-recorta una regla cuando alguna variable de su fórmula —según
-<code><a href="https://rdrr.io/r/base/allnames.html" class="external-link">all.vars()</a></code>— es una columna original ausente de la rebanada; las
+nombre de la declaración y el motivo. Una regla de <code>aplicabilidad</code> cuya
+fórmula lee la columna de agrupación —según <code><a href="https://rdrr.io/r/base/allnames.html" class="external-link">all.vars()</a></code>— no se recorta:
+la lee con su valor en el grupo, como <code><a href="perfilar.html">perfilar()</a></code> sobre esas filas; las
 referencias que no son columnas originales se conservan como referencias
 posibles al entorno de la fórmula.</p>
 <p>El atributo <code>cobertura_diagnosticos</code> declara, <strong>por grupo</strong>, los
@@ -233,7 +235,10 @@ completa: un <code>999</code> dentro de <code>1:2000</code> es un código de la 
 se cuenta ni en <code>faltantes_disfrazados</code> ni en <code>faltantes</code>, aunque dentro
 del grupo la numeración tenga huecos. Lo que así se deja de contar se
 declara en esta cobertura, con el diagnóstico <code>centinelas_numericos</code>, y el
-motivo dice si contado habría hecho cruzar el umbral de <code>faltantes</code>. Las
+motivo dice si contado habría hecho cruzar el umbral de <code>faltantes</code>. Vale lo
+mismo para un centinela que en la tabla completa es un valor más porque se
+repite como sus vecinos (ver <code>sentinelas_numericos</code> en <code><a href="perfilar.html">perfilar()</a></code>): un
+grupo de pocas filas no alcanza para verlo. Las
 ausencias escritas con texto —un <code>"0"</code> declarado en <code>cadenas_ausencia</code>,
 por ejemplo— son del grupo y se siguen contando.</p>
 <p>Las marcas de <code><a href="planificar_limpieza.html">aplicar()</a></code> —el atributo <code>marcas_limpieza</code>— se verifican una
@@ -272,10 +277,13 @@ la <code>clave</code> declarada sólo si ningún grupo llegó a perfilarse (si a
 hizo, cada grupo ya la informa). Las
 declaraciones que nombran columnas retiradas se recortan para ese grupo y el
 nombre de cada recorte, con su motivo, se declara en
-<code>cobertura_grupos$columnas_descartadas</code>. En <code>aplicabilidad</code> también se
-recorta una regla si <code><a href="https://rdrr.io/r/base/allnames.html" class="external-link">all.vars()</a></code> de su fórmula menciona una columna original
-que no está en la rebanada; una variable que no es columna de la tabla se
-conserva porque puede venir legítimamente del entorno de la fórmula.</p>
+<code>cobertura_grupos$columnas_descartadas</code>. En <code>aplicabilidad</code> se recorta la
+regla de una columna que no está en la rebanada. Una regla cuya columna
+sigue en la rebanada no se recorta aunque su fórmula lea una columna
+retirada (una enteramente ausente en el grupo, o la de agrupación): la lee
+con sus valores en el grupo, sin la ausencia declarada, y el universo es el
+de <code><a href="perfilar.html">perfilar()</a></code> sobre esas filas. Una variable que no es columna de la tabla
+sigue viniendo del entorno de la fórmula.</p>
 <p>La función no adivina cuál es la columna de agrupación: la declara quien
 conoce el dato, igual que <code><a href="perfilar.html">perfilar()</a></code> no adivina claves ni jerarquías.</p>
     </div>

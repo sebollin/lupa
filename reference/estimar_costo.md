@@ -172,7 +172,8 @@ estimar_costo(
 - perfil:
 
   Perfil de los mismos datos para reutilizar su clasificacion de datos
-  personales y no volver a inferirla.
+  personales y no volver a inferirla. La tabla se lee con la ausencia
+  que el perfil declara en `NA`, como la lee el perfil.
 
 - proteger_datos_personales:
 
@@ -196,7 +197,13 @@ estimar_costo(
 
 - lsh_bandas:
 
-  Número de bandas del esquema LSH. Por defecto, 12.
+  Número de bandas del esquema LSH. Por defecto, 12. Con más bandas se
+  ven más pares y se comparan más candidatos. Calculado con la
+  probabilidad teórica de colisión sobre textos sintéticos con una o dos
+  erratas, no medido: con 12 se ve el 73,4 % de esos pares; con 20, el
+  78,0 %, comparando un 54 % más de candidatos en un padrón de nombres.
+  El costo real depende de los datos: medido en un padrón sintético de
+  12.000 nombres, pasar de 12 a 20 duplicó los candidatos y el tiempo.
 
 - lsh_filas:
 

@@ -51,7 +51,10 @@ plan_medicion_dbi(
 - aplicabilidad:
 
   Lista con nombre de fórmulas de un solo lado por columna, igual que en
-  [`medir()`](https://sebollin.github.io/lupa/reference/medir.md).
+  [`medir()`](https://sebollin.github.io/lupa/reference/medir.md). Una
+  regla que mira otras filas (`~ !duplicated(g)`) elige sobre un bloque
+  otras que sobre la tabla: leídas por bloques, las métricas de su
+  columna quedan `no_medible`.
 
 - estrategia_no_sql:
 
@@ -63,7 +66,12 @@ plan_medicion_dbi(
   encendido, y una regla sobre sus valores queda `no_medible` en las dos
   vías. [`medir()`](https://sebollin.github.io/lupa/reference/medir.md)
   sobre una tabla que el usuario leyó con RMySQL no puede saberlo: mide
-  esos `0`.
+  esos `0`. Con RMariaDB, un `BIT(n)` de varios bits se mide por el
+  número que guarda, como en
+  [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md);
+  ese controlador lo entrega como bytes, y
+  [`medir()`](https://sebollin.github.io/lupa/reference/medir.md) sobre
+  la tabla leída compara esos bytes.
 
 - bloque_filas:
 

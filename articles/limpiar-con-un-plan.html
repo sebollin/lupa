@@ -26,7 +26,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">lupa</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.2.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.3</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -319,6 +319,10 @@ cédula exige saber cuál era, y eso no sale de los datos.</p>
 <code>.fila_duplicada</code> (la repetición) y
 <code>.grupo_duplicado</code> (todas las filas del grupo).</li>
 <li>Las columnas duplicadas quedan señaladas en un atributo.</li>
+<li>Si el perfil se hizo con una <code>clave</code> y la clave se
+repite, el plan propone <code>marcar_claves_duplicadas</code>. Agrega
+<code>.clave_duplicada</code>, calculada después de las demás acciones:
+2 claves que quedan iguales al recortar espacios también se marcan.</li>
 </ul>
 <div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">marcadas</span> <span class="op">&lt;-</span> <span class="op">!</span><span class="fu"><a href="https://rdrr.io/r/base/NA.html" class="external-link">is.na</a></span><span class="op">(</span><span class="va">resultado</span><span class="op">$</span><span class="va">datos</span><span class="op">$</span><span class="va">.grupo_duplicado</span><span class="op">)</span></span>

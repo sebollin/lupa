@@ -26,7 +26,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">lupa</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.2.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.3</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -507,9 +507,9 @@ calculan los agregados (<code>"solo_agregados"</code>)</td>
 <tr class="even">
 <td><code>muestra = n</code></td>
 <td>toda la tabla</td>
-<td>hasta <code>n</code>: las primeras que devuelve el motor, o las
-primeras según <code>orden_muestra</code>
-</td>
+<td>hasta <code>n</code>: las primeras según <code>orden_muestra</code>;
+sin él, las que elige una huella de la clave; sin clave, las primeras
+que devuelve el motor</td>
 </tr>
 <tr class="odd">
 <td>
@@ -709,12 +709,15 @@ local.</li>
 <code>observado_muestra</code>. Es lo visto en la muestra, con el
 universo al lado. No estima la del universo sin un estimador
 declarado.</p>
-<p>Sin <code>orden_muestra</code>, las filas traídas son las primeras
-que devuelve el motor, en un orden que SQL no garantiza.
-<code>reproducible</code> lo dice. Con <code>orden_muestra</code>, la
-lectura sólo se declara reproducible si la combinación de columnas es
-única en toda la tabla. El paquete lo verifica
-(<code>orden_unico_verificado</code>).</p>
+<p>Con <code>orden_muestra</code>, la lectura sólo se declara
+reproducible si la combinación de columnas es única en toda la tabla. El
+paquete lo verifica (<code>orden_unico_verificado</code>). Sin
+<code>orden_muestra</code>, si el catálogo garantiza una clave única o
+se la declara con <code>clave =</code>, el motor elige las filas por una
+huella de esa clave, y 2 corridas sobre la misma tabla leen las mismas.
+Sin clave, son las primeras que devuelve el motor, en un orden que SQL
+no garantiza. <code>metodo</code> y <code>reproducible</code> dicen cuál
+de los 3 casos fue.</p>
 </div>
 <div class="section level2">
 <h2 id="formas-de-muestreo">Formas de muestreo en el motor<a class="anchor" aria-label="anchor" href="#formas-de-muestreo"></a>
@@ -1103,14 +1106,12 @@ quedan:</p>
 <div class="section level2">
 <h2 id="no-traducido">⚠️ Lo que los agregados SQL no traducen<a class="anchor" aria-label="anchor" href="#no-traducido"></a>
 </h2>
-<p><code>sentinelas_numericos</code>, <code>aplicabilidad</code> y
-<code>columnas_opcionales</code> cambian lo que resume
-<code>perfil_muestra</code>. Los agregados SQL se calculan sin ellas:
-<code>AVG()</code> no sabe de centinelas. Cuando se declara alguna,
-<code>resumen_tabla$cobertura</code> recibe una fila
-<code>degradado</code> que lo dice. Con 30 edades <code>-999</code>
-declaradas como centinela, los 2 bloques publican 2 medias distintas
-sobre las mismas filas:</p>
+<p><code>sentinelas_numericos</code>, <code>cadenas_ausencia</code>,
+<code>columnas_opcionales</code> y <code>aplicabilidad</code> dicen qué
+valores y qué filas no cuentan. El resumen SQL las aplica con la regla
+de <code><a href="../reference/perfilar.html">perfilar()</a></code>, y lo que no puede aplicar lo declara por
+columna. Con 30 edades <code>-999</code> declaradas como centinela, los
+2 bloques publican la misma media:</p>
 <div class="sourceCode" id="cb14"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">centinelas</span> <span class="op">&lt;-</span> <span class="va">tramites</span></span>
 <span><span class="va">centinelas</span><span class="op">$</span><span class="va">edad</span><span class="op">[</span><span class="fl">1</span><span class="op">:</span><span class="fl">30</span><span class="op">]</span> <span class="op">&lt;-</span> <span class="op">-</span><span class="fl">999L</span></span>
@@ -1123,21 +1124,62 @@ sobre las mismas filas:</p>
 <span>  perfil_muestra <span class="op">=</span> <span class="fu">media_edad</span><span class="op">(</span><span class="fu"><a href="../reference/accesores_perfil.html">columnas</a></span><span class="op">(</span><span class="va">declarado</span><span class="op">$</span><span class="va">perfil_muestra</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="op">)</span></span>
 <span><span class="co">#&gt;    resumen_sql perfil_muestra </span></span>
-<span><span class="co">#&gt;       50.53385       50.53385</span></span>
-<span><span class="fu"><a href="../reference/accesores_perfil.html">cobertura</a></span><span class="op">(</span><span class="va">declarado</span><span class="op">)</span><span class="op">[</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"bloque"</span>, <span class="st">"elemento"</span>, <span class="st">"estado"</span><span class="op">)</span><span class="op">]</span></span>
-<span><span class="co">#&gt; [1] bloque   elemento estado  </span></span>
-<span><span class="co">#&gt; &lt;0 rows&gt; (or 0-length row.names)</span></span></code></pre></div>
+<span><span class="co">#&gt;       50.53385       50.53385</span></span></code></pre></div>
 <p>Sobre un <code>perfil_dbi</code>, <code><a href="../reference/accesores_perfil.html">columnas()</a></code> devuelve
 las del resumen SQL. Las del perfil de muestra se piden sobre
 <code>perfil_muestra</code>.</p>
-<p>Cuando existen los 2 bloques, <code><a href="../reference/perfilar_dbi.html">perfilar_dbi()</a></code> los cruza.
-Compara sólo lo que ambos miden con la misma semántica. Lo que una
-declaración cambia a propósito queda en
-<code>meta$corroboracion_bloques$no_comparadas</code>, con su causa:</p>
+<p>Una regla de <code>aplicabilidad</code> se traduce al SQL del motor
+si está hecha de comparaciones, <code>%in%</code>, <code><a href="https://rdrr.io/r/base/NA.html" class="external-link">is.na()</a></code>,
+<code>&amp;</code>, <code>|</code> y <code>!</code> sobre columnas y
+valores. Todas las cifras de su columna son entonces de las filas donde
+la regla se cumple, y <code>n_aplicables</code> dice cuántas son. Una
+regla que llama a otra función no se traduce, y el resumen no publica en
+su lugar cifras de la tabla entera:</p>
 <div class="sourceCode" id="cb15"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="va">declarado</span><span class="op">$</span><span class="va">resumen_tabla</span><span class="op">$</span><span class="va">meta</span><span class="op">$</span><span class="va">corroboracion_bloques</span><span class="op">$</span><span class="va">no_comparadas</span>, <span class="fl">4</span><span class="op">)</span></span>
-<span><span class="co">#&gt; [1] columna metrica causa  </span></span>
-<span><span class="co">#&gt; &lt;0 rows&gt; (or 0-length row.names)</span></span></code></pre></div>
+<code class="sourceCode R"><span><span class="va">con_regla</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">regla</span>, <span class="va">...</span><span class="op">)</span> <span class="op">{</span></span>
+<span>  <span class="fu"><a href="../reference/perfilar_dbi.html">perfilar_dbi</a></span><span class="op">(</span><span class="va">con</span>, <span class="st">"tramites"</span>, aplicabilidad <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>monto <span class="op">=</span> <span class="va">regla</span><span class="op">)</span>,</span>
+<span>               orden_muestra <span class="op">=</span> <span class="st">"id_tramite"</span>, <span class="va">...</span><span class="op">)</span></span>
+<span><span class="op">}</span></span>
+<span><span class="va">parcial</span> <span class="op">&lt;-</span> <span class="fu">con_regla</span><span class="op">(</span><span class="op">~</span> <span class="fu"><a href="https://rdrr.io/r/base/startsWith.html" class="external-link">startsWith</a></span><span class="op">(</span><span class="va">categoria</span>, <span class="st">"A"</span><span class="op">)</span>, muestra <span class="op">=</span> <span class="fl">500</span><span class="op">)</span></span>
+<span><span class="va">corridas</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span></span>
+<span>  se_traduce <span class="op">=</span> <span class="fu">con_regla</span><span class="op">(</span><span class="op">~</span> <span class="va">categoria</span> <span class="op">==</span> <span class="st">"A"</span>, muestra <span class="op">=</span> <span class="fl">500</span><span class="op">)</span>,</span>
+<span>  no_se_traduce <span class="op">=</span> <span class="va">parcial</span>,</span>
+<span>  no_se_traduce_muestra_entera <span class="op">=</span> <span class="fu">con_regla</span><span class="op">(</span><span class="op">~</span> <span class="fu"><a href="https://rdrr.io/r/base/startsWith.html" class="external-link">startsWith</a></span><span class="op">(</span><span class="va">categoria</span>, <span class="st">"A"</span><span class="op">)</span><span class="op">)</span>,</span>
+<span>  no_se_traduce_por_bloques <span class="op">=</span> <span class="fu">con_regla</span><span class="op">(</span></span>
+<span>    <span class="op">~</span> <span class="fu"><a href="https://rdrr.io/r/base/startsWith.html" class="external-link">startsWith</a></span><span class="op">(</span><span class="va">categoria</span>, <span class="st">"A"</span><span class="op">)</span>, muestra <span class="op">=</span> <span class="fl">500</span>, bloque_filas <span class="op">=</span> <span class="fl">500</span></span>
+<span>  <span class="op">)</span></span>
+<span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/do.call.html" class="external-link">do.call</a></span><span class="op">(</span><span class="va">rbind</span>, <span class="fu"><a href="https://rdrr.io/r/base/lapply.html" class="external-link">lapply</a></span><span class="op">(</span><span class="va">corridas</span>, <span class="kw">function</span><span class="op">(</span><span class="va">x</span><span class="op">)</span> <span class="op">{</span></span>
+<span>  <span class="fu"><a href="../reference/accesores_perfil.html">columnas</a></span><span class="op">(</span><span class="va">x</span><span class="op">)</span><span class="op">[</span><span class="fu"><a href="../reference/accesores_perfil.html">columnas</a></span><span class="op">(</span><span class="va">x</span><span class="op">)</span><span class="op">$</span><span class="va">columna</span> <span class="op">==</span> <span class="st">"monto"</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"n_aplicables"</span>, <span class="st">"media"</span>, <span class="st">"maximo"</span><span class="op">)</span><span class="op">]</span></span>
+<span><span class="op">}</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="co">#&gt;                              n_aplicables    media   maximo</span></span>
+<span><span class="co">#&gt; se_traduce                            513 15742.99 263338.1</span></span>
+<span><span class="co">#&gt; no_se_traduce                          NA       NA       NA</span></span>
+<span><span class="co">#&gt; no_se_traduce_muestra_entera          513 15742.99 263338.1</span></span>
+<span><span class="co">#&gt; no_se_traduce_por_bloques             513 15742.99 263338.1</span></span></code></pre></div>
+<p>Con una regla que no se traduce:</p>
+<ul>
+<li>si <code>perfil_muestra</code> lee la tabla entera, como por
+omisión, las cifras salen de ahí;</li>
+<li>si lee una parte, quedan <code>NA</code> y
+<code>no_disponible</code>. Una fila <code>degradado</code> de
+<code>resumen_tabla$cobertura</code> (<code>monto::aplicabilidad</code>)
+dice qué no se tradujo y cómo resolverlo;</li>
+<li>
+<code>bloque_filas</code> y <code>universo = "muestra_motor"</code>
+aplican cualquier regla, porque la evalúan en R.</li>
+</ul>
+<p>Cuando existen los 2 bloques, <code><a href="../reference/perfilar_dbi.html">perfilar_dbi()</a></code> los cruza.
+Compara sólo lo que ambos miden con la misma semántica. Lo que el
+resumen no pudo aplicar queda en
+<code>meta$corroboracion_bloques$no_comparadas</code>, con su causa:</p>
+<div class="sourceCode" id="cb16"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="va">parcial</span><span class="op">$</span><span class="va">resumen_tabla</span><span class="op">$</span><span class="va">meta</span><span class="op">$</span><span class="va">corroboracion_bloques</span><span class="op">$</span><span class="va">no_comparadas</span>, <span class="fl">4</span><span class="op">)</span></span>
+<span><span class="co">#&gt;   columna metrica                                   causa</span></span>
+<span><span class="co">#&gt; 1   monto   media aplicabilidad; no_disponible_en_resumen</span></span>
+<span><span class="co">#&gt; 2   monto mediana aplicabilidad; no_disponible_en_resumen</span></span>
+<span><span class="co">#&gt; 3   monto  minimo aplicabilidad; no_disponible_en_resumen</span></span>
+<span><span class="co">#&gt; 4   monto  maximo aplicabilidad; no_disponible_en_resumen</span></span></code></pre></div>
 <p>Si 2 valores comparables difieren más allá de la tolerancia, la
 cobertura recibe una fila <code>divergencia</code> con los 2 valores. No
 se elige un ganador. Si la muestra cubre sólo parte de la tabla, una
@@ -1151,9 +1193,9 @@ de máquina relativos;</li>
 <li>para la media y el desvío, que cada lado acumula a su modo,
 <code>1e-10</code> relativa.</li>
 </ul>
-<p><code>columnas_codigo</code>, que llega por <code>...</code>, sí vale
-en el resumen. La media, la mediana y el desvío de una columna declarada
-quedan en <code>NA</code>, y la cobertura los marca
+<p><code>columnas_codigo</code>, que llega por <code>...</code>, también
+vale en el resumen. La media, la mediana y el desvío de una columna
+declarada quedan en <code>NA</code>, y la cobertura los marca
 <code>no_aplica</code>.</p>
 </div>
 <div class="section level2">
@@ -1207,6 +1249,29 @@ de <code>resumen_tabla$columnas</code>:</p>
 <p><code>metricas = c("validos", "basicos", "desvio")</code> evita la
 cardinalidad, la moda y la mediana, que son las consultas que agrupan u
 ordenan. <code>metricas = "validos"</code> deja sólo la completitud.</p>
+<p>Una columna de texto que <code><a href="../reference/perfilar.html">perfilar()</a></code> lee como número
+tiene también sus magnitudes, sin otra consulta. Con
+<code>bloque_muestra = "solo_agregados"</code> sobre la tabla completa
+no, porque no se lee ningún valor.</p>
+<p>Los faltantes disfrazados los cuenta el motor sobre la tabla entera
+si se pide una <code>muestra</code> finita. Con
+<code>muestra = Inf</code> el resumen no trae esa columna: la cifra está
+en <code>perfil_muestra</code>, que ya leyó la tabla. Las 30 edades
+<code>-999</code> están en las primeras filas:</p>
+<div class="sourceCode" id="cb17"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">disfrazados</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">...</span><span class="op">)</span> <span class="op">{</span></span>
+<span>  <span class="va">x</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/perfilar_dbi.html">perfilar_dbi</a></span><span class="op">(</span><span class="va">con</span>, <span class="st">"centinelas"</span>, orden_muestra <span class="op">=</span> <span class="st">"id_tramite"</span>, <span class="va">...</span><span class="op">)</span></span>
+<span>  <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span></span>
+<span>    resumen_sql <span class="op">=</span> <span class="fu"><a href="../reference/accesores_perfil.html">columnas</a></span><span class="op">(</span><span class="va">x</span><span class="op">)</span><span class="op">$</span><span class="va">n_faltantes_disfrazados</span><span class="op">[</span><span class="fl">4</span><span class="op">]</span>,</span>
+<span>    perfil_muestra <span class="op">=</span> <span class="fu"><a href="../reference/accesores_perfil.html">columnas</a></span><span class="op">(</span><span class="va">x</span><span class="op">$</span><span class="va">perfil_muestra</span><span class="op">)</span><span class="op">$</span><span class="va">n_faltantes_disfrazados</span><span class="op">[</span><span class="fl">4</span><span class="op">]</span></span>
+<span>  <span class="op">)</span></span>
+<span><span class="op">}</span></span>
+<span><span class="fu">disfrazados</span><span class="op">(</span>muestra <span class="op">=</span> <span class="fl">10</span><span class="op">)</span></span>
+<span><span class="co">#&gt;    resumen_sql perfil_muestra </span></span>
+<span><span class="co">#&gt;             30             10</span></span>
+<span><span class="fu">disfrazados</span><span class="op">(</span>muestra <span class="op">=</span> <span class="cn">Inf</span><span class="op">)</span></span>
+<span><span class="co">#&gt; perfil_muestra </span></span>
+<span><span class="co">#&gt;             30</span></span></code></pre></div>
 <p>Cada fila de <code>resumen_tabla$sql</code> lleva
 <code>estado</code>, <code>alcance</code>, <code>universo</code>,
 <code>tamano_muestra</code>, <code>fraccion</code>, <code>metodo</code>
@@ -1248,7 +1313,7 @@ PostgreSQL, publicado como <code>estimado_catalogo</code>, sólo con
 <p>No hay repliegue entre estrategias: una estrategia sin capacidad
 queda <code>no_disponible</code> y nunca se convierte en un conteo
 exacto. En SQLite, el catálogo no existe:</p>
-<div class="sourceCode" id="cb16"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb18"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">por_catalogo</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/perfilar_dbi.html">perfilar_dbi</a></span><span class="op">(</span></span>
 <span>  <span class="va">con</span>, <span class="st">"tramites"</span>, estrategia_distintos <span class="op">=</span> <span class="st">"catalogo"</span>,</span>
 <span>  bloque_muestra <span class="op">=</span> <span class="st">"solo_agregados"</span></span>
@@ -1339,7 +1404,7 @@ eso, la sonda tiene que aceptar la división entera con <code>%</code> y
 <p><code>tamano_lote</code> fija los 2 tamaños a la vez. La cantidad de
 consultas que cada tamaño produce sobre la tabla del ejemplo, según el
 plan:</p>
-<div class="sourceCode" id="cb17"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb19"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">consultas_por_lote</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">...</span><span class="op">)</span> <span class="op">{</span></span>
 <span>  <span class="va">plan</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/plan_perfilado_dbi.html">plan_perfilado_dbi</a></span><span class="op">(</span><span class="va">con</span>, <span class="st">"tramites"</span>, <span class="va">...</span><span class="op">)</span></span>
 <span>  <span class="va">tabla</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/as.data.frame.html" class="external-link">as.data.frame</a></span><span class="op">(</span><span class="va">plan</span><span class="op">)</span></span>
@@ -1397,7 +1462,7 @@ El orden de degradación es:</p>
 </h2>
 <p>La moda y la mediana son las métricas caras.
 <code>politica_costo</code> acepta 2 valores, y ninguno más:</p>
-<div class="sourceCode" id="cb18"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb20"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/conditions.html" class="external-link">tryCatch</a></span><span class="op">(</span></span>
 <span>  <span class="fu"><a href="../reference/perfilar_dbi.html">perfilar_dbi</a></span><span class="op">(</span><span class="va">con</span>, <span class="st">"tramites"</span>, politica_costo <span class="op">=</span> <span class="st">"ninguna"</span><span class="op">)</span>,</span>
 <span>  error <span class="op">=</span> <span class="kw">function</span><span class="op">(</span><span class="va">e</span><span class="op">)</span> <span class="fu"><a href="https://rdrr.io/r/base/writeLines.html" class="external-link">writeLines</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/strwrap.html" class="external-link">strwrap</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/conditions.html" class="external-link">conditionMessage</a></span><span class="op">(</span><span class="va">e</span><span class="op">)</span>, <span class="fl">88</span><span class="op">)</span><span class="op">)</span></span>
@@ -1418,7 +1483,7 @@ umbral vale <code>0.5</code> por omisión y se puede mover en cada
 llamada. La mediana no se omite por cardinalidad: su costo lo gobiernan
 las filas.</li>
 </ul>
-<div class="sourceCode" id="cb19"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb21"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">barato</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/perfilar_dbi.html">perfilar_dbi</a></span><span class="op">(</span><span class="va">con</span>, <span class="st">"tramites"</span>, politica_costo <span class="op">=</span> <span class="st">"por_cardinalidad"</span><span class="op">)</span></span>
 <span><span class="va">s</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/accesores_perfil.html">sql_perfil</a></span><span class="op">(</span><span class="va">barato</span><span class="op">)</span></span>
 <span><span class="va">s</span><span class="op">[</span><span class="va">s</span><span class="op">$</span><span class="va">estado</span> <span class="op">==</span> <span class="st">"omitido_por_costo"</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"columna"</span>, <span class="st">"metrica"</span>, <span class="st">"estado"</span><span class="op">)</span><span class="op">]</span></span>
@@ -1442,7 +1507,7 @@ consultas. La tabla que sigue tiene 200 filas y 158 columnas:</p>
 </ul>
 <p>Es la misma que usan <code>benchmark/medir_plan_ancho.R</code> y
 <code>benchmark/medir_politica_costo.R</code>:</p>
-<div class="sourceCode" id="cb20"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb22"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed</a></span><span class="op">(</span><span class="fl">1</span><span class="op">)</span></span>
 <span><span class="va">filas</span> <span class="op">&lt;-</span> <span class="fl">200</span></span>
 <span><span class="va">generar</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">prefijo</span>, <span class="va">k</span>, <span class="va">valores</span><span class="op">)</span> <span class="op">{</span></span>
@@ -1505,7 +1570,7 @@ preparación:</p>
 </ul>
 <p>Dice cuántas consultas emitiría el perfilado, de qué clase y con qué
 alcance. No escanea datos para decidir el costo.</p>
-<div class="sourceCode" id="cb21"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb23"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">plan</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/plan_perfilado_dbi.html">plan_perfilado_dbi</a></span><span class="op">(</span><span class="va">con</span>, <span class="st">"tramites"</span><span class="op">)</span></span>
 <span><span class="fu">knitr</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/knitr/man/kable.html" class="external-link">kable</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/as.data.frame.html" class="external-link">as.data.frame</a></span><span class="op">(</span><span class="va">plan</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
 <table class="table">
@@ -1596,6 +1661,12 @@ CASE + desvio)</td>
 <td align="right">1</td>
 </tr>
 <tr class="odd">
+<td align="left">conteos de faltantes disfrazados</td>
+<td align="right">0</td>
+<td align="left">escanea la tabla completa</td>
+<td align="right">6</td>
+</tr>
+<tr class="even">
 <td align="left">verificacion de estabilidad (conteo y agregado
 final)</td>
 <td align="right">1</td>
@@ -1612,7 +1683,7 @@ ningún lote se rechaza. Con
 <code>politica_costo = "por_cardinalidad"</code>, supone que se omite la
 moda cuya cardinalidad no se conoce.</li>
 <li>
-<code>attr(plan, "total_maximo")</code> (37) suma el camino que
+<code>attr(plan, "total_maximo")</code> (43) suma el camino que
 ejecuta esa moda y las sondas de bisección, si el motor rechazara todos
 los lotes. Son hasta <code>2n − 1</code> por lote de <code>n</code>
 columnas. <code>total_lotes_rechazados</code> publica el mismo
@@ -1640,7 +1711,7 @@ queda afuera por el presupuesto.</p>
 <p>La cuenta sigue a la composición de la tabla, no a la cantidad de
 columnas. Con la tabla ancha de la sección anterior y una de 158
 columnas, todas de texto:</p>
-<div class="sourceCode" id="cb22"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb24"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">plan_ancho</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/plan_perfilado_dbi.html">plan_perfilado_dbi</a></span><span class="op">(</span><span class="va">con</span>, <span class="st">"ancha"</span><span class="op">)</span></span>
 <span><span class="va">recorre</span> <span class="op">&lt;-</span> <span class="op">!</span><span class="fu"><a href="https://rdrr.io/r/base/character.html" class="external-link">as.character</a></span><span class="op">(</span><span class="va">plan_ancho</span><span class="op">$</span><span class="va">alcance</span><span class="op">)</span> <span class="op"><a href="https://rdrr.io/r/base/match.html" class="external-link">%in%</a></span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"una vez"</span>, <span class="st">"lee las filas pedidas"</span><span class="op">)</span></span>
 <span><span class="va">texto</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/as.data.frame.html" class="external-link">as.data.frame</a></span><span class="op">(</span><span class="fu">generar</span><span class="op">(</span><span class="st">"txt"</span>, <span class="fl">158</span>, <span class="kw">function</span><span class="op">(</span><span class="op">)</span> <span class="fu"><a href="https://rdrr.io/r/base/sample.html" class="external-link">sample</a></span><span class="op">(</span><span class="va">letters</span>, <span class="va">filas</span>, replace <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span>
@@ -1681,7 +1752,7 @@ si no se conoce el número de filas. El plan no cuenta filas. Sólo en
 PostgreSQL, un <code>pg_class.reltuples</code> positivo aporta una
 estimación de catálogo, rotulada como tal. En SQLite queda
 desconocida:</p>
-<div class="sourceCode" id="cb23"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb25"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/attr.html" class="external-link">attr</a></span><span class="op">(</span><span class="va">plan</span>, <span class="st">"magnitud"</span><span class="op">)</span></span>
 <span><span class="co">#&gt; [1] "desconocida"</span></span>
 <span><span class="fu">num</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/attr.html" class="external-link">attr</a></span><span class="op">(</span><span class="va">plan</span>, <span class="st">"pares_texto"</span><span class="op">)</span><span class="op">)</span></span>
@@ -1769,7 +1840,7 @@ de las demás</td>
 de distintos no hay nada que proyectar. La proyección de distintos no
 usa <code>reltuples</code>. Si la moda no tiene cardinalidad, la
 proyección lo declara en vez de suponerla.</p>
-<div class="sourceCode" id="cb24"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb26"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">costo</span> <span class="op">&lt;-</span> <span class="va">por_omision</span><span class="op">$</span><span class="va">resumen_tabla</span><span class="op">$</span><span class="va">meta</span><span class="op">$</span><span class="va">costo_distintos</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/utils/str.html" class="external-link">str</a></span><span class="op">(</span><span class="va">costo</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"disponible"</span>, <span class="st">"n_lotes"</span><span class="op">)</span><span class="op">]</span><span class="op">)</span></span>
 <span><span class="co">#&gt; List of 2</span></span>
@@ -1816,7 +1887,7 @@ aviso de tabla ancha.</p>
 cuánto puede tardar una tabla por su cantidad de celdas. Desde 100.000
 celdas avisa la duración estimada, sólo en una sesión interactiva. La
 proyección se guarda siempre:</p>
-<div class="sourceCode" id="cb25"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb27"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/utils/str.html" class="external-link">str</a></span><span class="op">(</span><span class="va">ajustado</span><span class="op">$</span><span class="va">meta</span><span class="op">$</span><span class="va">costo_tabla_ancha</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span></span>
 <span>  <span class="st">"celdas"</span>, <span class="st">"duracion_estimada_segundos"</span>, <span class="st">"umbral_celdas"</span></span>
 <span><span class="op">)</span><span class="op">]</span><span class="op">)</span></span>
@@ -1873,7 +1944,7 @@ mismo orden, y esos campos quedan en <code>NA</code>.</p>
 <strong>consulta</strong>, repetida en cada fila que esa consulta
 produjo. Para sumar, sólo cuentan las filas de <code>nivel = 1</code>,
 la primera de cada <code>consulta_id</code>:</p>
-<div class="sourceCode" id="cb26"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb28"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">s</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/accesores_perfil.html">sql_perfil</a></span><span class="op">(</span><span class="va">por_omision</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/table.html" class="external-link">table</a></span><span class="op">(</span><span class="va">s</span><span class="op">$</span><span class="va">nivel</span>, useNA <span class="op">=</span> <span class="st">"ifany"</span><span class="op">)</span></span>
 <span><span class="co">#&gt; </span></span>
@@ -1881,7 +1952,7 @@ la primera de cada <code>consulta_id</code>:</p>
 <span><span class="co">#&gt; 17 43</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/length.html" class="external-link">length</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/unique.html" class="external-link">unique</a></span><span class="op">(</span><span class="fu">stats</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/r/stats/na.fail.html" class="external-link">na.omit</a></span><span class="op">(</span><span class="va">s</span><span class="op">$</span><span class="va">consulta_id</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="co">#&gt; [1] 10</span></span></code></pre></div>
-<div class="sourceCode" id="cb27"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb29"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/sum.html" class="external-link">sum</a></span><span class="op">(</span><span class="va">s</span><span class="op">$</span><span class="va">duracion_ms</span><span class="op">[</span><span class="va">s</span><span class="op">$</span><span class="va">nivel</span> <span class="op">==</span> <span class="fl">1</span><span class="op">]</span>, na.rm <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></code></pre></div>
 <p>Hay 2 identificadores que responden preguntas distintas:</p>
 <ul>
@@ -1899,7 +1970,7 @@ como <code>creciente</code>, <code>acotado</code> o <code>NA</code>.</p>
 <p><code>resumen_tabla$tiempos</code> reúne las etapas grandes del
 cliente en la misma unidad. Las de <code>nivel = 1</code> son disjuntas;
 las de nivel mayor están contenidas en alguna de ellas:</p>
-<div class="sourceCode" id="cb28"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb30"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">por_omision</span><span class="op">$</span><span class="va">resumen_tabla</span><span class="op">$</span><span class="va">tiempos</span><span class="op">[</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"etapa"</span>, <span class="st">"nivel"</span>, <span class="st">"estado"</span><span class="op">)</span><span class="op">]</span></span>
 <span><span class="co">#&gt;                             etapa nivel        estado</span></span>
 <span><span class="co">#&gt; 1            ausencia_estructural     2        medido</span></span>
@@ -1922,7 +1993,7 @@ apaga y <code>TRUE</code> la fuerza. No cambia ningún valor medido.</p>
 </h2>
 <p><code><a href="../reference/plan_perfilado_dbi.html">plan_perfilado_dbi()</a></code> no estima la memoria del
 procesamiento en R, y lo declara:</p>
-<div class="sourceCode" id="cb29"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb31"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">memoria</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/attr.html" class="external-link">attr</a></span><span class="op">(</span><span class="va">plan</span>, <span class="st">"memoria_procesamiento"</span><span class="op">)</span></span>
 <span><span class="va">memoria</span><span class="op">$</span><span class="va">estado</span></span>
 <span><span class="co">#&gt; [1] "no_estimada"</span></span>
@@ -1934,7 +2005,7 @@ procesamiento en R, y lo declara:</p>
 rotulada como magnitud y no como consumo;</li>
 <li>referencias de otras corridas, que son textos fijos del código.</li>
 </ul>
-<div class="sourceCode" id="cb30"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb32"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/names.html" class="external-link">names</a></span><span class="op">(</span><span class="va">memoria</span><span class="op">)</span></span>
 <span><span class="co">#&gt; [1] "estado"            "estimada"          "motivo"            "magnitud"         </span></span>
 <span><span class="co">#&gt; [5] "referencias"       "distincion"        "reparto_observado"</span></span>
@@ -2064,7 +2135,7 @@ y rendimiento</a>.</p>
 </h2>
 <p>Los agregados son sentencias separadas, y la tabla puede cambiar
 entre ellas. El resumen lo publica:</p>
-<div class="sourceCode" id="cb31"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb33"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">por_omision</span><span class="op">$</span><span class="va">resumen_tabla</span><span class="op">$</span><span class="va">meta</span><span class="op">$</span><span class="va">snapshot</span></span>
 <span><span class="co">#&gt; [1] FALSE</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/writeLines.html" class="external-link">writeLines</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/strwrap.html" class="external-link">strwrap</a></span><span class="op">(</span><span class="va">por_omision</span><span class="op">$</span><span class="va">resumen_tabla</span><span class="op">$</span><span class="va">meta</span><span class="op">$</span><span class="va">nota_snapshot</span>, <span class="fl">88</span><span class="op">)</span><span class="op">)</span></span>
@@ -2096,7 +2167,7 @@ suma de control. Un registro ausente publica
 <code>spool_incompleto:trailer_ausente</code>, y una suma que no
 coincide, <code>spool_checksum_invalido</code>. La copia no escribe en
 la conexión ni crea objetos temporales en el motor:</p>
-<div class="sourceCode" id="cb32"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb34"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">copia</span> <span class="op">&lt;-</span> <span class="va">del_motor</span><span class="op">$</span><span class="va">resumen_tabla</span><span class="op">$</span><span class="va">meta</span><span class="op">$</span><span class="va">materializacion</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/utils/str.html" class="external-link">str</a></span><span class="op">(</span><span class="va">copia</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"backend"</span>, <span class="st">"estado"</span>, <span class="st">"externo"</span>, <span class="st">"objetos_temporales_motor"</span>,</span>
 <span>            <span class="st">"validado_relectura"</span><span class="op">)</span><span class="op">]</span><span class="op">)</span></span>
@@ -2113,8 +2184,10 @@ del cliente, no una instantánea transaccional del motor.</p>
 <p>Para una lectura consistente, la vía se puede correr dentro de una
 transacción abierta por el usuario. Ese usuario fija el nivel de
 aislamiento que el motor necesite. El paquete nunca manda
-<code>BEGIN</code>, <code>COMMIT</code> ni <code>ROLLBACK</code>. Fuera
-de una transacción, no agrega sentencias de ese tipo. Lo mismo vale para
+<code>BEGIN</code>, <code>COMMIT</code> ni <code>ROLLBACK</code> sobre
+ella. Fuera de una transacción no agrega sentencias de ese tipo, salvo
+al compilar un plan en PostgreSQL (<code>compilar = TRUE</code>), que
+abre una propia y la revierte. Lo mismo vale para
 <code><a href="../reference/plan_perfilado_dbi.html">plan_perfilado_dbi()</a></code>, <code><a href="../reference/perfilar_coleccion.html">perfilar_coleccion()</a></code> y
 <code><a href="../reference/relaciones_coleccion.html">relaciones_coleccion()</a></code>.</p>
 <table class="table">
@@ -2204,7 +2277,7 @@ dbFetch(n)</td>
 </tr>
 </tbody>
 </table>
-<div class="sourceCode" id="cb33"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb35"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">dialecto</span> <span class="op">&lt;-</span> <span class="va">por_omision</span><span class="op">$</span><span class="va">resumen_tabla</span><span class="op">$</span><span class="va">meta</span><span class="op">$</span><span class="va">dialecto</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/utils/str.html" class="external-link">str</a></span><span class="op">(</span><span class="va">dialecto</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"nombre"</span>, <span class="st">"declarado"</span><span class="op">)</span><span class="op">]</span><span class="op">)</span></span>
 <span><span class="co">#&gt; List of 2</span></span>
@@ -2217,7 +2290,7 @@ cliente con <code>dbSendQuery()</code> y <code>dbFetch(n)</code>. Ahí la
 mediana exacta se declara no disponible, en vez de traer media tabla a
 memoria. Si la sonda no acierta, <code>dialecto =</code> declara la
 capacidad sin sondear:</p>
-<div class="sourceCode" id="cb34"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb36"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">portable</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/perfilar_dbi.html">perfilar_dbi</a></span><span class="op">(</span><span class="va">con</span>, <span class="st">"tramites"</span>, dialecto <span class="op">=</span> <span class="st">"portable"</span>,</span>
 <span>                         bloque_muestra <span class="op">=</span> <span class="st">"solo_agregados"</span><span class="op">)</span></span>
 <span><span class="va">s</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/accesores_perfil.html">sql_perfil</a></span><span class="op">(</span><span class="va">portable</span><span class="op">)</span></span>
@@ -2227,7 +2300,7 @@ capacidad sin sondear:</p>
 barata no alcanza: un motor puede aceptar una cláusula con un filtro
 trivialmente falso y rechazarla sin él. DuckDB lo hace con el muestreo
 por bloques:</p>
-<div class="sourceCode" id="cb35"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb37"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">probar</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">sql</span><span class="op">)</span> <span class="op">{</span></span>
 <span>  <span class="kw"><a href="https://rdrr.io/r/base/conditions.html" class="external-link">tryCatch</a></span><span class="op">(</span><span class="op">{</span> <span class="fu">DBI</span><span class="fu">::</span><span class="fu"><a href="https://dbi.r-dbi.org/reference/dbGetQuery.html" class="external-link">dbGetQuery</a></span><span class="op">(</span><span class="va">duck</span>, <span class="va">sql</span><span class="op">)</span>; <span class="st">"aceptada"</span> <span class="op">}</span>,</span>
 <span>           error <span class="op">=</span> <span class="kw">function</span><span class="op">(</span><span class="va">e</span><span class="op">)</span> <span class="st">"rechazada"</span><span class="op">)</span></span>
@@ -2294,17 +2367,21 @@ no recibe agregados cuantitativos</td>
 <td>una columna de afinidad numérica admite texto, y RSQLite lo lee como
 <code>0</code>
 </td>
-<td>cuenta con <code><a href="https://rdrr.io/r/base/typeof.html" class="external-link">typeof()</a></code> los valores guardados como texto o
-blob y declara la divergencia con esa causa</td>
+<td>cuenta con <code><a href="https://rdrr.io/r/base/typeof.html" class="external-link">typeof()</a></code> lo que guarda la columna y, si hay
+números y texto, la lee entera como texto. Si <code><a href="../reference/perfilar.html">perfilar()</a></code> la
+toma por números (unos <code>S/D</code> entre cifras), publica sus
+magnitudes; si no, quedan <code>no_disponible</code>. La cobertura lo
+declara</td>
 </tr>
 <tr class="odd">
-<td>DuckDB</td>
+<td>DuckDB, PostgreSQL</td>
 <td>
 <code>NaN</code> es un valor: cuenta como presente y distinto, y
 <code>MAX</code> o <code>AVG</code> responden <code>NaN</code>
 </td>
-<td>una métrica respondida con <code>NaN</code> queda
-<code>no_disponible</code> con su motivo</td>
+<td>cuenta como faltante, como en <code><a href="../reference/perfilar.html">perfilar()</a></code>: no entra en
+los distintos ni en la moda, y las magnitudes son de los demás
+valores</td>
 </tr>
 <tr class="even">
 <td>SQLite, PostgreSQL, DuckDB</td>
@@ -2399,7 +2476,10 @@ el motor devuelve como texto; por la muestra del motor con
 sentencia de los agregados. El desvío de <code>perfil_muestra</code>
 sigue la regla de los dobles en todas las vías: no se publica, queda en
 <code>perfil_muestra$meta$desvio_decimal_doble</code>, y la
-corroboración no lo compara (causa <code>decimal_doble</code>)</td>
+corroboración no lo compara (causa <code>decimal_doble</code>). Los
+distintos, la moda y la frecuencia de <code>perfil_muestra</code> juntan
+las celdas que el doble no distingue: la corroboración los deja
+<code>no_corroborada</code> con esa causa</td>
 </tr>
 <tr class="odd">
 <td>MySQL, MariaDB, SQL Server, PostgreSQL, DuckDB</td>
@@ -2477,7 +2557,7 @@ recortaría; la corroboración declara la diferencia</td>
 </table>
 <p>La media de <code>{1e16, 1, -1e16}</code> es 1/3. Cada vía la calcula
 a su modo, y ninguna se toma por verdadera:</p>
-<div class="sourceCode" id="cb36"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb38"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">cancelan</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>x <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">1e16</span>, <span class="fl">1</span>, <span class="op">-</span><span class="fl">1e16</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="fu">DBI</span><span class="fu">::</span><span class="fu"><a href="https://dbi.r-dbi.org/reference/dbWriteTable.html" class="external-link">dbWriteTable</a></span><span class="op">(</span><span class="va">con</span>, <span class="st">"cancelan"</span>, <span class="va">cancelan</span><span class="op">)</span></span>
 <span><span class="fu">DBI</span><span class="fu">::</span><span class="fu"><a href="https://dbi.r-dbi.org/reference/dbWriteTable.html" class="external-link">dbWriteTable</a></span><span class="op">(</span><span class="va">duck</span>, <span class="st">"cancelan"</span>, <span class="va">cancelan</span><span class="op">)</span></span>
@@ -2492,7 +2572,7 @@ a su modo, y ninguna se toma por verdadera:</p>
 corroboración deja la fila <code>divergencia</code> con los 2
 valores.</p>
 <p>En SQLite, la diferencia de las fechas se ve así:</p>
-<div class="sourceCode" id="cb37"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb39"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">fechas</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>f <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/as.Date.html" class="external-link">as.Date</a></span><span class="op">(</span><span class="st">"2019-03-01"</span><span class="op">)</span> <span class="op">+</span> <span class="fl">0</span><span class="op">:</span><span class="fl">9</span><span class="op">)</span></span>
 <span><span class="va">perfilar_fechas</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">...</span><span class="op">)</span> <span class="op">{</span></span>
 <span>  <span class="va">base</span> <span class="op">&lt;-</span> <span class="fu">DBI</span><span class="fu">::</span><span class="fu"><a href="https://dbi.r-dbi.org/reference/dbConnect.html" class="external-link">dbConnect</a></span><span class="op">(</span><span class="fu">RSQLite</span><span class="fu">::</span><span class="fu"><a href="https://rsqlite.r-dbi.org/reference/SQLite.html" class="external-link">SQLite</a></span><span class="op">(</span><span class="op">)</span>, <span class="st">":memory:"</span>, <span class="va">...</span><span class="op">)</span></span>
@@ -2520,7 +2600,7 @@ las columnas reales (los lee del catálogo) por cada regla del modelo que
 <code><a href="../reference/medir_dbi.html">medir_dbi()</a></code> traduce a SQL, y compara lo que cuenta el motor
 con lo que cuenta R.</p>
 <p>Un ejemplo con una columna de texto que no compara por bytes:</p>
-<div class="sourceCode" id="cb38"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb40"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">base_conf</span> <span class="op">&lt;-</span> <span class="fu">DBI</span><span class="fu">::</span><span class="fu"><a href="https://dbi.r-dbi.org/reference/dbConnect.html" class="external-link">dbConnect</a></span><span class="op">(</span><span class="fu">RSQLite</span><span class="fu">::</span><span class="fu"><a href="https://rsqlite.r-dbi.org/reference/SQLite.html" class="external-link">SQLite</a></span><span class="op">(</span><span class="op">)</span>, <span class="st">":memory:"</span><span class="op">)</span></span>
 <span><span class="fu">DBI</span><span class="fu">::</span><span class="fu"><a href="https://dbi.r-dbi.org/reference/dbExecute.html" class="external-link">dbExecute</a></span><span class="op">(</span></span>
 <span>  <span class="va">base_conf</span>, <span class="st">"CREATE TABLE tramites (id INTEGER, estado TEXT COLLATE NOCASE)"</span></span>
@@ -2563,7 +2643,7 @@ caso o que el motor no está verificado en ella; la regla se mide como
 siempre, con un aviso. La batería corre en SQLite, DuckDB, PostgreSQL
 (también 9.3), MySQL, MariaDB y SQL Server.</p>
 <p>El resultado se pasa a <code><a href="../reference/medir_dbi.html">medir_dbi()</a></code>:</p>
-<div class="sourceCode" id="cb39"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb41"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">medicion_conf</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/medir_dbi.html">medir_dbi</a></span><span class="op">(</span></span>
 <span>  <span class="va">modelo_tramites</span>, <span class="va">base_conf</span>, conformidad <span class="op">=</span> <span class="va">bateria</span>,</span>
 <span>  estrategia_no_sql <span class="op">=</span> <span class="st">"bloques"</span></span>
@@ -2599,7 +2679,7 @@ copia a R: guarda la referencia, sin la conexión.
 que la clave no tenga ausentes y sea única se verifica en cada medición,
 con una consulta, porque la tabla puede cambiar entre la declaración y
 la medición.</p>
-<div class="sourceCode" id="cb40"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb42"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">base_ref</span> <span class="op">&lt;-</span> <span class="fu">DBI</span><span class="fu">::</span><span class="fu"><a href="https://dbi.r-dbi.org/reference/dbConnect.html" class="external-link">dbConnect</a></span><span class="op">(</span><span class="fu">RSQLite</span><span class="fu">::</span><span class="fu"><a href="https://rsqlite.r-dbi.org/reference/SQLite.html" class="external-link">SQLite</a></span><span class="op">(</span><span class="op">)</span>, <span class="st">":memory:"</span><span class="op">)</span></span>
 <span><span class="fu">DBI</span><span class="fu">::</span><span class="fu"><a href="https://dbi.r-dbi.org/reference/dbWriteTable.html" class="external-link">dbWriteTable</a></span><span class="op">(</span><span class="va">base_ref</span>, <span class="st">"sucursales"</span>, <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span></span>
 <span>  id_sucursal <span class="op">=</span> <span class="fl">1</span><span class="op">:</span><span class="fl">4</span>, zona <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"Norte"</span>, <span class="st">"Sur"</span>, <span class="st">"Este"</span>, <span class="st">"Oeste"</span><span class="op">)</span></span>
@@ -2647,7 +2727,7 @@ el padrón dice <code>Este</code>; <code>norte</code> coincide con
 <code>Norte</code> porque el referencial normaliza por omisión. La
 sucursal 4 no tiene ventas: la cobertura es 3 de 4. Con las 2 tablas
 leídas a R, <code><a href="../reference/medir.html">medir()</a></code> da las mismas cuentas:</p>
-<div class="sourceCode" id="cb41"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb43"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">padron_en_r</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/referencial.html">referencial</a></span><span class="op">(</span></span>
 <span>  <span class="fu">DBI</span><span class="fu">::</span><span class="fu"><a href="https://dbi.r-dbi.org/reference/dbReadTable.html" class="external-link">dbReadTable</a></span><span class="op">(</span><span class="va">base_ref</span>, <span class="st">"sucursales"</span><span class="op">)</span>, clave <span class="op">=</span> <span class="st">"id_sucursal"</span>,</span>
 <span>  valor <span class="op">=</span> <span class="st">"zona"</span>, completo <span class="op">=</span> <span class="cn">TRUE</span>, alcance <span class="op">=</span> <span class="st">"sucursales del ejemplo"</span></span>
@@ -2671,7 +2751,7 @@ bordes, los dobles, las comillas. Con alguna, la métrica queda
 el motor cuenta los valores distintos de la entidad y R los compara con
 el método de la métrica (la vía <code>distintos_r</code>, que es también
 la de un referencial que está en R):</p>
-<div class="sourceCode" id="cb42"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb44"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/invisible.html" class="external-link">invisible</a></span><span class="op">(</span><span class="fu">DBI</span><span class="fu">::</span><span class="fu"><a href="https://dbi.r-dbi.org/reference/dbExecute.html" class="external-link">dbExecute</a></span><span class="op">(</span></span>
 <span>  <span class="va">base_ref</span>, <span class="st">"UPDATE ventas SET zona = 'Sur ' WHERE id_venta = 12"</span></span>
 <span><span class="op">)</span><span class="op">)</span></span>
@@ -2711,7 +2791,7 @@ qué se declara.</p>
 <code>prioridad</code> junta partes de una misma corrida, con el mismo
 <code>id_medicion</code> y la misma <code>fecha</code> declarada. La
 columna <code>fuente</code> dice de qué parte salió cada fila:</p>
-<div class="sourceCode" id="cb43"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb45"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">del_motor</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/medir_dbi.html">medir_dbi</a></span><span class="op">(</span></span>
 <span>  <span class="fu"><a href="../reference/modelo_calidad.html">modelo</a></span><span class="op">(</span></span>
 <span>    <span class="fu"><a href="../reference/modelo_calidad.html">instanciar</a></span><span class="op">(</span><span class="fu"><a href="../reference/modelo_calidad.html">especializar</a></span><span class="op">(</span><span class="va">nucleo</span><span class="op">$</span><span class="va">NoNulo</span>, <span class="st">"Zona presente"</span><span class="op">)</span>, <span class="st">"ventas"</span>, <span class="st">"zona"</span><span class="op">)</span>,</span>
@@ -2745,7 +2825,7 @@ prueba la huella de los datos; en el motor, un contador de
 modificaciones. SQLite y DuckDB no tienen uno que <code>lupa</code> lea,
 así que una tabla leída por las 2 partes no se junta, y el error dice
 por qué:</p>
-<div class="sourceCode" id="cb44"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb46"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">ventas_en_r</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/medir.html">medir</a></span><span class="op">(</span></span>
 <span>  <span class="fu"><a href="../reference/modelo_calidad.html">modelo</a></span><span class="op">(</span><span class="fu"><a href="../reference/modelo_calidad.html">instanciar</a></span><span class="op">(</span><span class="fu"><a href="../reference/modelo_calidad.html">especializar</a></span><span class="op">(</span><span class="va">nucleo</span><span class="op">$</span><span class="va">NoNulo</span>, <span class="st">"Zona presente"</span><span class="op">)</span>, <span class="st">"ventas"</span>, <span class="st">"zona"</span><span class="op">)</span><span class="op">)</span>,</span>
 <span>  <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>ventas <span class="op">=</span> <span class="fu">DBI</span><span class="fu">::</span><span class="fu"><a href="https://dbi.r-dbi.org/reference/dbReadTable.html" class="external-link">dbReadTable</a></span><span class="op">(</span><span class="va">base_ref</span>, <span class="st">"ventas"</span><span class="op">)</span><span class="op">)</span>,</span>
@@ -2841,8 +2921,9 @@ queda <code>desconocida</code>
 </tr>
 <tr class="even">
 <td>SQL Server</td>
-<td><code>information_schema</code></td>
-<td>nunca: queda <code>desconocida</code>
+<td><code>sys_catalog</code></td>
+<td>su índice está habilitado; si no,
+<code>declarada_no_garantizada</code>
 </td>
 </tr>
 <tr class="odd">
@@ -2853,7 +2934,7 @@ queda <code>desconocida</code>
 </tr>
 </tbody>
 </table>
-<div class="sourceCode" id="cb45"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb47"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">crear</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">conexion</span>, <span class="va">sql</span><span class="op">)</span> <span class="fu"><a href="https://rdrr.io/r/base/invisible.html" class="external-link">invisible</a></span><span class="op">(</span><span class="fu">DBI</span><span class="fu">::</span><span class="fu"><a href="https://dbi.r-dbi.org/reference/dbExecute.html" class="external-link">dbExecute</a></span><span class="op">(</span><span class="va">conexion</span>, <span class="va">sql</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="fu">crear</span><span class="op">(</span><span class="va">con</span>, <span class="st">"CREATE TABLE con_nulos (id INTEGER PRIMARY KEY, x TEXT)"</span><span class="op">)</span></span>
 <span><span class="fu">crear</span><span class="op">(</span><span class="va">con</span>, <span class="st">"CREATE TABLE sin_nulos (id INTEGER NOT NULL PRIMARY KEY, x TEXT)"</span><span class="op">)</span></span>
@@ -3048,7 +3129,7 @@ como <code>id_persona</code>;</li>
 <li>Termina con código distinto de cero si alguna comprobación
 falla.</li>
 </ul>
-<div class="sourceCode" id="cb46"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb48"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/perfilar_dbi.html">perfilar_dbi</a></span><span class="op">(</span></span>
 <span>  <span class="va">con</span>, <span class="st">"tramites"</span>, muestra <span class="op">=</span> <span class="fl">500L</span>, analizar_dependencias <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  duplicados_aproximados <span class="op">=</span> <span class="cn">FALSE</span>, proteger_datos_personales <span class="op">=</span> <span class="cn">FALSE</span></span>
@@ -3134,7 +3215,9 @@ columna, se reconoce en el catálogo antes de leer. Lo hacen
 <code>has_column_privilege()</code> en PostgreSQL y
 <code>HAS_PERMS_BY_NAME()</code> en SQL Server. Esa columna aparece con
 sus métricas en <code>no_disponible</code> y no se nombra en ninguna
-consulta.</li>
+consulta. El catálogo de MySQL y MariaDB no lista una columna sin ningún
+permiso: la cobertura dice que falta alguna, sin nombrarla, y las filas
+duplicadas exactas no se cuentan.</li>
 <li>Con enmascaramiento dinámico de SQL Server y una credencial sin
 <code>UNMASK</code>, se publica la completitud. Lo que depende del valor
 queda <code>no_disponible</code>.</li>
@@ -3178,7 +3261,7 @@ la transacción, el esquema ni los parámetros de la anterior. Hay que
 cerrarla con <code><a href="https://dbi.r-dbi.org/reference/dbDisconnect.html" class="external-link">DBI::dbDisconnect()</a></code> y abrir otra. Un error que
 informa el servidor no se toma por un corte aunque su texto lo
 parezca.</p>
-<div class="sourceCode" id="cb47"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb49"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">error</span> <span class="op">&lt;-</span> <span class="kw"><a href="https://rdrr.io/r/base/conditions.html" class="external-link">tryCatch</a></span><span class="op">(</span><span class="fu"><a href="../reference/perfilar_dbi.html">perfilar_dbi</a></span><span class="op">(</span><span class="va">con</span>, <span class="st">"no_existe"</span><span class="op">)</span>, error <span class="op">=</span> <span class="kw">function</span><span class="op">(</span><span class="va">e</span><span class="op">)</span> <span class="va">e</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/class.html" class="external-link">class</a></span><span class="op">(</span><span class="va">error</span><span class="op">)</span></span>
 <span><span class="co">#&gt; [1] "lupa_error_tabla_dbi" "lupa_error_dbi"       "error"               </span></span>
@@ -3250,7 +3333,7 @@ chocarse.</p>
 Las 2 versiones de Oracle cuentan por separado. Las genéricas
 (<code>dbi</code>, <code>odbc</code> y <code>otro_dbi</code>) no son
 motores medidos.</p>
-<div class="sourceCode" id="cb48"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb50"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">r</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/requisitos_motor.html">requisitos_motor</a></span><span class="op">(</span><span class="op">)</span></span>
 <span><span class="fu">knitr</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/knitr/man/kable.html" class="external-link">kable</a></span><span class="op">(</span><span class="va">r</span><span class="op">[</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"id_motor"</span>, <span class="st">"motor"</span>, <span class="st">"version"</span>, <span class="st">"paquete_r"</span>, <span class="st">"dialecto"</span>,</span>
 <span>                   <span class="st">"estado_prueba"</span><span class="op">)</span><span class="op">]</span>, row.names <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div>
@@ -3373,7 +3456,7 @@ motores medidos.</p>
 <p>Cada entrada declara además la biblioteca del sistema y su paquete en
 Debian y en Fedora. Si existe una salida sin permisos de administrador,
 también la declara:</p>
-<div class="sourceCode" id="cb49"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb51"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/writeLines.html" class="external-link">writeLines</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/strwrap.html" class="external-link">strwrap</a></span><span class="op">(</span><span class="fu"><a href="../reference/requisitos_motor.html">requisitos_motor</a></span><span class="op">(</span><span class="st">"sql_server"</span><span class="op">)</span><span class="op">$</span><span class="va">alternativa_sin_administrador</span>, <span class="fl">88</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="co">#&gt; Compilar FreeTDS en un prefijo del usuario y pasar la ruta directa del controlador en</span></span>
 <span><span class="co">#&gt; la cadena de conexión; no hace falta registrar un DSN.</span></span></code></pre></div>

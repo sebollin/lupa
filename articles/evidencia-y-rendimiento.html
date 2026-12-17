@@ -29,7 +29,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">lupa</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.2.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.3</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -553,16 +553,18 @@ y escala</a>.</p>
 tabla con el commit como última columna.</li>
 </ul>
 <p><code>benchmark/graficar_figuras.R</code> dibuja sólo lo que hay en
-esos CSV, con R base. Cada figura lleva al pie el commit, la fecha y la
-máquina. Las cifras de este apartado se leen de los mismos CSV al
-construir la página.</p>
-<p>Las 4 describen la revisión <code>R/ md5 08c0a1af7ccb</code>, medida
-el 2026-10-24 en una máquina con Intel(R) Core(TM) i9-14900HX, 30
-núcleos y 31 GiB de memoria, con R 4.6.1. Los conteos (candidatos,
-pares, exhaustividad, pérdida) son deterministas y se reproducen en
-cualquier equipo. Los tiempos y la memoria son de esa máquina y sirven
-como orden de magnitud, no como promesa. La comparación es Jaro-Winkler
-con umbral 0,10 y 2 hilos.</p>
+esos CSV, con R base. Cada figura lleva al pie el commit y la fecha, y
+las que cronometran, la máquina. Las cifras de este apartado se leen de
+los mismos CSV al construir la página.</p>
+<p>Las 3 primeras describen la revisión
+<code>R/ md5 08c0a1af7ccb</code>, medida el 2026-10-24 en una máquina
+con Intel(R) Core(TM) i9-14900HX, 30 núcleos y 31 GiB de memoria, con R
+4.6.1. Los conteos (candidatos, pares, exhaustividad, pérdida) son
+deterministas y se reproducen en cualquier equipo con esa revisión.
+Después de la 0.1.2, LSH numera los trozos de texto por su contenido, y
+los candidatos y los pares que pierde no son los mismos. Los tiempos y
+la memoria son de esa máquina y sirven como orden de magnitud, no como
+promesa. La comparación es Jaro-Winkler con umbral 0,10 y 2 hilos.</p>
 <p><img src="evidencia-y-rendimiento_files/figure-html/banco-escala.png" class="r-plt" alt="Escala: candidatos, tiempo, memoria e hilos sobre un padrón sintético de 20.000 a 500.000 filas" width="100%"></p>
 <p>El padrón sintético tiene homónimos y erratas sembradas sobre un
 vocabulario chico. Es la forma que más llena las cubetas del LSH, o sea
@@ -628,19 +630,20 @@ vocabulario amplio. Cuando la mitad comparte un valor, dan 50.059.641,
 y el motivo de que el paquete estime antes de recorrer.</p>
 <p><img src="evidencia-y-rendimiento_files/figure-html/banco-tamiz.png" class="r-plt" alt="Tamiz LSH: pérdida frente a la comparación exhaustiva, según el umbral y las bandas" width="100%"></p>
 <p>El camino LSH es un tamiz, no un sustituto del exhaustivo. Esta
-figura dimensiona la advertencia que declara <code>alcance</code>. Se
-mide contra la comparación exhaustiva sobre la misma entrada, con las
-otras causas de pérdida neutralizadas:</p>
+figura dimensiona la advertencia que declara <code>alcance</code>. Es de
+la revisión <code>R/ md5 e6fc60599598</code>, del 2026-12-17. Se mide
+contra la comparación exhaustiva sobre la misma entrada, con las otras
+causas de pérdida neutralizadas:</p>
 <ul>
-<li>con 12 bandas, el valor por omisión, el tamiz deja afuera entre el
-63 % y el 74 % de los pares que acepta Jaro-Winkler. El umbral es 0,10,
-y el corpus, de 400 y 800 filas;</li>
-<li>con 20 bandas, la pérdida baja a entre el 46 % y el 57 %, a cambio
+<li>con 12 bandas de 3 filas de firma, los valores por omisión, el tamiz
+deja afuera entre el 38 % y el 44 % de los pares que acepta
+Jaro-Winkler. El umbral es 0,10, y el corpus, de 400 y 800 filas;</li>
+<li>con 20 bandas, la pérdida baja a entre el 24 % y el 26 %, a cambio
 de más comparaciones.</li>
 </ul>
 <p>La pérdida no es una propiedad del tamiz, sino la distancia entre lo
-que propone y lo que el método final acepta. A umbral 0,02 pierde 1 de 2
-pares, y a 0,20 pierde 22.912 de 31.609 (el 72 %). Quien necesite
+que propone y lo que el método final acepta. A umbral 0,02 pierde 0 de 2
+pares, y a 0,20 pierde 15.469 de 31.609 (el 49 %). Quien necesite
 exhaustividad tiene el camino exhaustivo, con su costo. El diseño
 experimental y sus límites están en <a href="https://github.com/sebollin/lupa/blob/main/benchmark/perdida_lsh.md" class="external-link"><code>benchmark/perdida_lsh.md</code></a>.</p>
 <p>Para rehacer las 4 figuras desde la raíz del repositorio, con la

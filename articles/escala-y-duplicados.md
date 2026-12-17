@@ -156,7 +156,7 @@ str(lsh$alcance[c(
 #>  $ modo_comparacion                   : chr "lsh_minhash"
 #>  $ lsh_pares_comparados               : num 4
 #>  $ lsh_garantia_aplica_a              : chr "Jaccard de q-gramas; no garantiza la medida final"
-#>  $ lsh_candidatos_dependen_orden_filas: logi TRUE
+#>  $ lsh_candidatos_dependen_orden_filas: logi FALSE
 signif(lsh$alcance$lsh_garantia_jaccard_08, 4)
 #> [1] 0.9998
 ```
@@ -167,8 +167,34 @@ menos con esa probabilidad. Uno menos parecido puede no llegar. El
 alcance declara 2 propiedades de lo que devuelve LSH:
 
 - la garantía se refiere a los q-gramas, no a la distancia final;
-- los candidatos dependen del orden de las filas, dentro de esa
-  garantía.
+- los candidatos no dependen del orden de las filas: que un par se vea
+  depende sólo de sus dos textos, así que dos corridas se pueden
+  comparar.
+
+Cuántos pares no ve depende del largo del texto. Una errata cambia hasta
+cuatro trozos de tres letras: pocos en un nombre completo y la mitad en
+un código corto. En tablas de 11.000 filas, con pares a una errata, LSH
+ve más del 99 % en nombres completos y correos, el 79 % en documentos
+con puntos y guion, el 63 % en celulares y códigos como `ABC-12345`, y
+la mitad en números de ocho cifras.
+
+Si la columna es de documentos, teléfonos o códigos, conviene comparar
+todos los pares aunque la tabla pase de 10.000 filas. Hacen falta los
+dos argumentos: con `estrategia = "teselas"` sola, `max_pares` recorta
+la tabla a una muestra.
+
+``` r
+
+detectar_duplicados_aproximados(
+  proveedores, columnas = "documento",
+  estrategia = "teselas", max_pares = Inf
+)
+```
+
+El tiempo crece con el cuadrado de las filas. Con 11.000 documentos de
+ocho cifras son 16 segundos contra 3 de LSH;
+[`estimar_costo()`](https://sebollin.github.io/lupa/reference/estimar_costo.md)
+dice antes cuántos pares hay.
 
 La estimación de costo del camino LSH se calcula sobre una muestra
 reproducible de pares:
@@ -193,8 +219,8 @@ estimacion[c("candidatos_previstos", "muestra_estimacion", "tiempo_estimado_etap
 Cuando hay pronóstico de tiempo, es una cota inferior de la etapa de
 comparación de `stringdist`. No incluye las firmas, el bandeo ni las
 cubetas. Su valor no es determinista, y por eso esta página no lo
-imprime. Las mediciones de la pérdida de LSH y de su dependencia del
-orden están en el artículo [Evidencia y
+imprime. Las mediciones de la pérdida de LSH están en el artículo
+[Evidencia y
 rendimiento](https://sebollin.github.io/lupa/articles/evidencia-y-rendimiento.html).
 
 ## Bloquear declarando la pérdida
@@ -306,7 +332,8 @@ detalle reproducible:
   de empezar.
 - Por omisión la comparación es exhaustiva. También por omisión, LSH
   entra con más de 10.000 filas, sin muestra y sin bajar `max_pares`, y
-  declara su garantía.
+  declara su garantía. En textos cortos, como un documento, conviene
+  pedir todos los pares.
 - El bloqueo baja el trabajo con pérdida declarada; los lotes no pierden
   nada.
 - Cada tope que recorta —largo, trabajo del vocabulario, resultados

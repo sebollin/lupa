@@ -462,15 +462,18 @@ El paquete separa lo que se declara de lo que sospecha:
   la media. Es una conjetura, y una conjetura no mueve un promedio.
   Tampoco mueve la prueba de Benford, pero si sin esos valores la
   columna no se desvía, `desviacion_benford` lo dice y publica la prueba
-  sin ellos.
+  sin ellos. Uno que se repite como los valores vecinos no aparece: el
+  cliente `999` de una tabla de pedidos es un cliente. Queda en
+  `meta$centinelas_con_vecinos`, y si es un faltante, se declara.
 - **Una lista declarada** excluye. Sus valores salen de `media`,
   `mediana`, `minimo`, `maximo` y `desvio`.
   `n_valores_excluidos_resumen` dice cuántos quedaron afuera, igual que
   los `NA` y las filas que `aplicabilidad` deja fuera del universo.
-  También salen de la ley de Benford, de las relaciones aritméticas y de
-  `valor_concentrado`, y las dependencias funcionales y las asociaciones
-  no evalúan la fila que los tiene. La misma celda no puede ser ausencia
-  en el resumen y valor en un diagnóstico. En una columna de texto,
+  Tampoco los lee como valor ningún diagnóstico: ni los patrones, los
+  largos o el orden entre columnas, ni la ley de Benford, las relaciones
+  aritméticas, las dependencias o las asociaciones. La misma celda no
+  puede ser ausencia en el resumen y valor en un diagnóstico. Vale igual
+  para los textos de `cadenas_ausencia`. En una columna de texto,
   `"-999"`, `"-999.0"` y `"-9.99e2"` son el mismo centinela `-999`.
   `moda` y `n_distintos` siguen describiendo lo que está guardado.
 - **`posible_centinela_numerico`** informa un valor que reúne 3 rasgos:

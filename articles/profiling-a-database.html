@@ -26,7 +26,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">lupa</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.2.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.3</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -326,9 +326,12 @@ the sampling metadata lives exists:</p>
 <p><code>reproducible</code> is <code>TRUE</code> because
 <code>orden_muestra = "id_venta"</code> (<em>sample order</em>) was
 declared and <code>lupa</code> checked on the whole table that this
-order is unique. Without a declared order, a <code>LIMIT</code> has no
-guaranteed order. Then <code>reproducible</code> is <code>FALSE</code>,
-as in the default call:</p>
+order is unique. Without a declared order a key is enough, the one the
+catalog guarantees or the one declared with <code>clave =</code>: the
+engine chooses the rows by a hash of it, and the read can be repeated
+too. Without an order or a key, a <code>LIMIT</code> has no guaranteed
+order. Then <code>reproducible</code> is <code>FALSE</code>, as in the
+default call:</p>
 <div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">sin_orden</span> <span class="op">&lt;-</span> <span class="va">completo</span><span class="op">$</span><span class="va">perfil_muestra</span><span class="op">$</span><span class="va">meta</span><span class="op">$</span><span class="va">origen_dbi</span><span class="op">$</span><span class="va">muestreo</span></span>
 <span><span class="va">sin_orden</span><span class="op">$</span><span class="va">reproducible</span></span>
@@ -460,6 +463,54 @@ failure.</li>
 <span><span class="co">#&gt; 1 perfil_muestra   ventas no_solicitado</span></span></code></pre></div>
 </div>
 <div class="section level2">
+<h2 id="what-the-engine-knows">What the engine knows about the table<a class="anchor" aria-label="anchor" href="#what-the-engine-knows"></a>
+</h2>
+<p>The catalog of the engine already says which columns do not admit
+nulls and which keys do not repeat. <code>lupa</code> reads it and does
+not count again what is guaranteed. It stays in
+<code>meta$catalogo</code> (<em>catalog</em>):</p>
+<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/invisible.html" class="external-link">invisible</a></span><span class="op">(</span><span class="fu">DBI</span><span class="fu">::</span><span class="fu"><a href="https://dbi.r-dbi.org/reference/dbExecute.html" class="external-link">dbExecute</a></span><span class="op">(</span><span class="va">conexion</span>, <span class="st">"CREATE TABLE clientes (</span></span>
+<span><span class="st">  id INTEGER NOT NULL PRIMARY KEY, documento TEXT UNIQUE, nombre TEXT)"</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/invisible.html" class="external-link">invisible</a></span><span class="op">(</span><span class="fu">DBI</span><span class="fu">::</span><span class="fu"><a href="https://dbi.r-dbi.org/reference/dbExecute.html" class="external-link">dbExecute</a></span><span class="op">(</span><span class="va">conexion</span>, <span class="st">"INSERT INTO clientes VALUES</span></span>
+<span><span class="st">  (1, 'D1', 'Ana'), (2, 'D2', 'Luis'), (3, NULL, 'Luis')"</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="va">clientes</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/perfilar_dbi.html">perfilar_dbi</a></span><span class="op">(</span><span class="va">conexion</span>, <span class="st">"clientes"</span><span class="op">)</span></span>
+<span><span class="va">controles</span> <span class="op">&lt;-</span> <span class="va">clientes</span><span class="op">$</span><span class="va">resumen_tabla</span><span class="op">$</span><span class="va">meta</span></span>
+<span><span class="va">controles</span><span class="op">$</span><span class="va">catalogo</span><span class="op">$</span><span class="va">claves_unicas</span><span class="op">[</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"columnas"</span>, <span class="st">"semantica_null"</span>, <span class="st">"grado"</span><span class="op">)</span><span class="op">]</span></span>
+<span><span class="co">#&gt;    columnas semantica_null   grado</span></span>
+<span><span class="co">#&gt; 1 documento nulls_distinct parcial</span></span>
+<span><span class="va">garantizadas</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/accesores_perfil.html">sql_perfil</a></span><span class="op">(</span><span class="va">clientes</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/table.html" class="external-link">table</a></span><span class="op">(</span><span class="va">garantizadas</span><span class="op">$</span><span class="va">columna</span><span class="op">[</span><span class="va">garantizadas</span><span class="op">$</span><span class="va">estado</span> <span class="op">==</span> <span class="st">"garantizado"</span><span class="op">]</span><span class="op">)</span></span>
+<span><span class="co">#&gt; </span></span>
+<span><span class="co">#&gt; documento        id </span></span>
+<span><span class="co">#&gt;         2         5</span></span></code></pre></div>
+<p>The metrics of <code>id</code> and the distinct values of
+<code>documento</code> come out <code>garantizado</code>
+(<em>guaranteed</em>): they did not cost a query. <code>grado</code>
+(<em>degree</em>) says how far the guarantee goes. That of
+<code>documento</code> is <code>parcial</code> (<em>partial</em>)
+because it admits more than one null.</p>
+<p>Where there is no key, the engine counts the repeated rows.
+<code>meta$duplicados_exactos</code> (<em>exact duplicates</em>) brings
+the count and where it came from. <code>meta$estabilidad</code>
+(<em>stability</em>) says whether the table changed while it was being
+read. In <code>ventas</code>:</p>
+<div class="sourceCode" id="cb13"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/utils/str.html" class="external-link">str</a></span><span class="op">(</span><span class="va">completo</span><span class="op">$</span><span class="va">resumen_tabla</span><span class="op">$</span><span class="va">meta</span><span class="op">$</span><span class="va">duplicados_exactos</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"estado"</span>, <span class="st">"filas_duplicadas"</span><span class="op">)</span><span class="op">]</span><span class="op">)</span></span>
+<span><span class="co">#&gt; List of 2</span></span>
+<span><span class="co">#&gt;  $ estado          : chr "calculado"</span></span>
+<span><span class="co">#&gt;  $ filas_duplicadas: num 0</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/utils/str.html" class="external-link">str</a></span><span class="op">(</span><span class="va">completo</span><span class="op">$</span><span class="va">resumen_tabla</span><span class="op">$</span><span class="va">meta</span><span class="op">$</span><span class="va">estabilidad</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"estado"</span>, <span class="st">"controles"</span><span class="op">)</span><span class="op">]</span><span class="op">)</span></span>
+<span><span class="co">#&gt; List of 2</span></span>
+<span><span class="co">#&gt;  $ estado   : chr "sin_cambio_en_los_controles"</span></span>
+<span><span class="co">#&gt;  $ controles: chr "conteo de filas (COUNT(*))"</span></span></code></pre></div>
+<p>SQLite has no modification counter, so <code>lupa</code> compares the
+number of rows before and after, and says what it checked: it does not
+claim that what it could not see did not change. In PostgreSQL, MySQL,
+MariaDB and SQL Server it uses the counter of the engine, if the version
+has one and the credential can read it.</p>
+</div>
+<div class="section level2">
 <h2 id="dates">📅 Sentinel dates, periods and recency<a class="anchor" aria-label="anchor" href="#dates"></a>
 </h2>
 <p>A date can be there to say something else: <code>1900-01-01</code>
@@ -489,7 +540,7 @@ recency: the latest value and how many days ago it was.</li>
 <code>1900-01-01</code>, one <code>2000-01-01</code>, which in this
 database also means “no data”, and one future date. The date of the run
 is fixed so that the example always gives the same result.</p>
-<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb14"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">dias</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/as.Date.html" class="external-link">as.Date</a></span><span class="op">(</span><span class="st">"2025-01-01"</span><span class="op">)</span> <span class="op">+</span> <span class="op">(</span><span class="fl">1</span><span class="op">:</span><span class="fl">60</span> <span class="op">*</span> <span class="fl">11</span><span class="op">)</span> <span class="op"><a href="https://rdrr.io/r/base/Arithmetic.html" class="external-link">%%</a></span> <span class="fl">500</span></span>
 <span><span class="va">contratos</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>id_contrato <span class="op">=</span> <span class="fl">1</span><span class="op">:</span><span class="fl">60</span>, alta <span class="op">=</span> <span class="va">dias</span>, desde <span class="op">=</span> <span class="va">dias</span>, hasta <span class="op">=</span> <span class="va">dias</span> <span class="op">+</span> <span class="fl">90</span><span class="op">)</span></span>
 <span><span class="va">contratos</span><span class="op">$</span><span class="va">hasta</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">3</span>, <span class="fl">9</span>, <span class="fl">15</span>, <span class="fl">21</span><span class="op">)</span><span class="op">]</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/as.Date.html" class="external-link">as.Date</a></span><span class="op">(</span><span class="st">"9999-12-31"</span><span class="op">)</span></span>
@@ -532,7 +583,7 @@ many days before the <code>fecha</code> of the run it falls. There is no
 winning date across columns and no score. <code>general$periodos</code>
 splits the rows of each declared period into categories that do not
 overlap:</p>
-<div class="sourceCode" id="cb13"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb15"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">en_memoria</span><span class="op">$</span><span class="va">general</span><span class="op">$</span><span class="va">actualidad</span><span class="op">$</span><span class="va">columnas</span><span class="op">[</span></span>
 <span>  , <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"columna"</span>, <span class="st">"ultimo_dato_fecha"</span>, <span class="st">"antiguedad_dias"</span>, <span class="st">"n_evaluadas"</span><span class="op">)</span></span>
 <span><span class="op">]</span></span>
@@ -556,15 +607,16 @@ that the open end is written in 2 ways. An end date that is usually a
 sentinel and was not declared is counted apart, with a warning of a
 possible open end: it does not pass for a closed period.</p>
 <p><code><a href="../reference/perfilar_dbi.html">perfilar_dbi()</a></code> takes the same arguments and counts the
-same on the whole table, in SQLite and DuckDB, against literals and with
-the same rule as memory. The counts go to
+same on the whole table, in SQLite, DuckDB and MariaDB, against literals
+and with the same rule as memory. In the other engines the counts are
+declared, or done in R by blocks, as shown below. The counts go to
 <code>resumen_tabla$columnas</code>, the recency to
 <code>resumen_tabla$meta$actualidad</code> and the periods to
 <code>resumen_tabla$meta$periodos</code>. SQLite has no date type: with
 <code>extended_types = TRUE</code> when connecting, RSQLite stores dates
 as dates (<a href="engines-and-scale.html#differences-with-r">Engines
 and scale</a> has the details).</p>
-<div class="sourceCode" id="cb14"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb16"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">con_fechas</span> <span class="op">&lt;-</span> <span class="fu">DBI</span><span class="fu">::</span><span class="fu"><a href="https://dbi.r-dbi.org/reference/dbConnect.html" class="external-link">dbConnect</a></span><span class="op">(</span><span class="fu">RSQLite</span><span class="fu">::</span><span class="fu"><a href="https://rsqlite.r-dbi.org/reference/SQLite.html" class="external-link">SQLite</a></span><span class="op">(</span><span class="op">)</span>, <span class="st">":memory:"</span>, extended_types <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
 <span><span class="fu">DBI</span><span class="fu">::</span><span class="fu"><a href="https://dbi.r-dbi.org/reference/dbWriteTable.html" class="external-link">dbWriteTable</a></span><span class="op">(</span><span class="va">con_fechas</span>, <span class="st">"contratos"</span>, <span class="va">contratos</span><span class="op">)</span></span>
 <span><span class="va">en_motor</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/perfilar_dbi.html">perfilar_dbi</a></span><span class="op">(</span></span>
@@ -579,12 +631,13 @@ and scale</a> has the details).</p>
 <span><span class="va">en_motor</span><span class="op">$</span><span class="va">resumen_tabla</span><span class="op">$</span><span class="va">meta</span><span class="op">$</span><span class="va">periodos</span><span class="op">[</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"n"</span>, <span class="st">"n_cerrados_validos"</span>, <span class="st">"estado"</span><span class="op">)</span><span class="op">]</span></span>
 <span><span class="co">#&gt;    n n_cerrados_validos    estado</span></span>
 <span><span class="co">#&gt; 1 60                 53 calculado</span></span></code></pre></div>
-<p>What SQL cannot count the way R reads it is declared. There are 3
-cases: a SQLite column that stores dates as text, instants less than a
-second away from a distant sentinel with microsecond resolution, and a
-text column that the sample reads as a date. The <code>fecha</code>
-column of <code>ventas</code> is the last case:</p>
-<div class="sourceCode" id="cb15"><pre class="downlit sourceCode r">
+<p>What SQL cannot count the way R reads it is declared. In SQLite and
+DuckDB there are 3 cases: a SQLite column that stores dates as text,
+instants less than a second away from a distant sentinel with
+microsecond resolution, and a text column that the sample reads as a
+date. The <code>fecha</code> column of <code>ventas</code> is the last
+case:</p>
+<div class="sourceCode" id="cb17"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">texto</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/perfilar_dbi.html">perfilar_dbi</a></span><span class="op">(</span></span>
 <span>  <span class="va">conexion</span>, <span class="st">"ventas"</span>, muestra <span class="op">=</span> <span class="fl">200</span>, orden_muestra <span class="op">=</span> <span class="st">"id_venta"</span>,</span>
 <span>  fecha <span class="op">=</span> <span class="st">"2026-06-30"</span>, resumen_fechas <span class="op">=</span> <span class="cn">TRUE</span></span>
@@ -614,18 +667,18 @@ counts are left <code>no_disponible</code> (<em>not available</em>) in
 With <code>"bloques"</code> (<em>blocks</em>), <code>lupa</code> reads
 the column in R by blocks, with the same driver, and counts it with the
 same rule: the 1,000 dates, not only the 200 of the sample. The
-partition of a period, on the other hand, needs its 2 columns to be
-dates in the engine: on text it is left <code>no_disponible</code> with
-its reason, also with <code>"bloques"</code>.
-<code><a href="../reference/plan_perfilado_dbi.html">plan_perfilado_dbi()</a></code> takes the same arguments and counts
-those queries before running.</p>
+partition of a period follows the same rule: on 2 text columns it is
+left <code>no_disponible</code> with its reason, and with
+<code>"bloques"</code> <code><a href="../reference/perfilar.html">perfilar()</a></code> counts it on the columns
+read, if it reads them as dates. <code><a href="../reference/plan_perfilado_dbi.html">plan_perfilado_dbi()</a></code> takes
+the same arguments and counts those queries before running.</p>
 </div>
 <div class="section level2">
 <h2 id="what-the-summary-does-not-guarantee">⚠️ What the summary does not guarantee<a class="anchor" aria-label="anchor" href="#what-the-summary-does-not-guarantee"></a>
 </h2>
 <p>The aggregates are separate queries, and the table can change between
 one and the next. The summary declares it:</p>
-<div class="sourceCode" id="cb16"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb18"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">completo</span><span class="op">$</span><span class="va">resumen_tabla</span><span class="op">$</span><span class="va">meta</span><span class="op">$</span><span class="va">snapshot</span></span>
 <span><span class="co">#&gt; [1] FALSE</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/writeLines.html" class="external-link">writeLines</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/strwrap.html" class="external-link">strwrap</a></span><span class="op">(</span><span class="va">completo</span><span class="op">$</span><span class="va">resumen_tabla</span><span class="op">$</span><span class="va">meta</span><span class="op">$</span><span class="va">nota_snapshot</span>, <span class="fl">88</span><span class="op">)</span><span class="op">)</span></span>
@@ -645,7 +698,7 @@ run, not an accusation against the engine.</p>
 whoever uses <code>lupa</code>. The error that shows up when one of them
 is missing rarely says which. <code><a href="../reference/requisitos_motor.html">requisitos_motor()</a></code>
 (<em>engine requirements</em>) says it before connecting:</p>
-<div class="sourceCode" id="cb17"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb19"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/requisitos_motor.html">requisitos_motor</a></span><span class="op">(</span><span class="op">)</span>            <span class="co"># the whole catalog</span></span>
 <span><span class="fu"><a href="../reference/requisitos_motor.html">requisitos_motor</a></span><span class="op">(</span><span class="st">"mariadb"</span><span class="op">)</span>   <span class="co"># what MariaDB needs and how to get it</span></span></code></pre></div>
 <p>For each engine it returns:</p>
@@ -666,13 +719,13 @@ With <code>compilar = TRUE</code> (<em>compile</em>), the plan asks the
 engine to compile each statement without executing it and without
 fetching rows, and leaves one row per statement in
 <code>attr(plan, "compilacion")</code>:</p>
-<div class="sourceCode" id="cb18"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb20"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">plan</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/plan_perfilado_dbi.html">plan_perfilado_dbi</a></span><span class="op">(</span><span class="va">conexion</span>, <span class="st">"ventas"</span>, compilar <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
 <span><span class="va">compilacion</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/attr.html" class="external-link">attr</a></span><span class="op">(</span><span class="va">plan</span>, <span class="st">"compilacion"</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/table.html" class="external-link">table</a></span><span class="op">(</span><span class="va">compilacion</span><span class="op">$</span><span class="va">estado</span><span class="op">)</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; candidata_rechazada           compilada       no_verificada </span></span>
-<span><span class="co">#&gt;                   1                  11                  11</span></span>
+<span><span class="co">#&gt;                   1                  11                  17</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/unique.html" class="external-link">unique</a></span><span class="op">(</span><span class="va">compilacion</span><span class="op">$</span><span class="va">metodo</span><span class="op">[</span><span class="va">compilacion</span><span class="op">$</span><span class="va">estado</span> <span class="op">==</span> <span class="st">"compilada"</span><span class="op">]</span><span class="op">)</span></span>
 <span><span class="co">#&gt; [1] "EXPLAIN QUERY PLAN"</span></span></code></pre></div>
 <p><code>compilada</code> means the engine accepted the statement;
@@ -715,7 +768,7 @@ needed to decide:</p>
 <li>the guarantee of the primary key depending on the engine;</li>
 <li>the matrix of tested engines.</li>
 </ul>
-<div class="sourceCode" id="cb19"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb21"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu">DBI</span><span class="fu">::</span><span class="fu"><a href="https://dbi.r-dbi.org/reference/dbDisconnect.html" class="external-link">dbDisconnect</a></span><span class="op">(</span><span class="va">conexion</span><span class="op">)</span></span></code></pre></div>
 </div>
 <div class="section level2">

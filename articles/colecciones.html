@@ -26,7 +26,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">lupa</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.2.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.3</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -222,10 +222,9 @@ sola:</p>
 entra en los topes de lectura. En una base grande conviene
 <code>muestra = n</code> o
 <code>bloque_muestra = "solo_agregados"</code>.</li>
-<li>Las declaraciones por columna, como <code>columnas_codigo</code>,
-también valen para todas las tablas. La ayuda de
-<code><a href="../reference/perfilar_coleccion.html">perfilar_coleccion()</a></code> explica qué pasa con una tabla que no
-tiene esa columna.</li>
+<li>Una declaración por columna, como <code>columnas_codigo</code>, vale
+en cada tabla que tiene esa columna. En las demás no se aplica, y
+<code>cobertura_coleccion</code> lo dice.</li>
 </ul>
 <p>La tabla vacía no aparece como una tabla perfecta.
 <code>devoluciones</code> tiene 0 filas:</p>
@@ -496,7 +495,7 @@ perfilar.</p>
 <code class="sourceCode R"><span><span class="va">seguida</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/perfilar_coleccion.html">perfilar_coleccion</a></span><span class="op">(</span></span>
 <span>  <span class="va">base_archivo</span>, directorio_reanudacion <span class="op">=</span> <span class="va">directorio</span>, reanudar <span class="op">=</span> <span class="cn">TRUE</span></span>
 <span><span class="op">)</span></span>
-<span><span class="co">#&gt; <span style="color: #00BBBB;">ℹ</span> Se reanuda la corrida corrida-20261215-035848-319647964017, empezada el 2026-12-15 03:58:48 UTC: se reusan 4 tablas y se vuelven a perfilar 1.</span></span>
+<span><span class="co">#&gt; <span style="color: #00BBBB;">ℹ</span> Se reanuda la corrida corrida-20261217-061416-30f3446cbde2, empezada el 2026-12-17 06:14:16 UTC: se reusan 4 tablas y se vuelven a perfilar 1.</span></span>
 <span><span class="va">seguida</span><span class="op">$</span><span class="va">meta</span><span class="op">$</span><span class="va">reanudacion</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"intento"</span>, <span class="st">"reanudada"</span><span class="op">)</span><span class="op">]</span></span>
 <span><span class="co">#&gt; $intento</span></span>
 <span><span class="co">#&gt; [1] 2</span></span>
@@ -538,10 +537,10 @@ como es: el resultado no sería el de ninguna corrida. Si alguien crea
 <span><span class="co"># La carpeta temporal se abrevia para que el mensaje se lea.</span></span>
 <span><span class="va">mensaje</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/grep.html" class="external-link">gsub</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/basename.html" class="external-link">dirname</a></span><span class="op">(</span><span class="va">archivo</span><span class="op">)</span>, <span class="st">"..."</span>, <span class="fu"><a href="https://rdrr.io/r/base/conditions.html" class="external-link">conditionMessage</a></span><span class="op">(</span><span class="va">rechazo</span><span class="op">)</span>, fixed <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/writeLines.html" class="external-link">writeLines</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/strwrap.html" class="external-link">strwrap</a></span><span class="op">(</span><span class="va">mensaje</span>, <span class="fl">88</span><span class="op">)</span><span class="op">)</span></span>
-<span><span class="co">#&gt; No se reanuda la corrida corrida-20261215-035848-319647964017: desde su intento</span></span>
-<span><span class="co">#&gt; anterior (2026-12-15T03:58:49+0000) cambió la base: en `.../file31965af8edf1.sqlite`,</span></span>
-<span><span class="co">#&gt; el tamaño, de 20480 a 24576 bytes y la fecha de modificación, de 2026-12-15</span></span>
-<span><span class="co">#&gt; 03:58:48.293 UTC a 2026-12-15 03:58:49.736 UTC. Las tablas guardadas la describen como</span></span>
+<span><span class="co">#&gt; No se reanuda la corrida corrida-20261217-061416-30f3446cbde2: desde su intento</span></span>
+<span><span class="co">#&gt; anterior (2026-12-17T06:14:17+0000) cambió la base: en `.../file30f3711f686a.sqlite`,</span></span>
+<span><span class="co">#&gt; el tamaño, de 20480 a 24576 bytes y la fecha de modificación, de 2026-12-17</span></span>
+<span><span class="co">#&gt; 06:14:16.604 UTC a 2026-12-17 06:14:17.676 UTC. Las tablas guardadas la describen como</span></span>
 <span><span class="co">#&gt; era y las que faltan la describirían como es ahora: el resultado no sería el de ninguna</span></span>
 <span><span class="co">#&gt; corrida. Una corrida nueva, con `reanudar = FALSE`, la mide entera como está.</span></span></code></pre></div>
 <p>La base se reconoce por su archivo, con su tamaño y su fecha de

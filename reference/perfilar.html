@@ -12,7 +12,7 @@ accionables. Todas las proporciones se expresan en [0, 1]."><meta property="og:i
 
     <a class="navbar-brand me-2" href="../index.html">lupa</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.2.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.3</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -321,7 +321,10 @@ una fórmula de un solo lado evaluada sobre <code>datos</code> — por ejemplo
 <code>list(marca_auto = ~ tiene_auto == "Si")</code>. Las filas donde el predicado no
 se cumple salen del universo de esa columna: no cuentan como ausencia. Las
 filas donde el predicado no se puede determinar se declaran aparte, sin
-contarse ni como aplicables ni como no aplicables. Un valor presente fuera
+contarse ni como aplicables ni como no aplicables. El predicado lee las
+columnas sin su ausencia declarada (<code>sentinelas_numericos</code>,
+<code>cadenas_ausencia</code>): con <code>edad = -999</code> declarado, <code>~ edad &gt;= 18</code> no se
+puede determinar en esa fila. Un valor presente fuera
 del universo produce el hallazgo <code>valor_fuera_de_aplicabilidad</code>, que es el
 error simétrico y no tiene otra forma de aparecer. Las filas fuera del
 universo —y las indeterminadas— salen también de la ley de Benford y de las
@@ -352,7 +355,14 @@ en vez de operar sobre toda la columna.</p>
 la deriva —que consumen mediciones, no perfiles— heredan el número
 correcto. El <code>aplicabilidad</code> de <code><a href="marco_calidad.html">marco_calidad()</a></code> es otra cosa: dice si un
 factor aplica a datos temporales o geométricos, no qué filas entran al
-universo.</p></dd>
+universo.</p>
+<p>El perfil guarda también, en <code>meta$huellas_aplicabilidad</code>, lo que se
+puede certificar de cada regla: su nivel y su forma canónica, con los
+valores atómicos que tomó de su entorno escritos como constantes y cada
+constante escrita como una huella, no como valor. <code><a href="comparar_perfiles.html">comparar_perfiles()</a></code>
+compara esas huellas: lo que cambie en el entorno de la fórmula después de
+perfilar no cambia la regla perfilada, y una regla que no se puede
+certificar no se da por la misma que ninguna.</p></dd>
 
 
 <dt id="arg-ausencia-estructural">ausencia_estructural<a class="anchor" aria-label="anchor" href="#arg-ausencia-estructural"></a></dt>
@@ -433,16 +443,36 @@ evaluando por separado.</p>
 reserva</strong>: un valor de esa lista que aparece <strong>una sola vez</strong> y cae
 <strong>dentro</strong> del rango de los demás valores de la columna no se señala,
 porque una aparición única es un número y no una convención de ausencia.
-Un <code>999</code> suelto dentro de un catálogo de <code>1</code> a <code>3000</code> no se acusa; el mismo
-<code>999</code> repetido, o un <code>-9</code> fuera del rango, sí.</p>
+Tampoco se señala el que se repite <strong>como sus vecinos</strong>: en una columna de
+enteros, si dentro de ese rango hay al menos 10 valores distintos a 200 o
+menos del candidato —de su mismo signo, sin contar los múltiplos de 5 ni los
+otros valores de la lista— y el candidato aparece hasta cuatro veces lo que
+aparece uno de ellos en promedio, es un valor más. El cliente <code>999</code> de una
+tabla de pedidos no se acusa; un <code>999</code> entre edades, uno que se repite mucho
+más que el <code>998</code> y el <code>1001</code>, o un <code>-9</code> fuera del rango, sí. También se sigue
+señalando si es el número más alto de la columna. Los que no se contaron por
+sus vecinos quedan en <code>meta$centinelas_con_vecinos</code>. Si alguno es de verdad
+un faltante, hay que declararlo acá.</p>
 <p>La reserva <strong>sólo</strong> rige para la lista por omisión. Si usted declara sus
 propios valores —o pide <a href="sentinelas_naniar.html">sentinelas_naniar</a>, que es optar por una
 heurística más ancha—, se cuentan todos, incluida la aparición única. Ésa
 es también la forma de recuperar el caso que la reserva calla: declarar el
-valor lo vuelve a contar y además lo saca de los estadísticos del resumen,
-de la ley de Benford, de las relaciones aritméticas, de las dependencias
-funcionales y de las asociaciones que se calculen con <code><a href="analizar.html">analizar()</a></code>. En
-estas relaciones la fila que contiene el valor declarado no se evalúa.</p>
+valor lo vuelve a contar y además lo saca de toda otra cifra y de todo
+otro hallazgo del perfil: el perfil se calcula sobre la tabla con las
+celdas declaradas en <code>NA</code>, y solo unas pocas cuentas ven la celda tal como
+está guardada. Son las de ausencia (<code>n_faltantes</code>, los faltantes
+disfrazados, <code>n_valores_excluidos_resumen</code> y su estado: lo declarado se
+cuenta una sola vez, como faltante disfrazado), las de presencia
+(<code>n_distintos</code>, <code>tasa_distintos</code>, la moda) y el tipo inferido. Todo lo
+demás la lee como ausente: el resumen y la secuencia entera, los atípicos,
+la concentración, los dominios y las reglas de fecha, los formatos de
+fecha, los textos y números escritos, los patrones, los datos personales,
+la ley de Benford, las relaciones de orden, aritméticas y funcionales, la
+clave declarada, las reglas de <code>aplicabilidad</code> y, en <code><a href="analizar.html">analizar()</a></code>, las
+distribuciones, las asociaciones y el análisis temporal. En las relaciones
+entre columnas la fila que contiene el valor declarado no se evalúa. Un
+centinela declarado como <code>integer64</code> se compara con sus cifras exactas,
+también por encima de 2^53.</p>
 <p>En una columna de texto, una celda es el centinela si el número que
 escribe, leído con la convención de la columna (signo, ceros a la
 izquierda, miles, marca decimal, exponente), es exactamente el valor
@@ -462,7 +492,7 @@ omisión, con su reserva. La fila de una columna declarada es la que daría
 perfilarla sola con ese vector; las relaciones entre columnas, el plan de
 <code><a href="planificar_limpieza.html">planificar_limpieza()</a></code> y la deriva de <code><a href="comparar_perfiles.html">comparar_perfiles()</a></code> usan la
 entrada de cada una, y el perfil la guarda en <code>meta$ausencias_por_columna</code>
-(con vectores, <code>meta</code> es la de siempre). Un nombre que la tabla no tiene es
+(con vectores, vacía). Un nombre que la tabla no tiene es
 un error, y también uno que la tabla repite: no dice a cuál de las
 columnas se refiere, y hay que renombrarlas. Con la lista no se expresa «un vector para todas y excepciones»:
 se escribe cada columna, por ejemplo
@@ -482,7 +512,14 @@ declararlas las hace contar siempre. Es el equivalente textual de
 <code>sentinelas_numericos</code>. Como la lista incorporada, se comparan sin los
 blancos de los bordes y sin distinguir mayúsculas, con el pliegue de caja
 de <code><a href="normalizacion.html">normalizacion()</a></code>: <code>SIN INFORMACIÓN</code> es <code>sin información</code> en cualquier
-locale.</p>
+locale. En las columnas de texto (también un número o una fecha escritos
+como texto) una celda declarada sale de las cifras y de los hallazgos como
+un centinela declarado (ver <code>sentinelas_numericos</code>): un <code>"-1"</code>, un
+<code>"9999-12-31"</code>, un <code>"01/01/1900"</code>, un <code>"Inf"</code> o un entero de cuatrocientas
+cifras declarados no entran en el resumen, en las reglas ni en los formatos
+de fecha, en los no finitos, en los patrones ni en las relaciones entre
+columnas. Una columna numérica o de fecha nativa no tiene cadenas: la
+declaración no la toca.</p>
 <p>También acepta una <strong>lista por columna</strong>, <code>list(&lt;columna&gt; = cadenas)</code>: la
 entrada de una columna se suma a la lista incorporada en esa columna, y
 las columnas que la lista no nombra reciben sólo la lista incorporada. La
@@ -1308,8 +1345,11 @@ que superan el tope quedan fuera de esos diagnosticos, se cuentan completos
 para las medidas de la columna y se declaran en <code>cobertura_diagnosticos</code>.
 <code>Inf</code> quita el tope. El limite especifico de casi duplicados conserva este
 mismo valor para no ejecutar una distancia sobre cadenas sin presupuesto.
-La inferencia de tipo, los conteos baratos, las dependencias y los
-estadisticos se calculan sobre el universo completo que resulte aplicable.
+La inferencia de tipo, los conteos baratos, las dependencias, los
+estadisticos y la clasificacion de datos personales se calculan sobre el
+universo completo que resulte aplicable; esta ultima mira de cada texto
+largo sus dos puntas, sin los espacios del borde, que alcanzan para saber si
+es un correo o un documento.
 Cada diagnostico que omita los valores largos agrega su propia fila de
 cobertura, con <code>dependencia = "texto_largo_no_evaluado"</code>.</p></dd>
 
@@ -1465,8 +1505,9 @@ nombre. Cada fila cae en una sola categoría y la tabla se publica en
 (ausente o una fecha de <code>fin_abierto</code>), fin con una centinela declarada, fin
 con una fecha que suele ser centinela y no se declaró (con un aviso de
 posible fin abierto sin declarar: no se cuenta como período cerrado ni como
-inversión), sin inicio y ambos ausentes. <code>NULL</code> (por omisión) no agrega
-nada.</p></dd>
+inversión), sin inicio y ambos ausentes. Una fila con un inicio o un fin
+escrito que no se lee como fecha (<code>2024-13-45</code>) no entra en ninguna, y el
+aviso dice cuántas son. <code>NULL</code> (por omisión) no agrega nada.</p></dd>
 
 
 <dt id="arg-resumen-fechas">resumen_fechas<a class="anchor" aria-label="anchor" href="#arg-resumen-fechas"></a></dt>
@@ -1694,6 +1735,17 @@ por diagnóstico que no pudo evaluarse o cuya enumeración quedó parcial y
 las columnas <code>diagnostico</code>,
 <code>columna</code>, <code>motivo</code>, <code>como_resolverlo</code> y <code>dependencia</code>. Incluye la falta de
 <code>stringdist</code>, <code>stringi</code> o <code>sf</code> y las zonas horarias POSIXt sin declarar.
+<code>dependencia</code> nombra lo que faltó para recorrer todo el insumo: el paquete
+opcional, o el tope que lo cortó —<code>max_trabajo_vocabulario</code>,
+<code>max_largo_valor_vocabulario</code> (en las filas que dependen del texto largo,
+<code>texto_largo_no_evaluado</code>), <code>max_proporcion_grupo_vocabulario</code>,
+<code>max_columnas_dependencias</code>, <code>max_comparaciones_dependencias</code>,
+<code>max_trabajo_dependencias</code>, <code>max_columnas_orden</code>, <code>max_columnas_aritmetica</code>,
+<code>options(lupa.max_geometrias)</code> y los topes internos de la ausencia
+estructural y de las fechas partidas; si cortaron dos, los dos, separados
+por coma—. Lo que se decide sobre una muestra
+(<code>muestra</code> y sus topes) no la escribe: lo decide la regla de la lectura de
+<code><a href="comparar_perfiles.html">comparar_perfiles()</a></code>.
 Sin <code>bit64</code> una columna <code>integer64</code> no deja una fila acá: el perfil se
 detiene con <code>lupa_error_integer64</code>.
 Los patrones de frecuencia intermedia no se consideran desvios
@@ -1983,7 +2035,7 @@ interpretan la escritura de una persona —patrones, números escritos como
 texto, unidades, espacios—: un byte no es un texto escrito.
 Una columna BLOB —la clase <code>blob</code> que entrega RSQLite o una lista de <code>raw</code>,
 como la de DuckDB— es una sola cosa con sus dos formas: el <code>NULL</code> es un
-faltante —también en una columna toda <code>NULL</code>—, <code>n_distintos</code> y las columnas
+faltante, <code>n_distintos</code> y las columnas
 duplicadas comparan sus bytes, y un BLOB nunca es igual a un texto aunque el
 texto escriba sus bytes. Su <code>moda</code> no se publica —son bytes, no un texto—,
 y <code>cobertura_diagnosticos</code> lo declara con una fila <code>moda</code>; <code>frecuencia_moda</code>
@@ -2441,7 +2493,9 @@ cumple también una magnitud entera acotada cuando se cargan filas
 suficientes, y con esa condición sola el veredicto dependería de cuántas
 filas se leyeron; una
 numeración que se repite —un código de catálogo, una clave foránea— no se
-distingue por su forma de esa magnitud y no se trata como numeración. Esa
+distingue por su forma de esa magnitud y no se trata como numeración: en ella
+un centinela de la lista se compara con sus vecinos (ver
+<code>sentinelas_numericos</code>). Esa
 condición de no repetirse es la misma en todas las reglas de numeración del
 perfil, y dentro de la fila la pregunta «¿es una numeración?» tiene una sola
 respuesta: una columna de enteros —guardada como entero, doble, <code>integer64</code>

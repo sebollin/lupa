@@ -26,7 +26,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">lupa</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.2.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.3</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -311,7 +311,10 @@ lugar donde vive el metadato del muestreo:</p>
 <span><span class="co">#&gt;  $ reproducible        : logi TRUE</span></span></code></pre></div>
 <p><code>reproducible</code> es <code>TRUE</code> porque se declaró
 <code>orden_muestra = "id_venta"</code> y <code>lupa</code> comprobó en
-la tabla completa que ese orden es único. Sin orden declarado, un
+la tabla completa que ese orden es único. Sin orden declarado alcanza
+con una clave, la que garantiza el catálogo o la que se declara con
+<code>clave =</code>: el motor elige las filas por una huella de ella, y
+la lectura también se puede repetir. Sin orden y sin clave, un
 <code>LIMIT</code> no tiene orden garantizado. Entonces
 <code>reproducible</code> vale <code>FALSE</code>, como en la llamada
 por omisión:</p>
@@ -441,6 +444,51 @@ hay:</p>
 <span><span class="co">#&gt; 1 perfil_muestra   ventas no_solicitado</span></span></code></pre></div>
 </div>
 <div class="section level2">
+<h2 id="lo-que-el-motor-sabe">Lo que el motor sabe de la tabla<a class="anchor" aria-label="anchor" href="#lo-que-el-motor-sabe"></a>
+</h2>
+<p>El catálogo del motor ya dice qué columnas no admiten nulos y qué
+claves no se repiten. <code>lupa</code> lo lee y no vuelve a contar lo
+que está garantizado. Queda en <code>meta$catalogo</code>:</p>
+<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/invisible.html" class="external-link">invisible</a></span><span class="op">(</span><span class="fu">DBI</span><span class="fu">::</span><span class="fu"><a href="https://dbi.r-dbi.org/reference/dbExecute.html" class="external-link">dbExecute</a></span><span class="op">(</span><span class="va">conexion</span>, <span class="st">"CREATE TABLE clientes (</span></span>
+<span><span class="st">  id INTEGER NOT NULL PRIMARY KEY, documento TEXT UNIQUE, nombre TEXT)"</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/invisible.html" class="external-link">invisible</a></span><span class="op">(</span><span class="fu">DBI</span><span class="fu">::</span><span class="fu"><a href="https://dbi.r-dbi.org/reference/dbExecute.html" class="external-link">dbExecute</a></span><span class="op">(</span><span class="va">conexion</span>, <span class="st">"INSERT INTO clientes VALUES</span></span>
+<span><span class="st">  (1, 'D1', 'Ana'), (2, 'D2', 'Luis'), (3, NULL, 'Luis')"</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="va">clientes</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/perfilar_dbi.html">perfilar_dbi</a></span><span class="op">(</span><span class="va">conexion</span>, <span class="st">"clientes"</span><span class="op">)</span></span>
+<span><span class="va">controles</span> <span class="op">&lt;-</span> <span class="va">clientes</span><span class="op">$</span><span class="va">resumen_tabla</span><span class="op">$</span><span class="va">meta</span></span>
+<span><span class="va">controles</span><span class="op">$</span><span class="va">catalogo</span><span class="op">$</span><span class="va">claves_unicas</span><span class="op">[</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"columnas"</span>, <span class="st">"semantica_null"</span>, <span class="st">"grado"</span><span class="op">)</span><span class="op">]</span></span>
+<span><span class="co">#&gt;    columnas semantica_null   grado</span></span>
+<span><span class="co">#&gt; 1 documento nulls_distinct parcial</span></span>
+<span><span class="va">garantizadas</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/accesores_perfil.html">sql_perfil</a></span><span class="op">(</span><span class="va">clientes</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/table.html" class="external-link">table</a></span><span class="op">(</span><span class="va">garantizadas</span><span class="op">$</span><span class="va">columna</span><span class="op">[</span><span class="va">garantizadas</span><span class="op">$</span><span class="va">estado</span> <span class="op">==</span> <span class="st">"garantizado"</span><span class="op">]</span><span class="op">)</span></span>
+<span><span class="co">#&gt; </span></span>
+<span><span class="co">#&gt; documento        id </span></span>
+<span><span class="co">#&gt;         2         5</span></span></code></pre></div>
+<p>Las métricas de <code>id</code> y los distintos de
+<code>documento</code> salen <code>garantizado</code>: no costaron una
+consulta. <code>grado</code> dice hasta dónde llega la garantía. La de
+<code>documento</code> es <code>parcial</code> porque admite más de un
+nulo.</p>
+<p>Donde no hay una clave, el motor cuenta las filas repetidas.
+<code>meta$duplicados_exactos</code> trae la cuenta y de dónde salió.
+<code>meta$estabilidad</code> dice si la tabla cambió mientras se leía.
+En <code>ventas</code>:</p>
+<div class="sourceCode" id="cb13"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/utils/str.html" class="external-link">str</a></span><span class="op">(</span><span class="va">completo</span><span class="op">$</span><span class="va">resumen_tabla</span><span class="op">$</span><span class="va">meta</span><span class="op">$</span><span class="va">duplicados_exactos</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"estado"</span>, <span class="st">"filas_duplicadas"</span><span class="op">)</span><span class="op">]</span><span class="op">)</span></span>
+<span><span class="co">#&gt; List of 2</span></span>
+<span><span class="co">#&gt;  $ estado          : chr "calculado"</span></span>
+<span><span class="co">#&gt;  $ filas_duplicadas: num 0</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/utils/str.html" class="external-link">str</a></span><span class="op">(</span><span class="va">completo</span><span class="op">$</span><span class="va">resumen_tabla</span><span class="op">$</span><span class="va">meta</span><span class="op">$</span><span class="va">estabilidad</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"estado"</span>, <span class="st">"controles"</span><span class="op">)</span><span class="op">]</span><span class="op">)</span></span>
+<span><span class="co">#&gt; List of 2</span></span>
+<span><span class="co">#&gt;  $ estado   : chr "sin_cambio_en_los_controles"</span></span>
+<span><span class="co">#&gt;  $ controles: chr "conteo de filas (COUNT(*))"</span></span></code></pre></div>
+<p>SQLite no tiene un contador de modificaciones, así que
+<code>lupa</code> compara la cantidad de filas antes y después, y dice
+qué controló: no afirma que no cambió lo que no pudo ver. En PostgreSQL,
+MySQL, MariaDB y SQL Server usa el contador del motor, si la versión lo
+tiene y la credencial lo puede leer.</p>
+</div>
+<div class="section level2">
 <h2 id="fechas">📅 Fechas centinela, períodos y actualidad<a class="anchor" aria-label="anchor" href="#fechas"></a>
 </h2>
 <p>Una fecha puede estar ahí para decir otra cosa:
@@ -470,7 +518,7 @@ empezar. En <code>alta</code> hay 3 veces <code>1900-01-01</code>, una
 vez <code>2000-01-01</code>, que en esta base también quiere decir «sin
 dato», y una fecha futura. La fecha de la corrida se fija para que el
 ejemplo dé siempre lo mismo.</p>
-<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb14"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">dias</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/as.Date.html" class="external-link">as.Date</a></span><span class="op">(</span><span class="st">"2025-01-01"</span><span class="op">)</span> <span class="op">+</span> <span class="op">(</span><span class="fl">1</span><span class="op">:</span><span class="fl">60</span> <span class="op">*</span> <span class="fl">11</span><span class="op">)</span> <span class="op"><a href="https://rdrr.io/r/base/Arithmetic.html" class="external-link">%%</a></span> <span class="fl">500</span></span>
 <span><span class="va">contratos</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>id_contrato <span class="op">=</span> <span class="fl">1</span><span class="op">:</span><span class="fl">60</span>, alta <span class="op">=</span> <span class="va">dias</span>, desde <span class="op">=</span> <span class="va">dias</span>, hasta <span class="op">=</span> <span class="va">dias</span> <span class="op">+</span> <span class="fl">90</span><span class="op">)</span></span>
 <span><span class="va">contratos</span><span class="op">$</span><span class="va">hasta</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">3</span>, <span class="fl">9</span>, <span class="fl">15</span>, <span class="fl">21</span><span class="op">)</span><span class="op">]</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/as.Date.html" class="external-link">as.Date</a></span><span class="op">(</span><span class="st">"9999-12-31"</span><span class="op">)</span></span>
@@ -512,7 +560,7 @@ no es futuro ni una centinela declarada, y cuántos días antes de la
 <code>fecha</code> de la corrida cae. No hay una fecha ganadora entre
 columnas ni un puntaje. <code>general$periodos</code> reparte las filas
 de cada período declarado en categorías que no se pisan:</p>
-<div class="sourceCode" id="cb13"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb15"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">en_memoria</span><span class="op">$</span><span class="va">general</span><span class="op">$</span><span class="va">actualidad</span><span class="op">$</span><span class="va">columnas</span><span class="op">[</span></span>
 <span>  , <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"columna"</span>, <span class="st">"ultimo_dato_fecha"</span>, <span class="st">"antiguedad_dias"</span>, <span class="st">"n_evaluadas"</span><span class="op">)</span></span>
 <span><span class="op">]</span></span>
@@ -536,15 +584,16 @@ señala que el fin abierto se escribe de 2 maneras. Una fecha de fin que
 suele ser centinela y no se declaró se cuenta aparte, con un aviso de
 posible fin abierto: no pasa por un período cerrado.</p>
 <p><code><a href="../reference/perfilar_dbi.html">perfilar_dbi()</a></code> recibe los mismos argumentos y cuenta lo
-mismo sobre la tabla completa, en SQLite y DuckDB, contra literales y
-con la misma regla que la memoria. Las cuentas van a
-<code>resumen_tabla$columnas</code>, la actualidad a
+mismo sobre la tabla completa, en SQLite, DuckDB y MariaDB, contra
+literales y con la misma regla que la memoria. En los demás motores, las
+cuentas se declaran o se hacen en R por bloques, como se ve más abajo.
+Van a <code>resumen_tabla$columnas</code>, la actualidad a
 <code>resumen_tabla$meta$actualidad</code> y los períodos a
 <code>resumen_tabla$meta$periodos</code>. SQLite no tiene tipo fecha:
 con <code>extended_types = TRUE</code> al conectar, RSQLite guarda las
 fechas como fechas (<a href="motores-y-escala.html#diferencias-con-r">Motores y escala</a>
 tiene el detalle).</p>
-<div class="sourceCode" id="cb14"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb16"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">con_fechas</span> <span class="op">&lt;-</span> <span class="fu">DBI</span><span class="fu">::</span><span class="fu"><a href="https://dbi.r-dbi.org/reference/dbConnect.html" class="external-link">dbConnect</a></span><span class="op">(</span><span class="fu">RSQLite</span><span class="fu">::</span><span class="fu"><a href="https://rsqlite.r-dbi.org/reference/SQLite.html" class="external-link">SQLite</a></span><span class="op">(</span><span class="op">)</span>, <span class="st">":memory:"</span>, extended_types <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
 <span><span class="fu">DBI</span><span class="fu">::</span><span class="fu"><a href="https://dbi.r-dbi.org/reference/dbWriteTable.html" class="external-link">dbWriteTable</a></span><span class="op">(</span><span class="va">con_fechas</span>, <span class="st">"contratos"</span>, <span class="va">contratos</span><span class="op">)</span></span>
 <span><span class="va">en_motor</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/perfilar_dbi.html">perfilar_dbi</a></span><span class="op">(</span></span>
@@ -559,13 +608,13 @@ tiene el detalle).</p>
 <span><span class="va">en_motor</span><span class="op">$</span><span class="va">resumen_tabla</span><span class="op">$</span><span class="va">meta</span><span class="op">$</span><span class="va">periodos</span><span class="op">[</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"n"</span>, <span class="st">"n_cerrados_validos"</span>, <span class="st">"estado"</span><span class="op">)</span><span class="op">]</span></span>
 <span><span class="co">#&gt;    n n_cerrados_validos    estado</span></span>
 <span><span class="co">#&gt; 1 60                 53 calculado</span></span></code></pre></div>
-<p>Lo que el SQL no puede contar como lo lee R se declara. Son 3 casos:
-una columna de SQLite que guarda las fechas como texto, instantes a
-menos de un segundo de una centinela lejana con resolución de
-microsegundos y una columna de texto que la muestra lee como fecha. La
-columna <code>fecha</code> de <code>ventas</code> es del último
-caso:</p>
-<div class="sourceCode" id="cb15"><pre class="downlit sourceCode r">
+<p>Lo que el SQL no puede contar como lo lee R se declara. En SQLite y
+DuckDB son 3 casos: una columna de SQLite que guarda las fechas como
+texto, instantes a menos de un segundo de una centinela lejana con
+resolución de microsegundos y una columna de texto que la muestra lee
+como fecha. La columna <code>fecha</code> de <code>ventas</code> es del
+último caso:</p>
+<div class="sourceCode" id="cb17"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">texto</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/perfilar_dbi.html">perfilar_dbi</a></span><span class="op">(</span></span>
 <span>  <span class="va">conexion</span>, <span class="st">"ventas"</span>, muestra <span class="op">=</span> <span class="fl">200</span>, orden_muestra <span class="op">=</span> <span class="st">"id_venta"</span>,</span>
 <span>  fecha <span class="op">=</span> <span class="st">"2026-06-30"</span>, resumen_fechas <span class="op">=</span> <span class="cn">TRUE</span></span>
@@ -593,18 +642,19 @@ omisión, esas cuentas quedan <code>no_disponible</code> en
 <code>resumen_tabla$sql</code> con su motivo, y nunca como cero. Con
 <code>"bloques"</code>, <code>lupa</code> lee la columna en R por
 bloques, con el mismo controlador, y la cuenta con la misma regla: las
-1.000 fechas, no sólo las 200 de la muestra. La partición de un período,
-en cambio, necesita que sus 2 columnas sean fechas en el motor: sobre
-texto queda <code>no_disponible</code> con su motivo, también con
-<code>"bloques"</code>. <code><a href="../reference/plan_perfilado_dbi.html">plan_perfilado_dbi()</a></code> recibe los
-mismos argumentos y cuenta esas consultas antes de correr.</p>
+1.000 fechas, no sólo las 200 de la muestra. La partición de un período
+sigue la misma regla: sobre 2 columnas de texto queda
+<code>no_disponible</code> con su motivo, y con <code>"bloques"</code>
+la cuenta <code><a href="../reference/perfilar.html">perfilar()</a></code> sobre las columnas leídas, si las lee
+como fechas. <code><a href="../reference/plan_perfilado_dbi.html">plan_perfilado_dbi()</a></code> recibe los mismos
+argumentos y cuenta esas consultas antes de correr.</p>
 </div>
 <div class="section level2">
 <h2 id="lo-que-el-resumen-no-garantiza">⚠️ Lo que el resumen no garantiza<a class="anchor" aria-label="anchor" href="#lo-que-el-resumen-no-garantiza"></a>
 </h2>
 <p>Los agregados son consultas separadas, y la tabla puede cambiar entre
 una y otra. El resumen lo declara:</p>
-<div class="sourceCode" id="cb16"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb18"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">completo</span><span class="op">$</span><span class="va">resumen_tabla</span><span class="op">$</span><span class="va">meta</span><span class="op">$</span><span class="va">snapshot</span></span>
 <span><span class="co">#&gt; [1] FALSE</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/writeLines.html" class="external-link">writeLines</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/strwrap.html" class="external-link">strwrap</a></span><span class="op">(</span><span class="va">completo</span><span class="op">$</span><span class="va">resumen_tabla</span><span class="op">$</span><span class="va">meta</span><span class="op">$</span><span class="va">nota_snapshot</span>, <span class="fl">88</span><span class="op">)</span><span class="op">)</span></span>
@@ -624,7 +674,7 @@ contra el motor.</p>
 instala quien usa <code>lupa</code>. El error que aparece cuando falta
 alguno rara vez dice cuál es. <code><a href="../reference/requisitos_motor.html">requisitos_motor()</a></code> lo dice
 antes de conectar:</p>
-<div class="sourceCode" id="cb17"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb19"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/requisitos_motor.html">requisitos_motor</a></span><span class="op">(</span><span class="op">)</span>            <span class="co"># el catálogo entero</span></span>
 <span><span class="fu"><a href="../reference/requisitos_motor.html">requisitos_motor</a></span><span class="op">(</span><span class="st">"mariadb"</span><span class="op">)</span>   <span class="co"># qué necesita MariaDB y cómo conseguirlo</span></span></code></pre></div>
 <p>Por cada motor devuelve:</p>
@@ -644,13 +694,13 @@ existe;</li>
 <code>compilar = TRUE</code>, el plan le pide al motor que compile cada
 sentencia sin ejecutarla y sin traer filas, y deja una fila por
 sentencia en <code>attr(plan, "compilacion")</code>:</p>
-<div class="sourceCode" id="cb18"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb20"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">plan</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/plan_perfilado_dbi.html">plan_perfilado_dbi</a></span><span class="op">(</span><span class="va">conexion</span>, <span class="st">"ventas"</span>, compilar <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
 <span><span class="va">compilacion</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/attr.html" class="external-link">attr</a></span><span class="op">(</span><span class="va">plan</span>, <span class="st">"compilacion"</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/table.html" class="external-link">table</a></span><span class="op">(</span><span class="va">compilacion</span><span class="op">$</span><span class="va">estado</span><span class="op">)</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; candidata_rechazada           compilada       no_verificada </span></span>
-<span><span class="co">#&gt;                   1                  11                  11</span></span>
+<span><span class="co">#&gt;                   1                  11                  17</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/unique.html" class="external-link">unique</a></span><span class="op">(</span><span class="va">compilacion</span><span class="op">$</span><span class="va">metodo</span><span class="op">[</span><span class="va">compilacion</span><span class="op">$</span><span class="va">estado</span> <span class="op">==</span> <span class="st">"compilada"</span><span class="op">]</span><span class="op">)</span></span>
 <span><span class="co">#&gt; [1] "EXPLAIN QUERY PLAN"</span></span></code></pre></div>
 <p><code>compilada</code> quiere decir que el motor aceptó la sentencia;
@@ -693,7 +743,7 @@ y escala</a> reúne lo que hace falta para decidir:</p>
 <li>la garantía de la clave primaria según el motor;</li>
 <li>la matriz de motores probados.</li>
 </ul>
-<div class="sourceCode" id="cb19"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb21"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu">DBI</span><span class="fu">::</span><span class="fu"><a href="https://dbi.r-dbi.org/reference/dbDisconnect.html" class="external-link">dbDisconnect</a></span><span class="op">(</span><span class="va">conexion</span><span class="op">)</span></span></code></pre></div>
 </div>
 <div class="section level2">

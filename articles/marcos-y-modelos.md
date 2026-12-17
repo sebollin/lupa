@@ -236,6 +236,36 @@ devuelve la genérica, que también es una función. Por eso la forma corta
 encadena 2 llamadas: `OrigenDeclarado()("datos_operativos", "sistema")`
 especializa con la primera e instancia con la segunda.
 
+## Una regla entre columnas
+
+Una condición entre columnas de la misma fila no necesita un método.
+`ReglaIntegridadIntraEntidad()` acepta una fórmula, que se interpreta
+sin ejecutar código. Acá, un contrato no termina antes de empezar, y uno
+sin fecha de fin es válido:
+
+``` r
+
+contratos <- data.frame(
+  inicio = as.Date(c("2026-01-10", "2026-02-01", "2026-03-05")),
+  fin = as.Date(c("2026-06-30", "2026-01-15", NA))
+)
+orden <- especializar(
+  metricas_nucleo()$ReglaIntegridadIntraEntidad, "Fin después del inicio",
+  regla = ~ is.na(fin) | inicio <= fin
+)
+medidas_orden <- medir(
+  modelo(instanciar(orden, "contratos", c("inicio", "fin"))), contratos,
+  id_medicion = "ejemplo", fecha = "2026-06-30"
+)
+medidas_orden$resultado
+#> [1] 1 0 1
+```
+
+La misma regla corre dentro de una base con
+[`medir_dbi()`](https://sebollin.github.io/lupa/reference/medir_dbi.md).
+Si la condición ordena textos, `orden_texto = "bytes"` hace que el
+resultado no dependa del idioma de la sesión.
+
 ## Un modelo ligado al marco
 
 [`modelo()`](https://sebollin.github.io/lupa/reference/modelo_calidad.md)

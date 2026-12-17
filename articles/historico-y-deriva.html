@@ -26,7 +26,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">lupa</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.2.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.3</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -100,6 +100,9 @@ empeora?</p>
 <ul>
 <li>comparar los perfiles de 2 entregas con
 <code><a href="../reference/comparar_perfiles.html">comparar_perfiles()</a></code>;</li>
+<li>ver un cambio en la distribución que el rango no muestra;</li>
+<li>saber qué prueba una comparación cuando el perfil leyó una
+muestra;</li>
 <li>separar un cambio real de una diferencia de redondeo con
 <code><a href="../reference/comparar_equivalencia.html">comparar_equivalencia()</a></code>;</li>
 <li>comparar 2 evaluaciones con
@@ -167,6 +170,7 @@ están en las 2 entregas:</p>
 <li>la proporción de faltantes;</li>
 <li>la cardinalidad;</li>
 <li>el rango;</li>
+<li>el vocabulario de las columnas de pocos valores;</li>
 <li>los patrones de formato;</li>
 <li>los hallazgos que aparecieron o se resolvieron.</li>
 </ul>
@@ -191,6 +195,117 @@ cambio:</p>
 declarado en el atributo <code>campos_protegidos</code> de la deriva; el
 detalle está en el artículo <a href="https://sebollin.github.io/lupa/articles/alcance-y-cobertura.html">Alcance
 y cobertura</a>.</p>
+<p>Un perfil guardado con una versión anterior también se compara. Lo
+que esa versión no medía, o leía de otro modo, sale
+<code>no_comparable</code>: volver a perfilar los datos anteriores lo
+resuelve.</p>
+</div>
+<div class="section level2">
+<h2 id="deriva-de-la-distribucion">Cuando cambia la distribución y no el rango<a class="anchor" aria-label="anchor" href="#deriva-de-la-distribucion"></a>
+</h2>
+<p>Una entrega puede traer los mismos extremos, sin faltantes nuevos, y
+otra distribución. Acá el importe medio sube de 80 a 105 y los pagos por
+la web pasan de la mitad al 80 %:</p>
+<div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed</a></span><span class="op">(</span><span class="fl">7</span><span class="op">)</span></span>
+<span><span class="va">pagos</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">media</span>, <span class="va">parte_web</span><span class="op">)</span> <span class="op">{</span></span>
+<span>  <span class="va">importe</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">pmin</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">pmax</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/Round.html" class="external-link">round</a></span><span class="op">(</span><span class="fu">stats</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="fl">600</span>, <span class="va">media</span>, <span class="fl">15</span><span class="op">)</span><span class="op">)</span>, <span class="fl">20</span><span class="op">)</span>, <span class="fl">180</span><span class="op">)</span></span>
+<span>  <span class="va">importe</span><span class="op">[</span><span class="fl">1</span><span class="op">:</span><span class="fl">2</span><span class="op">]</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">20</span>, <span class="fl">180</span><span class="op">)</span></span>
+<span>  <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span></span>
+<span>    importe <span class="op">=</span> <span class="va">importe</span>,</span>
+<span>    canal <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"web"</span>, <span class="st">"caja"</span><span class="op">)</span>, times <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/Round.html" class="external-link">round</a></span><span class="op">(</span><span class="fl">600</span> <span class="op">*</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="va">parte_web</span>, <span class="fl">1</span> <span class="op">-</span> <span class="va">parte_web</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span>
+<span>  <span class="op">)</span></span>
+<span><span class="op">}</span></span>
+<span><span class="va">deriva_pagos</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/comparar_perfiles.html">comparar_perfiles</a></span><span class="op">(</span><span class="fu"><a href="../reference/perfilar.html">perfilar</a></span><span class="op">(</span><span class="fu">pagos</span><span class="op">(</span><span class="fl">80</span>, <span class="fl">0.5</span><span class="op">)</span><span class="op">)</span>, <span class="fu"><a href="../reference/perfilar.html">perfilar</a></span><span class="op">(</span><span class="fu">pagos</span><span class="op">(</span><span class="fl">105</span>, <span class="fl">0.8</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="va">medidas</span> <span class="op">&lt;-</span> <span class="va">deriva_pagos</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/startsWith.html" class="external-link">startsWith</a></span><span class="op">(</span><span class="va">deriva_pagos</span><span class="op">$</span><span class="va">aspecto</span>, <span class="st">"deriva_"</span><span class="op">)</span>, <span class="op">]</span></span>
+<span><span class="va">medidas</span><span class="op">[</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"columna"</span>, <span class="st">"aspecto"</span>, <span class="st">"severidad"</span>, <span class="st">"delta"</span><span class="op">)</span><span class="op">]</span></span>
+<span><span class="co">#&gt;   columna           aspecto severidad     delta</span></span>
+<span><span class="co">#&gt; 2 importe      deriva_media     error 1.5338171</span></span>
+<span><span class="co">#&gt; 3   canal deriva_categorias     error 0.4142628</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/writeLines.html" class="external-link">writeLines</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/strwrap.html" class="external-link">strwrap</a></span><span class="op">(</span><span class="va">medidas</span><span class="op">$</span><span class="va">evidencia</span><span class="op">[</span><span class="va">medidas</span><span class="op">$</span><span class="va">columna</span> <span class="op">==</span> <span class="st">"importe"</span><span class="op">]</span>, <span class="fl">88</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="co">#&gt; Diferencia de medias estandarizada = 1.5338 (umbrales: 0.2000 sospechoso, 0.8000</span></span>
+<span><span class="co">#&gt; error); distancia a su ruido de muestreo: 26.5665 errores típicos (se exige 3.2987).</span></span></code></pre></div>
+<p>Son 3 aspectos, y <code>delta</code> trae la medida de cada uno:</p>
+<ul>
+<li>
+<code>deriva_media</code>, la diferencia de medias contada en
+desvíos;</li>
+<li>
+<code>deriva_dispersion</code>, la razón entre los desvíos;</li>
+<li>
+<code>deriva_categorias</code>, el cambio del reparto entre los
+valores que están en las 2 entregas.</li>
+</ul>
+<p>Con muchas filas cualquier diferencia es significativa, y con pocas
+cualquier diferencia parece grande. Por eso una fila sale sólo si el
+cambio supera un tamaño y también el ruido de muestreo. Los cortes están
+en <code><a href="../reference/comparar_perfiles.html">?comparar_perfiles</a></code>.</p>
+</div>
+<div class="section level2">
+<h2 id="que-prueba-una-muestra">Qué prueba una muestra<a class="anchor" aria-label="anchor" href="#que-prueba-una-muestra"></a>
+</h2>
+<p><code><a href="../reference/perfilar.html">perfilar()</a></code> busca los patrones, los tipos y los formatos
+de fecha en una muestra si la tabla pasa de 100.000 filas
+(<code>muestra</code>) o de un millón de celdas. Una muestra prueba que
+lo que leyó existe. No prueba que algo falte, y de una proporción sólo
+prueba lo que vale para todas las tablas de las que pudo salir.</p>
+<p>En esta columna de códigos, los que llegan sin guion pasan de 120 a
+260 sobre 2.000. Se compara leyendo 150 valores y leyendo todos:</p>
+<div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed</a></span><span class="op">(</span><span class="fl">8</span><span class="op">)</span></span>
+<span><span class="va">codigos</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">sin_guion</span><span class="op">)</span> <span class="op">{</span></span>
+<span>  <span class="va">x</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/sprintf.html" class="external-link">sprintf</a></span><span class="op">(</span><span class="st">"AB-%02d"</span>, <span class="fu"><a href="https://rdrr.io/r/base/sample.html" class="external-link">sample</a></span><span class="op">(</span><span class="fl">60</span>, <span class="fl">2000</span>, replace <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span><span class="op">)</span></span>
+<span>  <span class="va">x</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/sample.html" class="external-link">sample</a></span><span class="op">(</span><span class="fl">2000</span>, <span class="va">sin_guion</span><span class="op">)</span><span class="op">]</span> <span class="op">&lt;-</span> <span class="st">"AB7"</span></span>
+<span>  <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>codigo <span class="op">=</span> <span class="va">x</span><span class="op">)</span></span>
+<span><span class="op">}</span></span>
+<span><span class="va">primera</span> <span class="op">&lt;-</span> <span class="fu">codigos</span><span class="op">(</span><span class="fl">120</span><span class="op">)</span></span>
+<span><span class="va">segunda</span> <span class="op">&lt;-</span> <span class="fu">codigos</span><span class="op">(</span><span class="fl">260</span><span class="op">)</span></span>
+<span><span class="va">comparar_leyendo</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">muestra</span><span class="op">)</span> <span class="op">{</span></span>
+<span>  <span class="fu"><a href="../reference/comparar_perfiles.html">comparar_perfiles</a></span><span class="op">(</span></span>
+<span>    <span class="fu"><a href="../reference/perfilar.html">perfilar</a></span><span class="op">(</span><span class="va">primera</span>, muestra <span class="op">=</span> <span class="va">muestra</span><span class="op">)</span>, <span class="fu"><a href="../reference/perfilar.html">perfilar</a></span><span class="op">(</span><span class="va">segunda</span>, muestra <span class="op">=</span> <span class="va">muestra</span><span class="op">)</span></span>
+<span>  <span class="op">)</span></span>
+<span><span class="op">}</span></span>
+<span><span class="va">parcial</span> <span class="op">&lt;-</span> <span class="fu">comparar_leyendo</span><span class="op">(</span><span class="fl">150</span><span class="op">)</span></span>
+<span><span class="va">entera</span> <span class="op">&lt;-</span> <span class="fu">comparar_leyendo</span><span class="op">(</span><span class="cn">Inf</span><span class="op">)</span></span>
+<span><span class="va">campos</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"aspecto"</span>, <span class="st">"cambio"</span>, <span class="st">"delta"</span>, <span class="st">"universo_anterior"</span>, <span class="st">"universo_actual"</span><span class="op">)</span></span>
+<span><span class="va">parcial</span><span class="op">[</span>, <span class="va">campos</span><span class="op">]</span></span>
+<span><span class="co">#&gt;   aspecto        cambio       delta universo_anterior universo_actual</span></span>
+<span><span class="co">#&gt; 1  patron no_comparable -0.07333333           muestra         muestra</span></span>
+<span><span class="co">#&gt; 2  patron no_comparable  0.07333333           muestra         muestra</span></span>
+<span><span class="va">entera</span><span class="op">[</span>, <span class="va">campos</span><span class="op">]</span></span>
+<span><span class="co">#&gt;   aspecto     cambio delta universo_anterior universo_actual</span></span>
+<span><span class="co">#&gt; 1  patron modificado -0.07    tabla_completa  tabla_completa</span></span>
+<span><span class="co">#&gt; 2  patron modificado  0.07    tabla_completa  tabla_completa</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/writeLines.html" class="external-link">writeLines</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/strwrap.html" class="external-link">strwrap</a></span><span class="op">(</span><span class="va">parcial</span><span class="op">$</span><span class="va">descripcion</span><span class="op">[</span><span class="fl">2</span><span class="op">]</span>, <span class="fl">88</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="co">#&gt; No se afirma que cambió la proporción de un patrón de formato: la diferencia cabe en lo</span></span>
+<span><span class="co">#&gt; que cambia una muestra de las mismas filas a otra: con los 150 valores que leyó la</span></span>
+<span><span class="co">#&gt; lectura anterior su tabla puede tener entre 0.0210 y 0.1100; con los 150 valores que</span></span>
+<span><span class="co">#&gt; leyó la lectura nueva su tabla puede tener entre 0.0730 y 0.2000.</span></span></code></pre></div>
+<p>Con 150 valores la diferencia puede ser de la muestra, y la fila lo
+dice en lugar de afirmarla. Leída entera, es un cambio. Si la muestra
+prueba un cambio, la severidad es la del cambio que prueba: puede ser
+menor que la de <code>delta</code>.</p>
+<p>Un hallazgo que se busca en la muestra y que sólo vio una de las 2
+lecturas sale <code>no_comparable</code>, y no <code>aparecido</code> ni
+<code>resuelto</code>, salvo que la otra haya leído su tabla entera. Los
+que se buscan en la columna entera, como los faltantes, se afirman
+aunque el perfil haya leído una muestra.</p>
+<p><code>universo_anterior</code> y <code>universo_actual</code> dicen
+de qué filas salió la cifra de cada lado: <code>tabla_completa</code>,
+<code>muestra</code> o <code>mixto</code>. En memoria, los faltantes,
+los distintos, el rango y los atípicos salen siempre de la columna
+entera.</p>
+<p>También se comparan 2 objetos de <code><a href="../reference/perfilar_dbi.html">perfilar_dbi()</a></code>. Con una
+<code>muestra</code> finita:</p>
+<ul>
+<li>los faltantes, el rango de los números y la cardinalidad salen de lo
+que el motor contó sobre la tabla entera, en las filas donde la columna
+se aplica;</li>
+<li>si el motor no pudo contar los faltantes disfrazados de una columna,
+se estiman en las filas leídas (<code>mixto</code>);</li>
+<li>los patrones y los hallazgos salen sólo de las filas leídas, y no se
+comparan: lo dice una fila <code>muestra</code>.</li>
+</ul>
 </div>
 <div class="section level2">
 <h2 id="un-cambio-real-o-una-diferencia-de-redondeo">Un cambio real o una diferencia de redondeo<a class="anchor" aria-label="anchor" href="#un-cambio-real-o-una-diferencia-de-redondeo"></a>
@@ -204,7 +319,7 @@ reemplaza;</li>
 </ul>
 <p>En este ejemplo, el sistema nuevo guarda un monto con menos decimales
 y trae una fila más, vacía.</p>
-<div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">sistema_anterior</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>monto <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">1250</span>, <span class="fl">1600</span>, <span class="fl">1425.0004</span>, <span class="fl">1750</span>, <span class="fl">1810</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="va">sistema_nuevo</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>monto <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">1250</span>, <span class="fl">1600</span>, <span class="fl">1425</span>, <span class="fl">1750</span>, <span class="fl">1810</span>, <span class="cn">NA</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="va">perfil_anterior</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/perfilar.html">perfilar</a></span><span class="op">(</span></span>
@@ -228,7 +343,7 @@ tolerancia la declara quien compara. Sólo vale para los campos de punto
 flotante, como la media y el desvío. Un campo sin valor medible en los 2
 lados queda como <code>no_comparable</code> y no cuenta como
 acuerdo.</p>
-<div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">campos</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"n"</span>, <span class="st">"n_faltantes"</span>, <span class="st">"maximo"</span>, <span class="st">"media"</span>, <span class="st">"desvio"</span><span class="op">)</span></span>
 <span><span class="va">equivalencia</span><span class="op">[</span></span>
 <span>  <span class="fu"><a href="https://rdrr.io/r/base/match.html" class="external-link">match</a></span><span class="op">(</span><span class="va">campos</span>, <span class="va">equivalencia</span><span class="op">$</span><span class="va">campo</span><span class="op">)</span>,</span>
@@ -251,7 +366,7 @@ acuerdo.</p>
 <p>En los ejes exactos, <code>equivalente</code> es inalcanzable: el
 conteo cambiado sigue siendo <code>materialmente_distinto</code> con
 cualquier tolerancia.</p>
-<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">tolerancias</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0</span>, <span class="fl">0.01</span>, <span class="fl">0.5</span>, <span class="fl">10</span><span class="op">)</span></span>
 <span><span class="va">veredicto_n</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/lapply.html" class="external-link">vapply</a></span><span class="op">(</span><span class="va">tolerancias</span>, <span class="kw">function</span><span class="op">(</span><span class="va">tolerancia</span><span class="op">)</span> <span class="op">{</span></span>
 <span>  <span class="va">comparacion</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/comparar_equivalencia.html">comparar_equivalencia</a></span><span class="op">(</span><span class="va">perfil_anterior</span>, <span class="va">perfil_nuevo</span>, <span class="va">tolerancia</span><span class="op">)</span></span>
@@ -276,7 +391,7 @@ faltantes disfrazados, agregada por columna y comparada con un 90 %. El
 modelo sale de la propuesta de enero y queda fijo. Si se recalculara con
 cada entrega, una diferencia podría venir del modelo y no de los
 datos.</p>
-<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">propuesta</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/proponer_modelo.html">proponer_modelo</a></span><span class="op">(</span><span class="va">perfil_enero</span>, <span class="va">enero</span><span class="op">)</span></span>
 <span><span class="va">propuesta</span><span class="op">$</span><span class="va">incluir</span> <span class="op">&lt;-</span> <span class="va">propuesta</span><span class="op">$</span><span class="va">metrica</span> <span class="op">==</span> <span class="st">"NoNulo"</span></span>
 <span><span class="va">modelo_completitud</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/modelo_desde_propuesta.html">modelo_desde_propuesta</a></span><span class="op">(</span><span class="va">propuesta</span><span class="op">)</span></span>
@@ -311,7 +426,7 @@ diría por qué falta el delta.</p>
 <p>Llega marzo, con los canales y el código de usuario corregidos. Para
 más de 2 corridas, <code><a href="../reference/historico_calidad.html">historico_calidad()</a></code> reúne las
 evaluaciones en un <code>data.frame</code> plano y versionado:</p>
-<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb11"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">marzo</span> <span class="op">&lt;-</span> <span class="va">febrero</span></span>
 <span><span class="va">marzo</span><span class="op">$</span><span class="va">canal</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">2</span>, <span class="fl">5</span>, <span class="fl">7</span><span class="op">)</span><span class="op">]</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"telefono"</span>, <span class="st">"web"</span>, <span class="st">"telefono"</span><span class="op">)</span></span>
 <span><span class="va">marzo</span><span class="op">$</span><span class="va">codigo_usuario</span><span class="op">[</span><span class="fl">6</span><span class="op">]</span> <span class="op">&lt;-</span> <span class="st">"USR-006"</span></span>
@@ -340,7 +455,7 @@ original.</p>
 <p><code><a href="../reference/detectar_deriva_calidad.html">detectar_deriva_calidad()</a></code> compara corridas consecutivas,
 ordenadas por fecha dentro de cada perfil. Marca los cambios que superan
 el umbral en la escala <code>[0, 1]</code>:</p>
-<div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">saltos</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/detectar_deriva_calidad.html">detectar_deriva_calidad</a></span><span class="op">(</span><span class="va">historico</span>, umbral <span class="op">=</span> <span class="fl">0.05</span><span class="op">)</span></span>
 <span><span class="va">saltos</span><span class="op">[</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"id_medicion_anterior"</span>, <span class="st">"id_medicion_actual"</span>, <span class="st">"delta"</span>, <span class="st">"direccion"</span>,</span>
 <span>           <span class="st">"severidad"</span><span class="op">)</span><span class="op">]</span></span>
@@ -357,7 +472,7 @@ recuperación de marzo es una mejora, con severidad <code>ok</code>.</p>
 <p>En el uso de todos los meses, el histórico se guarda y se amplía con
 cada corrida. <code><a href="../reference/historico_calidad.html">acumular_historico()</a></code> agrega la nueva y no
 duplica una corrida idéntica:</p>
-<div class="sourceCode" id="cb11"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb13"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">hasta_febrero</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/historico_calidad.html">historico_calidad</a></span><span class="op">(</span><span class="va">evaluacion_enero</span>, <span class="va">evaluacion_febrero</span><span class="op">)</span></span>
 <span><span class="va">ampliado</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/historico_calidad.html">acumular_historico</a></span><span class="op">(</span><span class="va">hasta_febrero</span>, <span class="va">evaluacion_marzo</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/identical.html" class="external-link">identical</a></span><span class="op">(</span><span class="va">ampliado</span>, <span class="va">historico</span><span class="op">)</span></span>
@@ -367,7 +482,7 @@ duplica una corrida idéntica:</p>
 <p>La persistencia usa RDS y no agrega dependencias.
 <code><a href="../reference/guardar_historico.html">guardar_historico()</a></code> no reemplaza un archivo existente salvo
 que se pida con <code>sobrescribir = TRUE</code>:</p>
-<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb14"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">archivo</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempfile</a></span><span class="op">(</span>fileext <span class="op">=</span> <span class="st">".rds"</span><span class="op">)</span></span>
 <span><span class="fu"><a href="../reference/guardar_historico.html">guardar_historico</a></span><span class="op">(</span><span class="va">historico</span>, <span class="va">archivo</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/identical.html" class="external-link">identical</a></span><span class="op">(</span><span class="fu"><a href="../reference/guardar_historico.html">leer_historico</a></span><span class="op">(</span><span class="va">archivo</span><span class="op">)</span>, <span class="va">historico</span><span class="op">)</span></span>
@@ -387,7 +502,7 @@ especificación, los parámetros, la regla, el referencial, la
 aplicabilidad) y cuánto certifica esa huella. Guarda también el entorno
 de la sesión que puede cambiar lo medido: <code>scipen</code>,
 <code>OutDec</code>, el locale, el huso y la versión de R.</p>
-<div class="sourceCode" id="cb13"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb15"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">dominio</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>estado <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"A"</span>, <span class="st">"B"</span>, <span class="st">"C"</span>, <span class="st">"A"</span>, <span class="st">"Z"</span>, <span class="st">"B"</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="va">modelo_dominio</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">permitidos</span><span class="op">)</span> <span class="op">{</span></span>
 <span>  <span class="fu"><a href="../reference/modelo_calidad.html">modelo</a></span><span class="op">(</span><span class="fu"><a href="../reference/modelo_calidad.html">instanciar</a></span><span class="op">(</span></span>
@@ -403,7 +518,7 @@ de la sesión que puede cambiar lo medido: <code>scipen</code>,
 <span><span class="va">sello</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/attr.html" class="external-link">attr</a></span><span class="op">(</span><span class="va">sellado</span>, <span class="st">"sello_metricas"</span><span class="op">)</span></span>
 <span><span class="va">sello</span><span class="op">[</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"metrica_instanciada"</span>, <span class="st">"version_lupa"</span>, <span class="st">"certificacion"</span><span class="op">)</span><span class="op">]</span></span>
 <span><span class="co">#&gt;      metrica_instanciada version_lupa certificacion</span></span>
-<span><span class="co">#&gt; 1 Dominio@dominio.estado   0.1.2.9000      completa</span></span></code></pre></div>
+<span><span class="co">#&gt; 1 Dominio@dominio.estado        0.1.3      completa</span></span></code></pre></div>
 <p><code>certificacion</code> es <code>completa</code> cuando todo lo
 que entra en la definición es dato, como acá; <code>parcial</code> en
 cuanto entra una función tuya o de otro paquete, porque la huella ve su
@@ -415,7 +530,7 @@ ejecuta tu código ni hace fallar una medición.</p>
 <p>Ahora febrero, con un valor más en el dominio permitido: la columna y
 los datos son los mismos, pero la regla no. Al juntar las corridas, el
 histórico avisa:</p>
-<div class="sourceCode" id="cb14"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb16"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">medir_dominio</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">permitidos</span>, <span class="va">id</span>, <span class="va">fecha</span><span class="op">)</span> <span class="op">{</span></span>
 <span>  <span class="va">medicion</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/medir.html">medir</a></span><span class="op">(</span></span>
 <span>    <span class="fu">modelo_dominio</span><span class="op">(</span><span class="va">permitidos</span><span class="op">)</span>, <span class="va">dominio</span>, id_medicion <span class="op">=</span> <span class="va">id</span>, fecha <span class="op">=</span> <span class="va">fecha</span></span>
@@ -436,9 +551,8 @@ histórico avisa:</p>
 <span><span class="fu"><a href="https://rdrr.io/r/base/writeLines.html" class="external-link">writeLines</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/strwrap.html" class="external-link">strwrap</a></span><span class="op">(</span><span class="va">aviso</span>, <span class="fl">88</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="co">#&gt; historico_calidad(): una métrica cambió de definición de una corrida a la siguiente, y</span></span>
 <span><span class="co">#&gt; sus resultados no miden lo mismo: `Dominio@dominio.estado` entre `enero` y `febrero`</span></span>
-<span><span class="co">#&gt; (huella ea0d845ae578, lupa 0.1.2.9000 -&gt; huella db2707301428, lupa 0.1.2.9000). El</span></span>
-<span><span class="co">#&gt; sello de cada corrida está en `attr(historico,</span></span>
-<span><span class="co">#&gt; "configuracion_evaluacion")$sello_metricas`.</span></span></code></pre></div>
+<span><span class="co">#&gt; (huella ea0d845ae578, lupa 0.1.3 -&gt; huella db2707301428, lupa 0.1.3). El sello de cada</span></span>
+<span><span class="co">#&gt; corrida está en `attr(historico, "configuracion_evaluacion")$sello_metricas`.</span></span></code></pre></div>
 <p>El aviso nombra la métrica y las dos huellas.
 <code><a href="../reference/detectar_deriva_calidad.html">detectar_deriva_calidad()</a></code> tampoco lo deja pasar como un
 delta más: publica una fila <code>definicion_metrica</code> con
@@ -448,7 +562,7 @@ configuración del modelo no lo declara, el cambio es
 modelo también cambió, y la configuración lo declara: por eso la fila
 del resultado se conserva y aparece además
 <code>configuracion_modelo</code>.</p>
-<div class="sourceCode" id="cb15"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb17"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/detectar_deriva_calidad.html">detectar_deriva_calidad</a></span><span class="op">(</span><span class="va">dominio_historico</span>, umbral <span class="op">=</span> <span class="fl">0.05</span><span class="op">)</span><span class="op">[</span></span>
 <span>  , <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"aspecto"</span>, <span class="st">"severidad"</span><span class="op">)</span></span>
 <span><span class="op">]</span></span>
@@ -472,6 +586,13 @@ mismo.</p>
 <code><a href="../reference/comparar_perfiles.html">comparar_perfiles()</a></code> compara 2 entregas sin exigir las
 mismas columnas y separa los cambios de esquema de los cambios sobre
 columnas comparables.</li>
+<li>
+<code>deriva_media</code>, <code>deriva_dispersion</code> y
+<code>deriva_categorias</code> miden un cambio de la distribución, y
+sólo si es grande y supera el ruido de muestreo.</li>
+<li>Lo que una muestra no prueba sale <code>no_comparable</code>;
+<code>universo_anterior</code> y <code>universo_actual</code> dicen de
+qué filas salió cada cifra.</li>
 <li>
 <code><a href="../reference/comparar_equivalencia.html">comparar_equivalencia()</a></code> aplica la tolerancia declarada
 sólo a los campos de punto flotante: un conteo distinto es siempre

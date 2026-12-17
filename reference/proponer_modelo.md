@@ -31,7 +31,9 @@ proponer_modelo(
 
   Datos originales opcionales. Son necesarios para proponer dominios
   observados, materializar reglas de dependencia funcional e identificar
-  los faltantes disfrazados que cuenta `NoNulo`.
+  los faltantes disfrazados que cuenta `NoNulo`. El dominio, los
+  formatos y las reglas se leen con la ausencia que el perfil declara en
+  `NA`; los valores que `NoNulo` declara nulos, de la tabla guardada.
 
 - relaciones:
 

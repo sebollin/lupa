@@ -210,8 +210,11 @@ str(lectura[c(
 
 `reproducible` is `TRUE` because `orden_muestra = "id_venta"` (*sample
 order*) was declared and `lupa` checked on the whole table that this
-order is unique. Without a declared order, a `LIMIT` has no guaranteed
-order. Then `reproducible` is `FALSE`, as in the default call:
+order is unique. Without a declared order a key is enough, the one the
+catalog guarantees or the one declared with `clave =`: the engine
+chooses the rows by a hash of it, and the read can be repeated too.
+Without an order or a key, a `LIMIT` has no guaranteed order. Then
+`reproducible` is `FALSE`, as in the default call:
 
 ``` r
 
@@ -361,6 +364,58 @@ cobertura(agregados)[, c("bloque", "elemento", "estado")]
 #> 1 perfil_muestra   ventas no_solicitado
 ```
 
+## What the engine knows about the table
+
+The catalog of the engine already says which columns do not admit nulls
+and which keys do not repeat. `lupa` reads it and does not count again
+what is guaranteed. It stays in `meta$catalogo` (*catalog*):
+
+``` r
+
+invisible(DBI::dbExecute(conexion, "CREATE TABLE clientes (
+  id INTEGER NOT NULL PRIMARY KEY, documento TEXT UNIQUE, nombre TEXT)"))
+invisible(DBI::dbExecute(conexion, "INSERT INTO clientes VALUES
+  (1, 'D1', 'Ana'), (2, 'D2', 'Luis'), (3, NULL, 'Luis')"))
+clientes <- perfilar_dbi(conexion, "clientes")
+controles <- clientes$resumen_tabla$meta
+controles$catalogo$claves_unicas[, c("columnas", "semantica_null", "grado")]
+#>    columnas semantica_null   grado
+#> 1 documento nulls_distinct parcial
+garantizadas <- sql_perfil(clientes)
+table(garantizadas$columna[garantizadas$estado == "garantizado"])
+#> 
+#> documento        id 
+#>         2         5
+```
+
+The metrics of `id` and the distinct values of `documento` come out
+`garantizado` (*guaranteed*): they did not cost a query. `grado`
+(*degree*) says how far the guarantee goes. That of `documento` is
+`parcial` (*partial*) because it admits more than one null.
+
+Where there is no key, the engine counts the repeated rows.
+`meta$duplicados_exactos` (*exact duplicates*) brings the count and
+where it came from. `meta$estabilidad` (*stability*) says whether the
+table changed while it was being read. In `ventas`:
+
+``` r
+
+str(completo$resumen_tabla$meta$duplicados_exactos[c("estado", "filas_duplicadas")])
+#> List of 2
+#>  $ estado          : chr "calculado"
+#>  $ filas_duplicadas: num 0
+str(completo$resumen_tabla$meta$estabilidad[c("estado", "controles")])
+#> List of 2
+#>  $ estado   : chr "sin_cambio_en_los_controles"
+#>  $ controles: chr "conteo de filas (COUNT(*))"
+```
+
+SQLite has no modification counter, so `lupa` compares the number of
+rows before and after, and says what it checked: it does not claim that
+what it could not see did not change. In PostgreSQL, MySQL, MariaDB and
+SQL Server it uses the counter of the engine, if the version has one and
+the credential can read it.
+
 ## 📅 Sentinel dates, periods and recency
 
 A date can be there to say something else: `1900-01-01` for “unknown”,
@@ -464,9 +519,10 @@ possible open end: it does not pass for a closed period.
 
 [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
 takes the same arguments and counts the same on the whole table, in
-SQLite and DuckDB, against literals and with the same rule as memory.
-The counts go to `resumen_tabla$columnas`, the recency to
-`resumen_tabla$meta$actualidad` and the periods to
+SQLite, DuckDB and MariaDB, against literals and with the same rule as
+memory. In the other engines the counts are declared, or done in R by
+blocks, as shown below. The counts go to `resumen_tabla$columnas`, the
+recency to `resumen_tabla$meta$actualidad` and the periods to
 `resumen_tabla$meta$periodos`. SQLite has no date type: with
 `extended_types = TRUE` when connecting, RSQLite stores dates as dates
 ([Engines and
@@ -491,11 +547,11 @@ en_motor$resumen_tabla$meta$periodos[, c("n", "n_cerrados_validos", "estado")]
 #> 1 60                 53 calculado
 ```
 
-What SQL cannot count the way R reads it is declared. There are 3 cases:
-a SQLite column that stores dates as text, instants less than a second
-away from a distant sentinel with microsecond resolution, and a text
-column that the sample reads as a date. The `fecha` column of `ventas`
-is the last case:
+What SQL cannot count the way R reads it is declared. In SQLite and
+DuckDB there are 3 cases: a SQLite column that stores dates as text,
+instants less than a second away from a distant sentinel with
+microsecond resolution, and a text column that the sample reads as a
+date. The `fecha` column of `ventas` is the last case:
 
 ``` r
 
@@ -528,9 +584,11 @@ With `estrategia_no_sql = "no_medible"` (*strategy for what is not SQL*;
 (*not available*) in `resumen_tabla$sql` with their reason, and never as
 zero. With `"bloques"` (*blocks*), `lupa` reads the column in R by
 blocks, with the same driver, and counts it with the same rule: the
-1,000 dates, not only the 200 of the sample. The partition of a period,
-on the other hand, needs its 2 columns to be dates in the engine: on
-text it is left `no_disponible` with its reason, also with `"bloques"`.
+1,000 dates, not only the 200 of the sample. The partition of a period
+follows the same rule: on 2 text columns it is left `no_disponible` with
+its reason, and with `"bloques"`
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
+counts it on the columns read, if it reads them as dates.
 [`plan_perfilado_dbi()`](https://sebollin.github.io/lupa/reference/plan_perfilado_dbi.md)
 takes the same arguments and counts those queries before running.
 
@@ -592,7 +650,7 @@ compilacion <- attr(plan, "compilacion")
 table(compilacion$estado)
 #> 
 #> candidata_rechazada           compilada       no_verificada 
-#>                   1                  11                  11
+#>                   1                  11                  17
 unique(compilacion$metodo[compilacion$estado == "compilada"])
 #> [1] "EXPLAIN QUERY PLAN"
 ```

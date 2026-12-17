@@ -16,7 +16,7 @@ columnas que medir(..., detalle = &quot;resumen&quot;)."><meta property="og:imag
 
     <a class="navbar-brand me-2" href="../index.html">lupa</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.2.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.3</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -129,7 +129,9 @@ tablas físicas (vector de texto, lista con nombre o <code><a href="https://dbi.
 
 <dt id="arg-aplicabilidad">aplicabilidad<a class="anchor" aria-label="anchor" href="#arg-aplicabilidad"></a></dt>
 <dd><p>Lista con nombre de fórmulas de un solo lado por
-columna, igual que en <code><a href="medir.html">medir()</a></code>.</p></dd>
+columna, igual que en <code><a href="medir.html">medir()</a></code>. Una regla que mira otras filas
+(<code>~ !duplicated(g)</code>) elige sobre un bloque otras que sobre la tabla: leídas
+por bloques, las métricas de su columna quedan <code>no_medible</code>.</p></dd>
 
 
 <dt id="arg-estrategia-no-sql">estrategia_no_sql<a class="anchor" aria-label="anchor" href="#arg-estrategia-no-sql"></a></dt>
@@ -140,7 +142,9 @@ columna que el controlador no lee con fidelidad no se lee por bloques: un
 <code>BIT</code> de MySQL leído con RMySQL llega como <code>0</code> aunque el bit esté
 encendido, y una regla sobre sus valores queda <code>no_medible</code> en las dos
 vías. <code><a href="medir.html">medir()</a></code> sobre una tabla que el usuario leyó con RMySQL no puede
-saberlo: mide esos <code>0</code>.</p></dd>
+saberlo: mide esos <code>0</code>. Con RMariaDB, un <code>BIT(n)</code> de varios bits se mide por
+el número que guarda, como en <code><a href="perfilar_dbi.html">perfilar_dbi()</a></code>; ese controlador lo entrega
+como bytes, y <code><a href="medir.html">medir()</a></code> sobre la tabla leída compara esos bytes.</p></dd>
 
 
 <dt id="arg-bloque-filas">bloque_filas<a class="anchor" aria-label="anchor" href="#arg-bloque-filas"></a></dt>
@@ -243,8 +247,8 @@ se publica como <code>contador_del_motor</code>; si no, como
 a una credencial sin permisos extra —<code>performance_schema</code> en MySQL,
 <code>INNODB_SYS_TABLESTATS</code> en MariaDB, <code>sys.dm_db_index_operational_stats</code>
 en SQL Server— se lee en una sentencia aparte antes y otra después de las
-consultas de la tabla, nunca dentro de una que mide: si el motor lo niega,
-la tabla se mide igual, sus lecturas quedan
+consultas de la tabla, nunca dentro de una que mide: si el motor lo niega, o
+lo reinicia durante la medición, la tabla se mide igual, sus lecturas quedan
 <code>solo_filas_agregadas_o_quitadas</code> y el motivo queda en
 <code>attr(x, "ejecucion_dbi")$contador_motor</code>. En SQL Server con <code>READ COMMITTED</code> por
 bloqueo una sola sentencia tampoco es una instantánea. La tabla de cada
@@ -259,11 +263,9 @@ con el mismo esquema y nombre son dos tablas. El servidor sale de lo que
 la conexión declara (el anfitrión o la carpeta del socket, el puerto, la
 base, el nombre del servidor): dos conexiones al mismo servidor por rutas
 distintas —el socket y TCP, o dos nombres del mismo anfitrión— se tratan
-como tablas distintas y sus lecturas no se comparan. En MySQL el
-catálogo no lista las tablas temporales, y la lectura de una temporal que
-tapa a una permanente del mismo nombre se registra con la tabla (y los
-tipos) de la permanente; en MariaDB, si el catálogo la lista, esa lectura
-queda sin tabla resuelta. Dos o más lecturas de la misma tabla nunca son
+como tablas distintas y sus lecturas no se comparan. En MySQL y MariaDB, la
+lectura de una tabla temporal que tapa a una permanente del mismo nombre
+queda sin tabla resuelta, y no toma los tipos de la permanente. Dos o más lecturas de la misma tabla nunca son
 <code>una_lectura</code>.</p>
     </div>
     <div class="section level2">
@@ -273,6 +275,9 @@ queda sin tabla resuelta. Dos o más lecturas de la misma tabla nunca son
 ni se interpreta como cero— o, cuando la métrica es separable por fila y se
 indica <code>estrategia_no_sql = "bloques"</code>, se mide en R proyectando sólo sus
 columnas y leyendo por bloques.</p>
+<p>Si la credencial no puede leer todas las columnas de una tabla, se miden las
+reglas sobre las que sí lee; la que nombra una sin permiso queda <code>no_medible</code>
+con ese motivo.</p>
 <p>En SQL Server, una columna con enmascaramiento dinámico (<code>MASKED WITH</code>) que la
 credencial lee enmascarada: las reglas que traduce el motor miden el dato real
 —la máscara se aplica sólo a lo que el motor devuelve, no a lo que cuenta—;

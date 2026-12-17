@@ -231,6 +231,37 @@ decisión de quien la usa. Qué se enmascara y con qué alcance está en el
 artículo [Alcance y
 cobertura](https://sebollin.github.io/lupa/articles/alcance-y-cobertura.html).
 
+### Lo que dicen el nombre y la forma de una columna
+
+Algunos hallazgos no necesitan que se declare nada. El nombre `edad`
+dice qué valores son posibles, una fecha que no está en el calendario no
+existe, y un código que casi siempre tiene 5 cifras no debería tener 2:
+
+``` r
+
+set.seed(4)
+altas <- data.frame(
+  edad = c(sample(18:90, 198, replace = TRUE), 214, -3),
+  codigo = sprintf("%05d", sample(99999, 200)),
+  alta = format(as.Date("2024-01-01") + sample(300, 200, replace = TRUE))
+)
+altas$codigo[c(20, 90)] <- c("731", "42")
+altas$alta[50] <- "2024-02-30"
+h_altas <- hallazgos(perfilar(altas, fecha = "2026-01-15"))
+por_forma <- c("valor_fuera_dominio", "fecha_invalida", "largo_codigo_inconsistente")
+h_altas[h_altas$tipo_hallazgo %in% por_forma,
+        c("columna", "tipo_hallazgo", "severidad", "n_afectados")]
+#>   columna              tipo_hallazgo  severidad n_afectados
+#> 3  codigo largo_codigo_inconsistente sospechoso           2
+#> 6    alta             fecha_invalida sospechoso           1
+#> 8    edad        valor_fuera_dominio sospechoso           2
+```
+
+Salen `sospechoso` porque un nombre puede engañar. `dominios` declara
+los valores de una columna, o apaga la inferencia con `FALSE`: está en
+la tabla final de [5. El vacío por
+diseño](https://sebollin.github.io/lupa/articles/vacio-por-diseno.html#todo-lo-que-se-le-declara-al-paquete).
+
 ## Leer cualquier perfil
 
 Cada vía de perfilado devuelve una forma distinta:

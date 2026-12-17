@@ -14,7 +14,7 @@ alcance reproducible en detectar_duplicados_aproximados()."><meta property="og:i
 
     <a class="navbar-brand me-2" href="../index.html">lupa</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.2.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.3</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -223,7 +223,8 @@ informe ya calculado.</p></dd>
 
 <dt id="arg-perfil">perfil<a class="anchor" aria-label="anchor" href="#arg-perfil"></a></dt>
 <dd><p>Perfil de los mismos datos para reutilizar su clasificacion de
-datos personales y no volver a inferirla.</p></dd>
+datos personales y no volver a inferirla. La tabla se lee con la ausencia
+que el perfil declara en <code>NA</code>, como la lee el perfil.</p></dd>
 
 
 <dt id="arg-proteger-datos-personales">proteger_datos_personales<a class="anchor" aria-label="anchor" href="#arg-proteger-datos-personales"></a></dt>
@@ -247,7 +248,13 @@ muestreado que corresponda; <code>"lsh"</code> lo fuerza.</p></dd>
 
 
 <dt id="arg-lsh-bandas">lsh_bandas<a class="anchor" aria-label="anchor" href="#arg-lsh-bandas"></a></dt>
-<dd><p>Número de bandas del esquema LSH. Por defecto, 12.</p></dd>
+<dd><p>Número de bandas del esquema LSH. Por defecto, 12. Con más
+bandas se ven más pares y se comparan más candidatos. Calculado con la
+probabilidad teórica de colisión sobre textos sintéticos con una o dos
+erratas, no medido: con 12 se ve el 73,4 % de esos pares; con 20, el 78,0 %,
+comparando un 54 % más de candidatos en un padrón de nombres. El costo real
+depende de los datos: medido en un padrón sintético de 12.000 nombres, pasar
+de 12 a 20 duplicó los candidatos y el tiempo.</p></dd>
 
 
 <dt id="arg-lsh-filas">lsh_filas<a class="anchor" aria-label="anchor" href="#arg-lsh-filas"></a></dt>

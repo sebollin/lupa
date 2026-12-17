@@ -53,7 +53,9 @@ detectar_claves(datos, max_combinacion = 3, normalizar = NULL, perfil = NULL)
   Perfil producido por
   [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
   para heredar la comparación y la política de faltantes disfrazados
-  —`sentinelas_numericos` y `cadenas_ausencia`—.
+  —`sentinelas_numericos` y `cadenas_ausencia`—. La tabla se lee con esa
+  ausencia declarada en `NA`, como la lee el perfil: una columna con una
+  celda declarada tiene una ausencia y no es clave exacta.
 
 ## Value
 

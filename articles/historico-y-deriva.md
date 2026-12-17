@@ -7,6 +7,8 @@ cambió? Y si se mide todos los meses, ¿la calidad mejora o empeora?
 >
 > - comparar los perfiles de 2 entregas con
 >   [`comparar_perfiles()`](https://sebollin.github.io/lupa/reference/comparar_perfiles.md);
+> - ver un cambio en la distribución que el rango no muestra;
+> - saber qué prueba una comparación cuando el perfil leyó una muestra;
 > - separar un cambio real de una diferencia de redondeo con
 >   [`comparar_equivalencia()`](https://sebollin.github.io/lupa/reference/comparar_equivalencia.md);
 > - comparar 2 evaluaciones con
@@ -76,6 +78,7 @@ cambios sobre columnas que están en las 2 entregas:
 - la proporción de faltantes;
 - la cardinalidad;
 - el rango;
+- el vocabulario de las columnas de pocos valores;
 - los patrones de formato;
 - los hallazgos que aparecieron o se resolvieron.
 
@@ -106,6 +109,124 @@ Lo que la protección de datos personales tapa no se compara. Queda
 declarado en el atributo `campos_protegidos` de la deriva; el detalle
 está en el artículo [Alcance y
 cobertura](https://sebollin.github.io/lupa/articles/alcance-y-cobertura.html).
+
+Un perfil guardado con una versión anterior también se compara. Lo que
+esa versión no medía, o leía de otro modo, sale `no_comparable`: volver
+a perfilar los datos anteriores lo resuelve.
+
+## Cuando cambia la distribución y no el rango
+
+Una entrega puede traer los mismos extremos, sin faltantes nuevos, y
+otra distribución. Acá el importe medio sube de 80 a 105 y los pagos por
+la web pasan de la mitad al 80 %:
+
+``` r
+
+set.seed(7)
+pagos <- function(media, parte_web) {
+  importe <- pmin(pmax(round(stats::rnorm(600, media, 15)), 20), 180)
+  importe[1:2] <- c(20, 180)
+  data.frame(
+    importe = importe,
+    canal = rep(c("web", "caja"), times = round(600 * c(parte_web, 1 - parte_web)))
+  )
+}
+deriva_pagos <- comparar_perfiles(perfilar(pagos(80, 0.5)), perfilar(pagos(105, 0.8)))
+medidas <- deriva_pagos[startsWith(deriva_pagos$aspecto, "deriva_"), ]
+medidas[, c("columna", "aspecto", "severidad", "delta")]
+#>   columna           aspecto severidad     delta
+#> 2 importe      deriva_media     error 1.5338171
+#> 3   canal deriva_categorias     error 0.4142628
+writeLines(strwrap(medidas$evidencia[medidas$columna == "importe"], 88))
+#> Diferencia de medias estandarizada = 1.5338 (umbrales: 0.2000 sospechoso, 0.8000
+#> error); distancia a su ruido de muestreo: 26.5665 errores típicos (se exige 3.2987).
+```
+
+Son 3 aspectos, y `delta` trae la medida de cada uno:
+
+- `deriva_media`, la diferencia de medias contada en desvíos;
+- `deriva_dispersion`, la razón entre los desvíos;
+- `deriva_categorias`, el cambio del reparto entre los valores que están
+  en las 2 entregas.
+
+Con muchas filas cualquier diferencia es significativa, y con pocas
+cualquier diferencia parece grande. Por eso una fila sale sólo si el
+cambio supera un tamaño y también el ruido de muestreo. Los cortes están
+en
+[`?comparar_perfiles`](https://sebollin.github.io/lupa/reference/comparar_perfiles.md).
+
+## Qué prueba una muestra
+
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
+busca los patrones, los tipos y los formatos de fecha en una muestra si
+la tabla pasa de 100.000 filas (`muestra`) o de un millón de celdas. Una
+muestra prueba que lo que leyó existe. No prueba que algo falte, y de
+una proporción sólo prueba lo que vale para todas las tablas de las que
+pudo salir.
+
+En esta columna de códigos, los que llegan sin guion pasan de 120 a 260
+sobre 2.000. Se compara leyendo 150 valores y leyendo todos:
+
+``` r
+
+set.seed(8)
+codigos <- function(sin_guion) {
+  x <- sprintf("AB-%02d", sample(60, 2000, replace = TRUE))
+  x[sample(2000, sin_guion)] <- "AB7"
+  data.frame(codigo = x)
+}
+primera <- codigos(120)
+segunda <- codigos(260)
+comparar_leyendo <- function(muestra) {
+  comparar_perfiles(
+    perfilar(primera, muestra = muestra), perfilar(segunda, muestra = muestra)
+  )
+}
+parcial <- comparar_leyendo(150)
+entera <- comparar_leyendo(Inf)
+campos <- c("aspecto", "cambio", "delta", "universo_anterior", "universo_actual")
+parcial[, campos]
+#>   aspecto        cambio       delta universo_anterior universo_actual
+#> 1  patron no_comparable -0.07333333           muestra         muestra
+#> 2  patron no_comparable  0.07333333           muestra         muestra
+entera[, campos]
+#>   aspecto     cambio delta universo_anterior universo_actual
+#> 1  patron modificado -0.07    tabla_completa  tabla_completa
+#> 2  patron modificado  0.07    tabla_completa  tabla_completa
+writeLines(strwrap(parcial$descripcion[2], 88))
+#> No se afirma que cambió la proporción de un patrón de formato: la diferencia cabe en lo
+#> que cambia una muestra de las mismas filas a otra: con los 150 valores que leyó la
+#> lectura anterior su tabla puede tener entre 0.0210 y 0.1100; con los 150 valores que
+#> leyó la lectura nueva su tabla puede tener entre 0.0730 y 0.2000.
+```
+
+Con 150 valores la diferencia puede ser de la muestra, y la fila lo dice
+en lugar de afirmarla. Leída entera, es un cambio. Si la muestra prueba
+un cambio, la severidad es la del cambio que prueba: puede ser menor que
+la de `delta`.
+
+Un hallazgo que se busca en la muestra y que sólo vio una de las 2
+lecturas sale `no_comparable`, y no `aparecido` ni `resuelto`, salvo que
+la otra haya leído su tabla entera. Los que se buscan en la columna
+entera, como los faltantes, se afirman aunque el perfil haya leído una
+muestra.
+
+`universo_anterior` y `universo_actual` dicen de qué filas salió la
+cifra de cada lado: `tabla_completa`, `muestra` o `mixto`. En memoria,
+los faltantes, los distintos, el rango y los atípicos salen siempre de
+la columna entera.
+
+También se comparan 2 objetos de
+[`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md).
+Con una `muestra` finita:
+
+- los faltantes, el rango de los números y la cardinalidad salen de lo
+  que el motor contó sobre la tabla entera, en las filas donde la
+  columna se aplica;
+- si el motor no pudo contar los faltantes disfrazados de una columna,
+  se estiman en las filas leídas (`mixto`);
+- los patrones y los hallazgos salen sólo de las filas leídas, y no se
+  comparan: lo dice una fila `muestra`.
 
 ## Un cambio real o una diferencia de redondeo
 
@@ -348,7 +469,7 @@ sellado <- medir(
 sello <- attr(sellado, "sello_metricas")
 sello[, c("metrica_instanciada", "version_lupa", "certificacion")]
 #>      metrica_instanciada version_lupa certificacion
-#> 1 Dominio@dominio.estado   0.1.2.9000      completa
+#> 1 Dominio@dominio.estado        0.1.3      completa
 ```
 
 `certificacion` es `completa` cuando todo lo que entra en la definición
@@ -385,9 +506,8 @@ dominio_historico <- withCallingHandlers(
 writeLines(strwrap(aviso, 88))
 #> historico_calidad(): una métrica cambió de definición de una corrida a la siguiente, y
 #> sus resultados no miden lo mismo: `Dominio@dominio.estado` entre `enero` y `febrero`
-#> (huella ea0d845ae578, lupa 0.1.2.9000 -> huella db2707301428, lupa 0.1.2.9000). El
-#> sello de cada corrida está en `attr(historico,
-#> "configuracion_evaluacion")$sello_metricas`.
+#> (huella ea0d845ae578, lupa 0.1.3 -> huella db2707301428, lupa 0.1.3). El sello de cada
+#> corrida está en `attr(historico, "configuracion_evaluacion")$sello_metricas`.
 ```
 
 El aviso nombra la métrica y las dos huellas.
@@ -422,6 +542,11 @@ corridas pueden leerse como medidas de lo mismo.
 - [`comparar_perfiles()`](https://sebollin.github.io/lupa/reference/comparar_perfiles.md)
   compara 2 entregas sin exigir las mismas columnas y separa los cambios
   de esquema de los cambios sobre columnas comparables.
+- `deriva_media`, `deriva_dispersion` y `deriva_categorias` miden un
+  cambio de la distribución, y sólo si es grande y supera el ruido de
+  muestreo.
+- Lo que una muestra no prueba sale `no_comparable`; `universo_anterior`
+  y `universo_actual` dicen de qué filas salió cada cifra.
 - [`comparar_equivalencia()`](https://sebollin.github.io/lupa/reference/comparar_equivalencia.md)
   aplica la tolerancia declarada sólo a los campos de punto flotante: un
   conteo distinto es siempre `materialmente_distinto`.

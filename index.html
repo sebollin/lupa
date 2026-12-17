@@ -31,7 +31,7 @@
 
     <a class="navbar-brand me-2" href="index.html">lupa</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.2.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.3</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -140,7 +140,7 @@
 <li>
 <a href="https://CRAN.R-project.org/package=sf" class="external-link"><code>sf</code></a> para geometrías.</li>
 </ul>
-<p>La API, la ayuda y las guías están en castellano; los nombres públicos son parte del contrato. El sitio tiene además una versión en inglés de 4 guías, en <a href="https://sebollin.github.io/lupa/articles/index.html">Guides in English</a>.</p>
+<p>La API, la ayuda y las guías están en castellano; los nombres públicos son parte del contrato. El sitio tiene además una versión en inglés de 5 guías, en <a href="https://sebollin.github.io/lupa/articles/index.html">Guides in English</a>.</p>
 </div>
 <div class="section level2">
 <h2 id="id_-en-30-s">⏱ En 30 s<a class="anchor" aria-label="anchor" href="#id_-en-30-s"></a>
@@ -453,7 +453,7 @@
 </tr>
 </tbody>
 </table>
-<p>Sin <code>orden_muestra</code>, la lectura de <code>muestra = n</code> son las primeras filas que entrega el motor, en un orden que SQL no garantiza; con <code>orden_muestra</code> se puede rehacer. Lo leído a R se describe en <code>perfil_muestra$meta$origen_dbi$muestreo</code>; <code>resumen_tabla$meta$muestreo</code> existe sólo con <code>universo = "muestra_motor"</code>. No hay lectura instantánea: <code>resumen_tabla$meta$snapshot</code> es <code>FALSE</code>, porque cada agregado se mide en su propia consulta y la tabla puede cambiar entre una y otra.</p>
+<p>Con <code>orden_muestra</code>, la lectura de <code>muestra = n</code> se puede rehacer; sin él también, si el catálogo garantiza una clave o se la declara con <code>clave =</code>. Si no, son las primeras filas que entrega el motor, en un orden que SQL no garantiza. Lo leído a R se describe en <code>perfil_muestra$meta$origen_dbi$muestreo</code>; <code>resumen_tabla$meta$muestreo</code> existe sólo con <code>universo = "muestra_motor"</code>. No hay lectura instantánea: <code>resumen_tabla$meta$snapshot</code> es <code>FALSE</code>, porque cada agregado se mide en su propia consulta y la tabla puede cambiar entre una y otra.</p>
 <p>Los motores probados son DuckDB, MariaDB, MySQL, PostgreSQL, SQL Server y SQLite. El recorrido paso a paso está en <a href="https://sebollin.github.io/lupa/articles/perfilar-una-base.html">Perfilar una base</a>.</p>
 </div>
 <div class="section level2">
@@ -533,7 +533,7 @@
 <div class="section level2">
 <h2 id="compass-el-camino-de-aprendizaje">🧭 El camino de aprendizaje<a class="anchor" aria-label="anchor" href="#compass-el-camino-de-aprendizaje"></a>
 </h2>
-<p>Las guías se leen en este orden, y las 12 están en el sitio. Las guías 1 a 6 viajan además con el paquete (<code><a href="articles/lupa.html">vignette("lupa")</a></code> abre la primera); de la 7 a la 12 están sólo en el sitio.</p>
+<p>Las guías se leen en este orden, y las 13 están en el sitio. Las guías 1 a 6 viajan además con el paquete (<code><a href="articles/lupa.html">vignette("lupa")</a></code> abre la primera); de la 7 a la 13 están sólo en el sitio.</p>
 <ol style="list-style-type: decimal">
 <li>
 <a href="https://sebollin.github.io/lupa/articles/lupa.html">Empezar en diez minutos</a>: perfilar una tabla, empezar por los errores, ir de un hallazgo a sus filas con <code>clave</code>, leer la cobertura, guardar un informe y limpiar una columna en una copia.</li>
@@ -609,7 +609,7 @@
 <p>En una instalación desde CRAN la cita lleva el DOI que CRAN le asigna al paquete, <a href="https://doi.org/10.32614/CRAN.package.lupa" class="external-link">10.32614/CRAN.package.lupa</a>. Cada versión queda además archivada en Zenodo: <a href="https://doi.org/10.5281/zenodo.24117753" class="external-link">10.5281/zenodo.24117753</a> resuelve siempre a la última, y cada versión tiene allí su propio DOI para citar una versión exacta.</p>
 <p>Las referencias conceptuales son <a href="https://doi.org/10.1007/978-3-319-24106-7" class="external-link">Batini y Scannapieco (2016)</a>, el <a href="https://www.gub.uy/agencia-gobierno-electronico-sociedad-informacion-conocimiento/comunicacion/publicaciones/marco-trabajo-para-gestion-calidad-datos" class="external-link">Marco de trabajo para la Gestión de la Calidad de Datos en Gobierno Digital v1.6</a> de AGESIC, el <a href="https://repositorio.cepal.org/handle/11362/47464" class="external-link">marco de aseguramiento de la calidad de CEA/CEPAL (2022)</a> e <a href="https://www.iso.org/standard/35736.html" class="external-link">ISO/IEC 25012:2008</a>.</p>
 <p>La API pública de <code>lupa</code> puede cambiar antes de la 1.0; los cambios incompatibles se anuncian en <a href="news/index.html">NEWS</a>, con una advertencia previa siempre que se pueda. Los contratos estables son las unidades declaradas, el alcance, el registro de auditoría y, cuando se pide, la protección de datos personales; los detalles de implementación y los tiempos pueden cambiar mientras esos contratos sigan siendo ciertos.</p>
-<p>Los errores, las propuestas y las correcciones de documentación van al <a href="https://github.com/sebollin/lupa/issues" class="external-link">registro de issues</a>, y <a href="https://github.com/sebollin/lupa/blob/main/CONTRIBUTING.md" class="external-link">CONTRIBUTING.md</a> explica cómo contribuir. <code>lupa</code> se distribuye bajo la <a href="https://www.gnu.org/licenses/gpl-3.0.html" class="external-link">GPL-3</a>; <a href="https://github.com/sebollin/lupa/blob/main/inst/COPYRIGHTS" class="external-link"><code>inst/COPYRIGHTS</code></a> detalla el material Apache-2.0 traducido de <a href="https://github.com/rspeer/python-ftfy" class="external-link"><code>ftfy</code></a> y los datos MIT tomados de <a href="https://github.com/njtierney/naniar" class="external-link"><code>naniar</code></a>.</p>
+<p>Los errores, las propuestas y las correcciones de documentación van al <a href="https://github.com/sebollin/lupa/issues" class="external-link">registro de issues</a>, y <a href="https://github.com/sebollin/lupa/blob/main/CONTRIBUTING.md" class="external-link">CONTRIBUTING.md</a> explica cómo contribuir. <code>lupa</code> se distribuye bajo la <a href="https://www.gnu.org/licenses/gpl-3.0.html" class="external-link">GPL-3</a>; <a href="https://github.com/sebollin/lupa/blob/main/inst/COPYRIGHTS" class="external-link"><code>inst/COPYRIGHTS</code></a> detalla el material Apache-2.0 traducido de <a href="https://github.com/rspeer/python-ftfy" class="external-link"><code>ftfy</code></a>, los datos MIT tomados de <a href="https://github.com/njtierney/naniar" class="external-link"><code>naniar</code></a> y los derivados de la <a href="https://www.unicode.org/ucd/" class="external-link">base de datos de Unicode</a>.</p>
 </div>
 </div>
   </main><aside class="col-md-3"><div class="links">

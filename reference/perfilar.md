@@ -270,7 +270,10 @@ perfilar(
   predicado no se cumple salen del universo de esa columna: no cuentan
   como ausencia. Las filas donde el predicado no se puede determinar se
   declaran aparte, sin contarse ni como aplicables ni como no
-  aplicables. Un valor presente fuera del universo produce el hallazgo
+  aplicables. El predicado lee las columnas sin su ausencia declarada
+  (`sentinelas_numericos`, `cadenas_ausencia`): con `edad = -999`
+  declarado, `~ edad >= 18` no se puede determinar en esa fila. Un valor
+  presente fuera del universo produce el hallazgo
   `valor_fuera_de_aplicabilidad`, que es el error simétrico y no tiene
   otra forma de aparecer. Las filas fuera del universo —y las
   indeterminadas— salen también de la ley de Benford y de las relaciones
@@ -311,6 +314,15 @@ perfilar(
   [`marco_calidad()`](https://sebollin.github.io/lupa/reference/marco_calidad.md)
   es otra cosa: dice si un factor aplica a datos temporales o
   geométricos, no qué filas entran al universo.
+
+  El perfil guarda también, en `meta$huellas_aplicabilidad`, lo que se
+  puede certificar de cada regla: su nivel y su forma canónica, con los
+  valores atómicos que tomó de su entorno escritos como constantes y
+  cada constante escrita como una huella, no como valor.
+  [`comparar_perfiles()`](https://sebollin.github.io/lupa/reference/comparar_perfiles.md)
+  compara esas huellas: lo que cambie en el entorno de la fórmula
+  después de perfilar no cambia la regla perfilada, y una regla que no
+  se puede certificar no se da por la misma que ninguna.
 
 - ausencia_estructural:
 
@@ -397,8 +409,17 @@ perfilar(
   reserva**: un valor de esa lista que aparece **una sola vez** y cae
   **dentro** del rango de los demás valores de la columna no se señala,
   porque una aparición única es un número y no una convención de
-  ausencia. Un `999` suelto dentro de un catálogo de `1` a `3000` no se
-  acusa; el mismo `999` repetido, o un `-9` fuera del rango, sí.
+  ausencia. Tampoco se señala el que se repite **como sus vecinos**: en
+  una columna de enteros, si dentro de ese rango hay al menos 10 valores
+  distintos a 200 o menos del candidato —de su mismo signo, sin contar
+  los múltiplos de 5 ni los otros valores de la lista— y el candidato
+  aparece hasta cuatro veces lo que aparece uno de ellos en promedio, es
+  un valor más. El cliente `999` de una tabla de pedidos no se acusa; un
+  `999` entre edades, uno que se repite mucho más que el `998` y el
+  `1001`, o un `-9` fuera del rango, sí. También se sigue señalando si
+  es el número más alto de la columna. Los que no se contaron por sus
+  vecinos quedan en `meta$centinelas_con_vecinos`. Si alguno es de
+  verdad un faltante, hay que declararlo acá.
 
   La reserva **sólo** rige para la lista por omisión. Si usted declara
   sus propios valores —o pide
@@ -406,12 +427,23 @@ perfilar(
   que es optar por una heurística más ancha—, se cuentan todos, incluida
   la aparición única. Ésa es también la forma de recuperar el caso que
   la reserva calla: declarar el valor lo vuelve a contar y además lo
-  saca de los estadísticos del resumen, de la ley de Benford, de las
-  relaciones aritméticas, de las dependencias funcionales y de las
-  asociaciones que se calculen con
-  [`analizar()`](https://sebollin.github.io/lupa/reference/analizar.md).
-  En estas relaciones la fila que contiene el valor declarado no se
-  evalúa.
+  saca de toda otra cifra y de todo otro hallazgo del perfil: el perfil
+  se calcula sobre la tabla con las celdas declaradas en `NA`, y solo
+  unas pocas cuentas ven la celda tal como está guardada. Son las de
+  ausencia (`n_faltantes`, los faltantes disfrazados,
+  `n_valores_excluidos_resumen` y su estado: lo declarado se cuenta una
+  sola vez, como faltante disfrazado), las de presencia (`n_distintos`,
+  `tasa_distintos`, la moda) y el tipo inferido. Todo lo demás la lee
+  como ausente: el resumen y la secuencia entera, los atípicos, la
+  concentración, los dominios y las reglas de fecha, los formatos de
+  fecha, los textos y números escritos, los patrones, los datos
+  personales, la ley de Benford, las relaciones de orden, aritméticas y
+  funcionales, la clave declarada, las reglas de `aplicabilidad` y, en
+  [`analizar()`](https://sebollin.github.io/lupa/reference/analizar.md),
+  las distribuciones, las asociaciones y el análisis temporal. En las
+  relaciones entre columnas la fila que contiene el valor declarado no
+  se evalúa. Un centinela declarado como `integer64` se compara con sus
+  cifras exactas, también por encima de 2^53.
 
   En una columna de texto, una celda es el centinela si el número que
   escribe, leído con la convención de la columna (signo, ceros a la
@@ -437,11 +469,11 @@ perfilar(
   y la deriva de
   [`comparar_perfiles()`](https://sebollin.github.io/lupa/reference/comparar_perfiles.md)
   usan la entrada de cada una, y el perfil la guarda en
-  `meta$ausencias_por_columna` (con vectores, `meta` es la de siempre).
-  Un nombre que la tabla no tiene es un error, y también uno que la
-  tabla repite: no dice a cuál de las columnas se refiere, y hay que
-  renombrarlas. Con la lista no se expresa «un vector para todas y
-  excepciones»: se escribe cada columna, por ejemplo
+  `meta$ausencias_por_columna` (con vectores, vacía). Un nombre que la
+  tabla no tiene es un error, y también uno que la tabla repite: no dice
+  a cuál de las columnas se refiere, y hay que renombrarlas. Con la
+  lista no se expresa «un vector para todas y excepciones»: se escribe
+  cada columna, por ejemplo
   `c(sapply(setdiff(names(datos), "edad"), function(x) sentinelas_naniar, simplify = FALSE), list(edad = c(setdiff(sentinelas_naniar, 88), 99)))`
   declara la lista de naniar en todas y, en `edad`, la misma sin `88` y
   con `99`. Una entrada igual a una lista publicada se trata como
@@ -461,7 +493,15 @@ perfilar(
   Como la lista incorporada, se comparan sin los blancos de los bordes y
   sin distinguir mayúsculas, con el pliegue de caja de
   [`normalizacion()`](https://sebollin.github.io/lupa/reference/normalizacion.md):
-  `SIN INFORMACIÓN` es `sin información` en cualquier locale.
+  `SIN INFORMACIÓN` es `sin información` en cualquier locale. En las
+  columnas de texto (también un número o una fecha escritos como texto)
+  una celda declarada sale de las cifras y de los hallazgos como un
+  centinela declarado (ver `sentinelas_numericos`): un `"-1"`, un
+  `"9999-12-31"`, un `"01/01/1900"`, un `"Inf"` o un entero de
+  cuatrocientas cifras declarados no entran en el resumen, en las reglas
+  ni en los formatos de fecha, en los no finitos, en los patrones ni en
+  las relaciones entre columnas. Una columna numérica o de fecha nativa
+  no tiene cadenas: la declaración no la toca.
 
   También acepta una **lista por columna**, `list(<columna> = cadenas)`:
   la entrada de una columna se suma a la lista incorporada en esa
@@ -1323,9 +1363,12 @@ perfilar(
   `cobertura_diagnosticos`. `Inf` quita el tope. El limite especifico de
   casi duplicados conserva este mismo valor para no ejecutar una
   distancia sobre cadenas sin presupuesto. La inferencia de tipo, los
-  conteos baratos, las dependencias y los estadisticos se calculan sobre
-  el universo completo que resulte aplicable. Cada diagnostico que omita
-  los valores largos agrega su propia fila de cobertura, con
+  conteos baratos, las dependencias, los estadisticos y la clasificacion
+  de datos personales se calculan sobre el universo completo que resulte
+  aplicable; esta ultima mira de cada texto largo sus dos puntas, sin
+  los espacios del borde, que alcanzan para saber si es un correo o un
+  documento. Cada diagnostico que omita los valores largos agrega su
+  propia fila de cobertura, con
   `dependencia = "texto_largo_no_evaluado"`.
 
 - max_celdas_muestra:
@@ -1495,7 +1538,9 @@ perfilar(
   una centinela declarada, fin con una fecha que suele ser centinela y
   no se declaró (con un aviso de posible fin abierto sin declarar: no se
   cuenta como período cerrado ni como inversión), sin inicio y ambos
-  ausentes. `NULL` (por omisión) no agrega nada.
+  ausentes. Una fila con un inicio o un fin escrito que no se lee como
+  fecha (`2024-13-45`) no entra en ninguna, y el aviso dice cuántas son.
+  `NULL` (por omisión) no agrega nada.
 
 - resumen_fechas:
 
@@ -1740,6 +1785,18 @@ de `hallazgos`, con una fila por diagnóstico que no pudo evaluarse o
 cuya enumeración quedó parcial y las columnas `diagnostico`, `columna`,
 `motivo`, `como_resolverlo` y `dependencia`. Incluye la falta de
 `stringdist`, `stringi` o `sf` y las zonas horarias POSIXt sin declarar.
+`dependencia` nombra lo que faltó para recorrer todo el insumo: el
+paquete opcional, o el tope que lo cortó —`max_trabajo_vocabulario`,
+`max_largo_valor_vocabulario` (en las filas que dependen del texto
+largo, `texto_largo_no_evaluado`), `max_proporcion_grupo_vocabulario`,
+`max_columnas_dependencias`, `max_comparaciones_dependencias`,
+`max_trabajo_dependencias`, `max_columnas_orden`,
+`max_columnas_aritmetica`, `options(lupa.max_geometrias)` y los topes
+internos de la ausencia estructural y de las fechas partidas; si
+cortaron dos, los dos, separados por coma—. Lo que se decide sobre una
+muestra (`muestra` y sus topes) no la escribe: lo decide la regla de la
+lectura de
+[`comparar_perfiles()`](https://sebollin.github.io/lupa/reference/comparar_perfiles.md).
 Sin `bit64` una columna `integer64` no deja una fila acá: el perfil se
 detiene con `lupa_error_integer64`. Los patrones de frecuencia
 intermedia no se consideran desvios del patron dominante: `patron_raro`
@@ -2076,11 +2133,10 @@ pasa por las etapas que interpretan la escritura de una persona
 —patrones, números escritos como texto, unidades, espacios—: un byte no
 es un texto escrito. Una columna BLOB —la clase `blob` que entrega
 RSQLite o una lista de `raw`, como la de DuckDB— es una sola cosa con
-sus dos formas: el `NULL` es un faltante —también en una columna toda
-`NULL`—, `n_distintos` y las columnas duplicadas comparan sus bytes, y
-un BLOB nunca es igual a un texto aunque el texto escriba sus bytes. Su
-`moda` no se publica —son bytes, no un texto—, y
-`cobertura_diagnosticos` lo declara con una fila `moda`;
+sus dos formas: el `NULL` es un faltante, `n_distintos` y las columnas
+duplicadas comparan sus bytes, y un BLOB nunca es igual a un texto
+aunque el texto escriba sus bytes. Su `moda` no se publica —son bytes,
+no un texto—, y `cobertura_diagnosticos` lo declara con una fila `moda`;
 `frecuencia_moda` queda en `NA`, como en toda columna de listas. En
 [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md),
 `resumen_tabla` publica la frecuencia que cuenta el motor. Un nivel `NA`
@@ -2599,26 +2655,27 @@ sola lo cumple también una magnitud entera acotada cuando se cargan
 filas suficientes, y con esa condición sola el veredicto dependería de
 cuántas filas se leyeron; una numeración que se repite —un código de
 catálogo, una clave foránea— no se distingue por su forma de esa
-magnitud y no se trata como numeración. Esa condición de no repetirse es
-la misma en todas las reglas de numeración del perfil, y dentro de la
-fila la pregunta «¿es una numeración?» tiene una sola respuesta: una
-columna de enteros —guardada como entero, doble, `integer64` o texto que
-se lee número— que cubre al menos la mitad del tramo entre su mínimo y
-su máximo con cinco valores distintos o más, casi sin repetirse y sin un
-salto de escala ni una moda que sobresalga, o una secuencia `densa` con
-al menos un 90 % de valores distintos. Esa respuesta publica
-`posible_identificador`, apaga los límites de Tukey, hace que
-`tipo_declarado_distinto` no proponga convertir la columna a número y
-que `patron_raro` no cuente como desvío a los valores que sólo difieren
-del dominante en la cantidad de cifras —los `1` a `9` de una numeración
-que arranca en 1—; esto último vale también para una secuencia `densa`
-que no es numeración, porque un tramo lleno trae todos los largos.
-Benford la usa como una de sus razones para excluir una columna.
-`secuencia_entera_densa` mide la cobertura del tramo y no decide sola si
-la columna es un identificador. Por eso un código de catálogo que se
-repite —un `EstCod` de 1 a 284— recibe límites de Tukey y, con tres
-órdenes de magnitud, Benford, aunque se lo pase como texto o como
-factor: el paquete infiere número. Para eso está `columnas_codigo`.
+magnitud y no se trata como numeración: en ella un centinela de la lista
+se compara con sus vecinos (ver `sentinelas_numericos`). Esa condición
+de no repetirse es la misma en todas las reglas de numeración del
+perfil, y dentro de la fila la pregunta «¿es una numeración?» tiene una
+sola respuesta: una columna de enteros —guardada como entero, doble,
+`integer64` o texto que se lee número— que cubre al menos la mitad del
+tramo entre su mínimo y su máximo con cinco valores distintos o más,
+casi sin repetirse y sin un salto de escala ni una moda que sobresalga,
+o una secuencia `densa` con al menos un 90 % de valores distintos. Esa
+respuesta publica `posible_identificador`, apaga los límites de Tukey,
+hace que `tipo_declarado_distinto` no proponga convertir la columna a
+número y que `patron_raro` no cuente como desvío a los valores que sólo
+difieren del dominante en la cantidad de cifras —los `1` a `9` de una
+numeración que arranca en 1—; esto último vale también para una
+secuencia `densa` que no es numeración, porque un tramo lleno trae todos
+los largos. Benford la usa como una de sus razones para excluir una
+columna. `secuencia_entera_densa` mide la cobertura del tramo y no
+decide sola si la columna es un identificador. Por eso un código de
+catálogo que se repite —un `EstCod` de 1 a 284— recibe límites de Tukey
+y, con tres órdenes de magnitud, Benford, aunque se lo pase como texto o
+como factor: el paquete infiere número. Para eso está `columnas_codigo`.
 `moda_sobresale_secuencia_entera` es una señal independiente y no cambia
 los tres escudos de forma que dependen de la numeración. En una columna
 `integer64`, `bit64` se carga de manera diferida para registrar sus

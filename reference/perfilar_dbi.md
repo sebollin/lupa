@@ -122,17 +122,23 @@ perfilar_dbi(
   `alcance_reproducibilidad = "entre_motores_md5"`; en SQLite, en SQL
   Server anterior a 2019 o con otros tipos dependientes del motor se
   publica `alcance_reproducibilidad = "motor"` (reproducible en ese
-  motor, sin prometer la misma selección en otros motores). Si no hay
-  clave disponible ni `clave =`, DBI no garantiza el orden ni la
-  pertenencia de la muestra limitada y `meta` lo declara expresamente.
-  No se usa cuando `bloque_muestra = "solo_agregados"`. Con la lectura
-  por bloques, la identidad de la fuente por bloques gobierna el
-  recorrido y este pedido queda declarado en `meta$orden_muestra` con el
-  motivo estable de que no gobierna esa vía. Si el motor falla al
-  evaluar una columna del `ORDER BY`, la vía prueba cada componente,
-  recupera las columnas legibles sin ese orden cuando puede y publica
-  `alcance_distinto` con el motivo de que el orden pedido no se pudo
-  aplicar; no lo presenta como si ninguna columna fallara. Además,
+  motor, sin prometer la misma selección en otros motores).
+  `perfil_muestra$meta$muestra_huella$regla` nombra la regla que eligió
+  las filas (`"sqlite_v2"` en SQLite): dos muestras con la misma regla y
+  la misma clave traen las mismas filas de la misma tabla. Las versiones
+  de desarrollo anteriores a ese campo elegían en SQLite otras filas. Y
+  una base SQLite creada en UTF-16 elige otras que la misma tabla en
+  UTF-8 si la clave es de texto. Si no hay clave disponible ni
+  `clave =`, DBI no garantiza el orden ni la pertenencia de la muestra
+  limitada y `meta` lo declara expresamente. No se usa cuando
+  `bloque_muestra = "solo_agregados"`. Con la lectura por bloques, la
+  identidad de la fuente por bloques gobierna el recorrido y este pedido
+  queda declarado en `meta$orden_muestra` con el motivo estable de que
+  no gobierna esa vía. Si el motor falla al evaluar una columna del
+  `ORDER BY`, la vía prueba cada componente, recupera las columnas
+  legibles sin ese orden cuando puede y publica `alcance_distinto` con
+  el motivo de que el orden pedido no se pudo aplicar; no lo presenta
+  como si ninguna columna fallara. Además,
   `resumen_tabla$meta$estabilidad` informa si la tabla cambió durante la
   lectura cuando la corrida emite dos o más consultas de datos sobre la
   tabla completa (con o sin recorte de muestra): usa contadores
@@ -144,11 +150,19 @@ perfilar_dbi(
   exclusiones) y `threads` (sin hilos no instrumentados) en MySQL,
   `INNODB_SYS_TABLESTATS` y `UPDATE_TIME` en MariaDB) y emite el cierre
   más barato posible (`"sin_cambio_observado"` / `"cambio_detectado"`).
-  En PostgreSQL y SQL Server un `UPDATE` que reescribe el mismo valor —y
-  en PostgreSQL 9.3 un `VACUUM FREEZE`, que reescribe `xmin`— se
-  informan de forma conservadora como `"cambio_detectado"` porque avanza
-  la versión física o el contador de escrituras. En PostgreSQL sobre
-  tablas de un millón de filas, la selección por huella y la
+  En PostgreSQL y SQL Server un `UPDATE` que reescribe el mismo valor se
+  informa de forma conservadora como `"cambio_detectado"` porque avanza
+  la versión física o el contador de escrituras; y en MySQL y SQL
+  Server, también una escritura que después se deshizo (`ROLLBACK`), que
+  el contador no distingue y el motivo lo dice. Lo que el motor hace
+  solo con sus contadores no es un cambio: si los reinicia durante la
+  lectura (MariaDB al recalcular las estadísticas de una tabla recién
+  cargada, una tabla que se reconstruye, `VACUUM FREEZE` en PostgreSQL
+  9.3) y no queda otra prueba, el estado es
+  `"sin_cambio_en_los_controles"` y el motivo lo explica. Un contador
+  que se reinició y volvió a subir sí prueba escrituras, salvo en una
+  tabla de SQL Server reconstruida o con particiones. En PostgreSQL
+  sobre tablas de un millón de filas, la selección por huella y la
   verificación por `xmin` agregan en conjunto alrededor de 6 a 10 % al
   tiempo total del perfil completo. Cuando no existe un contador activo
   de modificaciones por tabla (por ejemplo en SQLite, DuckDB, vistas,
@@ -514,6 +528,12 @@ perfilar_dbi(
   «Política de ausencia declarada». Un nombre que la tabla no tiene se
   rechaza, como en
   [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md).
+  La corrida no lee los valores distintos de una columna opcional. Si es
+  de texto y tiene `cadenas_ausencia`, con una `muestra` que es una
+  parte de la tabla los lee para contar las filas duplicadas: una
+  consulta más por columna, que el plan anuncia y `max_consultas`
+  cuenta. Si el tope no alcanza, `duplicados_exactos` queda
+  `no_disponible` con el motivo.
 
 - aplicabilidad:
 
@@ -594,10 +614,7 @@ perfilar_dbi(
   columnas que el motor guarda como texto, fechas guardadas como texto
   en SQLite, una columna que no corresponde a todas las filas
   (`aplicabilidad` o `columnas_opcionales`), que la consulta del motor
-  no traduce, o, en DuckDB, un `infinity` en un periodo cuyas dos
-  columnas son de tipos distintos (R lee el infinito de cada tipo como
-  una fecha lejana distinta; con las dos del mismo tipo el motor lo
-  cuenta como R lo lee). Un periodo contado en R lo cuenta
+  no traduce. Un periodo contado en R lo cuenta
   [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
   sobre las columnas leídas enteras, con las mismas declaraciones: da lo
   que da la memoria o no se publica. Si
@@ -705,8 +722,14 @@ su `estado` (`garantizado`, `calculado`, `estimado`, `no_disponible` o
 `no_solicitado`), el `criterio` textual de igualdad aplicado y
 `regla_columnas` por columna; la misma regla canónica se aplica en la
 muestra en R y, si el motor o la muestra no pueden reproducirla sin
-perder distinciones, la cifra queda `NA` con su `motivo`. Una `fecha`
-declarada queda también en `resumen_tabla$meta$fecha_hora`, con
+perder distinciones, la cifra queda `NA` con su `motivo`. `fuente` dice
+de dónde sale. Las cuenta el motor; con ausencia declarada en un texto,
+después de la muestra, que si lee la tabla entera dice cómo está
+escrita. Sólo si el motor no puede (una columna de SQLite sin tipo, más
+escrituras de las que entran en una consulta) sale de `perfil_muestra`,
+y ahí únicamente si R representa cada celda y el controlador la entrega
+entera. Una `fecha` declarada queda también en
+`resumen_tabla$meta$fecha_hora`, con
 `resumen_tabla$meta$fecha_declarada = TRUE`, aunque no haya muestra
 (`bloque_muestra = "solo_agregados"`); sin `fecha`, esos campos no
 están.
@@ -963,21 +986,45 @@ falló la consulta de `sys.masked_columns`—, y
 `resumen_tabla$meta$permisos_sin_consultar` dice qué parte no contestó
 (`"columnas"`, `"mascaras"` u `"origen"`, el de una vista que no se pudo
 comprobar): una columna enmascarada de esa tabla se mide como si la
-máscara fuera el valor. Con enmascaramiento dinámico de SQL Server
-(`MASKED WITH`, 2016+) y una credencial sin `UNMASK` sobre la columna o
-la base, el motor devuelve la máscara y no el dato. La completitud de
-esa columna se publica —los no nulos se cuentan con una expresión que el
-motor no enmascara—; distintos, moda, extremos, media, mediana y desvío
-quedan `no_disponible` con el motivo, la columna no entra en
-`perfil_muestra` (una fila `alcance_distinto` lo dice) y
-`resumen_tabla$cobertura` la declara. Con `UNMASK` se perfila entera.
-SQL Server tampoco admite `COUNT(DISTINCT)`, `GROUP BY`, `ORDER BY` ni
-`MIN`/`MAX` sobre `text`, `ntext`, `image`, `xml` y `geography`. El
-catálogo reconoce esos tipos antes de armar las consultas: `validos` se
-conserva con la expresión de nulos, mientras `n_distintos` y `moda`
-quedan `no_disponible` con su motivo y no se manda una sentencia que el
-motor rechazaría. Si `orden_muestra` pide una de esas columnas, la
-llamada se rechaza antes de enviar el orden. En una vista SQL Server,
+máscara fuera el valor. En MySQL y MariaDB el catálogo ni siquiera lista
+una columna sin permiso. Se sabe que falta alguna, aunque no cuál: la
+misma fila lo declara, con `"ocultas"`, y las filas duplicadas exactas
+de la tabla no se cuentan. Y con permiso sobre columnas sueltas, MySQL
+no dice si hay una columna `INVISIBLE` que la credencial no puede leer:
+la fila lo declara con `"invisibles"`, y las filas duplicadas sólo se
+publican si son cero.
+
+Lo que describe la fila entera necesita todas las columnas. Si a
+`perfil_muestra` le falta alguna, `general$filas_duplicadas`,
+`general$filas_en_grupos_duplicados` y `general$filas_completas` quedan
+`NA` cuando no son cero, y los hallazgos `filas_duplicadas` y
+`filas_vacias` pasan a `cobertura_diagnosticos` con su motivo.
+
+Un argumento que nombra una columna que existe y no se pudo leer —sin
+permiso, o de un tipo que el controlador no trae— no se le aplica, y lo
+demás sigue: una fila `no_disponible` de `resumen_tabla$cobertura` con
+el nombre del argumento lo dice. Con `clave` la muestra es la de un
+perfil sin clave, también si era compuesta: el resto de la clave no
+identifica filas. Y si la regla de `aplicabilidad` de otra columna lee
+la ilegible, esa columna queda sin cifras y con su motivo, porque no se
+sabe a qué filas corresponde. `orden_muestra` se rechaza, y una columna
+que la tabla no tiene sigue siendo un error.
+
+Con enmascaramiento dinámico de SQL Server (`MASKED WITH`, 2016+) y una
+credencial sin `UNMASK` sobre la columna o la base, el motor devuelve la
+máscara y no el dato. La completitud de esa columna se publica —los no
+nulos se cuentan con una expresión que el motor no enmascara—;
+distintos, moda, extremos, media, mediana y desvío quedan
+`no_disponible` con el motivo, la columna no entra en `perfil_muestra`
+(una fila `alcance_distinto` lo dice) y `resumen_tabla$cobertura` la
+declara. Con `UNMASK` se perfila entera. SQL Server tampoco admite
+`COUNT(DISTINCT)`, `GROUP BY`, `ORDER BY` ni `MIN`/`MAX` sobre `text`,
+`ntext`, `image`, `xml` y `geography`. El catálogo reconoce esos tipos
+antes de armar las consultas: `validos` se conserva con la expresión de
+nulos, mientras `n_distintos` y `moda` quedan `no_disponible` con su
+motivo y no se manda una sentencia que el motor rechazaría. Si
+`orden_muestra` pide una de esas columnas, la llamada se rechaza antes
+de enviar el orden. En una vista SQL Server,
 `universo = "muestra_motor"` usa el límite pseudoaleatorio compatible en
 vez de `TABLESAMPLE`, que sólo acepta tablas locales. Limitación: el
 catálogo no resuelve el objeto al que apunta un sinónimo. Si apunta a
@@ -1189,6 +1236,16 @@ una conexión. Fuera de una transacción, un objeto que falla al leerse
 
 ## Muestra y aproximaciones
 
+`resumen_tabla$columnas` trae `n_faltantes_disfrazados`, contados por el
+motor en la tabla entera, si la muestra lee una parte de sus filas: con
+una `muestra` finita, o con `muestra = Inf` si `max_celdas_muestra` o
+`max_bytes_muestra` cortaron la lectura. El plan cuenta en su máximo las
+consultas de este último caso, que se conoce al leer. Si la lectura
+alcanzó a la tabla entera, como por omisión, la columna no está: la
+cifra es la de `perfil_muestra$columnas`. Con
+`bloque_muestra = "solo_agregados"` la trae sólo una `muestra` finita, y
+con `bloque_filas` no la trae nunca.
+
 La cuenta de faltantes disfrazados de la tabla completa se publica
 separada del perfil de muestra:
 `resumen_tabla$columnas$n_faltantes_disfrazados` y la fila homonima de
@@ -1198,6 +1255,27 @@ severidades, y no se reemplaza con esta cifra. La cuenta SQL se publica
 como `calculado` solo cuando reproduce las guardas de
 [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md);
 si no, queda `NA` y `resumen_tabla$cobertura` explica la degradacion.
+Una columna sin ningún centinela aplicable, o lógica, cuenta 0. Si el
+resumen no puede contar los de una columna, la cifra sale de
+`perfil_muestra`: `calculado` si la muestra lee todas las filas donde la
+columna se aplica, `estimado` si la eligió la huella de la clave
+(llevada a esas filas de la tabla) y `no_disponible`, con lo que contó
+la muestra, si son las primeras filas, si no se sabe en cuántas se
+aplica la columna o si no vio ninguno. Las filas duplicadas exactas y
+las cifras de una columna cuya regla de `aplicabilidad` lee un texto con
+ausencia declarada dependen de cómo está escrita cada celda (`S/D` y
+`s/d`, `999` y `999.0`). La regla entra en el SQL con las escrituras
+corrientes —la cadena como se declaró, en minúsculas, en mayúsculas y
+con la inicial en mayúscula; el número, sin ceros de más— y sus cifras
+se publican si los valores que la corrida leyó en la columna confirman
+que no hay otra. Si no, y para los duplicados, salen de `perfil_muestra`
+con `muestra = Inf` o una muestra que alcanza a toda la tabla
+(`metodo = "perfil_muestra"` en `resumen_tabla$sql`, sin otra consulta).
+Con una parte de la tabla, los duplicados se cuentan en el motor con las
+escrituras leídas y la regla sin confirmar queda `no_disponible`. Los
+valores de un texto de `columnas_opcionales` con cadenas declaradas no
+se leen para otra cosa: en ese caso se piden aparte, una consulta por
+columna, si `max_consultas` alcanza para todas y para cerrar la corrida.
 `universo = "muestra_motor"` sondea las formas declaradas por el
 adaptador y usa `TABLESAMPLE` cuando el motor lo acepta, o una función
 pseudoaleatoria con el límite del dialecto. Si ninguna forma es
@@ -1300,20 +1378,27 @@ cuando ningún valor de la tabla se repite; `no_disponible` en cualquier
 otro caso, también la moda de una muestra sin repetidos, porque la tabla
 puede tenerla.
 
-Las magnitudes de una columna de texto numérico con `cadenas_ausencia`
-declaradas reusan la lectura de valores crudos de la regla de ausencia y
-publican `metodo = "texto_numerico"` con el `consulta_id` de esa
-lectura. Con `muestra = Inf`, la lectura por omisión, la tabla entera ya
-está en el perfil de la muestra y la regla de ausencia no manda esa
-lectura: las magnitudes salen del perfil de
+Una columna de texto que
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
+lee como número tiene magnitudes, declare o no `cadenas_ausencia`.
+Reusan la lectura de valores crudos de la regla de ausencia, sin otra
+consulta, y publican `metodo = "texto_numerico"` con el `consulta_id` de
+esa lectura. Con `muestra = Inf`, la lectura por omisión, la tabla
+entera ya está en el perfil de la muestra y la regla de ausencia no
+manda esa lectura: las magnitudes salen del perfil de
 [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
 sobre todas las filas, con `metodo = "perfil_muestra"`, como en la
-muestra del motor. Sus estados son los de una columna numérica:
-`calculado`, `estimado` u `observado_muestra` según el universo,
-`no_solicitado` para lo no pedido en `metricas`, `sin_valores` sin
-valores y `no_aplica` para el desvío con menos de dos valores. Una
-columna que la memoria no lee como número conserva su `no_aplica`. Cada
-valor distinto se lee y se agrega como en
+muestra del motor. Con `bloque_filas` salen de los valores distintos que
+la lectura ya reúne para los distintos y la moda, también con
+`metodo = "texto_numerico"`. Si la columna tiene más de los que esa
+lectura guarda, o no se pidieron, las da el perfil de la muestra cuando
+lee la tabla entera, y si no, quedan `no_disponible` y la cobertura lo
+dice. Sus estados son los de una columna numérica: `calculado`,
+`estimado` u `observado_muestra` según el universo, `no_solicitado` para
+lo no pedido en `metricas`, `sin_valores` sin valores y `no_aplica` para
+el desvío con menos de dos valores. Una columna que la memoria no lee
+como número conserva su `no_aplica`. Cada valor distinto se lee y se
+agrega como en
 [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md):
 la media y el desvío son el doble más cercano de los exactos, y un
 entero que un doble no sostiene, entre los valores que entran en las
@@ -1339,9 +1424,11 @@ correctas de la tabla entera) donde
 [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
 sobre la tabla leída clasifica distinto. Con más de 100.000 valores
 distintos se leen los más frecuentes, el `NULL` primero, y la columna
-conserva su `no_aplica` sólo si ninguna fila no leída la haría numérica.
-Con `muestra = Inf` en la tabla completa la regla de ausencia no lee los
-valores crudos, y un texto con números conserva su `no_aplica`.
+conserva su `no_aplica` sólo si ninguna fila no leída la haría numérica;
+sin `cadenas_ausencia` declaradas lo conserva siempre. Con
+`bloque_muestra = "solo_agregados"` y `muestra = Inf` en la tabla
+completa no se lee ningún valor, y un texto con números conserva su
+`no_aplica`.
 
 El estado de cada magnitud sigue una precedencia, la misma en las tres
 vías: `no_solicitado`, `omitido_por_privacidad`, el `no_aplica` de una
@@ -1518,10 +1605,54 @@ eso no es lo mismo que la tabla en R:
   `resumen_tabla$cobertura` dice qué columnas llegaron como texto por
   eso (`degradado`). Con `bloque_filas` y con
   `medir_dbi(estrategia_no_sql = "bloques")` la fuente por bloques queda
-  `no_disponible` (la regla, no medible) con ese motivo. **Limitación
-  conocida:** una fecha con el mes o el día en cero (`2024-00-15`) llega
-  como otra fecha real y no se distingue; para verla, leer la columna
-  como texto (`CAST(columna AS CHAR)` en una vista).
+  `no_disponible` (la regla, no medible) con ese motivo. Una fecha con
+  el mes o el día en cero (`2024-05-00`) sigue la misma regla: RMariaDB
+  la lee como el último día del mes anterior, y acá llega como texto,
+  `2024-05-00`. No se cuenta como fecha, y el resto de la columna se
+  perfila como fechas mientras esas celdas sean pocas, como cualquier
+  texto con fechas. Un periodo contado en el motor sobre una columna con
+  fechas cero o incompletas queda `no_disponible`, con cuántas filas las
+  tienen.
+
+- **`BIT` en MySQL y MariaDB.** Una columna `BIT(1)` es un lógico y una
+  de más bits, el número entero que guarda, con cualquiera de los dos
+  controladores: se leen con `CAST(columna AS UNSIGNED)`
+  (`resumen_tabla$meta$lectura_convertida` nombra las columnas). Sin eso
+  RMySQL entrega `0` en todo `BIT(1)` y los bytes como texto en los
+  demás, y RMariaDB un BLOB. Más de 53 bits siguen las reglas de un
+  `BIGINT UNSIGNED`.
+
+- **`INT UNSIGNED` con RMariaDB, y `oid` en PostgreSQL.** El controlador
+  los guarda en un entero con signo: desde 2^31 llegan negativos, y 2^31
+  justo, ausente. Se leen como un doble, que los guarda exactos, y
+  `resumen_tabla$meta$lectura_convertida` nombra las columnas
+  (`entero_sin_signo`).
+
+- **`BIGINT UNSIGNED` desde 2^63 con RMariaDB.** El controlador lo
+  entrega en un entero con signo, que da la vuelta:
+  `18446744073709551615` llega `-1`, y 2^63 justo, ausente. La moda es
+  la celda que guarda el motor; las magnitudes, que un doble no
+  representa, quedan `no_disponible`; y donde las filas se leen en R
+  esos valores no se cuentan como negativos ni como faltantes.
+  [`relaciones_coleccion()`](https://sebollin.github.io/lupa/reference/relaciones_coleccion.md)
+  los compara por sus cifras.
+
+- **Fechas infinitas en PostgreSQL y DuckDB.** `infinity` y `-infinity`
+  —el «sin fecha de fin» de muchas tablas— se leen como `Inf` y `-Inf`,
+  y se cuentan como en
+  [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md):
+  en `n_infinito_positivo` y `n_infinito_negativo`, con el hallazgo
+  `valores_no_finitos`, fuera del mínimo, el máximo, la media, la
+  mediana y el desvío, sin ser fechas futuras, y como fin abierto de un
+  periodo. Ninguno de los dos controladores los entrega —duckdb da la
+  última fecha que cabe en el tipo y RPostgres una fecha inventada,
+  distinta en cada lectura—, así que cada columna de fecha se lee con
+  una columna auxiliar que dice qué guarda el motor; se ve en el SQL
+  publicado y no en los datos. En PostgreSQL la misma auxiliar trae los
+  años de más de cuatro cifras y los de antes de Cristo, que RPostgres
+  tampoco lee. La moda del resumen SQL es la celda del motor
+  (`infinity`) y la de lo leído en R, `Inf`: son el mismo valor para la
+  corroboración.
 
 - **`NaN` en duckdb y PostgreSQL.** Ambos motores pueden conservar
   `NaN`, pero `perfilar_dbi()` lo lleva a la misma regla que
@@ -1792,12 +1923,19 @@ eso no es lo mismo que la tabla en R:
   diferencia que ese criterio explica —menos distintos en el resumen
   SQL, con la moda y la frecuencia que de ahí se siguen, o una moda
   empatada que cada lado desempata con su orden—: la deja en una fila
-  `no_corroborada` con ese motivo. En SQL Server, el resumen SQL aplica
-  la igualdad de texto que ignora los espacios finales; la vía por
-  bloques compara en R los valores que recibió y, por eso, puede contar
-  `"A1"` y `"A1 "` como distintos en `n_distintos`. Esa diferencia de
-  alcance se publica como criterio de comparación y no se corrige
-  inventando una equivalencia en R.
+  `no_corroborada` con ese motivo. Lo mismo hace cuando el controlador
+  entrega la columna con menos cifras de las que guarda la base —un
+  decimal de más de quince, que llega como doble—: `perfil_muestra`
+  junta celdas distintas, y sus distintos, su moda y su frecuencia son
+  los de lo leído. Entre números empatados la moda es el menor por su
+  valor, como en
+  [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md),
+  cualquiera sea el tipo, la vía y las `metricas` pedidas. En SQL
+  Server, el resumen SQL aplica la igualdad de texto que ignora los
+  espacios finales; la vía por bloques compara en R los valores que
+  recibió y, por eso, puede contar `"A1"` y `"A1 "` como distintos en
+  `n_distintos`. Esa diferencia de alcance se publica como criterio de
+  comparación y no se corrige inventando una equivalencia en R.
 
 - **`datetimeoffset` en SQL Server.** FreeTDS/odbc puede entregar un
   `datetimeoffset` con desplazamiento distinto de `+00:00` como
@@ -1871,21 +2009,29 @@ eso no es lo mismo que la tabla en R:
   que la muestra no analiza: su motivo ya está publicado, y una
   relectura daría lo mismo. Un `NaN` o un infinito sí se compara, y un
   valor guardado como texto en una columna numérica también: es la
-  diferencia del motor que la corroboración existe para declarar. Lo que
-  no se comparó queda en
+  diferencia del motor que la corroboración existe para declarar. La
+  excepción es una columna de SQLite declarada de fecha (`DATE`,
+  `DATETIME`, `TIMESTAMP`) que guarda sólo texto y que la muestra leyó
+  entera como fechas: su `desvio` y sus ceros son los de las fechas. Lo
+  que no se comparó queda en
   `resumen_tabla$meta$corroboracion_bloques$no_comparadas`, una fila por
-  columna y métrica con su causa. La tolerancia está en
-  `meta$corroboracion_bloques$tolerancia`: `1e-10` absoluta más `64`
-  épsilon de máquina relativos para los valores leídos —`minimo`,
-  `maximo`, `mediana`, la moda—, y `1e-10` relativa para `media` y
-  `desvio`, que cada lado acumula con su algoritmo y en su orden. Medido
-  en SQL Server, la diferencia de la acumulación llega a 2e-13; una
-  divergencia real es de otro orden y sigue saliendo. Limitación
-  conocida: la tolerancia absoluta se suma siempre, tambien a `desvio`;
-  por eso puede ocultar diferencias en columnas cuyos valores no son
-  pequeños pero cuyo desvio es menor que `1e-4`. En valores menores que
-  `1e-10` —p-valores, concentraciones en unidades del sistema
-  internacional— la corroboración tampoco distingue dos lecturas.
+  columna y métrica con su causa. Con una muestra que no cubre la tabla,
+  una métrica que la muestra no tiene porque no trajo con qué calcularla
+  —ningún valor, uno solo para el `desvio`, ninguno repetido para la
+  moda— no es una divergencia: se cuenta con las que no se pudieron
+  corroborar. Un `NA` que las cuentas de la muestra no explican sí lo
+  es. La tolerancia está en `meta$corroboracion_bloques$tolerancia`:
+  `1e-10` absoluta más `64` épsilon de máquina relativos para los
+  valores leídos —`minimo`, `maximo`, `mediana`, la moda—, y `1e-10`
+  relativa para `media` y `desvio`, que cada lado acumula con su
+  algoritmo y en su orden. Medido en SQL Server, la diferencia de la
+  acumulación llega a 2e-13; una divergencia real es de otro orden y
+  sigue saliendo. Limitación conocida: la tolerancia absoluta se suma
+  siempre, tambien a `desvio`; por eso puede ocultar diferencias en
+  columnas cuyos valores no son pequeños pero cuyo desvio es menor que
+  `1e-4`. En valores menores que `1e-10` —p-valores, concentraciones en
+  unidades del sistema internacional— la corroboración tampoco distingue
+  dos lecturas.
 
 ## Política de ausencia declarada
 
@@ -1913,12 +2059,33 @@ campo por campo, o dice por columna que no pudo:
   cumple y `n_aplicabilidad_indeterminada` aquellas donde no se sabe,
   porque la columna que discrimina falta. Con `bloque_filas` o
   `universo = "muestra_motor"` el resumen evalúa la regla en R sobre las
-  filas que lee. Las consultas agregadas la traducen al SQL del motor
-  con la semántica de `NA` de R, sin consultas nuevas; hoy en SQLite y
-  DuckDB. La regla que no se puede traducir —una función, aritmética
-  sobre columnas, el orden de un texto, una comparación entre tipos que
-  R convierte y el motor no— no se aplica a medias: esa columna cuenta
-  todas las filas y lo dice. La regla que no da un valor lógico (ver
+  filas que lee. Las consultas agregadas la traducen al SQL de los siete
+  motores con la semántica de `NA` de R y sin consultas nuevas. Un texto
+  se compara por sus bytes: `g == "a"` distingue mayúsculas, acentos y
+  espacios finales aunque el cotejamiento de la columna no los distinga,
+  que es lo común en MySQL, MariaDB y SQL Server. Un lógico vale 1 o 0,
+  como en R, lo guarde el motor como lógico o como entero. Si la
+  sentencia que lleva la regla falla en el motor, la columna lo declara
+  como una regla sin aplicar. La regla que no se puede traducir —una
+  función, aritmética sobre columnas, el orden de un texto, una
+  comparación entre tipos que R convierte y el motor no, o un tipo del
+  servidor que no se comprobó, como `TIMESTAMP` de MySQL— no se aplica a
+  medias: las cifras de esa columna salen de `perfil_muestra` si lee la
+  tabla entera (`muestra = Inf`, el valor por omisión) y, si lee una
+  parte, quedan `NA` y `no_disponible`, con el motivo. `bloque_filas` y
+  `universo = "muestra_motor"` aplican cualquier regla que decida cada
+  fila por sí sola. La que mira otras filas —`~ !duplicated(g)`,
+  `~ rank(x) <= 10`, `~ ave(x, g) > 100` o una función propia que lo
+  haga— da otro resultado según cuáles se lean juntas, y vale sólo si se
+  lee la tabla entera de una vez. Con `bloque_filas`, una `muestra`
+  parcial o `muestra_motor` la columna queda sin cifras: `no_disponible`
+  en el resumen y, en `perfil_muestra`, con todas sus filas en
+  `n_aplicabilidad_indeterminada`. No se reconoce por el nombre de las
+  funciones: se evalúa sobre las filas leídas en otro orden, por partes,
+  repetidas y junto a otras, sin consultas de más. Una que sólo difiere
+  de un modo que esas pruebas no provocan se aplica como cualquiera. Con
+  `muestra_motor`, si la muestra trae la tabla entera, sólo importa la
+  que depende del orden. La regla que no da un valor lógico (ver
   `aplicabilidad`) no se aplica por ningún camino y no figura en
   `meta$politica_ausencia`: tiene una sola fila en
   `resumen_tabla$cobertura`, la de su columna en el bloque
@@ -1933,10 +2100,9 @@ Cuenta, con la regla de
 los valores presentes que no entraron en las magnitudes: los centinelas
 declarados, los `NaN` y los infinitos. Publica `NA`, nunca un cero por
 omisión, cuando el SQL no puede establecer esa cuenta: la columna no
-tiene magnitudes SQL (un texto con números, por ejemplo, salvo que tenga
-`cadenas_ausencia` declaradas y la regla de ausencia haya leído sus
-valores crudos: entonces las magnitudes y esta cuenta salen de esos
-valores con la regla de
+tiene magnitudes SQL (un texto con números, por ejemplo, salvo que el
+perfil haya leído sus valores: entonces las magnitudes y esta cuenta
+salen de esos valores con la regla de
 [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md), y
 la cuenta se publica con o sin `"validos"` y aunque las magnitudes
 pedidas sean privadas, porque se leyeron todos los valores); no se
@@ -2365,15 +2531,16 @@ devuelto por el motor.
 
 ## Valores de texto extensos
 
-En `muestra_motor`, las columnas de texto de PostgreSQL, SQL Server,
-MySQL y MariaDB que superan `max_largo_valor_vocabulario` se solicitan
-como largo en caracteres, largo en bytes y resumen MD5. El contenido
-completo se conserva solo para los valores que no superan ese umbral,
-por lo que el tamaño máximo de una fila se conoce antes de `dbFetch(n)`.
-La cobertura agrega `texto_largo_no_evaluado` para declarar los
-diagnósticos textuales que no se pudieron calcular sobre esos valores;
-sus faltantes, duplicados y longitudes siguen entrando en las métricas
-disponibles.
+En PostgreSQL, SQL Server, MySQL y MariaDB, un texto que supera
+`max_largo_valor_vocabulario` (10.000 caracteres por omisión) no se
+trae: el motor manda su largo en caracteres, su largo en bytes y un
+resumen MD5. Así el tamaño máximo de una fila se conoce antes de
+`dbFetch(n)`. Sus faltantes, distintos, duplicados y longitudes entran
+en las cifras de `perfil_muestra`. Los diagnósticos que leen el
+contenido no lo ven, y la cobertura lo declara con
+`texto_largo_no_evaluado`. La moda de la columna queda en `NA`, también
+declarada, si es uno de esos textos. Con
+`max_largo_valor_vocabulario = Inf` se leen enteros.
 
 ## Progreso
 

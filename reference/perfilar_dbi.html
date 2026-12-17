@@ -24,7 +24,7 @@ perfil_muestra, pero no vuelve a seleccionar filas."><meta property="og:image" c
 
     <a class="navbar-brand me-2" href="../index.html">lupa</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.2.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.3</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -196,8 +196,14 @@ fechas ISO, UUID en minúsculas o texto UTF-8), se publica
 <code>alcance_reproducibilidad = "entre_motores_md5"</code>; en SQLite, en SQL Server
 anterior a 2019 o con otros tipos dependientes del motor se publica
 <code>alcance_reproducibilidad = "motor"</code> (reproducible en ese motor, sin
-prometer la misma selección en otros motores). Si no hay clave disponible
-ni <code>clave =</code>, DBI no garantiza el orden ni la pertenencia de la muestra
+prometer la misma selección en otros motores).
+<code>perfil_muestra$meta$muestra_huella$regla</code> nombra la regla que eligió las
+filas (<code>"sqlite_v2"</code> en SQLite): dos muestras con la misma regla y la misma
+clave traen las mismas filas de la misma tabla. Las versiones de desarrollo
+anteriores a ese campo elegían en SQLite otras filas. Y una base SQLite creada
+en UTF-16 elige otras que la misma tabla en UTF-8 si la clave es de texto. Si
+no hay clave disponible ni <code>clave =</code>, DBI no garantiza el orden ni la
+pertenencia de la muestra
 limitada y <code>meta</code> lo declara expresamente. No se usa cuando
 <code>bloque_muestra = "solo_agregados"</code>. Con la lectura por bloques, la
 identidad de la fuente por bloques gobierna el recorrido y este pedido
@@ -217,9 +223,16 @@ verificando <code>setup_instruments</code>, <code>setup_consumers</code>, <code>
 instrumentados) en MySQL, <code>INNODB_SYS_TABLESTATS</code> y <code>UPDATE_TIME</code> en
 MariaDB) y emite el cierre más barato posible (<code>"sin_cambio_observado"</code> /
 <code>"cambio_detectado"</code>). En PostgreSQL y SQL Server un <code>UPDATE</code> que reescribe
-el mismo valor —y en PostgreSQL 9.3 un <code>VACUUM FREEZE</code>, que reescribe
-<code>xmin</code>— se informan de forma conservadora como <code>"cambio_detectado"</code> porque
-avanza la versión física o el contador de escrituras. En PostgreSQL sobre
+el mismo valor se informa de forma conservadora como <code>"cambio_detectado"</code>
+porque avanza la versión física o el contador de escrituras; y en MySQL y SQL
+Server, también una escritura que después se deshizo (<code>ROLLBACK</code>), que el
+contador no distingue y el motivo lo dice. Lo que el motor hace solo con sus
+contadores no es un cambio: si los reinicia durante la lectura (MariaDB al
+recalcular las estadísticas de una tabla recién cargada, una tabla que se
+reconstruye, <code>VACUUM FREEZE</code> en PostgreSQL 9.3) y no queda otra prueba, el
+estado es <code>"sin_cambio_en_los_controles"</code> y el motivo lo explica. Un contador
+que se reinició y volvió a subir sí prueba escrituras, salvo en una tabla de
+SQL Server reconstruida o con particiones. En PostgreSQL sobre
 tablas de un millón de filas, la selección por huella y la verificación por
 <code>xmin</code> agregan en conjunto alrededor de 6 a 10 % al tiempo total del perfil
 completo. Cuando no existe un contador activo de modificaciones por tabla
@@ -569,7 +582,12 @@ parte de las filas. La política se aplica al <code>perfil_muestra</code> y al
 resumen de tabla completa, que no cuenta sus <code>NULL</code> como faltantes
 (<code>n_faltantes = 0</code>) y publica <code>n_aplicables</code>, <code>n_no_aplica</code> y
 <code>n_aplicabilidad_indeterminada</code>: ver «Política de ausencia declarada».
-Un nombre que la tabla no tiene se rechaza, como en <code><a href="perfilar.html">perfilar()</a></code>.</p></dd>
+Un nombre que la tabla no tiene se rechaza, como en <code><a href="perfilar.html">perfilar()</a></code>.
+La corrida no lee los valores distintos de una columna opcional. Si es de
+texto y tiene <code>cadenas_ausencia</code>, con una <code>muestra</code> que es una parte de la
+tabla los lee para contar las filas duplicadas: una consulta más por
+columna, que el plan anuncia y <code>max_consultas</code> cuenta. Si el tope no alcanza,
+<code>duplicados_exactos</code> queda <code>no_disponible</code> con el motivo.</p></dd>
 
 
 <dt id="arg-aplicabilidad">aplicabilidad<a class="anchor" aria-label="anchor" href="#arg-aplicabilidad"></a></dt>
@@ -640,10 +658,7 @@ distinto de UTC (R recibe instantes que no son los que guarda el motor) y
 para <code>periodos</code>: columnas que el motor guarda como texto, fechas guardadas
 como texto en SQLite, una columna que no corresponde a todas las filas
 (<code>aplicabilidad</code> o <code>columnas_opcionales</code>), que la consulta del motor no
-traduce, o, en DuckDB, un <code>infinity</code> en un periodo cuyas dos columnas son de
-tipos distintos (R lee el infinito de cada tipo como una fecha lejana
-distinta; con las dos del mismo tipo el motor lo cuenta como R lo lee). Un
-periodo contado en R lo cuenta <code><a href="perfilar.html">perfilar()</a></code> sobre las columnas
+traduce. Un periodo contado en R lo cuenta <code><a href="perfilar.html">perfilar()</a></code> sobre las columnas
 leídas enteras, con las mismas declaraciones: da lo que da la memoria o no
 se publica. Si <code><a href="perfilar.html">perfilar()</a></code> no lee las dos columnas como fechas, o la tabla
 pasa de cinco millones de filas —ahí se deja de leer—, el periodo queda
@@ -736,7 +751,12 @@ duplicadas exactas (<code>filas_duplicadas</code> y <code>filas_en_grupos_duplic
 <code>no_solicitado</code>), el <code>criterio</code> textual de igualdad aplicado y
 <code>regla_columnas</code> por columna; la misma regla canónica se aplica en la
 muestra en R y, si el motor o la muestra no pueden reproducirla sin perder
-distinciones, la cifra queda <code>NA</code> con su <code>motivo</code>.
+distinciones, la cifra queda <code>NA</code> con su <code>motivo</code>. <code>fuente</code> dice de dónde
+sale. Las cuenta el motor; con ausencia declarada en un texto, después de
+la muestra, que si lee la tabla entera dice cómo está escrita. Sólo si el
+motor no puede (una columna de SQLite sin tipo, más escrituras de las que
+entran en una consulta) sale de <code>perfil_muestra</code>, y ahí únicamente si R
+representa cada celda y el controlador la entrega entera.
 Una <code>fecha</code> declarada queda también en <code>resumen_tabla$meta$fecha_hora</code>, con
 <code>resumen_tabla$meta$fecha_declarada = TRUE</code>, aunque no haya muestra
 (<code>bloque_muestra = "solo_agregados"</code>); sin <code>fecha</code>, esos campos no están.</p>
@@ -977,8 +997,26 @@ enmascaradas, una fila <code>degradado</code> de <code>resumen_tabla$cobertura</
 lo declara —también si sólo falló la consulta de <code>sys.masked_columns</code>—, y
 <code>resumen_tabla$meta$permisos_sin_consultar</code> dice qué parte no contestó (<code>"columnas"</code>,
 <code>"mascaras"</code> u <code>"origen"</code>, el de una vista que no se pudo comprobar): una columna enmascarada de esa tabla se mide como si la
-máscara fuera el valor.
-Con enmascaramiento dinámico de SQL Server (<code>MASKED WITH</code>, 2016+) y una
+máscara fuera el valor. En MySQL y MariaDB el catálogo ni siquiera lista una
+columna sin permiso. Se sabe que falta alguna, aunque no cuál: la misma fila lo
+declara, con <code>"ocultas"</code>, y las filas duplicadas exactas de la tabla no se
+cuentan. Y con permiso sobre columnas sueltas, MySQL no dice si hay una columna
+<code>INVISIBLE</code> que la credencial no puede leer: la fila lo declara con
+<code>"invisibles"</code>, y las filas duplicadas sólo se publican si son cero.</p>
+<p>Lo que describe la fila entera necesita todas las columnas. Si a
+<code>perfil_muestra</code> le falta alguna, <code>general$filas_duplicadas</code>,
+<code>general$filas_en_grupos_duplicados</code> y <code>general$filas_completas</code> quedan <code>NA</code>
+cuando no son cero, y los hallazgos <code>filas_duplicadas</code> y <code>filas_vacias</code> pasan a
+<code>cobertura_diagnosticos</code> con su motivo.</p>
+<p>Un argumento que nombra una columna que existe y no se pudo leer —sin permiso,
+o de un tipo que el controlador no trae— no se le aplica, y lo demás sigue:
+una fila <code>no_disponible</code> de <code>resumen_tabla$cobertura</code> con el nombre del
+argumento lo dice. Con <code>clave</code> la muestra es la de un perfil sin clave, también
+si era compuesta: el resto de la clave no identifica filas. Y si la regla de
+<code>aplicabilidad</code> de otra columna lee la ilegible, esa columna queda sin cifras y
+con su motivo, porque no se sabe a qué filas corresponde. <code>orden_muestra</code> se
+rechaza, y una columna que la tabla no tiene sigue siendo un error.</p>
+<p>Con enmascaramiento dinámico de SQL Server (<code>MASKED WITH</code>, 2016+) y una
 credencial sin <code>UNMASK</code> sobre la columna o la base, el motor devuelve la
 máscara y no el dato. La completitud de esa columna se publica —los no nulos
 se cuentan con una expresión que el motor no enmascara—; distintos, moda,
@@ -1175,13 +1213,42 @@ que convierte un texto sucio— no deja nada abortado.</p>
     <h2 id="muestra-y-aproximaciones">Muestra y aproximaciones<a class="anchor" aria-label="anchor" href="#muestra-y-aproximaciones"></a></h2>
 
 
+<p><code>resumen_tabla$columnas</code> trae <code>n_faltantes_disfrazados</code>, contados por el motor
+en la tabla entera, si la muestra lee una parte de sus filas: con una <code>muestra</code>
+finita, o con <code>muestra = Inf</code> si <code>max_celdas_muestra</code> o <code>max_bytes_muestra</code>
+cortaron la lectura. El plan cuenta en su máximo las consultas de este último
+caso, que se conoce al leer. Si la lectura alcanzó a la tabla entera, como por
+omisión, la columna no está: la cifra es la de <code>perfil_muestra$columnas</code>. Con
+<code>bloque_muestra = "solo_agregados"</code> la trae sólo una <code>muestra</code> finita, y con
+<code>bloque_filas</code> no la trae nunca.</p>
 <p>La cuenta de faltantes disfrazados de la tabla completa se publica separada
 del perfil de muestra: <code>resumen_tabla$columnas$n_faltantes_disfrazados</code> y la
 fila homonima de <code>resumen_tabla$sql</code> describen el universo que figura en
 <code>alcance</code> y <code>universo</code>. <code>perfil_muestra</code> conserva sus propios conteos,
 hallazgos y severidades, y no se reemplaza con esta cifra. La cuenta SQL se
 publica como <code>calculado</code> solo cuando reproduce las guardas de <code><a href="perfilar.html">perfilar()</a></code>;
-si no, queda <code>NA</code> y <code>resumen_tabla$cobertura</code> explica la degradacion.
+si no, queda <code>NA</code> y <code>resumen_tabla$cobertura</code> explica la degradacion. Una
+columna sin ningún centinela aplicable, o lógica, cuenta 0.
+Si el resumen no puede contar los de una columna, la cifra sale de
+<code>perfil_muestra</code>: <code>calculado</code> si la muestra lee todas las filas
+donde la columna se aplica, <code>estimado</code> si la eligió la huella de la clave
+(llevada a esas filas de la tabla) y <code>no_disponible</code>, con lo que contó la
+muestra, si son las primeras filas, si no se sabe en cuántas se aplica la
+columna o si no vio ninguno.
+Las filas duplicadas exactas y las cifras de una columna cuya regla de
+<code>aplicabilidad</code> lee un texto con ausencia declarada dependen de cómo está
+escrita cada celda (<code>S/D</code> y <code>s/d</code>, <code>999</code> y <code>999.0</code>). La regla entra en el
+SQL con las escrituras corrientes —la cadena como se declaró, en minúsculas,
+en mayúsculas y con la inicial en mayúscula; el número, sin ceros de más— y
+sus cifras se publican si los valores que la corrida leyó en la columna
+confirman que no hay otra. Si no, y para los duplicados, salen de
+<code>perfil_muestra</code> con <code>muestra = Inf</code> o una muestra que alcanza a toda la tabla
+(<code>metodo = "perfil_muestra"</code> en <code>resumen_tabla$sql</code>, sin otra consulta). Con
+una parte de la tabla, los duplicados se cuentan en el motor con las
+escrituras leídas y la regla sin confirmar queda <code>no_disponible</code>. Los valores
+de un texto de <code>columnas_opcionales</code> con cadenas declaradas no se leen para
+otra cosa: en ese caso se piden aparte, una consulta por columna, si
+<code>max_consultas</code> alcanza para todas y para cerrar la corrida.
 <code>universo = "muestra_motor"</code> sondea las formas declaradas por el adaptador y
 usa <code>TABLESAMPLE</code> cuando el motor lo acepta, o una función pseudoaleatoria con
 el límite del dialecto. Si ninguna forma es compatible, las métricas SQL
@@ -1277,13 +1344,19 @@ numérica sobre una columna que no lo es, para el desvío con menos de dos
 valores y para la moda cuando ningún valor de la tabla se repite;
 <code>no_disponible</code> en cualquier otro caso, también la moda de una muestra sin
 repetidos, porque la tabla puede tenerla.</p>
-<p>Las magnitudes de una columna de texto numérico con <code>cadenas_ausencia</code>
-declaradas reusan la lectura de valores crudos de la regla de ausencia y
-publican <code>metodo = "texto_numerico"</code> con el <code>consulta_id</code> de esa lectura.
+<p>Una columna de texto que <code><a href="perfilar.html">perfilar()</a></code> lee como número tiene magnitudes,
+declare o no <code>cadenas_ausencia</code>. Reusan la lectura de valores crudos de la
+regla de ausencia, sin otra consulta, y publican
+<code>metodo = "texto_numerico"</code> con el <code>consulta_id</code> de esa lectura.
 Con <code>muestra = Inf</code>, la lectura por omisión, la tabla entera ya está en el
 perfil de la muestra y la regla de ausencia no manda esa lectura: las
 magnitudes salen del perfil de <code><a href="perfilar.html">perfilar()</a></code> sobre todas las filas, con
-<code>metodo = "perfil_muestra"</code>, como en la muestra del motor.
+<code>metodo = "perfil_muestra"</code>, como en la muestra del motor. Con <code>bloque_filas</code>
+salen de los valores distintos que la lectura ya reúne para los distintos y la
+moda, también con <code>metodo = "texto_numerico"</code>. Si la columna tiene más de los
+que esa lectura guarda, o no se pidieron, las da el perfil de la muestra
+cuando lee la tabla entera, y si no, quedan <code>no_disponible</code> y la cobertura
+lo dice.
 Sus estados son los de una columna numérica: <code>calculado</code>, <code>estimado</code> u
 <code>observado_muestra</code> según el universo, <code>no_solicitado</code> para lo no pedido en
 <code>metricas</code>, <code>sin_valores</code> sin valores y <code>no_aplica</code> para el desvío con menos
@@ -1306,9 +1379,11 @@ huella puede llevar a que el motor publique cifras (las correctas de la
 tabla entera) donde <code><a href="perfilar.html">perfilar()</a></code> sobre la tabla leída clasifica distinto.
 Con más de 100.000 valores
 distintos se leen los más frecuentes, el <code>NULL</code> primero, y la columna
-conserva su <code>no_aplica</code> sólo si ninguna fila no leída la haría numérica.
-Con <code>muestra = Inf</code> en la tabla completa la regla de ausencia no lee los
-valores crudos, y un texto con números conserva su <code>no_aplica</code>.</p>
+conserva su <code>no_aplica</code> sólo si ninguna fila no leída la haría numérica; sin
+<code>cadenas_ausencia</code> declaradas lo conserva siempre.
+Con <code>bloque_muestra = "solo_agregados"</code> y <code>muestra = Inf</code> en la tabla
+completa no se lee ningún valor, y un texto con números conserva su
+<code>no_aplica</code>.</p>
 <p>El estado de cada magnitud sigue una precedencia, la misma en las tres
 vías: <code>no_solicitado</code>, <code>omitido_por_privacidad</code>, el <code>no_aplica</code> de una
 columna no numérica, sin valores, <code>columnas_codigo</code>, el desvío con menos de
@@ -1476,10 +1551,43 @@ centinela en <code>perfil_muestra</code> —igual que sobre texto en <code><a hr
 publica como moda tal como está guardada; <code>resumen_tabla$cobertura</code> dice
 qué columnas llegaron como texto por eso (<code>degradado</code>). Con <code>bloque_filas</code> y con
 <code>medir_dbi(estrategia_no_sql = "bloques")</code> la fuente por bloques queda
-<code>no_disponible</code> (la regla, no medible) con ese motivo. <strong>Limitación
-conocida:</strong> una fecha con el mes o el día en cero (<code>2024-00-15</code>) llega como
-otra fecha real y no se distingue; para verla, leer la columna como texto
-(<code>CAST(columna AS CHAR)</code> en una vista).</p></li>
+<code>no_disponible</code> (la regla, no medible) con ese motivo. Una fecha con el mes
+o el día en cero (<code>2024-05-00</code>) sigue la misma regla: RMariaDB la lee como
+el último día del mes anterior, y acá llega como texto, <code>2024-05-00</code>. No se
+cuenta como fecha, y el resto de la columna se perfila como fechas mientras
+esas celdas sean pocas, como cualquier texto con fechas. Un periodo contado
+en el motor sobre una columna con fechas cero o incompletas queda
+<code>no_disponible</code>, con cuántas filas las tienen.</p></li>
+<li><p><strong><code>BIT</code> en MySQL y MariaDB.</strong> Una columna <code>BIT(1)</code> es un lógico y una de más
+bits, el número entero que guarda, con cualquiera de los dos controladores:
+se leen con <code>CAST(columna AS UNSIGNED)</code> (<code>resumen_tabla$meta$lectura_convertida</code>
+nombra las columnas). Sin eso RMySQL entrega <code>0</code> en todo <code>BIT(1)</code> y los bytes
+como texto en los demás, y RMariaDB un BLOB. Más de 53 bits siguen las reglas
+de un <code>BIGINT UNSIGNED</code>.</p></li>
+<li><p><strong><code>INT UNSIGNED</code> con RMariaDB, y <code>oid</code> en PostgreSQL.</strong> El controlador los
+guarda en un entero con signo: desde 2^31 llegan negativos, y 2^31 justo,
+ausente. Se leen como un doble, que los guarda exactos, y
+<code>resumen_tabla$meta$lectura_convertida</code> nombra las columnas
+(<code>entero_sin_signo</code>).</p></li>
+<li><p><strong><code>BIGINT UNSIGNED</code> desde 2^63 con RMariaDB.</strong> El controlador lo entrega en un
+entero con signo, que da la vuelta: <code>18446744073709551615</code> llega <code>-1</code>, y 2^63
+justo, ausente. La moda es la celda que guarda el motor; las magnitudes, que
+un doble no representa, quedan <code>no_disponible</code>; y donde las filas se leen en
+R esos valores no se cuentan como negativos ni como faltantes.
+<code><a href="relaciones_coleccion.html">relaciones_coleccion()</a></code> los compara por sus cifras.</p></li>
+<li><p><strong>Fechas infinitas en PostgreSQL y DuckDB.</strong> <code>infinity</code> y <code>-infinity</code> —el
+«sin fecha de fin» de muchas tablas— se leen como <code>Inf</code> y <code>-Inf</code>, y se
+cuentan como en <code><a href="perfilar.html">perfilar()</a></code>: en <code>n_infinito_positivo</code> y
+<code>n_infinito_negativo</code>, con el hallazgo <code>valores_no_finitos</code>, fuera del
+mínimo, el máximo, la media, la mediana y el desvío, sin ser fechas futuras,
+y como fin abierto de un periodo. Ninguno de los dos controladores los
+entrega —duckdb da la última fecha que cabe en el tipo y RPostgres una fecha
+inventada, distinta en cada lectura—, así que cada columna de fecha se lee
+con una columna auxiliar que dice qué guarda el motor; se ve en el SQL
+publicado y no en los datos. En PostgreSQL la misma auxiliar trae los años
+de más de cuatro cifras y los de antes de Cristo, que RPostgres tampoco lee.
+La moda del resumen SQL es la celda del motor (<code>infinity</code>) y la de lo leído
+en R, <code>Inf</code>: son el mismo valor para la corroboración.</p></li>
 <li><p><strong><code>NaN</code> en duckdb y PostgreSQL.</strong> Ambos motores pueden conservar <code>NaN</code>,
 pero <code>perfilar_dbi()</code> lo lleva a la misma regla que <code><a href="perfilar.html">perfilar()</a></code>: cuenta
 como faltante, no cuenta como válido, distinto ni moda, y queda fuera de
@@ -1724,7 +1832,12 @@ perfil de muestra. Cada <code>resumen_tabla</code> lo dice en
 llama divergencia a la diferencia que ese criterio explica —menos
 distintos en el resumen SQL, con la moda y la frecuencia que de ahí se
 siguen, o una moda empatada que cada lado desempata con su orden—: la deja
-en una fila <code>no_corroborada</code> con ese motivo.
+en una fila <code>no_corroborada</code> con ese motivo. Lo mismo hace cuando el
+controlador entrega la columna con menos cifras de las que guarda la base
+—un decimal de más de quince, que llega como doble—: <code>perfil_muestra</code> junta
+celdas distintas, y sus distintos, su moda y su frecuencia son los de lo leído.
+Entre números empatados la moda es el menor por su valor, como en
+<code><a href="perfilar.html">perfilar()</a></code>, cualquiera sea el tipo, la vía y las <code>metricas</code> pedidas.
 En SQL Server, el resumen SQL aplica la igualdad de texto que ignora los
 espacios finales; la vía por bloques compara en R los valores que recibió
 y, por eso, puede contar <code>"A1"</code> y <code>"A1 "</code> como distintos en
@@ -1795,9 +1908,17 @@ moda que la muestra no pudo contar —una columna de blobs— y las métricas
 de una columna compuesta, que la muestra no analiza: su motivo ya está
 publicado, y una relectura daría lo mismo. Un <code>NaN</code> o un infinito sí se
 compara, y un valor guardado como texto en una columna numérica también:
-es la diferencia del motor que la corroboración existe para declarar. Lo que
+es la diferencia del motor que la corroboración existe para declarar. La
+excepción es una columna de SQLite declarada de fecha (<code>DATE</code>, <code>DATETIME</code>,
+<code>TIMESTAMP</code>) que guarda sólo texto y que la muestra leyó entera como
+fechas: su <code>desvio</code> y sus ceros son los de las fechas. Lo que
 no se comparó queda en <code>resumen_tabla$meta$corroboracion_bloques$no_comparadas</code>,
-una fila por columna y métrica con su causa. La tolerancia está en
+una fila por columna y métrica con su causa. Con una muestra que no cubre
+la tabla, una métrica que la muestra no tiene porque no trajo con qué
+calcularla —ningún valor, uno solo para el <code>desvio</code>, ninguno repetido para la
+moda— no es una divergencia: se cuenta con las que no se pudieron
+corroborar. Un <code>NA</code> que las cuentas de la muestra no explican sí lo es. La
+tolerancia está en
 <code>meta$corroboracion_bloques$tolerancia</code>: <code>1e-10</code> absoluta más <code>64</code> épsilon
 de máquina relativos para los valores leídos —<code>minimo</code>, <code>maximo</code>,
 <code>mediana</code>, la moda—, y <code>1e-10</code> relativa para <code>media</code> y <code>desvio</code>, que cada
@@ -1831,11 +1952,32 @@ la regla se cumple; <code>n_no_aplica</code> cuenta las filas donde no se cumple
 <code>n_aplicabilidad_indeterminada</code> aquellas donde no se sabe, porque la
 columna que discrimina falta. Con <code>bloque_filas</code> o
 <code>universo = "muestra_motor"</code> el resumen evalúa la regla en R sobre las
-filas que lee. Las consultas agregadas la traducen al SQL del motor con la
-semántica de <code>NA</code> de R, sin consultas nuevas; hoy en SQLite y DuckDB. La
-regla que no se puede traducir —una función, aritmética sobre columnas, el
-orden de un texto, una comparación entre tipos que R convierte y el motor
-no— no se aplica a medias: esa columna cuenta todas las filas y lo dice.
+filas que lee. Las consultas agregadas la traducen al SQL de los siete
+motores con la semántica de <code>NA</code> de R y sin consultas nuevas. Un texto se
+compara por sus bytes: <code>g == "a"</code> distingue mayúsculas, acentos y espacios
+finales aunque el cotejamiento de la columna no los distinga, que es lo
+común en MySQL, MariaDB y SQL Server. Un lógico vale 1 o 0, como en R, lo
+guarde el motor como lógico o como entero. Si la sentencia que lleva la regla
+falla en el motor, la columna lo declara como una regla sin aplicar. La regla que no se puede traducir
+—una función, aritmética sobre columnas, el orden de un texto, una
+comparación entre tipos que R convierte y el motor no, o un tipo del
+servidor que no se comprobó, como <code>TIMESTAMP</code> de MySQL— no se aplica a
+medias: las cifras de esa columna salen de <code>perfil_muestra</code> si lee la tabla
+entera (<code>muestra = Inf</code>, el valor por omisión) y, si lee una parte, quedan
+<code>NA</code> y <code>no_disponible</code>, con el motivo. <code>bloque_filas</code> y
+<code>universo = "muestra_motor"</code> aplican cualquier regla que decida cada fila
+por sí sola.
+La que mira otras filas —<code>~ !duplicated(g)</code>, <code>~ rank(x) &lt;= 10</code>,
+<code>~ ave(x, g) &gt; 100</code> o una función propia que lo haga— da otro resultado
+según cuáles se lean juntas, y vale sólo si se lee la tabla entera de una
+vez. Con <code>bloque_filas</code>, una <code>muestra</code> parcial o <code>muestra_motor</code> la columna
+queda sin cifras: <code>no_disponible</code> en el resumen y, en <code>perfil_muestra</code>, con
+todas sus filas en <code>n_aplicabilidad_indeterminada</code>. No se reconoce por el
+nombre de las funciones: se evalúa sobre las filas leídas en otro orden, por
+partes, repetidas y junto a otras, sin consultas de más. Una que sólo
+difiere de un modo que esas pruebas no provocan se aplica como cualquiera.
+Con <code>muestra_motor</code>, si la muestra trae la tabla entera, sólo importa la que
+depende del orden.
 La regla que no da un valor lógico (ver <code>aplicabilidad</code>) no se aplica por
 ningún camino y no figura en <code>meta$politica_ausencia</code>: tiene una sola fila
 en <code>resumen_tabla$cobertura</code>, la de su columna en el bloque
@@ -1848,8 +1990,8 @@ con la regla de <code><a href="perfilar.html">perfilar()</a></code>, los valores
 magnitudes: los centinelas declarados, los <code>NaN</code> y los infinitos. Publica
 <code>NA</code>, nunca un cero por omisión, cuando el SQL no puede establecer esa
 cuenta: la columna no tiene magnitudes SQL (un texto con números, por
-ejemplo, salvo que tenga <code>cadenas_ausencia</code> declaradas y la regla de
-ausencia haya leído sus valores crudos: entonces las magnitudes y esta
+ejemplo, salvo que el perfil haya leído sus valores: entonces las
+magnitudes y esta
 cuenta salen de esos valores con la regla de <code><a href="perfilar.html">perfilar()</a></code>, y la cuenta se
 publica con o sin <code>"validos"</code> y aunque las magnitudes pedidas sean
 privadas, porque se leyeron todos los valores); no se pidieron
@@ -2240,14 +2382,15 @@ nunca publica el valor devuelto por el motor.</p>
     <h2 id="valores-de-texto-extensos">Valores de texto extensos<a class="anchor" aria-label="anchor" href="#valores-de-texto-extensos"></a></h2>
 
 
-<p>En <code>muestra_motor</code>, las columnas de texto de PostgreSQL, SQL Server,
-MySQL y MariaDB que superan <code>max_largo_valor_vocabulario</code> se solicitan
-como largo en caracteres, largo en bytes y resumen MD5. El contenido
-completo se conserva solo para los valores que no superan ese umbral, por
-lo que el tamaño máximo de una fila se conoce antes de <code>dbFetch(n)</code>. La
-cobertura agrega <code>texto_largo_no_evaluado</code> para declarar los diagnósticos
-textuales que no se pudieron calcular sobre esos valores; sus faltantes,
-duplicados y longitudes siguen entrando en las métricas disponibles.</p>
+<p>En PostgreSQL, SQL Server, MySQL y MariaDB, un texto que supera
+<code>max_largo_valor_vocabulario</code> (10.000 caracteres por omisión) no se trae: el
+motor manda su largo en caracteres, su largo en bytes y un resumen MD5. Así
+el tamaño máximo de una fila se conoce antes de <code>dbFetch(n)</code>. Sus faltantes,
+distintos, duplicados y longitudes entran en las cifras de <code>perfil_muestra</code>.
+Los diagnósticos que leen el contenido no lo ven, y la cobertura lo declara
+con <code>texto_largo_no_evaluado</code>. La moda de la columna queda en <code>NA</code>, también
+declarada, si es uno de esos textos. Con
+<code>max_largo_valor_vocabulario = Inf</code> se leen enteros.</p>
     </div>
     <div class="section level2">
     <h2 id="progreso">Progreso<a class="anchor" aria-label="anchor" href="#progreso"></a></h2>

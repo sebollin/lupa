@@ -20,7 +20,7 @@ distintos_r cuenta en bloques."><meta property="og:image" content="https://sebol
 
     <a class="navbar-brand me-2" href="../index.html">lupa</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.2.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.3</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -121,7 +121,9 @@ tablas físicas (vector de texto, lista con nombre o <code><a href="https://dbi.
 
 <dt id="arg-aplicabilidad">aplicabilidad<a class="anchor" aria-label="anchor" href="#arg-aplicabilidad"></a></dt>
 <dd><p>Lista con nombre de fórmulas de un solo lado por
-columna, igual que en <code><a href="medir.html">medir()</a></code>.</p></dd>
+columna, igual que en <code><a href="medir.html">medir()</a></code>. Una regla que mira otras filas
+(<code>~ !duplicated(g)</code>) elige sobre un bloque otras que sobre la tabla: leídas
+por bloques, las métricas de su columna quedan <code>no_medible</code>.</p></dd>
 
 
 <dt id="arg-estrategia-no-sql">estrategia_no_sql<a class="anchor" aria-label="anchor" href="#arg-estrategia-no-sql"></a></dt>
@@ -132,7 +134,9 @@ columna que el controlador no lee con fidelidad no se lee por bloques: un
 <code>BIT</code> de MySQL leído con RMySQL llega como <code>0</code> aunque el bit esté
 encendido, y una regla sobre sus valores queda <code>no_medible</code> en las dos
 vías. <code><a href="medir.html">medir()</a></code> sobre una tabla que el usuario leyó con RMySQL no puede
-saberlo: mide esos <code>0</code>.</p></dd>
+saberlo: mide esos <code>0</code>. Con RMariaDB, un <code>BIT(n)</code> de varios bits se mide por
+el número que guarda, como en <code><a href="perfilar_dbi.html">perfilar_dbi()</a></code>; ese controlador lo entrega
+como bytes, y <code><a href="medir.html">medir()</a></code> sobre la tabla leída compara esos bytes.</p></dd>
 
 
 <dt id="arg-bloque-filas">bloque_filas<a class="anchor" aria-label="anchor" href="#arg-bloque-filas"></a></dt>

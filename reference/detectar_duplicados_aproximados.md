@@ -180,7 +180,8 @@ detectar_duplicados_aproximados(
 - perfil:
 
   Perfil de los mismos datos para reutilizar su clasificacion de datos
-  personales y no volver a inferirla.
+  personales y no volver a inferirla. La tabla se lee con la ausencia
+  que el perfil declara en `NA`, como la lee el perfil.
 
 - proteger_datos_personales:
 
@@ -204,7 +205,13 @@ detectar_duplicados_aproximados(
 
 - lsh_bandas:
 
-  Número de bandas del esquema LSH. Por defecto, 12.
+  Número de bandas del esquema LSH. Por defecto, 12. Con más bandas se
+  ven más pares y se comparan más candidatos. Calculado con la
+  probabilidad teórica de colisión sobre textos sintéticos con una o dos
+  erratas, no medido: con 12 se ve el 73,4 % de esos pares; con 20, el
+  78,0 %, comparando un 54 % más de candidatos en un padrón de nombres.
+  El costo real depende de los datos: medido en un padrón sintético de
+  12.000 nombres, pasar de 12 a 20 duplicó los candidatos y el tiempo.
 
 - lsh_filas:
 
@@ -296,8 +303,14 @@ detectar_duplicados_aproximados(
 ## Value
 
 Lista de clase `duplicados_aproximados` con `pares`, `hallazgos`,
-`alcance`, `columnas`, `metodo`, `umbral`, `disponible`, `razon` y
-`estimacion`. `alcance` es reproducible; en el camino LSH,
+`alcance`, `pares_con_fila_comun`, `columnas`, `metodo`, `umbral`,
+`disponible`, `razon` y `estimacion`. `pares_con_fila_comun` cuenta, por
+tipo de par y entre todos los hallados, cuántas veces dos pares
+comparten una fila: cero si todos son sueltos, tres en un grupo de tres
+filas iguales.
+[`comparar_perfiles()`](https://sebollin.github.io/lupa/reference/comparar_perfiles.md)
+lo usa para saber cuánto puede variar la cantidad de pares sin que los
+datos hayan cambiado. `alcance` es reproducible; en el camino LSH,
 `estimacion$tiempo_determinista` es `FALSE` y reúne la velocidad,
 duración y tiempo de referencia medidos en esa corrida. El campo
 `estimacion$tiempo_estimado_etapa` indica que esa referencia cubre sólo
@@ -332,15 +345,16 @@ propio: no afirma que los valores guardados sean iguales y tampoco
 oculta la causa de la coincidencia bajo `duplicados_aproximados`.
 
 Una fila cuyos valores en las columnas comparadas son **todos**
-ausentes, cadena vacía o solo blancos —espacios, tabulaciones, saltos de
-línea; lo que
-[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
-cuenta en `n_blancos`— no entra en la comparación, con o sin
-normalización: no hay texto que medir, y dos filas vacías no son un
-duplicado sino dos ausencias. `alcance$n_filas_validas` cuenta las que
-sí entraron —contra `n_filas_total`— y, si no quedan dos, `razon` lo
-dice. Una cadena vacía **sí** es una clave válida en `bloquear_por`: ahí
-no se compara su texto, se agrupa por él.
+ausentes, cadena vacía o solo blancos —espacios, también los de Unicode
+como el espacio duro, tabulaciones, saltos de línea— no entra en la
+comparación, con o sin normalización; tampoco la que sólo tiene
+caracteres que no se ven —un espacio de ancho cero, una marca de orden
+de bytes, un guion optativo— o la que la normalización deja vacía: no
+hay texto que medir, y dos filas vacías no son un duplicado sino dos
+ausencias. `alcance$n_filas_validas` cuenta las que sí entraron —contra
+`n_filas_total`— y, si no quedan dos, `razon` lo dice. Una cadena vacía
+**sí** es una clave válida en `bloquear_por`: ahí no se compara su
+texto, se agrupa por él.
 
 En `alcance`, `n_pares_exactos` cuenta solo textos guardados iguales,
 `n_pares_exactos_normalizados` cuenta coincidencias producidas por la
@@ -387,14 +401,40 @@ indistinguibles en esa columna, y su unica identidad es la posicion, que
 es justamente lo que varia al reordenar. Si importa que instancia se
 informa, hace falta una clave que las distinga.
 
-En el camino LSH el conjunto de **candidatos** depende del orden de las
-filas, porque el vocabulario de q-gramas se numera por orden de primera
-aparicion y esa numeracion alimenta las firmas. Eso ocurre dentro de la
-garantia declarada en `lsh_garantia_jaccard_*`: medido sobre 1.200
-filas, de los pares que cambian al barajar ninguno supera un Jaccard de
-q-gramas de 0,8, donde el recall declarado es 0,9998. Conviene saberlo
-antes de comparar dos corridas sobre el mismo contenido exportado en
-distinto orden.
+En el camino LSH, que un par llegue a ser **candidato** depende sólo de
+sus dos textos: cada q-grama se numera por su contenido, y las mismas
+dos celdas se ven siempre o no se ven nunca, en cualquier tabla, con las
+filas en cualquier orden, en cualquier idioma de sesión y sistema. Dos
+corridas con los mismos `lsh_bandas`, `lsh_filas` y `lsh_q` se pueden
+comparar: un par que está en una y no en la otra entró o salió de los
+datos. `alcance$lsh_version_busqueda` dice con qué numeración se buscó.
+Lo que LSH no ve, no lo ve en ninguna: la proporción de pares que
+encuentra según su parecido es la de `lsh_garantia_jaccard_*`. Hasta la
+0.1.2 se numeraban por orden de aparición, y el mismo par se veía en
+unas tablas y en otras no.
+
+**Cuánto no ve depende del largo del texto.** Una errata cambia hasta
+cuatro trozos de tres letras: pocos en un nombre completo y la mitad en
+un código corto. Medido en tablas de 11.000 filas, con pares a una
+errata:
+
+|                                              |                  |
+|----------------------------------------------|------------------|
+| Texto                                        | Pares que ve LSH |
+| nombre y apellidos, correo                   | más del 99 %     |
+| expediente (`2024-12-1-1234567`)             | 97 %             |
+| documento con puntos y guion (`1.234.567-8`) | 79 %             |
+| celular, código (`ABC-12345`)                | 63 %             |
+| ocho cifras seguidas                         | 50 %             |
+
+En una columna de documentos, teléfonos o códigos de más de 10.000 filas
+conviene pedir la comparación de todos los pares, con los dos
+argumentos: `estrategia = "teselas", max_pares = Inf`. Con `"teselas"`
+sola, `max_pares` recorta la tabla a una muestra. Tarda más, y el tiempo
+crece con el cuadrado de las filas: con 11.000 documentos de ocho
+cifras, 16 segundos contra 3.
+[`estimar_costo()`](https://sebollin.github.io/lupa/reference/estimar_costo.md)
+dice antes cuántos pares son.
 
 `stringdist` es una dependencia opcional. Si no esta instalado, la
 funcion devuelve un objeto con `disponible = FALSE`, una tabla vacia y
@@ -442,8 +482,7 @@ el resultado no depende de
 [`set.seed()`](https://rdrr.io/r/base/Random.html) ni de
 [`RNGkind()`](https://rdrr.io/r/base/Random.html), y la muestra de la
 estimación sale del mismo hash. La tabla de consulta de cada hash evita
-repetir trabajo para cada celda de la matriz de q-gramas y hace que el
-resultado no dependa de cómo se numeraron esos q-gramas. Antes de
+repetir trabajo para cada celda de la matriz de q-gramas. Antes de
 recorrer las bandas se toma una muestra interna y se publica una
 estimación reproducible de candidatos. El cronómetro de la medida se
 ejecuta durante al menos 50 ms y queda en `resultado$estimacion`,

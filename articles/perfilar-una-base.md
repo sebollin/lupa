@@ -201,8 +201,11 @@ str(lectura[c(
 
 `reproducible` es `TRUE` porque se declaró `orden_muestra = "id_venta"`
 y `lupa` comprobó en la tabla completa que ese orden es único. Sin orden
-declarado, un `LIMIT` no tiene orden garantizado. Entonces
-`reproducible` vale `FALSE`, como en la llamada por omisión:
+declarado alcanza con una clave, la que garantiza el catálogo o la que
+se declara con `clave =`: el motor elige las filas por una huella de
+ella, y la lectura también se puede repetir. Sin orden y sin clave, un
+`LIMIT` no tiene orden garantizado. Entonces `reproducible` vale
+`FALSE`, como en la llamada por omisión:
 
 ``` r
 
@@ -348,6 +351,57 @@ cobertura(agregados)[, c("bloque", "elemento", "estado")]
 #> 1 perfil_muestra   ventas no_solicitado
 ```
 
+## Lo que el motor sabe de la tabla
+
+El catálogo del motor ya dice qué columnas no admiten nulos y qué claves
+no se repiten. `lupa` lo lee y no vuelve a contar lo que está
+garantizado. Queda en `meta$catalogo`:
+
+``` r
+
+invisible(DBI::dbExecute(conexion, "CREATE TABLE clientes (
+  id INTEGER NOT NULL PRIMARY KEY, documento TEXT UNIQUE, nombre TEXT)"))
+invisible(DBI::dbExecute(conexion, "INSERT INTO clientes VALUES
+  (1, 'D1', 'Ana'), (2, 'D2', 'Luis'), (3, NULL, 'Luis')"))
+clientes <- perfilar_dbi(conexion, "clientes")
+controles <- clientes$resumen_tabla$meta
+controles$catalogo$claves_unicas[, c("columnas", "semantica_null", "grado")]
+#>    columnas semantica_null   grado
+#> 1 documento nulls_distinct parcial
+garantizadas <- sql_perfil(clientes)
+table(garantizadas$columna[garantizadas$estado == "garantizado"])
+#> 
+#> documento        id 
+#>         2         5
+```
+
+Las métricas de `id` y los distintos de `documento` salen `garantizado`:
+no costaron una consulta. `grado` dice hasta dónde llega la garantía. La
+de `documento` es `parcial` porque admite más de un nulo.
+
+Donde no hay una clave, el motor cuenta las filas repetidas.
+`meta$duplicados_exactos` trae la cuenta y de dónde salió.
+`meta$estabilidad` dice si la tabla cambió mientras se leía. En
+`ventas`:
+
+``` r
+
+str(completo$resumen_tabla$meta$duplicados_exactos[c("estado", "filas_duplicadas")])
+#> List of 2
+#>  $ estado          : chr "calculado"
+#>  $ filas_duplicadas: num 0
+str(completo$resumen_tabla$meta$estabilidad[c("estado", "controles")])
+#> List of 2
+#>  $ estado   : chr "sin_cambio_en_los_controles"
+#>  $ controles: chr "conteo de filas (COUNT(*))"
+```
+
+SQLite no tiene un contador de modificaciones, así que `lupa` compara la
+cantidad de filas antes y después, y dice qué controló: no afirma que no
+cambió lo que no pudo ver. En PostgreSQL, MySQL, MariaDB y SQL Server
+usa el contador del motor, si la versión lo tiene y la credencial lo
+puede leer.
+
 ## 📅 Fechas centinela, períodos y actualidad
 
 Una fecha puede estar ahí para decir otra cosa: `1900-01-01` por «no se
@@ -449,9 +503,10 @@ posible fin abierto: no pasa por un período cerrado.
 
 [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
 recibe los mismos argumentos y cuenta lo mismo sobre la tabla completa,
-en SQLite y DuckDB, contra literales y con la misma regla que la
-memoria. Las cuentas van a `resumen_tabla$columnas`, la actualidad a
-`resumen_tabla$meta$actualidad` y los períodos a
+en SQLite, DuckDB y MariaDB, contra literales y con la misma regla que
+la memoria. En los demás motores, las cuentas se declaran o se hacen en
+R por bloques, como se ve más abajo. Van a `resumen_tabla$columnas`, la
+actualidad a `resumen_tabla$meta$actualidad` y los períodos a
 `resumen_tabla$meta$periodos`. SQLite no tiene tipo fecha: con
 `extended_types = TRUE` al conectar, RSQLite guarda las fechas como
 fechas ([Motores y
@@ -476,11 +531,11 @@ en_motor$resumen_tabla$meta$periodos[, c("n", "n_cerrados_validos", "estado")]
 #> 1 60                 53 calculado
 ```
 
-Lo que el SQL no puede contar como lo lee R se declara. Son 3 casos: una
-columna de SQLite que guarda las fechas como texto, instantes a menos de
-un segundo de una centinela lejana con resolución de microsegundos y una
-columna de texto que la muestra lee como fecha. La columna `fecha` de
-`ventas` es del último caso:
+Lo que el SQL no puede contar como lo lee R se declara. En SQLite y
+DuckDB son 3 casos: una columna de SQLite que guarda las fechas como
+texto, instantes a menos de un segundo de una centinela lejana con
+resolución de microsegundos y una columna de texto que la muestra lee
+como fecha. La columna `fecha` de `ventas` es del último caso:
 
 ``` r
 
@@ -512,9 +567,11 @@ Con `estrategia_no_sql = "no_medible"`, el valor por omisión, esas
 cuentas quedan `no_disponible` en `resumen_tabla$sql` con su motivo, y
 nunca como cero. Con `"bloques"`, `lupa` lee la columna en R por
 bloques, con el mismo controlador, y la cuenta con la misma regla: las
-1.000 fechas, no sólo las 200 de la muestra. La partición de un período,
-en cambio, necesita que sus 2 columnas sean fechas en el motor: sobre
-texto queda `no_disponible` con su motivo, también con `"bloques"`.
+1.000 fechas, no sólo las 200 de la muestra. La partición de un período
+sigue la misma regla: sobre 2 columnas de texto queda `no_disponible`
+con su motivo, y con `"bloques"` la cuenta
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
+sobre las columnas leídas, si las lee como fechas.
 [`plan_perfilado_dbi()`](https://sebollin.github.io/lupa/reference/plan_perfilado_dbi.md)
 recibe los mismos argumentos y cuenta esas consultas antes de correr.
 
@@ -576,7 +633,7 @@ compilacion <- attr(plan, "compilacion")
 table(compilacion$estado)
 #> 
 #> candidata_rechazada           compilada       no_verificada 
-#>                   1                  11                  11
+#>                   1                  11                  17
 unique(compilacion$metodo[compilacion$estado == "compilada"])
 #> [1] "EXPLAIN QUERY PLAN"
 ```

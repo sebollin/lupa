@@ -203,9 +203,9 @@ historico_calidad(medidas, evaluacion)
 #> 2                                                                                                                                                                                                                         <NA>
 #> 3                                                                                                                                                                                                                         <NA>
 #> 4 list{version=integer[1];nombre=character[Basico];reglas=character[list{nombre=character[Presente];metricas=NULL;nivel=character[medida];proporcion_minima=NULL;desenlace=NULL;umbrales=NULL;condicion=function (x)  x > 0}]}
-#>                                                                                                                                                                                           sello_metricas
-#> 1                                                                                                                                                                                                   <NA>
-#> 2                                                                                                                                                                                                   <NA>
-#> 3                                                                                                                                                                                                   <NA>
-#> 4 sello-2;entorno=R%3D4.6.2%3Bscipen%3D0%3BOutDec%3D.%3BLC_COLLATE%3DC%3BLC_CTYPE%3DC.UTF-8%3BLC_TIME%3DC.UTF-8%3BTZ%3DUTC;=NoNulo%40personas.edad|=0.1.2.9000|c424dcec110d05356150a3633fb2e69f|completa
+#>                                                                                                                                                                                      sello_metricas
+#> 1                                                                                                                                                                                              <NA>
+#> 2                                                                                                                                                                                              <NA>
+#> 3                                                                                                                                                                                              <NA>
+#> 4 sello-2;entorno=R%3D4.6.2%3Bscipen%3D0%3BOutDec%3D.%3BLC_COLLATE%3DC%3BLC_CTYPE%3DC.UTF-8%3BLC_TIME%3DC.UTF-8%3BTZ%3DUTC;=NoNulo%40personas.edad|=0.1.3|c424dcec110d05356150a3633fb2e69f|completa
 ```

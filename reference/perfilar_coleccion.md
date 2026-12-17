@@ -260,32 +260,29 @@ su identidad, aunque `conservar_perfiles = FALSE`.
 lo devuelve como una tabla unica; los perfiles completos siguen
 disponibles por tabla cuando se pidio conservarlos.
 
-**Limitación conocida: las declaraciones por columna valen para todas
-las tablas.** `columnas_codigo`, `columnas_personales` y las demás
-llegan por `...` iguales a cada
-[`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md),
-y
-[`coleccion()`](https://sebollin.github.io/lupa/reference/coleccion.md)
-no tiene declaraciones por tabla. Una tabla que no tiene una columna
-declarada en `columnas_codigo` no se perfila —sale de
-`resumen_coleccion` y `cobertura_coleccion` nombra la causa,
-«`columnas_codigo` nombra columnas inexistentes», aunque
-`como_resolverlo` hable de permisos—; con `columnas_personales` la tabla
-conserva su resumen y pierde la muestra. `columnas_sin_ceros` y
-`columnas_no_negativas` no la afectan. Para declarar columnas que no
-están en todas las tablas, perfilar esas tablas por separado o partir la
-colección.
-
-**`columnas_opcionales` y `aplicabilidad` se reparten por tabla.** Cada
-tabla recibe las que nombran columnas suyas. Donde una no corresponde
-—la tabla no tiene la columna declarada, o alguna de las que su regla
-nombra— no se aplica: la tabla se perfila completa, con resumen y con
-muestra, `cobertura_coleccion` lo dice con el alcance
+**Los argumentos que nombran columnas se reparten por tabla.** Son
+`columnas_opcionales`, `aplicabilidad`, `clave`, `orden_muestra`,
+`dominios`, `periodos`, `columnas_codigo` y `columnas_personales`. Cada
+tabla recibe lo que nombra columnas suyas; una `clave` o un
+`orden_muestra` de varias columnas, sólo la que las tiene todas. Donde
+una no corresponde —la tabla no tiene la columna declarada, o alguna de
+las que su regla nombra— no se aplica: la tabla se perfila completa, con
+resumen y con muestra, `cobertura_coleccion` lo dice con el alcance
 `declaracion_no_aplicada` y la colección avisa una vez por declaración.
 Una columna que no está en ninguna tabla es un nombre mal escrito y se
 rechaza antes de leer. Para saberlo, la colección pregunta las columnas
-de cada tabla por metadatos, sólo cuando se usa alguno de esos dos
-argumentos.
+de cada tabla por metadatos, sólo cuando se usa alguno de esos
+argumentos. `columnas_sin_ceros`, `columnas_no_negativas` y `normalizar`
+no afectan a la tabla que no tiene la columna, y, como en
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md),
+un nombre que no está en ninguna no se rechaza.
+
+Una declaración vale en toda tabla que tenga una columna con ese nombre:
+[`coleccion()`](https://sebollin.github.io/lupa/reference/coleccion.md)
+no tiene declaraciones por tabla, salvo las de ausencia. Si un nombre
+significa cosas distintas en dos tablas, perfilarlas por separado. Con
+`columnas_personales`, la tabla que no tiene el nombre exacto pero sí
+uno que sólo difiere en mayúsculas o tildes protege esa columna.
 
 **La declaración de ausencias, por tabla.** `sentinelas_numericos` y
 `cadenas_ausencia` aceptan, además del vector que vale para todas las

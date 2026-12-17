@@ -35,7 +35,9 @@ analizar_tiempo(
 
 - perfil:
 
-  Perfil opcional de los mismos datos.
+  Perfil opcional de los mismos datos. Con perfil, la tabla se lee con
+  la ausencia que el perfil declara (`sentinelas_numericos`,
+  `cadenas_ausencia`) en `NA`, como la lee el perfil.
 
 - columnas:
 
