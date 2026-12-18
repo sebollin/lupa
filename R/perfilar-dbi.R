@@ -20861,7 +20861,7 @@
       prototipo, tipo_operacion, conexion
     ),
     moda_logica = is.logical(prototipo) &&
-      .minusculas_ascii(as.character(tipo_declarado)[1L]) %in% "bit(1)"
+      .minusculas_ascii(as.character(tipo_declarado)[1L]) %in% c("bit(1)", "bit")
   )
   fila <- moda_columna$fila
   registros <- moda_columna$registros
@@ -21574,8 +21574,9 @@
             error = function(e) e
           )
         }
-        # Un `BIT(1)` que el motor agrupo como numero: la moda es el logico que
-        # lee la muestra (ver `.columnas_bit_dbi()`).
+        # Un `BIT(1)` que el motor agrupo como numero, o un `bit` de SQL Server que
+        # RJDBC entrega como texto: la moda es el logico que lee la muestra (ver
+        # `.columnas_bit_dbi()`).
         if (isTRUE(moda_logica) && is.character(valor_moda) &&
             valor_moda %in% c("0", "1")) {
           valor_moda <- as.character(valor_moda == "1")
@@ -24707,14 +24708,21 @@
     rep(NA_character_, length(campos)), as.character(campos)
   )
   es_mysql <- .es_mysql_dbi(.senas_conexion_dbi(conexion))
+  # RJDBC entrega un `bit` de SQL Server como el texto `0` o `1`; odbc, como logico.
+  bit_jdbc <- inherits(conexion, "JDBCConnection") &&
+    .es_transact_sql_dbi(.senas_conexion_dbi(conexion))
   if (!length(campos) ||
-      !(es_mysql || identical(.controlador_dbi(conexion), "RPostgres"))) {
+      !(es_mysql || bit_jdbc || identical(.controlador_dbi(conexion), "RPostgres"))) {
     return(salida)
   }
   for (i in seq_along(campos)) {
     leer <- function(x) {
       tipo <- .atributo_columna_dbi(x, campos[[i]], i) %||% NA_character_
       .minusculas_ascii(trimws(as.character(tipo)[1L]))
+    }
+    if (bit_jdbc) {
+      if (leer(tipos_motor) %in% "bit") salida[[i]] <- "uno"
+      next
     }
     if (.entero_sin_signo_32_dbi(
       conexion, leer(tipos_motor),
@@ -24769,7 +24777,9 @@
   for (i in uno) prototipo[[i]] <- logical()
   for (i in which(bits %in% c("varios", "sin_signo"))) prototipo[[i]] <- numeric()
   if (length(tipos) == length(bits)) {
-    tipos[uno] <- "BIT(1)"
+    # El `bit` de SQL Server ya se llama asi.
+    tipos[uno] <- ifelse(.minusculas_ascii(as.character(tipos[uno])) %in% "bit",
+                         tipos[uno], "BIT(1)")
     tipos[varios] <- "BIGINT UNSIGNED"
   }
   if (length(tipos_motor) == length(bits)) tipos_motor[varios] <- "bigint unsigned"
@@ -24777,12 +24787,14 @@
 }
 
 # Las columnas `BIT(1)` de la lectura en curso que RMySQL entrega como `0` y `1`
-# (ya con el `CAST`): salen de la lectura como logicas, como las de RMariaDB. Las
+# (ya con el `CAST`), y el `bit` de SQL Server que RJDBC entrega como texto: salen de
+# la lectura como logicas, como las de RMariaDB y odbc. Las
 # fija quien arma la proyeccion, como las de `.fijar_fechas_marcadas_dbi()`.
 .fijar_bits_logicos_dbi <- function(conexion, bits) {
   previos <- .CONTEXTO_MOTOR$bits_logicos
   .CONTEXTO_MOTOR$bits_logicos <- if (
-    any(bits %in% "uno") && identical(.controlador_dbi(conexion), "RMySQL")
+    any(bits %in% "uno") && (identical(.controlador_dbi(conexion), "RMySQL") ||
+                               inherits(conexion, "JDBCConnection"))
   ) names(bits)[bits %in% "uno"] else NULL
   invisible(previos)
 }
@@ -24796,11 +24808,18 @@
   bits <- .CONTEXTO_MOTOR$bits_logicos
   if (is.null(bits) || !is.data.frame(datos)) return(datos)
   for (columna in intersect(bits, names(datos))) {
-    if (is.numeric(datos[[columna]])) {
-      datos[[columna]] <- as.logical(datos[[columna]])
-    }
+    datos[[columna]] <- .bit_logico_dbi(datos[[columna]])
   }
   datos
+}
+
+# Un bit leido como numero o como texto (RJDBC: `0` y `1`, o `false` y `true`),
+# como logico.
+.bit_logico_dbi <- function(x) {
+  if (is.numeric(x)) return(as.logical(x))
+  if (!is.character(x)) return(x)
+  valor <- .minusculas_ascii(trimws(x))
+  ifelse(valor %in% c("1", "true"), TRUE, ifelse(valor %in% c("0", "false"), FALSE, NA))
 }
 
 # La lectura sin filas de RMariaDB pierde la clase de las columnas de tiempo: un

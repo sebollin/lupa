@@ -119,6 +119,10 @@ que siguen.
   y 1000000.1 y 1000000.2 llegaban iguales: en `perfilar_dbi()` salían recortados el
   mínimo, el máximo y la moda, y con `bloque_filas` o la muestra del motor también los
   distintos, la frecuencia de la moda y el desvío. Ahora dan lo mismo que con RMariaDB.
+- **Por JDBC, un `bit` de SQL Server se perfila como lógico.** RJDBC lo entrega como el
+  texto `0` o `1`, y `perfilar_dbi()` publicaba mínimo, máximo, media, desvío y ceros
+  de una columna de verdaderos y falsos, con la moda `1`. Ahora da lo mismo que por
+  ODBC.
 - **`perfilar_dbi()` no cuenta lo que el controlador entregó juntado.** Con
   `bloque_filas` o `universo = "muestra_motor"` los distintos y la moda se cuentan en R,
   y dos valores distintos contaban como uno: un `numeric` de PostgreSQL sin escala desde
