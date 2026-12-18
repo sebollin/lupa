@@ -10,14 +10,18 @@ Authors@R:
       person("Nicholas", "Tierney", role = c("ctb", "cph"),
              comment = "missing-value sentinel values from naniar 1.1.0 (MIT)")
     )
-Description: Profiles tabular data and measures its quality. Discovers
-    structural patterns, implicit types, mixed date formats and reusable
-    findings about potential data issues; defines quality frameworks with
-    user-declared dimensions, reusable metrics with explicit granularity and
-    typed aggregation; keeps versioned histories and detects structural drift;
-    writes self-contained HyperText Markup Language reports; and produces
-    editable cleaning plans that apply only the actions the user selects, with
-    an audit log. The general model follows Batini and Scannapieco (2016)
+Description: Profiles tabular data and measures its quality, in memory or
+    inside SQL databases through 'DBI'. Discovers structural patterns,
+    implicit types, mixed date formats, impossible values and reusable
+    findings about potential data issues, and records the user's decisions on
+    those findings so that they carry over to the next delivery; defines
+    quality frameworks with user-declared dimensions, reusable metrics with
+    explicit granularity and typed aggregation, measured in R or by the
+    database engine; keeps versioned histories and detects structural and
+    distributional drift; writes self-contained HyperText Markup Language
+    reports; and produces editable cleaning plans that apply only the actions
+    the user selects, with an audit log. The general model follows Batini and
+    Scannapieco (2016)
     <doi:10.1007/978-3-319-24106-7>. The package implements version 1.6 of the
     data quality management framework for digital government of the Uruguayan
     Agency for Electronic Government and Information and Knowledge Society,

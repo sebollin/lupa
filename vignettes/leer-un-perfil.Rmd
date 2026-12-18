@@ -468,14 +468,14 @@ stopifnot(
 ## Decidir sobre los hallazgos y que valga la próxima vez
 
 Un perfil de una base real puede traer decenas de miles de hallazgos, y la
-mayoría se repite entrega tras entrega. Si cada vez volvés a leer lo que ya
-revisaste, el perfil no sirve. El ciclo es: decidir una vez, guardar la
+mayoría se repite entrega tras entrega. Si cada vez volvemos a leer lo que ya
+revisamos, el perfil no sirve. El ciclo es: decidir una vez, guardar la
 decisión en un archivo y aplicarla en la entrega siguiente. Lo decidido no
 desaparece: se muestra aparte de lo pendiente, con su motivo.
 
-Armamos una entrega de pagos con dos hallazgos que ya conocemos: unos montos
-atípicos y una columna de observaciones que es opcional. Le damos un nombre a la
-tabla con `nombre`, porque el nombre es parte de la identidad de cada hallazgo.
+Armamos una entrega de pagos con 2 cosas que ya conocemos: unos montos atípicos y
+una columna de observaciones que es opcional. Le damos un nombre a la tabla con
+`nombre`, porque el nombre es parte de la identidad de cada hallazgo.
 
 ```{r triaje-entrega}
 set.seed(7)
@@ -490,8 +490,15 @@ p1 <- perfilar(entrega1, nombre = "pagos", clave = "id", analizar_dependencias =
 identificar_hallazgos(p1)[, c("id_hallazgo", "severidad", "n_afectados")]
 ```
 
+El perfil trae 4 hallazgos. Los atípicos son 3: los 2 que sembramos y un `127.2`
+que la regla también marca. Las observaciones salen 2 veces: faltan en 40 filas
+(`faltantes`) y, donde están, dicen siempre lo mismo (`constante`). Y `id` tiene la
+forma de un identificador.
+
 `identificar_hallazgos()` le da a cada hallazgo una identidad que no depende del
-orden de las filas: tabla, columna y tipo. Con esa identidad decidimos. Hay tres
+orden de las filas: tabla, grupo, columna y tipo, separados por `|`. El grupo es el
+de `perfilar_por()`; acá está vacío, y por eso se ven 2 barras seguidas. Con esa
+identidad decidimos. Hay tres
 decisiones: `"aceptado"` (es un defecto y lo reconocemos), `"falso_positivo"` (el
 paquete se equivocó) y `"propiedad_legitima"` (es cierto, pero no es un
 defecto). Toda decisión lleva un motivo y quién la toma.
@@ -502,7 +509,7 @@ decisiones <- decidir_hallazgos(
   quien = "equipo de datos", tipo_hallazgo = "faltantes"
 )
 decisiones <- decidir_hallazgos(
-  p1, "aceptado", motivo = "Dos montos atipicos ya conocidos.",
+  p1, "aceptado", motivo = "Los 3 montos at\u00edpicos ya se revisaron.",
   quien = "equipo de datos", tipo_hallazgo = "outliers",
   datos = entrega1, decisiones = decisiones
 )
@@ -511,10 +518,23 @@ guardar_decisiones(decisiones, archivo)
 decisiones[, c("id_hallazgo", "decision", "quien")]
 ```
 
+Los otros 2 hallazgos quedan sin decidir: van a seguir como pendientes.
+
 El archivo es un CSV que se edita a mano y se versiona con el proyecto (acá es
 temporal). Además del motivo guarda lo que vimos al decidir: la severidad, la
 cantidad de filas afectadas y una huella del contenido afectado. Para los
 valores atípicos la huella necesita los valores, por eso pasamos `datos`.
+`leer_decisiones()` lo vuelve a leer y lo valida:
+
+```{r triaje-leer}
+leidas <- leer_decisiones(archivo)
+names(leidas)
+```
+
+A mano se editan `decision`, `motivo`, `quien` y `fecha`, y una decisión se retira
+borrando su fila. Lo demás es lo que se vio al decidir (`severidad`, `n_afectados`,
+`evidencia`, las huellas y `detalle`) y no se toca: una fila escrita sin esas
+columnas, o con ellas cambiadas, vuelve como `revisar` en la entrega siguiente.
 
 La entrega siguiente trae los mismos montos atípicos en cantidad, pero con otros
 valores. Perfilamos y aplicamos el archivo.
@@ -552,11 +572,12 @@ h2[h2$tipo_hallazgo == "outliers", c("estado_decision", "verificacion")]
 comprobar que el hallazgo sea el mismo, y `verificacion` dice qué faltó. No es
 lo mismo que `revisar`, que quiere decir que algo cambió. Un descarte sin
 verificar tampoco deja que `aplicar()` limpie sobre esa decisión: en un
-`analizar()`, sus acciones del plan quedan sin aplicar hasta que las revises.
+`analizar()`, sus acciones del plan quedan sin aplicar hasta que las revisemos.
 
 Qué verifica cada tipo de hallazgo depende de lo que puede cambiar sin que cambie
 la cuenta. Los hallazgos de valores, como los atípicos, necesitan los valores:
-pasá `datos` al decidir y al aplicar, o usá `analizar(conservar_datos = TRUE)`.
+hay que pasar `datos` al decidir y al aplicar, o usar
+`analizar(conservar_datos = TRUE)`.
 Los de filas, como los faltantes, se verifican con las filas afectadas, y para
 nombrarlas sin depender del orden hace falta una `clave`. Los de estructura se
 verifican con las columnas, sin datos. Con clave y datos verifica casi todo.
@@ -574,6 +595,21 @@ stopifnot(
     hallazgos(p2d)$estado_decision[hallazgos(p2d)$tipo_hallazgo == "faltantes"],
     "descartado_propiedad_legitima"
   )
+)
+# Lo que dice la prosa de la entrega: 4 hallazgos, 3 atípicos (el 127.2 entre
+# ellos), las observaciones como faltantes y como constante, y las columnas que el
+# archivo guarda además de la decisión.
+h1 <- hallazgos(p1)
+atipicos <- h1$trazabilidad[[which(h1$tipo_hallazgo == "outliers")]]$indices_fila
+stopifnot(
+  nrow(h1) == 4L,
+  setequal(h1$tipo_hallazgo,
+           c("posible_identificador", "outliers", "constante", "faltantes")),
+  length(atipicos) == 3L,
+  setequal(entrega1$monto[atipicos], c(127.2, 5000, -300)),
+  h1$n_afectados[h1$tipo_hallazgo == "faltantes"] == 40,
+  all(c("severidad", "n_afectados", "evidencia", "huella_valores", "huella_filas",
+        "detalle", "huella_estructura") %in% names(leidas))
 )
 ```
 
@@ -695,8 +731,8 @@ Las métricas, los modelos y los marcos se usan en
   estado `sin_casos_evaluables`. `sugerir_clave()` ordena candidatas; no decide.
 - `senal_redundante()` declara columnas que dicen lo mismo, y
   `detectar_discordancias()` encuentra las filas donde se contradicen.
-- `decidir_hallazgos()`, `guardar_decisiones()` y `aplicar_decisiones()` hacen
-  que una decisión valga en la entrega siguiente: lo decidido se muestra aparte,
+- `decidir_hallazgos()`, `guardar_decisiones()`, `leer_decisiones()` y
+  `aplicar_decisiones()` hacen que una decisión valga en la entrega siguiente: lo decidido se muestra aparte,
   `revisar` es que algo cambió y `decidido_sin_verificar` es que no se pudo
   comprobar; `datos` y una `clave` verifican más.
 

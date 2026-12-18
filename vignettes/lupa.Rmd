@@ -66,7 +66,7 @@ señala:
 | `id_registro` | `1` y `10` repetidos; las 2 filas con `10` no coinciden en lo demás | `posible_identificador`; la repetición, al declararla clave (guía 2) |
 | `codigo_usuario` | `"S/D"` en lugar de un ausente; `USR0003` y `MAL-5` fuera del formato | `faltantes_disfrazados`; los formatos, ninguno (se ve más abajo por qué) |
 | `fecha_evento` | 5 formatos de fecha y un `"NULL"` | `formatos_fecha_mixtos`, `faltantes_disfrazados` |
-| `canal` | `"web"`, `"Web"` y `"web "`; `"S/D"` y una celda vacía | `mayusculas_inconsistentes`, `espacios_sobrantes`, `faltantes_disfrazados` |
+| `canal` | `"web"`, `"Web"` y `"web "`; `"S/D"` y una celda vacía | `mayusculas_inconsistentes`, `espacios_sobrantes`, `casi_duplicados_vocabulario`, `faltantes_disfrazados` |
 | `monto` | `-99`, `0`, `-50` y `999999` | `faltantes_disfrazados` para el `-99`; el `0` y el `-50`, sólo si declaramos que no se admiten (`columnas_sin_ceros`, `columnas_no_negativas`); el `999999`, ninguno (se ve más abajo por qué) |
 | `sistema` | el mismo valor en todas las filas | `constante` |
 | `contacto` | correos sintéticos y uno mal formado | `dato_personal_posible`; el mal formado, ninguno (por la misma razón que los formatos de `codigo_usuario`) |
@@ -129,6 +129,7 @@ prometidos <- list(
   c("id_registro", "posible_identificador"), c("codigo_usuario", "faltantes_disfrazados"),
   c("fecha_evento", "formatos_fecha_mixtos"), c("fecha_evento", "faltantes_disfrazados"),
   c("canal", "mayusculas_inconsistentes"), c("canal", "espacios_sobrantes"),
+  c("canal", "casi_duplicados_vocabulario"),
   c("canal", "faltantes_disfrazados"), c("monto", "faltantes_disfrazados"),
   c("sistema", "constante"), c("contacto", "dato_personal_posible")
 )

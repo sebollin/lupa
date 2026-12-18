@@ -728,5 +728,6 @@ resultado <- aplicar(plan, datos)
 resultado$datos
 }
 \seealso{
-\code{\link[=perfilar]{perfilar()}}, \code{\link[=guiar_limpieza]{guiar_limpieza()}}, \code{\link[=detectar_dependencias]{detectar_dependencias()}}
+\code{\link[=perfilar]{perfilar()}}, \code{\link[=guiar_limpieza]{guiar_limpieza()}}, \code{\link[=detectar_dependencias]{detectar_dependencias()}},
+\code{\link[=aplicar_decisiones]{aplicar_decisiones()}}
 }

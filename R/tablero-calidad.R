@@ -836,7 +836,7 @@
 #'   consolidación (`rbind(..., prioridad = )`), cada celda lleva su `fuente` y
 #'   los atributos `descartadas` y `consolidacion` viajan.
 #' @export
-#' @seealso [medir()], [agregar()], [indice_calidad()]
+#' @seealso [medir()], [agregar()], [indice_calidad()], [semaforo_calidad()]
 #'
 #' @examples
 #' nucleo <- metricas_nucleo()
@@ -1355,7 +1355,7 @@ print.tablero_calidad <- function(x, ...) {
 #' @return Sin pesos, un `tablero_calidad`. Con pesos, un objeto S3
 #'   `indice_calidad` que nunca se imprime como un número aislado.
 #' @export
-#' @seealso [tablero_calidad()]
+#' @seealso [tablero_calidad()], [semaforo_calidad()]
 #'
 #' @examples
 #' nucleo <- metricas_nucleo()

@@ -37,6 +37,13 @@ hallazgo decidido; las columnas son las de la tabla de decisiones. Para
 retirar una decisión, se borra su fila.
 }
 \details{
+A mano se editan \code{decision}, \code{motivo}, \code{quien} y \code{fecha}. Las demás columnas
+son lo que se vio al decidir (\code{severidad}, \code{n_afectados}, \code{evidencia}, las
+huellas y \code{detalle}) y no se editan: \code{\link[=aplicar_decisiones]{aplicar_decisiones()}} las compara con
+la corrida nueva, y una fila escrita sin ellas, o con ellas cambiadas, vuelve
+como \code{revisar}. Para decidir sobre un hallazgo nuevo, conviene hacerlo con
+\code{\link[=decidir_hallazgos]{decidir_hallazgos()}} y pasar el resultado anterior en \code{decisiones}.
+
 El archivo se escribe en UTF-8 con marca de orden de bytes, que es lo que una
 planilla necesita para abrirlo con sus acentos. Al leer se acepta UTF-8 con o
 sin marca, con coma o punto y coma; si los bytes no son UTF-8 válido se leen

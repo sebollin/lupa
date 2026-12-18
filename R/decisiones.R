@@ -1213,8 +1213,7 @@ identificar_hallazgos <- function(x, nombre_tabla = NULL) {
 #' (`outliers`, dominios, patrones, `faltantes_disfrazados`, casi duplicados...),
 #' los valores; en `faltantes`, las filas y el detalle; en `filas_duplicadas` y
 #' otros de filas, las filas (o los valores de las filas completas); en los
-#' estructurales, la estructura. Está escrito en una tabla cerrada, y una
-#' prueba avisa si el paquete publica un tipo que no está. Con todo lo requerido
+#' estructurales, la estructura. Con todo lo requerido
 #' comparado y coincidente la decisión queda verificada; si algún componente
 #' comparado difiere, es `revisar` (sólo significa «cambió»); si algún
 #' requerido no se guardó al decidir, no se pudo calcular ahora o no se puede
@@ -1234,7 +1233,8 @@ identificar_hallazgos <- function(x, nombre_tabla = NULL) {
 #' columna: el valor constante o la moda, su frecuencia y los distintos.
 #' Con la protección de datos personales activa,
 #' los datos que conserva [analizar()] están enmascarados y no se usan para la
-#' huella de valores. **Límites:** en [perfilar_dbi()] sin `orden_muestra`, la
+#' huella de valores. **Límites:** en [perfilar_dbi()] sin `orden_muestra` ni
+#' una clave (la declarada en `clave` o la que garantiza el catálogo), la
 #' muestra puede cambiar de filas entre corridas y el detalle con ella; el
 #' motivo de una decisión se publica tal cual en [reportar()], también con
 #' `proteger_datos_personales`: no conviene escribir en él valores de columnas
@@ -1266,8 +1266,10 @@ identificar_hallazgos <- function(x, nombre_tabla = NULL) {
 #'
 #' @return Una tabla `decisiones_hallazgos`: una fila por hallazgo decidido, con
 #'   `id_hallazgo`, `tabla`, `grupo`, `columna`, `tipo_hallazgo`, `decision`,
-#'   `motivo`, `quien`, `fecha` y lo visto al decidir (`severidad`,
-#'   `n_afectados`, `evidencia`).
+#'   `motivo`, `quien`, `fecha` y lo visto al decidir: `severidad`,
+#'   `n_afectados`, `evidencia`, las huellas `huella_valores`, `huella_filas` y
+#'   `huella_estructura` (`NA` la que no se pudo calcular) y `detalle`, el
+#'   desglose de la ausencia en `faltantes` y `faltantes_disfrazados`.
 #' @seealso [aplicar_decisiones()], [guardar_decisiones()],
 #'   [identificar_hallazgos()]
 #' @export
@@ -1367,6 +1369,13 @@ decidir_hallazgos <- function(x, decision = c("aceptado", "falso_positivo",
 #' a mano y se versiona junto con el proyecto, y la vuelve a leer. Una fila por
 #' hallazgo decidido; las columnas son las de la tabla de decisiones. Para
 #' retirar una decisión, se borra su fila.
+#'
+#' A mano se editan `decision`, `motivo`, `quien` y `fecha`. Las demás columnas
+#' son lo que se vio al decidir (`severidad`, `n_afectados`, `evidencia`, las
+#' huellas y `detalle`) y no se editan: [aplicar_decisiones()] las compara con
+#' la corrida nueva, y una fila escrita sin ellas, o con ellas cambiadas, vuelve
+#' como `revisar`. Para decidir sobre un hallazgo nuevo, conviene hacerlo con
+#' [decidir_hallazgos()] y pasar el resultado anterior en `decisiones`.
 #'
 #' El archivo se escribe en UTF-8 con marca de orden de bytes, que es lo que una
 #' planilla necesita para abrirlo con sus acentos. Al leer se acepta UTF-8 con o

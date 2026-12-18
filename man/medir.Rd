@@ -382,5 +382,5 @@ medir(modelo(instancia), data.frame(edad = c(20, NA, 35)))
 }
 \seealso{
 \code{\link[=medir_dbi]{medir_dbi()}}, \code{\link[=plan_medicion_dbi]{plan_medicion_dbi()}}, \code{\link[=tablero_calidad]{tablero_calidad()}},
-\code{\link[=indice_calidad]{indice_calidad()}}, \code{\link[=evaluar]{evaluar()}}, \code{\link[=agregar]{agregar()}}
+\code{\link[=indice_calidad]{indice_calidad()}}, \code{\link[=semaforo_calidad]{semaforo_calidad()}}, \code{\link[=evaluar]{evaluar()}}, \code{\link[=agregar]{agregar()}}
 }

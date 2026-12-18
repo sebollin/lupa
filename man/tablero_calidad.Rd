@@ -104,5 +104,5 @@ medidas <- medir(modelo(instancia), data.frame(edad = c(20, NA, 35)))
 tablero_calidad(medidas)
 }
 \seealso{
-\code{\link[=medir]{medir()}}, \code{\link[=agregar]{agregar()}}, \code{\link[=indice_calidad]{indice_calidad()}}
+\code{\link[=medir]{medir()}}, \code{\link[=agregar]{agregar()}}, \code{\link[=indice_calidad]{indice_calidad()}}, \code{\link[=semaforo_calidad]{semaforo_calidad()}}
 }

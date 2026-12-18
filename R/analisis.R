@@ -273,8 +273,8 @@
 #'   y `tzone` y `units` pasan por el piso:
 #'   las etiquetas de valor de un `haven_labelled` se quitan. Para conservar
 #'   sus valores debe usarse `proteger_datos_personales = FALSE` al crear el
-#'   analisis y al guardarlo. La opcion del guardado no recupera valores que el
-#'   analisis ya enmascaro.
+#'   análisis y al guardarlo. La opción del guardado no recupera valores que el
+#'   análisis ya enmascaró.
 #' @param proteger_datos_personales Si perfiles y resúmenes ocultan valores de
 #'   columnas cuya clasificación activa protección automática, incluidos
 #'   estadísticos de orden, cuantiles y rangos temporales. `FALSE` por omisión.

@@ -47,6 +47,8 @@ scope and what it could not measure.
 - missing values disguised as `"S/D"` (*sin dato*, "no data") or `-99`;
 - the same value written in several ways;
 - dates in mixed formats;
+- values that cannot be: dates that are not on the calendar, ages or
+  coordinates out of range, codes that lost their leading zeros;
 - repeated rows and columns;
 - structure nobody declared.
 
@@ -89,8 +91,10 @@ enable specific capabilities:
 - [`DBI`](https://CRAN.R-project.org/package=DBI) with a driver
   ([`RSQLite`](https://CRAN.R-project.org/package=RSQLite),
   [`duckdb`](https://CRAN.R-project.org/package=duckdb),
-  [`RPostgres`](https://CRAN.R-project.org/package=RPostgres) or
-  [`odbc`](https://CRAN.R-project.org/package=odbc)) to profile inside a database;
+  [`RPostgres`](https://CRAN.R-project.org/package=RPostgres),
+  [`RMariaDB`](https://CRAN.R-project.org/package=RMariaDB),
+  [`RMySQL`](https://CRAN.R-project.org/package=RMySQL) or
+  [`odbc`](https://CRAN.R-project.org/package=odbc)) to profile and measure inside a database;
 - [`stringdist`](https://CRAN.R-project.org/package=stringdist) for approximate
   text comparison;
 - [`sf`](https://CRAN.R-project.org/package=sf) for geometries.
@@ -118,10 +122,9 @@ and start with the findings of severity `error`:
 A `columna` of `<NA>` marks a finding about the whole table, such as the
 duplicate rows.
 
-What could not be measured does not disappear. In this table
-`r n_sin_evaluar` diagnostics were left unevaluated, each one counted in every
-column where it could not run: the outlier search, for instance, needs more
-values than the table has. `cobertura(perfil)` says which ones, in which column,
+What could not be measured does not disappear. In this table the coverage has
+`r n_sin_evaluar` rows, one for each diagnostic and column where it could not
+run: the outlier search, for instance, needs more values than the table has. `cobertura(perfil)` says which ones, in which column,
 why and how to resolve them:
 
 ```{r treinta-segundos-cobertura}
@@ -264,6 +267,9 @@ rows the engine returns, in an order SQL does not guarantee. What was read into 
 `resumen_tabla$meta$muestreo` exists only with `universo = "muestra_motor"`. There
 is no snapshot: `resumen_tabla$meta$snapshot` is `FALSE`, because each aggregate
 is measured in its own query and the table can change from one query to the next.
+`resumen_tabla$meta$estabilidad` says whether it changed during the read, and
+with which check: the engine's modification counter where there is one, and
+otherwise the row count and the maximum of a key.
 
 The tested engines are `r motores_probados`. The step-by-step walkthrough is
 in [Perfilar una base](https://sebollin.github.io/lupa/articles/perfilar-una-base.html)
@@ -274,11 +280,18 @@ in [Perfilar una base](https://sebollin.github.io/lupa/articles/perfilar-una-bas
 - **Sample caps.** What is read into R, or sampled within R, stops at
   `r max_celdas` cells (`max_celdas_muestra`) and `r max_mib` MiB (`max_bytes_muestra`),
   and the cut is recorded in `cobertura()` together with the cap that triggered it ([Motores y escala](https://sebollin.github.io/lupa/articles/motores-y-escala.html#topes)).
-  In `muestra_motor`, the spool uses a conservative maximum row size before
-  each `dbFetch(n)`. Long text is requested as length and MD5 summary, so its
+  In `muestra_motor`, each `dbFetch(n)` is sized with a conservative maximum
+  row size. Long text is requested as length and MD5 summary, so its
   content cannot make a fetch exceed that bound; unknown types are probed one
   row at a time. It records requested and effective rows, the measured size
   and the real fraction before returning the profile.
+- **Whole-table counts.** Besides the aggregates, `perfilar_dbi()` asks the
+  engine for the exact duplicate rows of the whole table and, when the read into
+  R covers only part of it, for the disguised missing values of each column.
+  Each count is one more pass over the table: with many columns, or on
+  PostgreSQL before 13, where the count sorts so as not to use up the server's
+  memory, a profile can take longer than with lupa 0.1.2. `plan_perfilado_dbi()`
+  lists those queries before anything runs.
 - **Cost policy.** In `perfilar_dbi()`, `politica_costo = "todas"` (the
   default) computes the mode and the median in every column; `"por_cardinalidad"` skips
   the mode where the proportion of distinct values reaches `umbral_cardinalidad` (`r umbral_cardinalidad`),
@@ -296,7 +309,10 @@ in [Perfilar una base](https://sebollin.github.io/lupa/articles/perfilar-una-bas
   wide-table measurement, with numeric and categorical columns and with identical
   columns of text codes; the dated measurements are in [Evidencia y rendimiento](https://sebollin.github.io/lupa/articles/evidencia-y-rendimiento.html).
 - **Millions of rows in memory.** `perfilar()` and `analizar()` take minutes, not
-  seconds: profile a sample or use `perfilar_dbi()` instead. The measured figures,
+  seconds: profile a sample or use `perfilar_dbi()` instead. A complete `medir()`
+  returns one row per measured cell, so its memory grows with rows times
+  columns: `medir(detalle = "resumen")` returns one row per metric and object
+  with its counts, and `medir_dbi()` measures inside the database. The measured figures,
   with their dates, are in [Evidencia y rendimiento](https://sebollin.github.io/lupa/articles/evidencia-y-rendimiento.html) (*Evidence and performance*).
 
 ## 📄 A report in a single file
@@ -352,14 +368,14 @@ one); 7 to 13 are on the website only.
 
 1. [Empezar en diez minutos](https://sebollin.github.io/lupa/articles/lupa.html) (*Getting started in ten minutes*): profile a table, start with the errors, go from a finding to its rows with `clave`, read the coverage, save a report and clean a column in a copy.
 2. [Leer un perfil](https://sebollin.github.io/lupa/articles/leer-un-perfil.html) (*Reading a profile*): the severities, what each finding carries, the accessors, keys, contradictions between columns, how to decide on findings so the decision holds in the next delivery, and the glossary.
-3. [Explorar columnas con `analizar()`](https://sebollin.github.io/lupa/articles/explorar-columnas.html) (*Exploring columns with `analizar()`*): what `analizar()` builds in a single call; how to read patterns, types, dates, distributions, associations and time; and how to save and report the result.
+3. [Explorar columnas con `analizar()`](https://sebollin.github.io/lupa/articles/explorar-columnas.html) (*Exploring columns with `analizar()`*): what `analizar()` builds in a single call; how to read patterns, types, dates, distributions, associations and time; how to measure at scale, with the summary, the traffic light and inside a database; and how to save and report the result.
 4. [Estructura no declarada](https://sebollin.github.io/lupa/articles/estructura-no-declarada.html) (*Undeclared structure*): candidate keys, relationships between tables and dependencies between columns.
-5. [El vacío por diseño](https://sebollin.github.io/lupa/articles/vacio-por-diseno.html) (*Empty by design*): empty cells that are correct, the signal that asks for them to be declared and everything else that can be declared to the package.
+5. [El vacío por diseño](https://sebollin.github.io/lupa/articles/vacio-por-diseno.html) (*Empty by design*): empty cells that are correct, the signal that asks for them to be declared, everything else that can be declared to the package and how a code table in the database proposes what to declare.
 6. [Limpiar con un plan](https://sebollin.github.io/lupa/articles/limpiar-con-un-plan.html) (*Cleaning with a plan*): what the plan proposes, how it is applied to a copy and what it leaves uncovered.
-7. [Del hallazgo a la métrica](https://sebollin.github.io/lupa/articles/del-hallazgo-a-la-metrica.html) (*From finding to metric*): from findings to a proposed set of metrics, which are measured, aggregated and evaluated against a threshold.
+7. [Del hallazgo a la métrica](https://sebollin.github.io/lupa/articles/del-hallazgo-a-la-metrica.html) (*From finding to metric*): from findings to a proposed set of metrics, which are measured, aggregated, summarized with their counts, colored with declared cuts and evaluated against a threshold.
 8. [Marcos y modelos de calidad](https://sebollin.github.io/lupa/articles/marcos-y-modelos.html) (*Quality frameworks and models*): a custom framework, metrics at three levels, the dashboard, an index with declared weights and the included frameworks.
-9. [Comparar entregas y seguir la calidad](https://sebollin.github.io/lupa/articles/historico-y-deriva.html) (*Comparing deliveries and tracking quality*): compare deliveries, tell a real change from a rounding difference and look for drift in a history.
-10. [Perfilar una base](https://sebollin.github.io/lupa/articles/perfilar-una-base.html) (*Profiling a database*): the two blocks of `perfilar_dbi()`, what each option brings into R and where the sampling metadata is kept.
+9. [Comparar entregas y seguir la calidad](https://sebollin.github.io/lupa/articles/historico-y-deriva.html) (*Comparing deliveries and tracking quality*): compare deliveries, tell a real change from a rounding difference, what a sample can and cannot prove, drift in the distribution, and drift in a history.
+10. [Perfilar una base](https://sebollin.github.io/lupa/articles/perfilar-una-base.html) (*Profiling a database*): the two blocks of `perfilar_dbi()`, what each option brings into R, where the sampling metadata is kept and how to compile the plan before running it.
 11. [Colecciones](https://sebollin.github.io/lupa/articles/colecciones.html) (*Collections*): profile the tables of a database, read what could not be measured, build the collection report and look for relationships between them.
 12. [Escala y duplicados aproximados](https://sebollin.github.io/lupa/articles/escala-y-duplicados.html) (*Scale and approximate duplicates*): request the approximate comparison, estimate its cost, know when LSH takes over and what each cap trims.
 13. [Cruzar dos bases](https://sebollin.github.io/lupa/articles/cruzar-dos-bases.html) (*Crossing two databases*): compare a table from each of two connections: profile each side in its engine, read only the keys in blocks and measure coverage and referential integrity in R. Also in English: [Crossing two databases](https://sebollin.github.io/lupa/articles/crossing-two-databases.html).

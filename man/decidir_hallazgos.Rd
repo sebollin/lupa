@@ -51,8 +51,10 @@ resultado de \code{\link[=perfilar_por]{perfilar_por()}}, que no lo guarda; ver
 \value{
 Una tabla \code{decisiones_hallazgos}: una fila por hallazgo decidido, con
 \code{id_hallazgo}, \code{tabla}, \code{grupo}, \code{columna}, \code{tipo_hallazgo}, \code{decision},
-\code{motivo}, \code{quien}, \code{fecha} y lo visto al decidir (\code{severidad},
-\code{n_afectados}, \code{evidencia}).
+\code{motivo}, \code{quien}, \code{fecha} y lo visto al decidir: \code{severidad},
+\code{n_afectados}, \code{evidencia}, las huellas \code{huella_valores}, \code{huella_filas} y
+\code{huella_estructura} (\code{NA} la que no se pudo calcular) y \code{detalle}, el
+desglose de la ausencia en \code{faltantes} y \code{faltantes_disfrazados}.
 }
 \description{
 Registra qué se resolvió de uno o varios hallazgos, con el motivo, quién y
@@ -112,8 +114,7 @@ pueden cambiar sin que cambie la cuenta: en los hallazgos de valores
 (\code{outliers}, dominios, patrones, \code{faltantes_disfrazados}, casi duplicados...),
 los valores; en \code{faltantes}, las filas y el detalle; en \code{filas_duplicadas} y
 otros de filas, las filas (o los valores de las filas completas); en los
-estructurales, la estructura. Está escrito en una tabla cerrada, y una
-prueba avisa si el paquete publica un tipo que no está. Con todo lo requerido
+estructurales, la estructura. Con todo lo requerido
 comparado y coincidente la decisión queda verificada; si algún componente
 comparado difiere, es \code{revisar} (sólo significa «cambió»); si algún
 requerido no se guardó al decidir, no se pudo calcular ahora o no se puede
@@ -133,7 +134,8 @@ sin verificar. Los hallazgos que cambian con la misma cuenta sin filas
 columna: el valor constante o la moda, su frecuencia y los distintos.
 Con la protección de datos personales activa,
 los datos que conserva \code{\link[=analizar]{analizar()}} están enmascarados y no se usan para la
-huella de valores. \strong{Límites:} en \code{\link[=perfilar_dbi]{perfilar_dbi()}} sin \code{orden_muestra}, la
+huella de valores. \strong{Límites:} en \code{\link[=perfilar_dbi]{perfilar_dbi()}} sin \code{orden_muestra} ni
+una clave (la declarada en \code{clave} o la que garantiza el catálogo), la
 muestra puede cambiar de filas entre corridas y el detalle con ella; el
 motivo de una decisión se publica tal cual en \code{\link[=reportar]{reportar()}}, también con
 \code{proteger_datos_personales}: no conviene escribir en él valores de columnas

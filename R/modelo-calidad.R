@@ -2685,7 +2685,7 @@ metricas_nucleo <- function() {
 #'   versión anterior no trae sello: se compara como antes y se avisa que no lo
 #'   trae.
 #' @seealso [medir_dbi()], [plan_medicion_dbi()], [tablero_calidad()],
-#'   [indice_calidad()], [evaluar()], [agregar()]
+#'   [indice_calidad()], [semaforo_calidad()], [evaluar()], [agregar()]
 #' @export
 #'
 #' @examples

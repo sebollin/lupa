@@ -1690,9 +1690,9 @@
 
 #' Crear un reporte HTML autocontenido
 #'
-#' Genera un unico archivo HTML en espanol usando solo funciones de R base. El
+#' Genera un único archivo HTML en español usando solo funciones de R base. El
 #' estilo se incluye dentro del documento: no requiere red, navegador especial,
-#' conversor externo ni archivos auxiliares. Cada valor dinamico se escapa antes
+#' conversor externo ni archivos auxiliares. Cada valor dinámico se escapa antes
 #' de incorporarlo al documento.
 #'
 #' Se pueden combinar objetos producidos por el profiling, la medicion, la
@@ -1731,12 +1731,12 @@
 #' @param archivo Ruta de salida. De forma predeterminada crea un archivo en
 #'   `tempdir()`. Una ruta que ya es un directorio se rechaza.
 #' @param sobrescribir Si se permite reemplazar un archivo existente.
-#' @param titulo Titulo visible del reporte.
+#' @param titulo Título visible del reporte.
 #' @param fecha Fecha y hora de generacion, inyectable para obtener resultados
 #'   reproducibles. Se normaliza a UTC.
-#' @param max_filas Maximo de filas por tabla y de columnas del perfil cuyos
+#' @param max_filas Máximo de filas por tabla y de columnas del perfil cuyos
 #'   patrones se detallan. Las omisiones se informan dentro del reporte.
-#' @param max_patrones Maximo de patrones mostrados por columna. Las omisiones
+#' @param max_patrones Máximo de patrones mostrados por columna. Las omisiones
 #'   se informan dentro del reporte.
 #' @param proteger_datos_personales Si se enmascaran modas, ejemplos, evidencia,
 #'   estadisticos de orden, cuantiles y rangos temporales de columnas
@@ -1761,7 +1761,7 @@
 #'   por que se omitio y como pedirla. Lo sabe por una marca que el objeto
 #'   lleva, y que `[`, `subset()` y `rbind()` conservan. En el
 #'   historico, una medida suprimida por una regla se enmascara como en la
-#'   evaluacion. Un perfil -o un analisis que no conserva la tabla- armado con
+#'   evaluación. Un perfil -o un análisis que no conserva la tabla- armado con
 #'   la proteccion desactivada se vuelve a proteger con lo que conserva, y su
 #'   seccion lo declara: sin la tabla, una variante de un valor protegido
 #'   escrita en otra columna puede quedar a la vista. Para la proteccion
@@ -1795,7 +1795,8 @@
 #' @return La ruta normalizada del archivo, de forma invisible.
 #' @export
 #' @seealso [perfilar()], [medir()], [evaluar()], [historico_calidad()],
-#'   [comparar_perfiles()], [planificar_limpieza()]
+#'   [comparar_perfiles()], [planificar_limpieza()], [aplicar()],
+#'   [perfilar_coleccion()]
 #'
 #' @examples
 #' perfil <- perfilar(datos_administrativos)

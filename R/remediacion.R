@@ -2835,7 +2835,8 @@
 #'   sobreviven a las acciones que la reescriben, a las conversiones de tipo y a
 #'   las que quitan filas; quitar filas de un `data.table` conserva su clave.
 #' @export
-#' @seealso [perfilar()], [guiar_limpieza()], [detectar_dependencias()]
+#' @seealso [perfilar()], [guiar_limpieza()], [detectar_dependencias()],
+#'   [aplicar_decisiones()]
 #'
 #' @examples
 #' datos <- data.frame(categoria = c(" A", "S/D", "B"))

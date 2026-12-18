@@ -205,7 +205,7 @@ reference:
   - aplicar
   - sentinelas_naniar
 
-- title: Triaje de hallazgos
+- title: Decidir sobre hallazgos
   desc: Decidir sobre los hallazgos y que la decisión valga en la corrida siguiente.
   contents:
   - identificar_hallazgos

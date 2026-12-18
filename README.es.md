@@ -32,6 +32,8 @@ lo que un `summary()` no ve:
   - faltantes disfrazados de `"S/D"` o de `-99`;
   - el mismo dato escrito de varias formas;
   - fechas en formatos mezclados;
+  - valores que no pueden ser: fechas que no existen en el calendario, edades o
+    coordenadas fuera de rango, códigos que perdieron los ceros a la izquierda;
   - filas y columnas repetidas;
   - estructura que nadie declaró.
 
@@ -81,8 +83,10 @@ habilitan capacidades acotadas:
   - [`DBI`](https://CRAN.R-project.org/package=DBI) con un controlador
     ([`RSQLite`](https://CRAN.R-project.org/package=RSQLite),
     [`duckdb`](https://CRAN.R-project.org/package=duckdb),
-    [`RPostgres`](https://CRAN.R-project.org/package=RPostgres) u
-    [`odbc`](https://CRAN.R-project.org/package=odbc)) para perfilar dentro de una base;
+    [`RPostgres`](https://CRAN.R-project.org/package=RPostgres),
+    [`RMariaDB`](https://CRAN.R-project.org/package=RMariaDB),
+    [`RMySQL`](https://CRAN.R-project.org/package=RMySQL) u
+    [`odbc`](https://CRAN.R-project.org/package=odbc)) para perfilar y medir dentro de una base;
   - [`stringdist`](https://CRAN.R-project.org/package=stringdist) para comparar
     texto de forma aproximada;
   - [`sf`](https://CRAN.R-project.org/package=sf) para geometrías.
@@ -118,9 +122,9 @@ print(head(h[errores_primero, c("columna", "tipo_hallazgo", "severidad")], 8),
 Una `columna` en `<NA>` es un hallazgo de la tabla entera, como las filas
 duplicadas.
 
-Lo que no se pudo medir no desaparece. En esta tabla quedaron
-9 diagnósticos sin evaluar, contando cada uno en cada columna
-donde no pudo correr: la búsqueda de valores atípicos, por ejemplo, necesita más
+Lo que no se pudo medir no desaparece. En esta tabla la cobertura tiene
+9 filas, una por diagnóstico y columna donde no pudo correr: la
+búsqueda de valores atípicos, por ejemplo, necesita más
 valores de los que hay. `cobertura(perfil)` dice cuáles, en qué columna, por qué
 y cómo resolverlo:
 
@@ -179,8 +183,8 @@ Entre las salidas de esa corrida aparecen:
 | Filas duplicadas exactas                     | `filas_duplicadas`          | `2 filas en grupos duplicados (1 excedente)`                |
 | Columnas repetidas                           | `columnas_duplicadas`       | `id_registro = id_copia; comparadas sobre 13 filas`         |
 
-El vocabulario completo, con lo que significa cada tipo de hallazgo, está en el
-artículo [Alcance y cobertura](https://sebollin.github.io/lupa/articles/alcance-y-cobertura.html).
+El vocabulario completo, con lo que significa cada tipo de hallazgo y agrupado por
+familia, está en el artículo [Alcance y cobertura](https://sebollin.github.io/lupa/articles/alcance-y-cobertura.html#vocabulario).
 
 ## Cómo se lee un perfil
 
@@ -289,6 +293,9 @@ filas que entrega el motor, en un orden que SQL no garantiza. Lo leído a R se d
 `resumen_tabla$meta$muestreo` existe sólo con `universo = "muestra_motor"`. No
 hay lectura instantánea: `resumen_tabla$meta$snapshot` es `FALSE`, porque cada
 agregado se mide en su propia consulta y la tabla puede cambiar entre una y otra.
+`resumen_tabla$meta$estabilidad` dice si cambió durante la lectura, y con qué
+control: el contador de modificaciones del motor donde lo hay, y si no, el
+conteo de filas y el máximo de una clave.
 
 Los motores probados son DuckDB, MariaDB, MySQL, PostgreSQL, SQL Server y SQLite. El recorrido paso a paso está
 en [Perfilar una base](https://sebollin.github.io/lupa/articles/perfilar-una-base.html).
@@ -298,11 +305,18 @@ en [Perfilar una base](https://sebollin.github.io/lupa/articles/perfilar-una-bas
   - **Topes de muestra.** Lo que se trae o se muestrea en R se corta en
     1.000.000 celdas (`max_celdas_muestra`) y 512 MiB (`max_bytes_muestra`),
     y el recorte queda en `cobertura()` con el tope que mandó ([Motores y escala](https://sebollin.github.io/lupa/articles/motores-y-escala.html#topes)).
-    En `muestra_motor`, el spool usa un tamaño máximo de fila conservador antes de
-    cada `dbFetch(n)`. El texto largo se pide como largo y resumen MD5, así que su
+    En `muestra_motor`, cada `dbFetch(n)` se dimensiona con un tamaño máximo de
+    fila conservador. El texto largo se pide como largo y resumen MD5, así que su
     contenido no puede hacer que una lectura pase esa cota; los tipos sin cota
     conocida se sondean de a una fila. Registra las filas pedidas y efectivas, el
     tamaño medido y la fracción real antes de devolver el perfil.
+  - **Cuentas de la tabla entera.** Además de los agregados, `perfilar_dbi()` le
+    pide al motor las filas repetidas exactas de toda la tabla y, si lo que se lee
+    a R es sólo una parte, los faltantes disfrazados de cada columna. Cada cuenta
+    es otra pasada por la tabla: con muchas columnas, o en un PostgreSQL anterior a
+    la 13, donde la cuenta ordena para no ocupar la memoria del servidor, un perfil
+    puede tardar más que con la 0.1.2. `plan_perfilado_dbi()` muestra esas
+    consultas antes de correrlas.
   - **Política de costo.** En `perfilar_dbi()`, `politica_costo = "todas"` (por
     omisión) mide moda y mediana en todas las columnas; `"por_cardinalidad"` omite
     la moda donde la proporción de distintos llega a `umbral_cardinalidad` (0,5),
@@ -321,7 +335,10 @@ en [Perfilar una base](https://sebollin.github.io/lupa/articles/perfilar-una-bas
     columnas iguales de códigos de texto; las mediciones
     fechadas están en [Evidencia y rendimiento](https://sebollin.github.io/lupa/articles/evidencia-y-rendimiento.html).
   - **Millones de filas en memoria.** `perfilar()` y `analizar()` tardan minutos, no
-    segundos: conviene perfilar una muestra o usar `perfilar_dbi()`. Las cifras
+    segundos: conviene perfilar una muestra o usar `perfilar_dbi()`. Un `medir()`
+    completo devuelve una fila por celda medida, así que su memoria crece con filas
+    por columnas: `medir(detalle = "resumen")` devuelve una fila por métrica y
+    objeto, con sus cuentas, y `medir_dbi()` mide dentro de la base. Las cifras
     medidas, con su fecha, están en [Evidencia y rendimiento](https://sebollin.github.io/lupa/articles/evidencia-y-rendimiento.html).
 
 ## 📄 Un informe en un archivo
@@ -375,14 +392,14 @@ viajan además con el paquete (`vignette("lupa")` abre la primera); de la 7 a la
 
 1.  [Empezar en diez minutos](https://sebollin.github.io/lupa/articles/lupa.html): perfilar una tabla, empezar por los errores, ir de un hallazgo a sus filas con `clave`, leer la cobertura, guardar un informe y limpiar una columna en una copia.
 2.  [Leer un perfil](https://sebollin.github.io/lupa/articles/leer-un-perfil.html): las severidades, qué trae cada hallazgo, los accesores, las claves, las contradicciones entre columnas, cómo decidir sobre los hallazgos para que valga en la entrega siguiente y el glosario.
-3.  [Explorar columnas con `analizar()`](https://sebollin.github.io/lupa/articles/explorar-columnas.html): qué arma `analizar()` en una llamada, cómo se leen patrones, tipos, fechas, distribuciones, asociaciones y tiempo, y cómo se guarda y se informa.
+3.  [Explorar columnas con `analizar()`](https://sebollin.github.io/lupa/articles/explorar-columnas.html): qué arma `analizar()` en una llamada, cómo se leen patrones, tipos, fechas, distribuciones, asociaciones y tiempo, cómo se mide a escala (el resumen, el semáforo y la medición dentro de una base) y cómo se guarda y se informa.
 4.  [Estructura no declarada](https://sebollin.github.io/lupa/articles/estructura-no-declarada.html): claves candidatas, relaciones entre tablas y dependencias entre columnas.
-5.  [El vacío por diseño](https://sebollin.github.io/lupa/articles/vacio-por-diseno.html): celdas vacías que son correctas, la señal que pide declararlas y todo lo que se le declara al paquete.
+5.  [El vacío por diseño](https://sebollin.github.io/lupa/articles/vacio-por-diseno.html): celdas vacías que son correctas, la señal que pide declararlas, todo lo que se le declara al paquete y cómo una tabla de códigos de la base propone qué declarar.
 6.  [Limpiar con un plan](https://sebollin.github.io/lupa/articles/limpiar-con-un-plan.html): qué propone el plan, cómo se aplica sobre una copia y qué deja sin cubrir.
-7.  [Del hallazgo a la métrica](https://sebollin.github.io/lupa/articles/del-hallazgo-a-la-metrica.html): de los hallazgos a una propuesta de métricas, que se miden, se agregan y se evalúan contra un umbral.
+7.  [Del hallazgo a la métrica](https://sebollin.github.io/lupa/articles/del-hallazgo-a-la-metrica.html): de los hallazgos a una propuesta de métricas, que se miden, se agregan, se resumen con sus cuentas, se pintan con cortes declarados y se evalúan contra un umbral.
 8.  [Marcos y modelos de calidad](https://sebollin.github.io/lupa/articles/marcos-y-modelos.html): un marco propio, métricas en tres niveles, el tablero, un índice con pesos declarados y los marcos incluidos.
-9.  [Comparar entregas y seguir la calidad](https://sebollin.github.io/lupa/articles/historico-y-deriva.html): comparar entregas, separar un cambio real de un redondeo y buscar deriva en un histórico.
-10. [Perfilar una base](https://sebollin.github.io/lupa/articles/perfilar-una-base.html): los dos bloques de `perfilar_dbi()`, qué trae a R cada opción y dónde queda el metadato del muestreo.
+9.  [Comparar entregas y seguir la calidad](https://sebollin.github.io/lupa/articles/historico-y-deriva.html): comparar entregas, separar un cambio real de un redondeo, qué prueba una muestra y qué no, la deriva de la distribución y la deriva en un histórico.
+10. [Perfilar una base](https://sebollin.github.io/lupa/articles/perfilar-una-base.html): los dos bloques de `perfilar_dbi()`, qué trae a R cada opción, dónde queda el metadato del muestreo y cómo compilar el plan antes de correrlo.
 11. [Colecciones](https://sebollin.github.io/lupa/articles/colecciones.html): perfilar las tablas de una base, leer lo que no se pudo medir, armar el informe de la colección y buscar relaciones entre ellas.
 12. [Escala y duplicados aproximados](https://sebollin.github.io/lupa/articles/escala-y-duplicados.html): pedir la comparación aproximada, estimar su costo, saber cuándo entra LSH y qué recorta cada tope.
 13. [Cruzar dos bases](https://sebollin.github.io/lupa/articles/cruzar-dos-bases.html): comparar una tabla de cada una de dos conexiones: perfilar cada lado en su motor, leer sólo las claves por bloques y medir la cobertura y la integridad referencial en R.

@@ -14,6 +14,10 @@ knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
 # sesion, asi que no se filtra, pero el CRAN Cookbook pide devolver toda opcion
 # que se cambie y no cuesta nada cumplirlo.
 .opciones_previas <- options(width = 90)
+# Los ejemplos con una base de datos corren sólo si están DBI y RSQLite, que son
+# sugeridos.
+hay_sqlite <- requireNamespace("DBI", quietly = TRUE) &&
+  requireNamespace("RSQLite", quietly = TRUE)
 ```
 
 El perfil dice qué está mal en una tabla. Antes de decidir qué le exigimos, queremos ver
@@ -25,6 +29,8 @@ qué hay en cada columna: forma, tipo, reparto, asociaciones y período de las f
 > - qué arma `analizar()` en una sola llamada y dónde queda cada pieza;
 > - cómo se leen patrones, tipos, fechas, escalas, distribuciones, asociaciones y tiempo;
 > - qué mide `analizar()` por su cuenta y cómo se apaga;
+> - cómo se mide a escala: el resumen de la medición, el semáforo y la medición
+>   dentro de una base;
 > - cuándo conviene `perfilar()` y cuándo `analizar()`;
 > - cómo guardamos el análisis y producimos un informe HTML.
 
@@ -58,9 +64,12 @@ con su propia función:
 | `temporal` | período observado, huecos y frecuencia propuesta | `analizar_tiempo()` |
 | `propuesta_modelo`, `decision_medicion` | las métricas sugeridas y cuáles se midieron | `proponer_modelo()` |
 | `tablero`, `medicion` | la medición agregada | `medir()`, `agregar()`, `tablero_calidad()` |
+| `detalle_medicion` | las medidas fila a fila; sólo con `conservar_detalle_medicion = TRUE` | `medir()` |
+| `evaluacion` | la medición contra reglas con umbral; sólo con `perfil_evaluacion` | `evaluar()` |
 | `cobertura` | qué factores del marco de calidad quedaron medidos | `cobertura_analisis()` |
 | `plan_limpieza` | acciones posibles, ninguna aplicada | `planificar_limpieza()` |
 | `advertencias` | lo que el análisis propuso y queda por confirmar | — |
+| `datos` | una copia de la entrada; sólo con `conservar_datos = TRUE` | — |
 | `meta` | nombre, fecha y qué decisiones tomó la corrida | — |
 
 Los accesores del perfil también leen el análisis: `hallazgos(analisis)` es lo mismo que
@@ -290,6 +299,106 @@ la selección la hizo `lupa` y nadie la confirmó.
 omisión, el de AGESIC). Los marcos se explican en
 [8. Marcos y modelos de calidad](https://sebollin.github.io/lupa/articles/marcos-y-modelos.html).
 
+## Medir a escala y dentro de la base {#medir-a-escala}
+
+El tablero de `analizar()` sale de una medición completa, que guarda una medida por
+celda: con millones de filas, eso son millones de medidas en memoria. Para medir lo
+confirmado a esa escala hay 2 vías.
+
+La primera es pedir sólo el resumen. `modelo_desde_propuesta()` convierte la
+propuesta en un modelo, con las filas activas, y `medir(detalle = "resumen")` da una
+fila por métrica y objeto, con las cuentas que la sostienen:
+
+```{r}
+activo <- modelo_desde_propuesta(analisis$propuesta_modelo)
+resumen <- medir(
+  activo, datos_operativos,
+  id_medicion = "enero", fecha = "2026-01-15", detalle = "resumen"
+)
+resumen[, c("metrica_instanciada", "resultado", "numerador", "denominador",
+            "estado_cuentas")]
+```
+
+`estado_cuentas` dice si las cuentas de cada cifra cierran. Sobre ese resumen,
+`semaforo_calidad()` pinta cada cifra con cortes que declara quien mide. El paquete
+no trae cortes de fábrica ni combina dimensiones en un color de la tabla:
+
+```{r}
+# Cortes de este ejemplo, no del paquete.
+semaforo <- semaforo_calidad(resumen, cortes = list(Completitud = c(0.80, 0.95),
+                                                    Unicidad = c(0.90, 1)))
+as.data.frame(semaforo)[, c("dimension", "metrica_instanciada", "valor",
+                            "escala_comparada", "nivel")]
+```
+
+`EntidadDuplicada` es una métrica de defecto: el semáforo compara `1 - valor`, como
+el tablero, y lo dice `escala_comparada`.
+
+La segunda vía es medir dentro de la base, sin traer las filas a R. `medir_dbi()`
+recibe el mismo modelo y una conexión DBI; `tablas` dice qué tabla de la base es
+cada entidad del modelo. `plan_medicion_dbi()` muestra antes por qué vía va cada
+métrica, sin medir nada:
+
+```{r, eval = hay_sqlite}
+con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+DBI::dbWriteTable(con, "eventos", datos_operativos)
+tablas <- c("entrega de ejemplo" = "eventos")
+plan <- plan_medicion_dbi(activo, con, tablas = tablas)
+as.data.frame(plan)[, c("metrica_instanciada", "via")]
+```
+
+```{r, eval = hay_sqlite, warning = FALSE}
+en_la_base <- medir_dbi(
+  activo, con, tablas = tablas, id_medicion = "enero", fecha = "2026-01-15"
+)
+as.data.frame(en_la_base)[, c("metrica_instanciada", "resultado", "numerador",
+                              "denominador")]
+attr(en_la_base, "cobertura_metricas")[, c("metrica_instanciada", "estado")]
+```
+
+El motor cuenta lo mismo que R en las 4 métricas de completitud. `EntidadDuplicada`
+compara filas entre sí y no tiene traducción a SQL: queda `no_medible`, con su
+motivo, y `medir_dbi()` lo avisa. Nunca se aproxima ni se cuenta como cero. Lo que se
+puede medir fila por fila y no se traduce se mide en R, leyendo por bloques, con
+`estrategia_no_sql = "bloques"`.
+
+`conformidad_dbi()` comprueba, regla por regla y con valores inventados, que el
+motor de la conexión cuenta igual que R. No lee filas de la tabla, sólo su esquema:
+
+```{r, eval = hay_sqlite}
+conformidad <- conformidad_dbi(con, activo, tablas = tablas)
+table(conformidad$conformidad)
+DBI::dbDisconnect(con)
+```
+
+Una regla `no_conforme` deja de contarse en el motor si se pasa la batería a
+`medir_dbi(..., conformidad = conformidad)`. La `abstencion` es la de
+`EntidadDuplicada`, que el motor no mide. Los motores probados, lo que cada uno
+mide y la conformidad en un servidor real están en el artículo
+[Motores y escala](https://sebollin.github.io/lupa/articles/motores-y-escala.html).
+
+```{r, echo = FALSE, eval = hay_sqlite}
+comunes <- intersect(resumen$metrica_instanciada, en_la_base$metrica_instanciada)
+stopifnot(
+  length(comunes) == 4L,
+  identical(
+    resumen$numerador[match(comunes, resumen$metrica_instanciada)],
+    en_la_base$numerador[match(comunes, en_la_base$metrica_instanciada)]
+  ),
+  identical(
+    resumen$denominador[match(comunes, resumen$metrica_instanciada)],
+    en_la_base$denominador[match(comunes, en_la_base$metrica_instanciada)]
+  ),
+  identical(
+    attr(en_la_base, "cobertura_metricas")$estado[
+      attr(en_la_base, "cobertura_metricas")$metrica_instanciada == "EntidadDuplicada"
+    ],
+    "no_medible"
+  ),
+  !any(conformidad$conformidad == "no_conforme")
+)
+```
+
 ## ⏱ ¿`perfilar()` o `analizar()`? {#perfilar-o-analizar}
 
 - `perfilar()` es la pasada que conviene llevar a todos lados: resúmenes por columna,
@@ -315,7 +424,9 @@ pasada rápida. A esa escala conviene una de estas vías:
 - perfilar una muestra y llamar sueltas las piezas que hagan falta;
 - perfilar dentro de la base con `perfilar_dbi()`, que calcula los agregados en el motor
   y deja elegir cuántas filas trae a R (ver
-  [10. Perfilar una base](https://sebollin.github.io/lupa/articles/perfilar-una-base.html)).
+  [10. Perfilar una base](https://sebollin.github.io/lupa/articles/perfilar-una-base.html));
+- medir lo confirmado con el resumen o dentro de la base, como en
+  [Medir a escala y dentro de la base](#medir-a-escala).
 
 Los tiempos medidos sobre tablas de ese tamaño, con su fecha y su entorno, están en el
 artículo
@@ -345,8 +456,10 @@ identical(hallazgos(recuperado), hallazgos(analisis))
 ```
 
 `reportar()` convierte el análisis en un HTML autocontenido, que se abre en cualquier
-navegador sin instalar nada. También acepta perfiles, mediciones, evaluaciones y planes
-sueltos; un análisis ya los trae. Estas son las secciones del informe:
+navegador sin instalar nada. También acepta perfiles, mediciones completas,
+evaluaciones, planes, el resultado de `aplicar()` y el de `perfilar_coleccion()`; un
+análisis ya trae los primeros. No acepta el resumen de una medición ni el objeto
+entero de `perfilar_dbi()`: de éste se reporta `$perfil_muestra`. Estas son las secciones del informe:
 
 ```{r}
 archivo_html <- reportar(
@@ -380,6 +493,9 @@ unlink(c(archivo_html, archivo_rds))
   medidas, y se leen con los datos a la vista.
 - Por omisión, `analizar()` mide lo que la propuesta deja activo; `decision_medicion` dice
   qué se midió y `medir_propuesta = FALSE` lo apaga.
+- A escala, `medir(detalle = "resumen")` da una fila por métrica con sus cuentas,
+  `semaforo_calidad()` la pinta con cortes propios y `medir_dbi()` mide en la base lo
+  que el motor cuenta igual que R.
 - `guardar_analisis()` guarda el recorrido sin los datos, y `reportar()` lo vuelve un HTML
   autocontenido.
 

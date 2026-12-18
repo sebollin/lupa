@@ -23,14 +23,21 @@ pudieron evaluar, con su motivo, y que nunca cuentan como cero. La viñeta
 
 Desde el perfil, el recorrido sigue estas etapas, cada una con su guía:
 \enumerate{
+\item decidir sobre los hallazgos una vez, con su motivo, y que la decisión
+valga en la entrega siguiente: \code{\link[=decidir_hallazgos]{decidir_hallazgos()}},
+\code{\link[=guardar_decisiones]{guardar_decisiones()}} y \code{\link[=aplicar_decisiones]{aplicar_decisiones()}};
 \item explorar columnas y reunir el diagnóstico en un objeto con \code{\link[=analizar]{analizar()}},
 y compartirlo en un HTML autocontenido con \code{\link[=reportar]{reportar()}};
 \item perfilar dentro de una base con \code{\link[=perfilar_dbi]{perfilar_dbi()}}, o una colección de
-tablas con \code{\link[=perfilar_coleccion]{perfilar_coleccion()}};
+tablas con \code{\link[=perfilar_coleccion]{perfilar_coleccion()}}, y proponer desde sus tablas de códigos
+qué valores declarar como ausencia (\code{\link[=detectar_tablas_codigos]{detectar_tablas_codigos()}});
 \item limpiar una copia con un plan editable: \code{\link[=planificar_limpieza]{planificar_limpieza()}} y
 \code{\link[=aplicar]{aplicar()}};
 \item convertir lo confirmado en mediciones explícitas y evaluarlas:
-\code{\link[=proponer_modelo]{proponer_modelo()}}, \code{\link[=modelo]{modelo()}}, \code{\link[=medir]{medir()}} y \code{\link[=evaluar]{evaluar()}};
+\code{\link[=proponer_modelo]{proponer_modelo()}}, \code{\link[=modelo]{modelo()}}, \code{\link[=medir]{medir()}} y \code{\link[=evaluar]{evaluar()}}; medirlas dentro
+de la base con \code{\link[=medir_dbi]{medir_dbi()}} (y comprobar con \code{\link[=conformidad_dbi]{conformidad_dbi()}} que el
+motor cuenta igual que R); y clasificar las cifras con cortes propios con
+\code{\link[=semaforo_calidad]{semaforo_calidad()}};
 \item comparar entregas y seguir la calidad en el tiempo con
 \code{\link[=comparar_perfiles]{comparar_perfiles()}} y \code{\link[=historico_calidad]{historico_calidad()}}.
 }

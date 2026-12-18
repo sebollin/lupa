@@ -5713,10 +5713,10 @@
 #'   memoria; y el rango lo deja afuera, como en memoria: en DuckDB con
 #'   `try(decode())` (una versión sin `try()` lo declara `no_medible`) y en
 #'   SQLite con su guarda de siempre para el texto no ASCII, porque SQLite no
-#'   valida UTF-8. En PostgreSQL, MySQL, MariaDB y
-#'   SQL Server la traducción está escrita pero todavía no se comparó con la
-#'   medición en memoria: se declara `no_medible` con ese motivo, y con
-#'   `estrategia_no_sql = "bloques"` la regla se mide en R, por bytes.
+#'   valida UTF-8. En PostgreSQL, MySQL, MariaDB y SQL Server esas reglas
+#'   quedan `no_medible`, con el motivo, porque su traducción no se comparó
+#'   con la medición en memoria; con `estrategia_no_sql = "bloques"` se miden
+#'   en R, por bytes.
 #' @param dialecto Dialecto SQL: `"auto"` (por omisión) o uno de `"sqlite"`,
 #'   `"duckdb"`, `"postgresql"`, `"mysql"`, `"mariadb"`, `"sqlserver"`.
 #' @param compilar Si es `TRUE`, le pide al motor que compile, sin ejecutarlas
@@ -6109,11 +6109,10 @@ print.plan_medicion_dbi <- function(x, ...) {
 
 #' Medir un modelo de calidad dentro de una base de datos DBI
 #'
-#' Evalúa un modelo de calidad directamente en el motor SQL (SQLite, DuckDB,
-#' PostgreSQL actual y 9.3, MySQL, MariaDB y SQL Server verificados según la
-#' política de motores, sus verificaciones de metadatos y sus guardas) y
-#' devuelve un resumen de clase `medicion_resumen` con el mismo contrato de
-#' columnas que `medir(..., detalle = "resumen")`.
+#' Evalúa un modelo de calidad directamente en el motor SQL, sin traer las
+#' filas a R, y devuelve un resumen de clase `medicion_resumen` con las mismas
+#' columnas que `medir(..., detalle = "resumen")`. Los motores probados son
+#' SQLite, DuckDB, PostgreSQL (también 9.3), MySQL, MariaDB y SQL Server.
 #'
 #' Lo que el motor no puede reproducir con la semántica exacta de R se declara
 #' `no_medible` en `attr(resultado, "cobertura_metricas")` —nunca se aproxima
@@ -6173,7 +6172,9 @@ print.plan_medicion_dbi <- function(x, ...) {
 #' @return Un `data.frame` de clase `medicion_resumen` (sin heredar de
 #'   `medicion`) con las columnas del resumen —también las de sus cuentas,
 #'   ver [medir()]— y los atributos de `medir(detalle = "resumen")` más
-#'   `ejecucion_dbi`. En SQLite, donde la corrida preguntó si una columna de
+#'   `ejecucion_dbi`. Como ese resumen, va a [tablero_calidad()],
+#'   [indice_calidad()] y [semaforo_calidad()], y [evaluar()], [agregar()],
+#'   [historico_calidad()] y [reportar()] lo rechazan diciendo qué hacer. En SQLite, donde la corrida preguntó si una columna de
 #'   afinidad numérica guarda texto, `ejecucion_dbi$texto_guardado` dice la
 #'   respuesta por tabla y columna (`texto`, `sin_texto`, `blob` o
 #'   `desconocido`): la columna que guarda texto se mide sobre su lectura como
@@ -6210,8 +6211,9 @@ print.plan_medicion_dbi <- function(x, ...) {
 #'   queda sin tabla resuelta, y no toma los tipos de la permanente. Dos o más lecturas de la misma tabla nunca son
 #'   `una_lectura`.
 #' @export
-#' @seealso [plan_medicion_dbi()], [medir()], [perfilar_dbi()],
-#'   [tablero_calidad()], [indice_calidad()]
+#' @seealso [plan_medicion_dbi()], [conformidad_dbi()], [medir()],
+#'   [perfilar_dbi()], [tablero_calidad()], [indice_calidad()],
+#'   [semaforo_calidad()]
 #'
 #' @examples
 #' if (requireNamespace("DBI", quietly = TRUE) &&

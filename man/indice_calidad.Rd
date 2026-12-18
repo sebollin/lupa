@@ -64,5 +64,5 @@ indice_calidad(
 )
 }
 \seealso{
-\code{\link[=tablero_calidad]{tablero_calidad()}}
+\code{\link[=tablero_calidad]{tablero_calidad()}}, \code{\link[=semaforo_calidad]{semaforo_calidad()}}
 }

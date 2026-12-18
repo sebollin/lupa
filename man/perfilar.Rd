@@ -235,7 +235,7 @@ proporción de faltantes es \verb{0,100}, no hay hallazgo y el plan no propone
 nada; sin declararlo son \verb{0,730}, sale \code{faltantes} y el plan propone dos
 acciones.
 
-El universo tambien llega a la limpieza. El perfil guarda la regla, el plan
+El universo también llega a la limpieza. El perfil guarda la regla, el plan
 la lleva y \code{\link[=aplicar]{aplicar()}} no toca las celdas que quedan fuera: una \code{S/D} en una
 fila donde la columna no corresponde no se convierte en ausencia, y las
 acciones que marcan o eliminan filas solo consideran ese universo. Si la
@@ -1172,32 +1172,32 @@ las dependencias. Se combina con \code{max_comparaciones_dependencias}; el
 límite efectivo baja cuando hay muchas filas. \code{Inf} desactiva este tope,
 pero no el de pares.}
 
-\item{max_largo_valor_vocabulario}{Maximo de bytes o caracteres permitido en
-cada valor que entra en los diagnosticos textuales costosos. Por defecto es
-\code{10000}, elegido porque las expresiones regulares, la normalizacion y la
-comparacion de textos largos dejan de ser una medida razonable. Los valores
-que superan el tope quedan fuera de esos diagnosticos, se cuentan completos
+\item{max_largo_valor_vocabulario}{Máximo de bytes o caracteres permitido en
+cada valor que entra en los diagnósticos textuales costosos. Por defecto es
+\code{10000}, elegido porque las expresiones regulares, la normalización y la
+comparación de textos largos dejan de ser una medida razonable. Los valores
+que superan el tope quedan fuera de esos diagnósticos, se cuentan completos
 para las medidas de la columna y se declaran en \code{cobertura_diagnosticos}.
-\code{Inf} quita el tope. El limite especifico de casi duplicados conserva este
+\code{Inf} quita el tope. El límite específico de casi duplicados conserva este
 mismo valor para no ejecutar una distancia sobre cadenas sin presupuesto.
 La inferencia de tipo, los conteos baratos, las dependencias, los
-estadisticos y la clasificacion de datos personales se calculan sobre el
-universo completo que resulte aplicable; esta ultima mira de cada texto
+estadísticos y la clasificación de datos personales se calculan sobre el
+universo completo que resulte aplicable; esta última mira de cada texto
 largo sus dos puntas, sin los espacios del borde, que alcanzan para saber si
 es un correo o un documento.
-Cada diagnostico que omita los valores largos agrega su propia fila de
+Cada diagnóstico que omita los valores largos agrega su propia fila de
 cobertura, con \code{dependencia = "texto_largo_no_evaluado"}.}
 
-\item{max_celdas_muestra}{Maximo de celdas que puede contener la muestra
-comun de los diagnosticos que muestrean filas. Por defecto es \code{1000000};
+\item{max_celdas_muestra}{Máximo de celdas que puede contener la muestra
+común de los diagnósticos que muestrean filas. Por defecto es \code{1000000};
 se calcula como filas efectivas por columnas de la tabla. Si reduce la
 muestra, \code{cobertura_diagnosticos} informa las filas y celdas solicitadas,
 el umbral y el nuevo alcance. \code{Inf} desactiva este tope. Uno que no deja
 ni una fila de una tabla con filas es un error que dice el mínimo: una
 celda por columna.}
 
-\item{max_bytes_muestra}{Maximo de bytes de la muestra materializada que
-alimenta los diagnosticos que muestrean filas. Por defecto es \verb{512 MiB}.
+\item{max_bytes_muestra}{Máximo de bytes de la muestra materializada que
+alimenta los diagnósticos que muestrean filas. Por defecto es \verb{512 MiB}.
 Si la tabla no supera \code{muestra} y cabe entera, se lee entera. Si no, la
 muestra es el prefijo más largo de la huella que cabe en este tope y en
 \code{max_celdas_muestra}: primero se mide el candidato entero y, sólo si no
@@ -1212,11 +1212,11 @@ ocupa más y, con el mismo tope, se muestrea en menos filas.}
 
 \item{avisar_costo_tabla_ancha}{Si es \code{TRUE}, avisa en sesiones interactivas
 cuando las celdas proyectadas superan \code{umbral_celdas_aviso_tabla_ancha}.
-El aviso es una estimacion y queda en silencio en scripts no interactivos.}
+El aviso es una estimación y queda en silencio en scripts no interactivos.}
 
 \item{umbral_celdas_aviso_tabla_ancha}{Cantidad de celdas a partir de la cual
 se emite el aviso de tabla ancha. Por defecto, \code{100000}; \code{Inf} lo desactiva
-explicitamente.}
+explícitamente.}
 
 \item{dominios}{Reglas de validez por columna. Es una lista nombrada: cada
 elemento puede declarar \code{minimo}, \code{maximo}, \code{no_futuras} y/o \code{centinelas}.
@@ -1354,11 +1354,11 @@ contienen esos valores, no sólo las filas defectuosas; por eso su total
 puede ser mayor que \code{n_afectados}. En \code{casi_duplicados_vocabulario}, la
 traza incluye todas las filas cuyos
 valores pertenecen al grupo elegido, incluida la forma dominante. La
-distancia es una senal heuristica, no una prueba de que cada fila deba
-corregirse; la evidencia declara cuantas filas mostradas pertenecen a las
-formas variantes y cuantas a las formas dominantes.
+distancia es una señal heurística, no una prueba de que cada fila deba
+corregirse; la evidencia declara cuántas filas mostradas pertenecen a las
+formas variantes y cuántas a las formas dominantes.
 En \code{filas_duplicadas}, el conteo y la traza incluyen todas las filas
-participantes de los grupos; el numero de excedentes queda en la
+participantes de los grupos; el número de excedentes queda en la
 evidencia. \code{columnas_duplicadas} publica un hallazgo por grupo de
 columnas con el mismo contenido, no uno por par: \code{columna} es la primera
 del grupo en el orden de los datos, la evidencia nombra a todas
@@ -1830,7 +1830,7 @@ no, porque la conversión descarta lo que no puede leer en los dos casos—,
 \code{estado_resumen_cuantitativo = "calculados_sobre_valores"} declaran ese
 alcance parcial.
 
-Los limites de Tukey se publican solo cuando hay al menos 20 valores finitos
+Los límites de Tukey se publican solo cuando hay al menos 20 valores finitos
 y el recorrido intercuartilico es positivo. Si falta alguna condicion,
 \code{n_outliers} queda en \code{NA} y \code{cobertura_diagnosticos} explica el motivo y
 como reunir evidencia suficiente; un IQR cero no convierte una categoria
@@ -2724,5 +2724,6 @@ summary(perfil)
 }
 \seealso{
 \code{\link[=descubrir_patrones]{descubrir_patrones()}}, \code{\link[=detectar_dependencias]{detectar_dependencias()}},
-\code{\link[=proponer_modelo]{proponer_modelo()}}, \code{\link[=planificar_limpieza]{planificar_limpieza()}}
+\code{\link[=proponer_modelo]{proponer_modelo()}}, \code{\link[=planificar_limpieza]{planificar_limpieza()}}, \code{\link[=perfilar_dbi]{perfilar_dbi()}},
+\code{\link[=comparar_perfiles]{comparar_perfiles()}}, \code{\link[=decidir_hallazgos]{decidir_hallazgos()}}
 }

@@ -320,5 +320,6 @@ if (requireNamespace("RSQLite", quietly = TRUE) &&
 }
 }
 \seealso{
-\code{\link[=coleccion]{coleccion()}}, \code{\link[=perfilar_dbi]{perfilar_dbi()}}
+\code{\link[=coleccion]{coleccion()}}, \code{\link[=perfilar_dbi]{perfilar_dbi()}}, \code{\link[=relaciones_coleccion]{relaciones_coleccion()}},
+\code{\link[=detectar_tablas_codigos]{detectar_tablas_codigos()}}
 }

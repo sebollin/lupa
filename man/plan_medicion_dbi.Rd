@@ -70,10 +70,10 @@ Un texto con bytes que no son UTF-8 válido se ordena por sus bytes, como en
 memoria; y el rango lo deja afuera, como en memoria: en DuckDB con
 \code{try(decode())} (una versión sin \code{try()} lo declara \code{no_medible}) y en
 SQLite con su guarda de siempre para el texto no ASCII, porque SQLite no
-valida UTF-8. En PostgreSQL, MySQL, MariaDB y
-SQL Server la traducción está escrita pero todavía no se comparó con la
-medición en memoria: se declara \code{no_medible} con ese motivo, y con
-\code{estrategia_no_sql = "bloques"} la regla se mide en R, por bytes.}
+valida UTF-8. En PostgreSQL, MySQL, MariaDB y SQL Server esas reglas
+quedan \code{no_medible}, con el motivo, porque su traducción no se comparó
+con la medición en memoria; con \code{estrategia_no_sql = "bloques"} se miden
+en R, por bytes.}
 
 \item{compilar}{Si es \code{TRUE}, le pide al motor que compile, sin ejecutarlas
 ni traer filas, las consultas SQL del plan, y publica una fila por

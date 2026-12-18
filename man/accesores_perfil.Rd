@@ -82,5 +82,6 @@ n_filas(perfil)
 nrow(cobertura(perfil))
 }
 \seealso{
-\code{\link[=perfilar]{perfilar()}}, \code{\link[=perfilar_dbi]{perfilar_dbi()}}, \code{\link[=perfilar_coleccion]{perfilar_coleccion()}}
+\code{\link[=perfilar]{perfilar()}}, \code{\link[=perfilar_dbi]{perfilar_dbi()}}, \code{\link[=perfilar_coleccion]{perfilar_coleccion()}},
+\code{\link[=identificar_hallazgos]{identificar_hallazgos()}}, \code{\link[=aplicar_decisiones]{aplicar_decisiones()}}
 }

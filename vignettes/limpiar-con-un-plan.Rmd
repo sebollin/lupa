@@ -134,14 +134,22 @@ stopifnot(identical(guiar_limpieza(plan, datos_administrativos), plan))
 ## Aplicar sobre una copia
 
 `aplicar()` ejecuta las acciones con `aplicar = TRUE` sobre una copia. El original queda
-intacto, y el registro dice qué hizo cada acción:
+intacto. La impresión separa las celdas que cambiaron de las filas que sólo se marcaron,
+y `summary()` lo dice acción por acción:
 
 ```{r}
 copia <- datos_administrativos
 resultado <- aplicar(plan, datos_administrativos)
 identical(datos_administrativos, copia)
-resultado$registro[, c("id_accion", "estrategia", "estado", "n_cambiadas")]
+resultado
+summary(resultado)[, c("id_accion", "estrategia", "estado", "n_cambiadas",
+                       "n_filas_marcadas")]
 ```
+
+El detalle completo, con la justificación y los parámetros de cada acción, está en
+`resultado$registro`. Ahí `n_cambiadas` cuenta lo que tocó cada acción, y en una
+acción que marca eso son las filas marcadas. `reportar(resultado)` lo publica en un
+HTML.
 
 Veamos los valores antes y después en las 2 columnas que cambiaron:
 
@@ -177,6 +185,11 @@ cambiar `n_afectadas` no altera la obligación de observar qué pasó. Si una ac
 seleccionada no cambia ningún valor, el registro dice `fallida` con su motivo, incluso
 cuando el estimado está ausente (`NA`). La excepción es una acción de texto cuyo problema
 ya resolvió una acción anterior del mismo plan: queda `ejecutada`, con `n_cambiadas = 0`.
+
+Si decidimos sobre los hallazgos con `aplicar_decisiones()`
+([2. Leer un perfil](leer-un-perfil.html)), el plan deja sin aplicar las acciones de un
+hallazgo descartado, también si el descarte no se pudo verificar: la acción sigue en el
+plan, con `aplicar = FALSE`, hasta que la activemos.
 
 Las acciones destructivas nunca son recomendadas. Aunque las activemos en el plan,
 `aplicar()` exige además `permitir_eliminacion = TRUE`. Lo retirado se conserva en

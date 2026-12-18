@@ -151,8 +151,8 @@ conserva sólo los atributos de su clase (\code{class}, \code{tzone}, \code{unit
 y \code{tzone} y \code{units} pasan por el piso:
 las etiquetas de valor de un \code{haven_labelled} se quitan. Para conservar
 sus valores debe usarse \code{proteger_datos_personales = FALSE} al crear el
-analisis y al guardarlo. La opcion del guardado no recupera valores que el
-analisis ya enmascaro.}
+análisis y al guardarlo. La opción del guardado no recupera valores que el
+análisis ya enmascaró.}
 
 \item{proteger_datos_personales}{Si perfiles y resúmenes ocultan valores de
 columnas cuya clasificación activa protección automática, incluidos

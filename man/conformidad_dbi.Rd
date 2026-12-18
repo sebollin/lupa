@@ -33,8 +33,17 @@ usa sólo para leer el esquema de las columnas.}
 }
 \value{
 Un \code{data.frame} de clase \code{conformidad_dbi}, con una fila por regla y
-caso. La columna \code{conformidad} dice si el motor cuenta igual que R, no si
-la regla se puede medir:
+caso. Sus columnas: \code{motor}, \code{version} e \code{intercalacion} (las del motor
+caracterizado); \code{metrica_instanciada} y \code{metrica}; \code{regla}, la forma de la
+regla que se tradujo (\code{no_ausente}, \code{en_rango}, \code{predicado_fila}...);
+\code{caso}, la familia de valores inventados (\code{limites_doble},
+\code{limites_texto}...); \code{esquema} y \code{condicion} (abajo); \code{n_motor} y \code{n_r},
+el numerador que contaron el motor y R, y \code{denominador_motor} y
+\code{denominador_r}, sus denominadores; \code{coincide}, si los dos pares son
+iguales; \code{conformidad}, \code{motivo}, y \code{accion}, lo que hará
+\code{medir_dbi(conformidad = )} con esa regla (\code{NA} si no cambia nada). La
+columna \code{conformidad} dice si el motor cuenta igual que R, no si la regla
+se puede medir:
 \itemize{
 \item \code{conforme}: con estos valores el motor y R dan el mismo numerador y el
 mismo denominador. No asegura que \code{medir_dbi()} mida la regla: con los

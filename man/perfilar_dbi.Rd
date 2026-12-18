@@ -2,7 +2,7 @@
 % Please edit documentation in R/perfilar-dbi.R
 \name{perfilar_dbi}
 \alias{perfilar_dbi}
-\title{Perfilar una muestra leída mediante DBI}
+\title{Perfilar una tabla dentro de una base de datos DBI}
 \usage{
 perfilar_dbi(
   conexion,
@@ -603,20 +603,25 @@ Una \code{fecha} declarada queda también en \code{resumen_tabla$meta$fecha_hora
 (\code{bloque_muestra = "solo_agregados"}); sin \code{fecha}, esos campos no están.
 }
 \description{
-Calcula en SQL un resumen sobre la tabla completa o sobre una relación
-muestreada por el motor, según \code{universo}. Con \code{universo = "muestra_motor"}
-y \code{bloque_muestra = "con_muestra"}, ejecuta una sola selección y la
-materializa en un spool externo de la sesión cliente; el resumen y
-\code{\link[=perfilar]{perfilar()}} leen esa misma materialización. Con
-\code{bloque_muestra = "solo_agregados"}, el resumen usa la relación muestreada
-sin seleccionar filas para el cliente.
-\code{bloque_muestra = "solo_agregados"} sigue omitiendo el objeto
-\code{perfil_muestra}, pero no vuelve a seleccionar filas.
+Perfila una tabla sin traerla entera a R y devuelve dos bloques. En
+\code{resumen_tabla}, el motor calcula en SQL los agregados de cada columna
+(conteos, rango, distintos, moda, mediana) y las filas repetidas; en
+\code{perfil_muestra}, las filas que caben en \code{max_celdas_muestra} y
+\code{max_bytes_muestra} se leen a R y se perfilan con \code{\link[=perfilar]{perfilar()}}. Por omisión
+los agregados recorren la tabla entera y la lectura intenta traer todas las
+filas que entran en esos topes: no es una muestra barata. \code{muestra} acota
+sólo la lectura.
 }
 \details{
+Con \code{universo = "muestra_motor"}, los agregados se calculan sobre una muestra
+que sortea el motor. Con \code{bloque_muestra = "con_muestra"}, esa selección se
+ejecuta una sola vez y se guarda en una copia temporal del lado de R, que
+leen el resumen y \code{\link[=perfilar]{perfilar()}}. Con \code{bloque_muestra = "solo_agregados"} no se
+traen filas y no hay \code{perfil_muestra}.
+
 La función no escribe en tablas del usuario ni crea objetos temporales para
-decidir capacidades; \code{muestra_motor} puede crear un spool externo temporal de sesión, con bytes,
-checksum, presupuesto y estado. \code{DBI} es una
+decidir capacidades; \code{muestra_motor} puede crear una copia temporal de la
+sesión, con bytes, checksum, presupuesto y estado. \code{DBI} es una
 dependencia opcional. Cada agregado no disponible queda en \code{NA} y su
 consulta, estado y motivo se conservan en \code{resumen_tabla$sql}.
 Las expresiones se ejecutan como capacidades a comprobar, no como un
@@ -1907,6 +1912,20 @@ dejan \code{no_comparable} con el motivo
 }
 
 \section{Costo}{
+
+Además de los agregados por columna, el perfil cuenta en el motor, sobre la
+tabla entera, las filas repetidas exactas
+(\code{resumen_tabla$meta$duplicados_exactos}) y, si la lectura a R cubre sólo una
+parte de las filas, los faltantes disfrazados de cada columna
+(\code{resumen_tabla$columnas$n_faltantes_disfrazados}). Cada cuenta es otra
+pasada por la tabla, y \code{\link[=plan_perfilado_dbi]{plan_perfilado_dbi()}} las lista como «duplicados
+exactos (GROUP BY)» y «conteos de faltantes disfrazados». Con muchas
+columnas, o en un PostgreSQL anterior a la 13, donde la cuenta ordena para
+no ocupar la memoria del servidor, un perfil puede tardar más que con la
+versión 0.1.2. En SQLite y DuckDB, un perfil por omisión manda además una
+consulta por los tipos que guarda cada columna (SQLite) o por la transacción
+abierta (DuckDB), y otra por la estabilidad de la tabla
+(\code{resumen_tabla$meta$estabilidad}).
 
 Los agregados de una tabla ancha se emiten por lotes; \code{muestra} acota lo que
 se trae a R, no el trabajo del motor. \code{bloque_muestra} decide si se trae esa

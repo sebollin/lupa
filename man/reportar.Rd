@@ -29,15 +29,15 @@ reportar(
 
 \item{sobrescribir}{Si se permite reemplazar un archivo existente.}
 
-\item{titulo}{Titulo visible del reporte.}
+\item{titulo}{Título visible del reporte.}
 
 \item{fecha}{Fecha y hora de generacion, inyectable para obtener resultados
 reproducibles. Se normaliza a UTC.}
 
-\item{max_filas}{Maximo de filas por tabla y de columnas del perfil cuyos
+\item{max_filas}{Máximo de filas por tabla y de columnas del perfil cuyos
 patrones se detallan. Las omisiones se informan dentro del reporte.}
 
-\item{max_patrones}{Maximo de patrones mostrados por columna. Las omisiones
+\item{max_patrones}{Máximo de patrones mostrados por columna. Las omisiones
 se informan dentro del reporte.}
 
 \item{proteger_datos_personales}{Si se enmascaran modas, ejemplos, evidencia,
@@ -63,7 +63,7 @@ publican en un informe protegido: su seccion se reemplaza por una que dice
 por que se omitio y como pedirla. Lo sabe por una marca que el objeto
 lleva, y que \code{[}, \code{subset()} y \code{rbind()} conservan. En el
 historico, una medida suprimida por una regla se enmascara como en la
-evaluacion. Un perfil -o un analisis que no conserva la tabla- armado con
+evaluación. Un perfil -o un análisis que no conserva la tabla- armado con
 la proteccion desactivada se vuelve a proteger con lo que conserva, y su
 seccion lo declara: sin la tabla, una variante de un valor protegido
 escrita en otra columna puede quedar a la vista. Para la proteccion
@@ -98,9 +98,9 @@ con \code{print()} y su \code{\link[=tablero_calidad]{tablero_calidad()}}.}
 La ruta normalizada del archivo, de forma invisible.
 }
 \description{
-Genera un unico archivo HTML en espanol usando solo funciones de R base. El
+Genera un único archivo HTML en español usando solo funciones de R base. El
 estilo se incluye dentro del documento: no requiere red, navegador especial,
-conversor externo ni archivos auxiliares. Cada valor dinamico se escapa antes
+conversor externo ni archivos auxiliares. Cada valor dinámico se escapa antes
 de incorporarlo al documento.
 }
 \details{
@@ -139,5 +139,6 @@ unlink(archivo)
 }
 \seealso{
 \code{\link[=perfilar]{perfilar()}}, \code{\link[=medir]{medir()}}, \code{\link[=evaluar]{evaluar()}}, \code{\link[=historico_calidad]{historico_calidad()}},
-\code{\link[=comparar_perfiles]{comparar_perfiles()}}, \code{\link[=planificar_limpieza]{planificar_limpieza()}}
+\code{\link[=comparar_perfiles]{comparar_perfiles()}}, \code{\link[=planificar_limpieza]{planificar_limpieza()}}, \code{\link[=aplicar]{aplicar()}},
+\code{\link[=perfilar_coleccion]{perfilar_coleccion()}}
 }

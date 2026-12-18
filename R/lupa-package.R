@@ -16,15 +16,22 @@
 #'
 #' Desde el perfil, el recorrido sigue estas etapas, cada una con su guía:
 #'
-#' 1. explorar columnas y reunir el diagnóstico en un objeto con [analizar()],
+#' 1. decidir sobre los hallazgos una vez, con su motivo, y que la decisión
+#'    valga en la entrega siguiente: [decidir_hallazgos()],
+#'    [guardar_decisiones()] y [aplicar_decisiones()];
+#' 2. explorar columnas y reunir el diagnóstico en un objeto con [analizar()],
 #'    y compartirlo en un HTML autocontenido con [reportar()];
-#' 2. perfilar dentro de una base con [perfilar_dbi()], o una colección de
-#'    tablas con [perfilar_coleccion()];
-#' 3. limpiar una copia con un plan editable: [planificar_limpieza()] y
+#' 3. perfilar dentro de una base con [perfilar_dbi()], o una colección de
+#'    tablas con [perfilar_coleccion()], y proponer desde sus tablas de códigos
+#'    qué valores declarar como ausencia ([detectar_tablas_codigos()]);
+#' 4. limpiar una copia con un plan editable: [planificar_limpieza()] y
 #'    [aplicar()];
-#' 4. convertir lo confirmado en mediciones explícitas y evaluarlas:
-#'    [proponer_modelo()], [modelo()], [medir()] y [evaluar()];
-#' 5. comparar entregas y seguir la calidad en el tiempo con
+#' 5. convertir lo confirmado en mediciones explícitas y evaluarlas:
+#'    [proponer_modelo()], [modelo()], [medir()] y [evaluar()]; medirlas dentro
+#'    de la base con [medir_dbi()] (y comprobar con [conformidad_dbi()] que el
+#'    motor cuenta igual que R); y clasificar las cifras con cortes propios con
+#'    [semaforo_calidad()];
+#' 6. comparar entregas y seguir la calidad en el tiempo con
 #'    [comparar_perfiles()] y [historico_calidad()].
 #'
 #' Un marco de calidad es una taxonomía que se declara con [marco_calidad()].

@@ -1174,7 +1174,8 @@ print.coleccion_lupa <- function(x, ...) {
 #'   `motivo` por el que se perfiló y `estado` (`"limpia"`, `"degradada"` o
 #'   `"fallida"`)—, `lineas_descartadas` y `fecha`.
 #' @export
-#' @seealso [coleccion()], [perfilar_dbi()]
+#' @seealso [coleccion()], [perfilar_dbi()], [relaciones_coleccion()],
+#'   [detectar_tablas_codigos()]
 #'
 #' @examples
 #' if (requireNamespace("RSQLite", quietly = TRUE) &&

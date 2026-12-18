@@ -358,7 +358,8 @@ as_tibble.perfil <- function(x, ...) {
 #'   consultas aunque no se retengan los perfiles completos.
 #' @export
 #' @name accesores_perfil
-#' @seealso [perfilar()], [perfilar_dbi()], [perfilar_coleccion()]
+#' @seealso [perfilar()], [perfilar_dbi()], [perfilar_coleccion()],
+#'   [identificar_hallazgos()], [aplicar_decisiones()]
 #'
 #' @examples
 #' perfil <- perfilar(datos_administrativos, analizar_dependencias = FALSE)
