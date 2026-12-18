@@ -25948,6 +25948,38 @@
   "entera."
 )
 
+# Lo que dicen de esas dos cuentas las vias que no las hacen nunca: la muestra del
+# motor publica el resumen de la muestra, y la lectura por bloques cuenta en R.
+.MOTIVO_SIN_CUENTAS_MUESTRA_MOTOR_DBI <- paste(
+  "Con `universo = \"muestra_motor\"` no se recorre la tabla entera: el resumen es el",
+  "de la muestra, y sus faltantes disfrazados salen de ella sin otra consulta."
+)
+.MOTIVO_SIN_CUENTAS_BLOQUES_DBI <- paste(
+  "Con `bloque_filas` la tabla se lee por partes en R, y estas dos cuentas no se",
+  "piden al motor."
+)
+
+# Las dos cuentas en el plan de una via que no las hace: cero consultas y el motivo.
+.filas_cuentas_tabla_entera_dbi <- function(motivo) {
+  data.frame(
+    clase_consulta = .CLASES_CUENTAS_TABLA_ENTERA_DBI, n_consultas = 0,
+    alcance = motivo, n_consultas_max = 0, stringsAsFactors = FALSE
+  )
+}
+
+# `meta$duplicados_exactos` de una via que no cuenta las filas repetidas.
+.duplicados_sin_cuenta_via_dbi <- function(motivo) {
+  list(
+    filas_duplicadas = NA_integer_, filas_en_grupos_duplicados = NA_integer_,
+    estado = "no_disponible", alcance = NA_character_, fuente = NA_character_,
+    criterio = .CRITERIO_DUPLICADOS_EXACTOS_DBI,
+    regla_columnas = data.frame(
+      columna = character(), regla = character(), stringsAsFactors = FALSE
+    ),
+    motivo = motivo, sql = NA_character_
+  )
+}
+
 .validar_cuentas_tabla_entera_dbi <- function(x) {
   if (!is.logical(x) || length(x) != 1L || is.na(x)) {
     .detener_dbi(
@@ -26684,6 +26716,7 @@
     stringsAsFactors = FALSE
   )
   plan <- plan[plan$n_consultas > 0 | plan$n_consultas_max > 0, , drop = FALSE]
+  plan <- rbind(plan, .filas_cuentas_tabla_entera_dbi(.MOTIVO_SIN_CUENTAS_MUESTRA_MOTOR_DBI))
   rownames(plan) <- NULL
   attr(plan, "extra_si_se_rechazan_lotes") <- 0
   attr(plan, "extra_si_se_reintenta_muestreo") <- 0
@@ -37047,7 +37080,10 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #'   `resumen_tabla$columnas$n_faltantes_disfrazados`): son las dos cuentas que la
 #'   recorren otra vez además de los agregados de cada columna, y en una tabla ancha o
 #'   grande pueden ser lo más caro de la corrida. `perfil_muestra` sigue contando los
-#'   suyos sobre lo que lee. El plan las lista con cero consultas.
+#'   suyos sobre lo que lee. El plan las lista con cero consultas. Con
+#'   `universo = "muestra_motor"` o `bloque_filas` el motor no las cuenta nunca: el plan
+#'   las lista con cero y el motivo de esa vía, y en la muestra del motor
+#'   `n_faltantes_disfrazados` es la cuenta de la muestra, que sale sin otra consulta.
 #' @param ... Argumentos enviados a [perfilar()] para analizar la muestra.
 #'   `columnas_codigo` vale además en `resumen_tabla`: `media`, `mediana` y
 #'   `desvio` de una columna declarada quedan en `NA`, `no_aplica` con el
@@ -37522,6 +37558,11 @@ perfilar_dbi <- function(conexion, tabla,
       columnas_opcionales = columnas_opcionales, aplicabilidad = aplicabilidad,
       sentinelas_numericos = sentinelas_numericos, texto_previo = texto_previo
     )
+    if (is.list(resultado$resumen_tabla)) {
+      resultado$resumen_tabla$meta$duplicados_exactos <-
+        resultado$resumen_tabla$meta$duplicados_exactos %||%
+        .duplicados_sin_cuenta_via_dbi(.MOTIVO_SIN_CUENTAS_BLOQUES_DBI)
+    }
     return(con_fecha(resultado))
   }
   presupuesto <- preparacion$presupuesto
@@ -38641,6 +38682,9 @@ perfilar_dbi <- function(conexion, tabla,
                                        aplicabilidad, sentinelas_numericos,
                                        texto_previo) {
   resultado$resumen_tabla$meta$plan <- plan_corrida
+  resultado$resumen_tabla$meta$duplicados_exactos <-
+    resultado$resumen_tabla$meta$duplicados_exactos %||%
+    .duplicados_sin_cuenta_via_dbi(.MOTIVO_SIN_CUENTAS_MUESTRA_MOTOR_DBI)
   # Armar ese plan vuelve a preparar la tabla, y esas consultas viajan al
   # motor: se cuentan con las demas y el plan las anuncia
   # (ver `.plan_spool_dbi()`).

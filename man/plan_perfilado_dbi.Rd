@@ -423,7 +423,10 @@ cuenta las filas repetidas de la tabla entera (\code{meta$duplicados_exactos} qu
 \code{resumen_tabla$columnas$n_faltantes_disfrazados}): son las dos cuentas que la
 recorren otra vez además de los agregados de cada columna, y en una tabla ancha o
 grande pueden ser lo más caro de la corrida. \code{perfil_muestra} sigue contando los
-suyos sobre lo que lee. El plan las lista con cero consultas.}
+suyos sobre lo que lee. El plan las lista con cero consultas. Con
+\code{universo = "muestra_motor"} o \code{bloque_filas} el motor no las cuenta nunca: el plan
+las lista con cero y el motivo de esa vía, y en la muestra del motor
+\code{n_faltantes_disfrazados} es la cuenta de la muestra, que sale sin otra consulta.}
 }
 \value{
 Data frame de clase \code{plan_perfilado_dbi} con \code{clase_consulta},

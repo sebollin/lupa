@@ -1710,7 +1710,10 @@
     plan$n_consultas <- as.numeric(plan$n_consultas)
     plan$n_consultas_max <- as.numeric(plan$n_consultas_max)
     plan <- rbind(previas, plan, posteriores)
-    plan <- plan[plan$n_consultas > 0 | plan$n_consultas_max > 0, , drop = FALSE]
+    # Las clases sin consultas se van, salvo las que el plan anuncia con cero a
+    # proposito (`.filas_cuentas_tabla_entera_dbi()`).
+    plan <- plan[plan$n_consultas > 0 | plan$n_consultas_max > 0 |
+                   plan$clase_consulta %in% .CLASES_CUENTAS_TABLA_ENTERA_DBI, , drop = FALSE]
     rownames(plan) <- NULL
   }
   totales <- .totales_plan_consultas_dbi(plan)
@@ -1905,6 +1908,9 @@
            "escanea la tabla completa", est_req$max)
     )
   }
+  posteriores <- rbind(
+    posteriores, .filas_cuentas_tabla_entera_dbi(.MOTIVO_SIN_CUENTAS_BLOQUES_DBI)
+  )
   plan <- .plan_bloques_fuente_dbi(
     fuente, bloque_filas, preparacion$campos, metricas,
     preparacion$bloque_muestra, preparacion$muestra, orden_muestra,

@@ -65,6 +65,44 @@ test_that("sin las cuentas de la tabla entera no se mandan, y el plan lo dice", 
   }
 })
 
+test_that("la muestra del motor y los bloques anuncian las dos cuentas, que no hacen", {
+  skip_if_not_installed("RSQLite")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  .cte_tabla(con)
+  vias <- list(
+    muestra_motor = list(universo = "muestra_motor", muestra_motor = 100L),
+    bloques = list(bloque_filas = 50L)
+  )
+  motivos <- c(
+    muestra_motor = .MOTIVO_SIN_CUENTAS_MUESTRA_MOTOR_DBI,
+    bloques = .MOTIVO_SIN_CUENTAS_BLOQUES_DBI
+  )
+  for (nombre in names(vias)) {
+    emitidas <- c()
+    for (cte in c(TRUE, FALSE)) {
+      r <- do.call(.cte_correr, c(list(con, cuentas_tabla_entera = cte), vias[[nombre]]))
+      r <- r$resumen_tabla
+      info <- paste(nombre, cte)
+      for (plan in list(r$meta$plan, do.call(plan_perfilado_dbi, c(list(
+        con, "lupa_cte", sentinelas_numericos = -99, cadenas_ausencia = "s/d",
+        cuentas_tabla_entera = cte
+      ), vias[[nombre]])))) {
+        filas <- plan[plan$clase_consulta %in% .CLASES_CUENTAS_TABLA_ENTERA_DBI, ]
+        expect_setequal(filas$clase_consulta, .CLASES_CUENTAS_TABLA_ENTERA_DBI)
+        expect_true(all(filas$n_consultas == 0 & filas$n_consultas_max == 0), info = info)
+        expect_true(all(filas$alcance == motivos[[nombre]]), info = info)
+      }
+      expect_identical(r$meta$duplicados_exactos$estado, "no_disponible", info = info)
+      expect_identical(r$meta$duplicados_exactos$motivo, motivos[[nombre]], info = info)
+      expect_identical(r$meta$consultas$conciliacion$estado, "conciliado", info = info)
+      emitidas <- c(emitidas, r$meta$consultas$emitidas)
+    }
+    # No hacen esas cuentas: el argumento no cambia lo que se manda.
+    expect_identical(emitidas[[1L]], emitidas[[2L]], info = nombre)
+  }
+})
+
 test_that("cuentas_tabla_entera solo acepta TRUE o FALSE", {
   skip_if_not_installed("RSQLite")
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
