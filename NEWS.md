@@ -37,6 +37,12 @@ que siguen.
   acusaba el 85 % y ahora el 3,1 %; un `999` entre edades o importes se sigue viendo
   (`benchmark/medir_vecinos_centinela.R`). Si uno que no se acusa es un faltante, se
   declara con `sentinelas_numericos`.
+- **Una cadena declarada ausente ya no decide el tipo de la columna.** Con setenta `S/D`
+  declarados y treinta importes, el tipo se infería contando las celdas declaradas: la
+  columna salía `texto` y perdía el resumen, `outliers`, `negativos_no_permitidos` y los
+  formatos de fecha que publica con esas celdas vacías. Ahora el tipo es el de los
+  valores que quedan, también en `perfilar_dbi()` y en `perfilar_por()`. Un centinela
+  numérico declarado sigue votando: es un número.
 - **Una escala hecha con un signo (`*` a `*****`) ya no pierde su primer escalón.** La
   `*` está en la lista de marcas de ausencia: en una columna de puntuaciones se contaba
   como faltante disfrazado, y el plan por omisión la convertía en `NA`. Una marca hecha

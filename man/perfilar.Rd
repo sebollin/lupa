@@ -358,9 +358,10 @@ otro hallazgo del perfil: el perfil se calcula sobre la tabla con las
 celdas declaradas en \code{NA}, y solo unas pocas cuentas ven la celda tal como
 está guardada. Son las de ausencia (\code{n_faltantes}, los faltantes
 disfrazados, \code{n_valores_excluidos_resumen} y su estado: lo declarado se
-cuenta una sola vez, como faltante disfrazado), las de presencia
-(\code{n_distintos}, \code{tasa_distintos}, la moda) y el tipo inferido. Todo lo
-demás la lee como ausente: el resumen y la secuencia entera, los atípicos,
+cuenta una sola vez, como faltante disfrazado) y las de presencia
+(\code{n_distintos}, \code{tasa_distintos}, la moda). El tipo inferido sale de los
+valores que quedan: una cadena declarada no vota, y un centinela numérico
+declarado sí, porque es un número. Todo lo demás la lee como ausente: el resumen y la secuencia entera, los atípicos,
 la concentración, los dominios y las reglas de fecha, los formatos de
 fecha, los textos y números escritos, los patrones, los datos personales,
 la ley de Benford, las relaciones de orden, aritméticas y funcionales, la

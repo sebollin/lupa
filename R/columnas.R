@@ -1358,18 +1358,15 @@
     }
   }
 
-  inferencia <- .inferir_tipo_interno(
-    if (!.es_columna_blob(x) &&
-        .tipo_se_infiere_de_los_valores(x_analisis)) {
-      x_analisis
-    } else {
-      x_identidad
-    }, muestra = muestra, conservar_cache = TRUE
-  )
-  formatos <- inferencia$formatos_fecha
-  if (is.null(formatos)) formatos <- detectar_formatos_fecha(
-    x_analisis, muestra = muestra
-  )
+  # El tipo y la convencion decimal, sin las cadenas declaradas, como en
+  # `.perfilar_columna_con_ausencia()`. Si todo lo presente esta declarado,
+  # deciden con ellas.
+  declaradas <- .mascara_ausencia_declarada_entrada(x, NULL, cadenas_ausencia)
+  x_tipo <- x_analisis
+  if (any(declaradas) && length(declaradas) == length(x_tipo) &&
+      any(!declaradas & !is.na(x_tipo))) {
+    x_tipo[declaradas] <- NA
+  }
   claves_identidad <- if (is.character(x_identidad) ||
                           is.factor(x_identidad)) {
     .clave_bytes(x_identidad)
@@ -1378,16 +1375,29 @@
     x_identidad, claves = claves_identidad, rapido = TRUE
   )
   vocabulario <- if (
-    (is.character(x_analisis) || is.factor(x_analisis)) &&
-      NROW(x_analisis) > 1L && is.finite(n_distintos) &&
-      n_distintos / NROW(x_analisis) <= .umbral_vocabulario_codificacion
+    (is.character(x_tipo) || is.factor(x_tipo)) &&
+      NROW(x_tipo) > 1L && is.finite(n_distintos) &&
+      n_distintos / NROW(x_tipo) <= .umbral_vocabulario_codificacion
   ) {
-    unique(x_analisis[!is.na(x_analisis)])
+    unique(x_tipo[!is.na(x_tipo)])
   } else NULL
   numeros_texto <- .analizar_numeros_texto(
-    x_analisis, vocabulario = vocabulario, n_distintos = n_distintos,
+    x_tipo, vocabulario = vocabulario, n_distintos = n_distintos,
     directo = is.null(vocabulario) &&
-      (is.character(x_analisis) || is.factor(x_analisis))
+      (is.character(x_tipo) || is.factor(x_tipo))
+  )
+  inferencia <- .inferir_tipo_interno(
+    if (!.es_columna_blob(x) &&
+        .tipo_se_infiere_de_los_valores(x_analisis)) {
+      x_tipo
+    } else {
+      x_identidad
+    }, muestra = muestra, conservar_cache = TRUE,
+    convencion_numero_texto = numeros_texto$convencion
+  )
+  formatos <- inferencia$formatos_fecha
+  if (is.null(formatos)) formatos <- detectar_formatos_fecha(
+    x_analisis, muestra = muestra
   )
   inferencia$convencion_numero_texto <- numeros_texto$convencion
   regla <- .regla_ausencia(
@@ -4763,9 +4773,8 @@
 #   resumen dejo afuera y su estado: la celda declarada se cuenta una vez, como
 #   disfrazada, y queda en `n_valores_excluidos_resumen`) y las de presencia que
 #   aprueba la tabla de efectos (`n_distintos`, la moda: la celda guardada es un
-#   valor distinto y puede ser la moda). El tipo inferido tambien sale de la
-#   columna guardada: lo que las cadenas declaradas votan en la inferencia se
-#   decide aparte, con el resto de la regla de ausencia.
+#   valor distinto y puede ser la moda). El tipo inferido no: sale de la verdad,
+#   como el resto del perfil.
 #
 # La fila publicada (`fila_publicada`) es la de la verdad con esas cuentas; los
 # hallazgos de faltantes la leen a ella y el resto de los hallazgos la fila de
@@ -4774,6 +4783,25 @@
 # personales, el largo de los codigos, la casi clave- seguian leyendo la celda:
 # un `"01/01/1900"` declarado en una columna de fechas ISO publicaba
 # `formatos_fecha_mixtos` como error.
+# Las celdas declaradas que votan el tipo de la columna de la verdad: las de un
+# centinela numerico (`-999`, `"0"`), con su texto. Una cadena declarada (`S/D`)
+# no es un valor de ningun tipo y no vota. `NULL` si no hay ninguna.
+.celdas_que_votan_el_tipo <- function(original, ausencia, cadenas_ausencia,
+                                      aplicable = NULL) {
+  if (!(is.character(original) || is.factor(original)) || !is.logical(ausencia) ||
+      length(ausencia) != NROW(original) || !any(ausencia)) {
+    return(NULL)
+  }
+  cadenas <- .mascara_ausencia_declarada_entrada(original, NULL, cadenas_ausencia)
+  mascara <- ausencia & !cadenas
+  if (is.logical(aplicable) && length(aplicable) == length(mascara)) {
+    mascara <- mascara & aplicable
+  }
+  if (!any(mascara)) return(NULL)
+  list(mascara = mascara,
+       valores = .texto_analizable(original[mascara])$valores)
+}
+
 .perfilar_columna_con_ausencia <- function(
     x, original, ausencia, nombre, muestra, max_patrones,
     distinguir_mayusculas, expandir, umbral_patron_raro,
@@ -4793,6 +4821,9 @@
     cadenas_ausencia = cadenas_ausencia, codigo = codigo,
     max_largo_valor_vocabulario = max_largo_valor_vocabulario,
     inferencia_dada = cuentas$inferencia,
+    restituir_tipo = .celdas_que_votan_el_tipo(
+      original, ausencia, cadenas_ausencia, aplicable
+    ),
     disfrazados_dados = .disfrazados_sin_celdas(
       cuentas$faltantes_disfrazados, ausencia, aplicable
     )
@@ -4865,6 +4896,7 @@
                               max_largo_valor_vocabulario =
                                 .MAX_LARGO_VALOR_CASI_DUPLICADOS,
                               ausencia = NULL, original = NULL,
+                              restituir_tipo = NULL,
                               inferencia_dada = NULL,
                               solo_cuentas = FALSE,
                               disfrazados_dados = NULL) {
@@ -5031,28 +5063,36 @@
   # convencion es la de la columna entera.
   # El perfilado conserva el resultado intermedio sólo durante esta llamada;
   # la función exportada `inferir_tipo()` nunca devuelve ese caché.
-  # Con `inferencia_dada` el tipo viene de la columna guardada (la que voto con
-  # sus celdas declaradas, como hasta ahora: ver `.perfilar_columna_con_ausencia()`)
-  # y los formatos de fecha se detectan en esta, sin ellas. Donde aquella no los
-  # detecto -una columna numerica- tampoco esta: su intermedio, tantas cadenas
-  # como filas, quedaba retenido hasta el final del perfil.
-  inferencia <- if (is.null(inferencia_dada)) {
-    .inferir_tipo_interno(
-      if (!.es_columna_blob(x) &&
-          .tipo_se_infiere_de_los_valores(x_analisis_diagnostico)) {
-        x_analisis_diagnostico
-      } else {
-        x_identidad
-      }, muestra = muestra, conservar_cache = TRUE,
-      convencion_numero_texto = numeros_texto$convencion
-    )
-  } else inferencia_dada
-  formatos <- if (is.null(inferencia_dada) ||
-                  is.null(inferencia$formatos_fecha)) {
-    inferencia$formatos_fecha
-  } else {
-    .detectar_formatos_fecha_interno(x_analisis_diagnostico, muestra = muestra)
+  # Tambien en la columna de la verdad: el tipo es el de los valores que quedan.
+  # Con setenta `S/D` declarados y treinta importes, la columna guardada votaba
+  # `texto` y la columna perdia el resumen, los atipicos y los negativos que
+  # publica con esas celdas vacias. Un centinela numerico declarado si vota
+  # (`restituir_tipo`): es un numero, y dice que la columna es de numeros. Si no
+  # queda ningun valor -todo lo presente esta declarado-, decide la guardada
+  # (`inferencia_dada`).
+  se_infiere <- !.es_columna_blob(x) &&
+    .tipo_se_infiere_de_los_valores(x_analisis_diagnostico)
+  x_tipo <- if (se_infiere) x_analisis_diagnostico else x_identidad
+  restituido <- se_infiere && is.list(restituir_tipo) &&
+    length(restituir_tipo$mascara) == NROW(x_tipo)
+  convencion_tipo <- numeros_texto$convencion
+  if (restituido) {
+    x_tipo[restituir_tipo$mascara] <- restituir_tipo$valores
+    # Con su convencion decimal: `1.152.921.504.606.846.976,0` la trae.
+    convencion_tipo <- .analizar_numeros_texto(x_tipo)$convencion
   }
+  inferencia <- .inferir_tipo_interno(
+    x_tipo, muestra = muestra, conservar_cache = TRUE,
+    convencion_numero_texto = convencion_tipo
+  )
+  if (!is.null(inferencia_dada) && identical(inferencia$tipo, "desconocido")) {
+    inferencia <- inferencia_dada
+    restituido <- TRUE
+  }
+  # Los formatos, los de esta columna, sin las celdas declaradas.
+  formatos <- if (restituido && !is.null(inferencia$formatos_fecha)) {
+    .detectar_formatos_fecha_interno(x_analisis_diagnostico, muestra = muestra)
+  } else inferencia$formatos_fecha
   if (is.null(formatos)) {
     formatos <- detectar_formatos_fecha(
       x_analisis_diagnostico, muestra = muestra

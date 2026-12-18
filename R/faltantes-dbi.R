@@ -1819,6 +1819,24 @@
   )
 }
 
+# Los pares (valor, cuenta) de una columna de texto con las cadenas declaradas
+# ausentes fuera de lo que decide el tipo: su texto pasa a `NA`, y su cuenta
+# queda. Un centinela numerico declarado es un numero y vota, como en la memoria
+# (`.celdas_que_votan_el_tipo()`).
+.pares_sin_declaradas_dbi <- function(pares, sentinelas, cadenas) {
+  if (!length(pares$analizables)) return(pares)
+  declaradas <- .mascara_ausencia_declarada_entrada(
+    pares$analizables, NULL, cadenas
+  )
+  # Si todo lo presente esta declarado, decide la columna guardada, como en la
+  # memoria.
+  if (any(declaradas) && length(declaradas) == length(pares$analizables) &&
+      any(!declaradas & !is.na(pares$analizables))) {
+    pares$analizables[declaradas] <- NA
+  }
+  pares
+}
+
 # Con mas valores distintos que la cota, la consulta lee los pares mas
 # frecuentes (`ORDER BY COUNT(*) DESC`, el mismo subconjunto en todos los
 # motores). La decision se toma solo si vale para cualquier resto: aun si
@@ -2178,6 +2196,13 @@
       convencion <- .convencion_pares_texto_dbi(pares)
     }
     sentinelas_campo <- .sentinelas_de_columna(sentinelas_numericos, campo)
+    # El tipo y la convencion decimal se deciden sin las celdas declaradas, como
+    # en la memoria, que los decide sobre la columna con esas celdas vacias; las
+    # magnitudes las leen con su regla.
+    pares_tipo <- .pares_sin_declaradas_dbi(pares, sentinelas_campo, cadenas_campo)
+    if (!identical(pares_tipo$analizables, pares$analizables)) {
+      convencion <- .convencion_pares_texto_dbi(pares_tipo)
+    }
     cota <- base$metadatos$cota %||% .COTA_CARDINALIDAD_AUSENCIA_DBI
     truncado <- isTRUE(base$metadatos$n_distintos_crudos > cota) ||
       (!isTRUE(base$ok) && length(base$decision$motivo) == 1L &&
@@ -2194,7 +2219,7 @@
     }
     if (truncado) {
       decision <- .decision_truncada_texto_dbi(
-        pares, if (identical(universo, "tabla_completa")) n_total else NA,
+        pares_tipo, if (identical(universo, "tabla_completa")) n_total else NA,
         limite, convencion, cota
       )
       if (identical(decision$accion, "base")) next
@@ -2220,7 +2245,7 @@
       if (!is.list(cuantitativo) || !tipo %in% c("entero", "doble")) next
     } else {
       decision <- .decision_tipo_pares_dbi(
-        pares$analizables, pares$cuentas, limite, convencion
+        pares_tipo$analizables, pares_tipo$cuentas, limite, convencion
       )
       if (is.null(decision)) next
       numericos <- intersect(decision$tipos, c("entero", "doble"))

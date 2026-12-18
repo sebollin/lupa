@@ -1259,14 +1259,18 @@ test_that("lo que depende de la muestra se declara con la causa", {
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
   on.exit(DBI::dbDisconnect(con), add = TRUE)
   # Un 80 % justo de numeros, y una bandera 0/1 con dos `si`/`no` que la
-  # muestra puede tocar o no: las dos dependen de que filas caen.
+  # muestra puede tocar o no: las dos dependen de que filas caen. Una cadena
+  # declarada no vota el tipo: con `S/D` en lugar de `nota`, la columna es de
+  # numeros con cualquier muestra.
   DBI::dbWriteTable(con, "t", data.frame(
-    umbral = c(rep("7", 1600L), rep("S/D", 400L)),
+    umbral = c(rep("7", 1600L), rep("nota", 400L)),
     bandera = c(rep(c("0", "1"), 998L), "si", "no", "S/D", "S/D"),
+    declarada = c(rep("7", 1600L), rep("S/D", 400L)),
     stringsAsFactors = FALSE
   ))
   p <- .perfiles_texto_dbi(con, "t", cadenas_ausencia = "S/D")
   sql <- p$dbi$resumen_tabla$sql
+  expect_identical(unique(.estados_texto_dbi(p$dbi, "declarada")), "calculado")
   for (campo in c("umbral", "bandera")) {
     expect_identical(unique(.estados_texto_dbi(p$dbi, campo)),
                      "no_disponible", label = campo)
