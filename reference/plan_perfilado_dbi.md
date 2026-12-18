@@ -589,8 +589,9 @@ agregados; los topes no cambian ninguna consulta SQL de resumen.
 El costo no se declara como un número sino como un rango: `total_minimo`
 es el extremo inferior, que supone que la política omite la moda cuya
 cardinalidad no se conoce, y `total_maximo` el superior, que supone que
-la ejecuta. `total` conserva el extremo inferior para no cambiar a los
-consumidores que usan la cuenta esperada;
+la ejecuta. `total` es la cuenta esperada; `total_minimo` puede quedar
+por debajo en las consultas que los datos hacen innecesarias, como la de
+filas repetidas si una columna no repite ningún valor.
 [`print()`](https://rdrr.io/r/base/print.html) y los atributos
 `total_minimo` y `total_maximo` publican el intervalo completo cuando
 una condicional puede agregar consultas. La mediana queda fuera de ese

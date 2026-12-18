@@ -99,13 +99,14 @@ en las secciones que siguen.
   - Los topes de celdas y de bytes se miden sobre las filas elegidas y
     no sobre una sonda: una tabla de 50.000 filas con un factor de
     50.000 niveles se leía hasta la fila 16.631, y ahora entera.
-  - Sobre una tabla que se recorta,
+  - Elegir las filas cuesta, y aun así
     [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
-    tarda entre un 1 y un 12 % más, y su pico de memoria va de un 10 %
-    menos a un 29 % más. Una función suelta sobre millones de textos
-    distintos tarda más:
+    tarda entre un 1 y un 32 % menos que la 0.1.2 sobre una tabla que se
+    recorta, por lo que se aceleró lo demás. Su pico de memoria va de un
+    19 % menos a un 37 % más. Una función suelta sobre millones de
+    textos distintos sí tarda más:
     [`descubrir_patrones()`](https://sebollin.github.io/lupa/reference/descubrir_patrones.md)
-    sobre 2.000.000 pasa de 0,2 a 6,5 segundos
+    sobre 2.000.000 pasa de 0,3 a 6,8 segundos
     (`benchmark/medir_costo_huella.R`).
 
 - **Los duplicados aproximados de una tabla de más de 10.000 filas son
@@ -128,8 +129,12 @@ en las secciones que siguen.
   decimal, un texto o un infinito. Ahora el máximo exacto va en
   `maximo_exacto` y las medidas en doble quedan sin cifra
   (`omitidos_precision`), también con parte decimal
-  (`9007199254740993.0`). El desglose de los no finitos y los límites de
-  Tukey que no dependen de esos valores se conservan.
+  (`9007199254740993.0`). Un extremo decimal se publica con sus cifras
+  (`3.75` en `minimo_exacto`),
+  [`comparar_perfiles()`](https://sebollin.github.io/lupa/reference/comparar_perfiles.md)
+  los compara exactos, y el que puede ser un número en notación
+  científica queda en `NA`. El desglose de los no finitos y los límites
+  de Tukey que no dependen de esos valores se conservan.
 
 - **`TRUE` es `1` y `FALSE` es `0` en la pertenencia por valor**, como
   en `%in%`: los dominios de `ValoresPosiblesPorExtension` y de
@@ -163,9 +168,13 @@ en las secciones que siguen.
   - Si las filas de afuera comparten otra constante (otro tipo de
     cambio, otra tasa), la evidencia la dice.
   - No se informa una dependencia hacia una columna casi constante que
-    sólo explican valores que aparecen una vez.
+    sólo explican valores que aparecen una vez en la tabla. En una tabla
+    con más filas que `muestra`, los pares informados pueden ser otros
+    también porque la muestra es otra.
   - `casi_duplicados_vocabulario` no toma dos valores de un solo
-    carácter como errata uno del otro.
+    carácter como errata uno del otro. Una columna de códigos de un
+    carácter (`0`, `1`, `2`) tampoco trae ya el hallazgo `ok` que decía
+    que no se formaron grupos.
 
 - **[`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
   aplica en el resumen SQL lo que se declara.** La 0.1.2 no aplicaba
@@ -457,6 +466,11 @@ en las secciones que siguen.
   y por ella
   [`analizar()`](https://sebollin.github.io/lupa/reference/analizar.md),
   agrega `asociacion_con_signo`, el coeficiente con su dirección.
+- [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
+  es más rápido con columnas `integer64`: sus valores se pasaban a texto
+  de a uno para buscar datos personales, y ahora de una vez. Las
+  columnas de texto que son todas ASCII también se revisan en menos
+  tiempo.
 
 ### Bases de datos
 
@@ -476,10 +490,13 @@ en las secciones que siguen.
 - [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
   cuenta en el motor las filas repetidas exactas
   (`meta$duplicados_exactos`), con una regla igual en R y en los seis
-  motores: texto byte a byte, `CHAR` sin relleno, decimales y fechas con
-  su valor exacto, y una ausencia declarada igual a un `NULL`. Donde el
-  motor no puede, la cifra sale de la muestra si leyó la tabla entera, o
-  queda `NA` con el motivo.
+  motores: texto byte a byte, `CHAR` sin relleno, números y fechas con
+  su valor exacto, y una ausencia declarada igual a un `NULL`. Los demás
+  tipos (un intervalo, un `jsonb`, una geometría, un tipo propio) se
+  comparan por el texto con que los escribe el motor, porque su `=`
+  puede dar por iguales valores distintos. Donde el motor no puede, la
+  cifra sale de la muestra si leyó la tabla entera, o queda `NA` con el
+  motivo.
 - [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
   lee del catálogo las claves únicas (con su semántica de `NULL`), las
   claves foráneas y si el motor las valida, y las columnas `NOT NULL`
@@ -585,6 +602,9 @@ en las secciones que siguen.
   bloques de 10.000 pasan de 33 a 13 segundos de procesador. En
   PostgreSQL 9.3, 50.000 filas por 20 columnas de punto flotante pasan
   de 207 a 100 segundos.
+- [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+  cuenta más rápido los distintos: desde PostgreSQL 13, agrupa cada
+  columna en vez de usar `COUNT(DISTINCT)`.
 
 ### Medir la calidad
 
@@ -668,14 +688,14 @@ en las secciones que siguen.
   cambio de formato en 17 de 20 pares. Un hallazgo, un patrón o un tipo
   inferido que sólo vio una lectura parcial sale `no_comparable`, con
   sus dos valores y el motivo. La severidad de un cambio es la del que
-  la muestra prueba, no la del que midió. `universo_anterior` y
+  la muestra prueba, no la del que midió. Con una muestra parcial de
+  [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+  el tipo inferido sale igual, y los patrones y los hallazgos no se
+  comparan: lo dice la fila `muestra`. `universo_anterior` y
   `universo_actual` dicen de qué filas salió cada lado;
   [`rbind()`](https://rdrr.io/r/base/cbind.html) une una deriva guardada
   antes con ellas en `NA`. Una tabla de hasta 100.000 filas y un millón
   de celdas se lee entera por omisión, y en ella nada de esto cambia.
-  Vale también entre un objeto de
-  [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
-  y un perfil en memoria.
 - [`comparar_perfiles()`](https://sebollin.github.io/lupa/reference/comparar_perfiles.md)
   **no afirma lo que decide una política que cambió.** Con los mismos
   datos, declarar un centinela, un dominio, `normalizar = FALSE` o una
@@ -725,8 +745,11 @@ en las secciones que siguen.
   [`analizar()`](https://sebollin.github.io/lupa/reference/analizar.md).
   Con una muestra parcial, el rango, la cardinalidad y los faltantes,
   con los disfrazados y la `aplicabilidad` declarada, salen de lo que el
-  motor contó sobre la tabla entera. Antes había que pasar
-  `$perfil_muestra`, y lo que la muestra no leía no se comparaba.
+  motor contó sobre la tabla entera. Una entrega guardada por la 0.1.2
+  no trae la cuenta de los disfrazados: ahí los faltantes pueden salir
+  `no_comparable`, y la fila dice cuánto cambiaron los `NULL`. Antes
+  había que pasar `$perfil_muestra`, y lo que la muestra no leía no se
+  comparaba.
 - Los patrones cuentan los textos que superan
   `max_largo_valor_vocabulario`: 10 de 100 valores cortos con 400 largos
   del mismo patrón daban una suba donde había una baja. Y con un
@@ -856,6 +879,17 @@ en las secciones que siguen.
 
 ### Correcciones
 
+- **Una columna de textos muy largos que empiezan igual ya no cierra la
+  sesión de R.** Pasaba en
+  [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
+  y
+  [`descubrir_patrones()`](https://sebollin.github.io/lupa/reference/descubrir_patrones.md)
+  con tres o más textos distintos que comparten decenas de miles de
+  caracteres iniciales, como las geometrías escritas
+  `MULTIPOLYGON (((...` de muchas tablas de datos abiertos: el orden por
+  bytes de R agotaba la pila de C, y
+  [`tryCatch()`](https://rdrr.io/r/base/conditions.html) no lo puede
+  atrapar. Ahora se ordenan por tramos, con el mismo resultado.
 - Una fecha-hora guardada como segundos, lo que deja RSQLite con un
   `POSIXct`, ya no sale `dato_personal_posible`. Se reconoce la serie y
   no el valor: instantes al minuto, a la hora o al día, y bastantes para

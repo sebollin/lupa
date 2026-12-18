@@ -722,13 +722,17 @@ su `estado` (`garantizado`, `calculado`, `estimado`, `no_disponible` o
 `no_solicitado`), el `criterio` textual de igualdad aplicado y
 `regla_columnas` por columna; la misma regla canónica se aplica en la
 muestra en R y, si el motor o la muestra no pueden reproducirla sin
-perder distinciones, la cifra queda `NA` con su `motivo`. `fuente` dice
-de dónde sale. Las cuenta el motor; con ausencia declarada en un texto,
-después de la muestra, que si lee la tabla entera dice cómo está
-escrita. Sólo si el motor no puede (una columna de SQLite sin tipo, más
-escrituras de las que entran en una consulta) sale de `perfil_muestra`,
-y ahí únicamente si R representa cada celda y el controlador la entrega
-entera. Una `fecha` declarada queda también en
+perder distinciones, la cifra queda `NA` con su `motivo`. Un tipo del
+que no se sabe que su `=` distinga todos sus valores se compara por el
+texto con que lo escribe el motor (`texto_del_motor`). `fuente` dice de
+dónde sale: desde 100.000 filas, si una columna tiene tantos valores
+distintos como filas la tabla, no hay filas repetidas y la consulta no
+se manda (`columna_sin_repetidos`). Las cuenta el motor; con ausencia
+declarada en un texto, después de la muestra, que si lee la tabla entera
+dice cómo está escrita. Sólo si el motor no puede (una columna de SQLite
+sin tipo, más escrituras de las que entran en una consulta) sale de
+`perfil_muestra`, y ahí únicamente si R representa cada celda y el
+controlador la entrega entera. Una `fecha` declarada queda también en
 `resumen_tabla$meta$fecha_hora`, con
 `resumen_tabla$meta$fecha_declarada = TRUE`, aunque no haya muestra
 (`bloque_muestra = "solo_agregados"`); sin `fecha`, esos campos no

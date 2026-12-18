@@ -683,8 +683,9 @@ SQL de resumen.</p>
 <p>El costo no se declara como un número sino como un rango: <code>total_minimo</code> es
 el extremo inferior, que supone que la política omite la moda cuya
 cardinalidad no se conoce, y <code>total_maximo</code> el superior, que supone que la
-ejecuta. <code>total</code> conserva el extremo inferior para no cambiar a los
-consumidores que usan la cuenta esperada; <code><a href="https://rdrr.io/r/base/print.html" class="external-link">print()</a></code> y los atributos
+ejecuta. <code>total</code> es la cuenta esperada; <code>total_minimo</code> puede quedar por debajo en
+las consultas que los datos hacen innecesarias, como la de filas repetidas si una
+columna no repite ningún valor. <code><a href="https://rdrr.io/r/base/print.html" class="external-link">print()</a></code> y los atributos
 <code>total_minimo</code> y <code>total_maximo</code> publican el intervalo completo cuando una
 condicional puede agregar consultas. La mediana queda fuera de ese supuesto
 proporcional y se cuenta según las columnas numéricas solicitadas. Ambos

@@ -2073,11 +2073,12 @@ una o dos centrales: se publica si cada una cabe exacta en un doble
 para una columna de texto con esos enteros, se lea como `entero` o como
 `doble`: la guarda mira los valores que entran en las magnitudes,
 después de sacar los centinelas y las cadenas declaradas y lo que no es
-finito (`Inf`, `NaN`, `1e400`), que se cuentan como excluidos. Si entre
-esos valores hay decimales, los extremos exactos no salen del texto y
-quedan en `NA`; la mediana sigue la misma regla de sus centrales. Lo
-demás del resumen no cambia por la guarda: el desglose de los no finitos
-se publica, y los límites de Tukey se evalúan si sus cuartiles y sus
+finito (`Inf`, `NaN`, `1e400`), que se cuentan como excluidos. Si un
+extremo es un decimal, se publica con sus cifras (`"-3.5"`); si puede
+ser un número en notación científica, que no las dice todas, queda en
+`NA`. La mediana sigue la misma regla de sus centrales. Lo demás del
+resumen no cambia por la guarda: el desglose de los no finitos se
+publica, y los límites de Tukey se evalúan si sus cuartiles y sus
 límites no dependen de valores de 2^53 o más. Cuando la conversión de
 texto deja valores presentes afuera —haya muestreo o no, porque la
 conversión descarta lo que no puede leer en los dos casos—,

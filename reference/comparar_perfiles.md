@@ -1143,15 +1143,18 @@ cargar como `S/D` está al final. Cuántos disfrazados puede haber sale de
 lo que el motor sí contó: un lógico y una fecha no tienen, un marcador
 no se repite más que la moda, y si la muestra vio todos los valores
 distintos no hay otros. Si con eso el cambio no llega a `umbral_cambio`,
-la fila sale `no_comparable` con las dos proporciones; si los `NULL`
-solos llegan, se afirma ese cambio, como máximo `sospechoso`. Le pasa a
-un objeto guardado por la 0.1.2, que no contaba los disfrazados: volver
-a perfilar esa entrega lo resuelve.
+la fila sale `no_comparable` con las dos proporciones, y dice cuánto
+cambiaron los `NULL`, que sí se contaron; si los `NULL` solos llegan, se
+afirma ese cambio, como máximo `sospechoso`. Le pasa a un objeto
+guardado por la 0.1.2, que no contaba los disfrazados: volver a perfilar
+esa entrega lo resuelve.
 
-Los patrones, los hallazgos y el tipo inferido sólo los mide la muestra,
-y no se comparan como cambios de la tabla. Los extremos de una fecha
-—también la que se guarda como texto— se compararían si el resumen SQL
-los calculara en los dos lados; no los calcula, y la fila
+Los patrones y los hallazgos sólo los mide la muestra, y no se comparan
+como cambios de la tabla: lo dice la fila `muestra`. El tipo inferido de
+una columna de texto también sale de la muestra: si no es el mismo, su
+fila queda `no_comparable`, con los dos valores. Los extremos de una
+fecha —también la que se guarda como texto— se compararían si el resumen
+SQL los calculara en los dos lados; no los calcula, y la fila
 `rango / no_comparable` lo dice con el motivo
 `sin_cifra_sql:el_resumen_sql_no_calcula_minimo_fecha_ni_maximo_fecha`.
 El vocabulario tampoco: el resumen SQL no guarda valores, y sus columnas
