@@ -102,6 +102,10 @@
 # que `4197.38 ml`, que la separacion deja fuera de la forma de identificador.
 # Solo las unidades de la lista cerrada: `1.0beta`, `1.01a` o `12.5s` son
 # versiones, secciones o coordenadas, y siguen siendo codigo, como `101a`.
+# Un numero escrito con todas sus cifras y una unidad pegada detras: la unidad
+# es lo que captura.
+.PATRON_NUMERO_CON_UNIDAD <- "^[+-]?(?:[0-9]+(?:[.,][0-9]+)?|[.,][0-9]+)([^0-9.,+-][^.,+-]*)$"
+
 .formas_inferencia_tipo <- function(formas, convencion_numero_texto) {
   formas_minusculas <- .minusculas_para_comparar(formas, recortar = FALSE)
   logicos_base <- formas_minusculas %in% c(
@@ -138,6 +142,20 @@
     candidatas <- formas[con_unidad]
     con_unidad[con_unidad] <- .compatibles_numero_texto(candidatas)$compatible &
       .unidad_de_medida_conocida(sub("^.*[0-9]", "", candidatas))
+  }
+  # Un entero con unidad (`5ml`) tiene la forma de un codigo, salvo que toda la
+  # columna escriba numeros con esa misma unidad: `5ml`, `10ml`, `2.5ml` son
+  # cantidades, y todas distintas salian `identificador` desde cinco filas.
+  candidatas <- forma_id & tiene_letras_numeros & !con_unidad
+  if (sum(candidatas) >= 2L) {
+    con_numero <- tiene_letras_numeros & forma_id
+    unidad <- sub(.PATRON_NUMERO_CON_UNIDAD, "\\1", formas[con_numero], perl = TRUE)
+    escrita <- grepl(.PATRON_NUMERO_CON_UNIDAD, formas[con_numero], perl = TRUE) &
+      .unidad_de_medida_conocida(unidad)
+    if (all(escrita) &&
+        length(unique(.minusculas_para_comparar(unidad, recortar = FALSE))) == 1L) {
+      con_unidad <- con_unidad | candidatas
+    }
   }
   estructura_id <- forma_id &
     (tiene_cero_inicial | (tiene_letras_numeros & !con_unidad))

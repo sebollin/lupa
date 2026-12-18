@@ -319,6 +319,8 @@ que siguen.
   escrito como texto y no como identificador. Un entero (`5ml`) sigue teniendo la forma
   de un código: si son ocho de cada diez y casi no se repiten, la columna es
   `identificador`, y los decimales bajan su `proporcion_tipo_inferido`, que antes era 1.
+  Salvo que toda la columna escriba números con la misma unidad (`5ml`, `10ml`, `2.5ml`):
+  son cantidades, y se leen como números escritos como texto.
   La conversión se ofrece sin marcar, salvo que el resto de la columna tenga la misma
   unidad. Con un espacio (`120 kcal`) se marca si la unidad está en una lista de las
   comunes.

@@ -1,0 +1,32 @@
+# Una columna de numeros con la misma unidad pegada (`5ml`, `10ml`), todos
+# distintos, salia `identificador` desde cinco filas. Son cantidades: se leen
+# como numeros escritos como texto. Un entero con unidad sigue siendo un codigo
+# si la columna mezcla unidades o trae otras formas.
+
+.upm_tipo <- function(x) {
+  suppressWarnings(suppressMessages(perfilar(
+    data.frame(v = x, stringsAsFactors = FALSE),
+    fecha = as.POSIXct("2026-01-15", tz = "UTC"), analizar_dependencias = FALSE
+  )))$columnas
+}
+
+test_that("los numeros con la misma unidad son cantidades y no codigos", {
+  for (k in c(5L, 8L, 20L)) {
+    fila <- .upm_tipo(paste0(seq(5L, by = 5L, length.out = k), "ml"))
+    expect_identical(fila$tipo_inferido, "texto", info = k)
+    expect_identical(fila$n_numeros_texto, k, info = k)
+  }
+  # Con decimales de la misma unidad entre los enteros, igual.
+  expect_identical(.upm_tipo(c("5ml", "10ml", "2.5ml", "20ml", "25ml"))$tipo_inferido, "texto")
+})
+
+test_that("con otra unidad o con otra forma, sigue siendo un codigo", {
+  expect_identical(.upm_tipo(c("5ml", "10g", "15ml", "20ml", "25ml"))$tipo_inferido,
+                   "identificador")
+  expect_identical(.upm_tipo(c("5ml", "10ml", "15ml", "20ml", "x25"))$tipo_inferido,
+                   "identificador")
+  expect_identical(.upm_tipo(c("101a", "102b", "103c", "104d", "105e"))$tipo_inferido,
+                   "identificador")
+  expect_identical(.upm_tipo(c("A12", "A13", "A14", "A15", "A16"))$tipo_inferido,
+                   "identificador")
+})
