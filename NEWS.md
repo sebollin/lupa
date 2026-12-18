@@ -154,7 +154,10 @@ que siguen.
   `bloque_filas` o `universo = "muestra_motor"` los distintos y la moda se cuentan en R,
   y dos valores distintos contaban como uno: un `numeric` de PostgreSQL sin escala desde
   1e15, que llega como doble, y una hora de SQL Server con decimales de segundo, que odbc
-  corta. Ahora quedan en `NA` con el motivo; sin bloques los sigue contando el motor.
+  corta. Ahora quedan en `NA` con el motivo; sin bloques los sigue contando el motor. En
+  la muestra del motor, de esa hora cortada tampoco se publican el mínimo, el máximo, la
+  media, la mediana ni el desvío, que salían de las horas sin su fracción: quedan
+  `no_disponible`, y los cuenta el motor con `bloque_muestra = "solo_agregados"`.
 - **`perfilar_dbi()` aplica en el resumen SQL lo que se declara.** La 0.1.2 no aplicaba
   nada y lo avisaba en la cobertura.
   - Los `sentinelas_numericos` declarados salen de las magnitudes y siguen contando en
