@@ -198,12 +198,12 @@ test_that("una unidad pegada al numero se lee como numero pero no se convierte p
   perfil <- perfilar(datos)
   fila <- function(columna) perfil$columnas[perfil$columnas$columna == columna, ]
   tipos <- stats::setNames(perfil$columnas$tipo_inferido, perfil$columnas$columna)
-  # Un entero con unidad tambien, si toda la columna escribe la misma unidad: son
-  # cantidades, no codigos.
-  for (columna in c("metros", "litros", "vatios", "gramos", "kilos", "coordenada", "entera")) {
+  for (columna in c("metros", "litros", "vatios", "gramos", "kilos", "coordenada")) {
     expect_identical(tipos[[columna]], "texto", info = columna)
     expect_identical(fila(columna)$n_numeros_texto, n, info = columna)
   }
+  # Un entero con una unidad de una letra sigue siendo un codigo.
+  expect_identical(tipos[["entera"]], "identificador")
   plan <- planificar_limpieza(perfil, datos)
   conversion <- plan[plan$estrategia == "convertir_numero_regional", ]
   marcada <- stats::setNames(conversion$aplicar, conversion$columna)

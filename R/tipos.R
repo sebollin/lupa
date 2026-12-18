@@ -145,15 +145,20 @@
   }
   # Un entero con unidad (`5ml`) tiene la forma de un codigo, salvo que toda la
   # columna escriba numeros con esa misma unidad: `5ml`, `10ml`, `2.5ml` son
-  # cantidades, y todas distintas salian `identificador` desde cinco filas.
+  # cantidades, y todas distintas salian `identificador` desde cinco filas. La
+  # unidad tiene que estar escrita como en la lista, en minusculas y sin plegar
+  # (`1234CC`, `12KG` o `W` junto a `w` son sufijos de codigo), y tener dos letras
+  # o mas (`1v`, `12m2` son versiones y codigos tanto como cantidades); y ningun
+  # numero puede traer ceros a la izquierda (`007kg` es un codigo con relleno).
   candidatas <- forma_id & tiene_letras_numeros & !con_unidad
   if (sum(candidatas) >= 2L) {
     con_numero <- tiene_letras_numeros & forma_id
-    unidad <- sub(.PATRON_NUMERO_CON_UNIDAD, "\\1", formas[con_numero], perl = TRUE)
+    unidad <- trimws(sub(.PATRON_NUMERO_CON_UNIDAD, "\\1", formas[con_numero], perl = TRUE))
     escrita <- grepl(.PATRON_NUMERO_CON_UNIDAD, formas[con_numero], perl = TRUE) &
-      .unidad_de_medida_conocida(unidad)
-    if (all(escrita) &&
-        length(unique(.minusculas_para_comparar(unidad, recortar = FALSE))) == 1L) {
+      !grepl("^[+-]?0[0-9]", formas[con_numero], perl = TRUE) &
+      unidad %in% .UNIDADES_MEDIDA_NUMERO &
+      nchar(gsub("[^[:alpha:]]", "", unidad, perl = TRUE)) >= 2L
+    if (all(escrita) && length(unique(unidad)) == 1L) {
       con_unidad <- con_unidad | candidatas
     }
   }

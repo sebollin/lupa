@@ -324,7 +324,9 @@ que siguen.
   de un código: si son ocho de cada diez y casi no se repiten, la columna es
   `identificador`, y los decimales bajan su `proporcion_tipo_inferido`, que antes era 1.
   Salvo que toda la columna escriba números con la misma unidad (`5ml`, `10ml`, `2.5ml`):
-  son cantidades, y se leen como números escritos como texto.
+  son cantidades, y se leen como números escritos como texto. La unidad tiene que estar
+  en minúsculas, como en la lista, y tener dos letras o más, y ningún número puede traer
+  ceros a la izquierda: `007kg`, `1234CC`, `12KG`, `1v` y `12m2` siguen siendo códigos.
   La conversión se ofrece sin marcar, salvo que el resto de la columna tenga la misma
   unidad. Con un espacio (`120 kcal`) se marca si la unidad está en una lista de las
   comunes.
