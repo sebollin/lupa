@@ -179,7 +179,7 @@ test_that("SQL Server: una hora sin su fraccion no se cuenta, y una sin decimale
         expect_true(is.na(z$frecuencia_moda), info = paste(names(via)[1], columna))
         expect_identical(z$estado("n_distintos"), "no_disponible",
                          info = paste(names(via)[1], columna))
-        expect_match(z$motivo("n_distintos"), "fracción de segundo", fixed = TRUE,
+        expect_match(z$motivo("n_distintos"), "fracci\u00f3n de segundo", fixed = TRUE,
                      info = paste(names(via)[1], columna))
       }
       for (columna in c("c", "d")) {
