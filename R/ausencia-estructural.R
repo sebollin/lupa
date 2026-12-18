@@ -392,12 +392,13 @@
   hallazgo
 }
 
-.hallazgo_ausencia_determinada <- function(columna, determinante, ajuste,
-                                           n_ausentes,
-                                           columna_texto = columna,
-                                           determinante_texto = determinante) {
-  por_umbral <- !is.null(ajuste$corte)
-  formula <- if (por_umbral) {
+# Una regla de presencia en sus tres escrituras: la formula para
+# `aplicabilidad`, la condicion en prosa y lo que mide la prediccion. Las
+# comparten la ausencia de una columna (`posible_ausencia_estructural`) y la de
+# un bloque de columnas (`faltantes_conjuntos`): escritas dos veces, la misma
+# regla podria publicarse de dos maneras.
+.formula_ausencia_determinada <- function(ajuste, determinante_texto) {
+  if (!is.null(ajuste$corte)) {
     paste0("~ ", determinante_texto, " ", ajuste$sentido, " ",
            .texto_corte_umbral(ajuste))
   } else {
@@ -407,6 +408,47 @@
       .texto_valores_nivel(ajuste$niveles_aplica)
     )
   }
+}
+
+.criterio_ausencia_determinada <- function(ajuste, determinante_texto) {
+  paste0(
+    determinante_texto,
+    if (!is.null(ajuste$corte)) {
+      paste0(" ", ajuste$sentido, " ", .texto_corte_umbral(ajuste))
+    } else if (length(ajuste$niveles_aplica) == 1L) {
+      paste0(" es ", .texto_valores_nivel(ajuste$niveles_aplica))
+    } else {
+      paste0(" est\u00e1 en ", .texto_valores_nivel(ajuste$niveles_aplica))
+    }
+  )
+}
+
+.medida_ausencia_determinada <- function(ajuste) {
+  paste0(
+    .formatear_decimal_publicado(100 * ajuste$cumplimiento, 1L),
+    " % de ",
+    ajuste$n_usables, if (ajuste$n_usables == 1L) " fila" else " filas",
+    if (!is.null(ajuste$corte)) {
+      ", por un umbral"
+    } else {
+      paste0(", con ", ajuste$n_niveles,
+             if (ajuste$n_niveles == 1L) " valor distinto" else " valores distintos")
+    },
+    if (ajuste$n_indeterminados > 0L) {
+      paste0(" y ", ajuste$n_indeterminados,
+             if (ajuste$n_indeterminados == 1L) " fila" else " filas",
+             " donde el determinante falta")
+    } else {
+      ""
+    }
+  )
+}
+
+.hallazgo_ausencia_determinada <- function(columna, determinante, ajuste,
+                                           n_ausentes,
+                                           columna_texto = columna,
+                                           determinante_texto = determinante) {
+  formula <- .formula_ausencia_determinada(ajuste, determinante_texto)
   # `n_afectados` cuenta las ausencias que la regla explica: las que caen donde
   # la columna no corresponde. Era `round(cumplimiento * n_ausentes)`, que mezcla
   # el acierto sobre TODAS las filas con un conteo de ausentes y no es ningun
@@ -426,34 +468,12 @@
     ),
     paste0(
       "`", determinante_texto, "` predice la presencia de `", columna_texto,
-      "` en ", .formatear_decimal_publicado(100 * ajuste$cumplimiento, 1L),
-      " % de ",
-      ajuste$n_usables, if (ajuste$n_usables == 1L) " fila" else " filas",
-      if (por_umbral) {
-        ", por un umbral"
-      } else {
-        paste0(", con ", ajuste$n_niveles,
-               if (ajuste$n_niveles == 1L) " valor distinto" else " valores distintos")
-      },
-      if (ajuste$n_indeterminados > 0L) {
-        paste0(" y ", ajuste$n_indeterminados,
-               if (ajuste$n_indeterminados == 1L) " fila" else " filas",
-               " donde el determinante falta")
-      } else {
-        ""
-      },
+      "` en ", .medida_ausencia_determinada(ajuste),
       ". La regla explica ", explicados,
       if (n_ausentes == 1L) " ausencia de la columna" else
         paste0(" de las ", n_ausentes, " ausencias de la columna"),
-      ". La columna corresponde cuando ", determinante_texto,
-      if (por_umbral) {
-        paste0(" ", ajuste$sentido, " ", .texto_corte_umbral(ajuste))
-      } else if (length(ajuste$niveles_aplica) == 1L) {
-        paste0(" es ", .texto_valores_nivel(ajuste$niveles_aplica))
-      } else {
-        paste0(" est\u00e1 en ", .texto_valores_nivel(ajuste$niveles_aplica))
-      },
-      "."
+      ". La columna corresponde cuando ",
+      .criterio_ausencia_determinada(ajuste, determinante_texto), "."
     ),
     paste0(
       "Si es as\u00ed, declararlo y volver a perfilar: ",
@@ -721,13 +741,16 @@
                                                nombres_texto = NULL,
                                                marcas = NULL,
                                                excluidas = character(),
-                                               excluidas_sin_tope = excluidas) {
+                                               excluidas_sin_tope = excluidas,
+                                               medidos = NULL) {
   if (is.null(nombres_texto)) nombres_texto <- .marcar_utf8_textos(nombres)
   avisos <- .hallazgos_regla_silenciosa(
     nombres, resultados, aplicabilidad_resuelta$reglas, umbral_faltantes_error,
     datos = datos
   )
-  medidos <- new.env(parent = emptyenv())
+  # Los determinantes que ya preparo la busqueda de faltantes conjuntos, si los
+  # trae (`medidos`): se preparan de la misma columna y de la misma manera.
+  if (is.null(medidos)) medidos <- new.env(parent = emptyenv())
   buscar <- function(excluidas, tope_columnas, tope_determinantes) {
     .buscar_ausencia_estructural(
       datos, nombres, resultados, aplicabilidad_resuelta, nombres_texto, marcas,
@@ -1719,10 +1742,66 @@
   )
 }
 
+# La condicion que decide donde falta un bloque de faltantes conjuntos, con la
+# misma busqueda que `posible_ausencia_estructural` (`.ajuste_ausencia_estructural()`).
+# Una columna cuya ausencia cubre entera un bloque no se examina alli de a una
+# -dos columnas que faltan juntas salian como dos ausencias estructurales-, y sin
+# esto el perfil perdia la regla: con `habilitada = "SI"` decidiendo `importe` y
+# `codigo`, la 0.1.2 publicaba la condicion y aca quedaba solo la coincidencia.
+#
+# El objetivo es la ausencia del bloque entero: las filas donde faltan todas sus
+# columnas, tambien las que ademas pierden otra. Con las del patron exacto, un
+# patron vecino -las mismas columnas y una mas- contaba como presencia y tumbaba
+# una regla que lo explica. `n_explicadas` cuenta solo las filas del bloque, las
+# que publica su traza. Las columnas del bloque y las marcas de `aplicar()` no son
+# determinante; el resto se prueba en orden y con el tope de la ausencia
+# estructural (`cortado`: quedaron columnas sin probar). `NULL` si no hay regla
+# y no se corto.
+.condicion_faltantes_conjuntos <- function(datos, nombres, ausentes, bloque,
+                                          excluir, medidos) {
+  n <- nrow(datos)
+  presente <- !Reduce(`&`, ausentes[bloque$indices])
+  mejor <- NULL
+  probados <- 0L
+  cortado <- FALSE
+  niveles_de <- function(x) if (isTRUE(is.finite(x$n_niveles))) x$n_niveles else 2L
+  for (j in seq_along(nombres)) {
+    if (j %in% bloque$indices || isTRUE(excluir[j])) next
+    if (probados >= .max_determinantes_ausencia) {
+      cortado <- TRUE
+      break
+    }
+    det <- .medir_una_vez(medidos, "determinantes", j, {
+      .preparar_determinante(datos[[j]], nombres[[j]], n)
+    })
+    if (is.null(det)) next
+    probados <- probados + 1L
+    det$indice <- j
+    ajuste <- .ajuste_ausencia_estructural(presente, det)
+    if (is.null(ajuste)) next
+    explicadas <- intersect(
+      .filas_ausencia_explicada(presente, det, ajuste), bloque$filas
+    )
+    if (!length(explicadas)) next
+    # Entre dos que predicen igual gana la de menos niveles, como en la columna.
+    if (is.null(mejor) || ajuste$cumplimiento > mejor$ajuste$cumplimiento ||
+        (ajuste$cumplimiento == mejor$ajuste$cumplimiento &&
+           niveles_de(ajuste) < niveles_de(mejor$ajuste))) {
+      mejor <- list(ajuste = ajuste, indice = j,
+                    n_explicadas = length(explicadas))
+    }
+  }
+  if (is.null(mejor)) return(if (cortado) list(cortado = TRUE))
+  mejor$cortado <- cortado
+  mejor
+}
+
 .hallazgo_faltantes_conjuntos <- function(nombres_grupo, n_ausentes_grupo,
                                           interseccion, n, jaccard, lift,
                                           columnas_texto,
-                                          columnas_extra = character()) {
+                                          columnas_extra = character(),
+                                          condicion = NULL,
+                                          determinante_texto = NULL) {
   conteos <- paste0(
     "`", columnas_texto, "`: ", n_ausentes_grupo,
     ifelse(n_ausentes_grupo == 1L, " ausente", " ausentes"),
@@ -1737,6 +1816,26 @@
         " columnas m\u00e1s que faltan en esas mismas filas"
       },
       "; el tope de ", .max_columnas_conjuntos, " no las examin\u00f3."
+    )
+  } else {
+    ""
+  }
+  ajuste <- condicion$ajuste
+  # La regla va en la evidencia y en la sugerencia del bloque, no en un hallazgo
+  # aparte: seria el mismo hecho dos veces, y la comparacion de perfiles cuenta
+  # los hallazgos por columna y tipo.
+  regla <- if (!is.null(ajuste)) {
+    paste0(
+      " `", determinante_texto, "` predice la presencia de estas columnas en ",
+      .medida_ausencia_determinada(ajuste),
+      ". La regla explica ", condicion$n_explicadas, " de las ", interseccion,
+      " filas del bloque. Las columnas corresponden cuando ",
+      .criterio_ausencia_determinada(ajuste, determinante_texto), "."
+    )
+  } else if (isTRUE(condicion$cortado)) {
+    paste0(
+      " Ninguna de las ", .max_determinantes_ausencia, " columnas probadas ",
+      "predice d\u00f3nde falta el bloque; el tope dej\u00f3 otras sin probar."
     )
   } else {
     ""
@@ -1757,13 +1856,24 @@
       " % de ", n, "); coincidencia ",
       .formatear_decimal_publicado(jaccard, 2L),
       " y ", .formatear_decimal_publicado(lift, 2L),
-      " veces lo esperado si las ausencias fueran independientes.", tope
+      " veces lo esperado si las ausencias fueran independientes.", tope, regla
     ),
-    paste0(
-      "Si la ausencia conjunta es por dise\u00f1o, declarar `aplicabilidad` o ",
-      "`columnas_opcionales`; si es un bloque que no se carg\u00f3, completar ",
-      "la carga antes de analizar."
-    ),
+    if (is.null(ajuste)) {
+      paste0(
+        "Si la ausencia conjunta es por dise\u00f1o, declarar `aplicabilidad` o ",
+        "`columnas_opcionales`; si es un bloque que no se carg\u00f3, completar ",
+        "la carga antes de analizar."
+      )
+    } else {
+      formula <- .formula_ausencia_determinada(ajuste, determinante_texto)
+      paste0(
+        "Si la ausencia conjunta es por dise\u00f1o, declararlo y volver a ",
+        "perfilar: `perfilar(datos, aplicabilidad = list(",
+        paste0(columnas_texto, " = ", formula, collapse = ", "),
+        "))`; si es un bloque que no se carg\u00f3, completar la carga antes ",
+        "de analizar."
+      )
+    },
     n, interseccion, "fila"
   )
 }
@@ -2091,11 +2201,14 @@
                                             marcas = NULL,
                                             fase = c("todo", "conjuntos",
                                                      "dependencia"),
-                                            sin_topes = NULL) {
+                                            sin_topes = NULL,
+                                            medidos = NULL) {
   # `sin_topes`, en la fase de la dependencia: `explicadas` y
   # `explicadas_determinante` como serian sin los topes de los diagnosticos
-  # anteriores, o `NA` si no se sabe. `NULL`, las mismas.
+  # anteriores, o `NA` si no se sabe. `NULL`, las mismas. `medidos`, los
+  # determinantes ya preparados, que comparte con la ausencia estructural.
   fase <- match.arg(fase)
+  if (is.null(medidos)) medidos <- new.env(parent = emptyenv())
   hacer_conjuntos <- !identical(fase, "dependencia")
   hacer_dependencia <- !identical(fase, "conjuntos")
   vacio <- list(
@@ -2298,11 +2411,17 @@
       indices_extra, function(j) all(ausentes[[j]][bloque$filas]), logical(1L)
     )]]
     nombres_grupo <- nombres[bloque$indices]
+    condicion <- .condicion_faltantes_conjuntos(
+      datos, nombres, ausentes, bloque, posicion_marca, medidos
+    )
     hallazgos[[length(hallazgos) + 1L]] <- .con_filas_de_ausencia(
       .hallazgo_faltantes_conjuntos(
         nombres_grupo, n_ausentes[bloque$indices], bloque$interseccion, n,
         bloque$jaccard, bloque$lift, nombres_texto[bloque$indices],
-        columnas_extra
+        columnas_extra, condicion = condicion,
+        determinante_texto = if (!is.null(condicion$indice)) {
+          nombres_texto[[condicion$indice]]
+        }
       ),
       bloque$filas,
       columnas = nombres_grupo

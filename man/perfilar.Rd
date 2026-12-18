@@ -299,8 +299,15 @@ dos o más columnas ausentes, al menos 10 filas y al menos 1 \% de la tabla,
 y 1,5 veces lo esperado por independencia, es un grupo conjunto. Las
 columnas con más de 90 \% de ausencias quedan afuera porque ahí la
 coincidencia es trivial. Si el tope de 40 columnas recorta el grupo, el
-texto dice cuántas más faltan en esas mismas filas. Para la dependencia se
-exige una diferencia de al menos 20 puntos entre dos grupos de otra
+texto dice cuántas más faltan en esas mismas filas. Una columna cuya
+ausencia cae entera en grupos conjuntos no se examina además como
+\code{posible_ausencia_estructural}: si otra columna predice en qué filas falta
+el grupo entero, con la misma búsqueda y el mismo 99 \%, la evidencia del
+grupo publica la condición y cuántas de sus filas explica, y la sugerencia
+trae la línea de \code{aplicabilidad} para cada columna. Si no hay regla y el
+tope de 30 determinantes dejó columnas sin probar, la evidencia lo dice.
+Para la dependencia se exige una diferencia de al menos 20 puntos entre
+dos grupos de otra
 columna, con al menos 20 filas por grupo y 10 ausentes en el grupo más
 incompleto; los grupos son los niveles de una columna categórica de hasta
 20 valores, o el máximo observado de una columna numérica contra el resto.

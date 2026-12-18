@@ -66,6 +66,13 @@ que siguen.
   duplicados los igualaban a todos o a un texto. Los dominios y los referenciales
   aceptan BLOB. Lo que no se puede medir sobre uno (una expresión regular, un rango) se
   declara, y su moda no se publica.
+- **Una columna que falta junto con otras ya no tiene su propia
+  `posible_ausencia_estructural`** cuando toda su ausencia cae en bloques de
+  `faltantes_conjuntos` (ver «Perfilado»): dos columnas que faltan juntas salían como
+  dos ausencias estructurales. La condición que predice el bloque, si la hay, va en la
+  evidencia del bloque, con las filas que explica, y su sugerencia trae la línea de
+  `aplicabilidad` para cada columna. La severidad de los `faltantes` de esas columnas
+  no cambia: la regla tampoco la bajaba.
 - **Los espacios que no son ASCII en el borde de una celda cuentan como los demás**: el
   espacio duro y los que traen las planillas. Un `s/d` con un espacio duro detrás es un
   faltante disfrazado, una celda que sólo tiene espacios duros es un blanco, y un `30`
@@ -286,8 +293,11 @@ que siguen.
   - **Patrones de ausencia** (`faltantes_conjuntos`, `ausencia_dependiente`,
     `filas_vacias`): columnas que faltan en las mismas filas, una ausencia que depende
     del valor de otra columna y filas sin ningún valor. Los dos primeros son `ok`, con
-    una prueba corregida por todas las comparaciones de la tabla. `ausencia_estructural
-    = FALSE` los apaga.
+    una prueba corregida por todas las comparaciones de la tabla. Una columna cuya
+    ausencia cae entera en bloques de faltantes conjuntos no se examina además como
+    ausencia estructural: si otra columna predice dónde falta el bloque, la evidencia
+    del bloque dice la condición y cuántas de sus filas explica, y la sugerencia trae
+    la línea de `aplicabilidad`. `ausencia_estructural = FALSE` los apaga.
   - **Identificadores y constancia** (`identificador_con_ausentes`, `casi_constante`):
     un identificador con hasta un 10 % de faltantes y una columna donde un valor ocupa
     el 99 % o más.

@@ -484,3 +484,142 @@ test_that("una fila de centinelas no es una fila vacia", {
   )
   expect_equal(perfil$columnas$n_faltantes_disfrazados, 1L)
 })
+
+# Una columna cuya ausencia cubre entera un bloque no se examina como ausencia
+# estructural, y la condicion que decide el bloque viaja en el bloque.
+.tabla_habilitada <- function(n = 160L) {
+  data.frame(
+    habilitada = rep(c("SI", "NO"), each = n / 2L),
+    importe = c(seq_len(n / 2L) + 0.25, rep(NA_real_, n / 2L)),
+    codigo = c(
+      rep(c("AB", "CD", "EF", "GH"), length.out = n / 2L),
+      rep(NA_character_, n / 2L)
+    ),
+    stringsAsFactors = FALSE
+  )
+}
+
+test_that("un bloque de faltantes conjuntos publica la condicion que lo decide", {
+  datos <- .tabla_habilitada()
+  perfil <- .perfilar_patrones(datos)
+  h <- .hallazgos_tipo(perfil, "faltantes_conjuntos")
+  expect_equal(nrow(h), 1L)
+  expect_match(
+    h$evidencia,
+    "`habilitada` predice la presencia de estas columnas en 100.0 % de 160 filas, con 2 valores distintos.",
+    fixed = TRUE
+  )
+  expect_match(h$evidencia, "La regla explica 80 de las 80 filas del bloque.", fixed = TRUE)
+  expect_match(
+    h$evidencia, "Las columnas corresponden cuando habilitada es \"SI\".", fixed = TRUE
+  )
+  expect_match(
+    h$sugerencia,
+    "aplicabilidad = list(importe = ~ habilitada == \"SI\", codigo = ~ habilitada == \"SI\")",
+    fixed = TRUE
+  )
+  # El bloque sigue siendo uno: sus columnas no salen ademas como dos ausencias
+  # estructurales, y sus `faltantes` conservan la severidad.
+  expect_equal(nrow(.hallazgos_tipo(perfil, "posible_ausencia_estructural")), 0L)
+  expect_identical(
+    as.character(.hallazgos_tipo(perfil, "faltantes")$severidad), c("error", "error")
+  )
+  # La sugerencia, pegada tal cual, deja la tabla sin faltantes.
+  declarado <- .perfilar_patrones(datos, aplicabilidad = list(
+    importe = ~ habilitada == "SI", codigo = ~ habilitada == "SI"
+  ))
+  expect_false(any(as.character(declarado$hallazgos$tipo_hallazgo) %in%
+                     c("faltantes", "faltantes_conjuntos")))
+  # Sin una columna que lo decida, el bloque no inventa una condicion.
+  datos$habilitada <- "SI"
+  h <- .hallazgos_tipo(.perfilar_patrones(datos), "faltantes_conjuntos")
+  expect_equal(nrow(h), 1L)
+  expect_false(grepl("predice", h$evidencia, fixed = TRUE))
+  expect_false(grepl("~", h$sugerencia, fixed = TRUE))
+})
+
+test_that("la condicion de un bloque mira las filas donde faltan todas sus columnas", {
+  # `a` y `b` faltan donde `habilitada` es "NO"; `z`, solo en 40 de esas filas.
+  # Hay dos bloques -`a,b` en 60 filas y `a,b,z` en 40- y `habilitada` decide el
+  # primero: con el patron exacto, las 40 filas del vecino contaban como
+  # presencia y la regla no llegaba al 99 %.
+  n <- 400L
+  no <- 301:400
+  datos <- data.frame(
+    habilitada = rep(c("SI", "NO"), c(300L, 100L)),
+    a = seq_len(n) + 0.5, b = rep(c("x", "y"), n / 2L), z = rep("ok", n),
+    stringsAsFactors = FALSE
+  )
+  datos$a[no] <- NA
+  datos$b[no] <- NA
+  datos$z[no[1:40]] <- NA
+  h <- .hallazgos_tipo(.perfilar_patrones(datos), "faltantes_conjuntos")
+  ab <- h[as.character(h$columna) == "a,b", , drop = FALSE]
+  abz <- h[as.character(h$columna) == "a,b,z", , drop = FALSE]
+  expect_equal(nrow(ab), 1L)
+  expect_equal(nrow(abz), 1L)
+  expect_equal(ab$n_afectados, 60)
+  expect_match(ab$evidencia, "La regla explica 60 de las 60 filas del bloque.", fixed = TRUE)
+  expect_match(ab$evidencia, "habilitada es \"SI\"", fixed = TRUE)
+  # La ausencia de `z` no la decide `habilitada`.
+  expect_false(grepl("predice", abz$evidencia, fixed = TRUE))
+})
+
+test_that("la condicion de un bloque declara el tope de determinantes", {
+  set.seed(117)
+  n <- 200L
+  ruido <- lapply(seq_len(31L), function(i) round(stats::runif(n), 3))
+  names(ruido) <- sprintf("v%02d", seq_along(ruido))
+  datos <- as.data.frame(ruido)
+  faltan <- sample(n, 50L)
+  datos$x <- ifelse(seq_len(n) %in% faltan, NA_character_, "a")
+  datos$y <- ifelse(seq_len(n) %in% faltan, NA_character_, "b")
+  h <- .hallazgos_tipo(.perfilar_patrones(datos), "faltantes_conjuntos")
+  expect_equal(nrow(h), 1L)
+  expect_match(h$evidencia, "Ninguna de las 30 columnas probadas", fixed = TRUE)
+  # Con treinta, todas se probaron y no hay tope que declarar.
+  datos$v31 <- NULL
+  h <- .hallazgos_tipo(.perfilar_patrones(datos), "faltantes_conjuntos")
+  expect_equal(nrow(h), 1L)
+  expect_false(grepl("Ninguna de las", h$evidencia, fixed = TRUE))
+})
+
+test_that("la condicion de un bloque no publica el criterio de un determinante protegido", {
+  set.seed(21)
+  documento <- c(sample(11111111:44444444, 60), sample(70000000:79999999, 40))
+  datos <- data.frame(
+    documento = documento,
+    x = c(round(stats::rnorm(60, 50, 8)), rep(NA_real_, 40)),
+    y = c(rep(c("a", "b", "c"), 20), rep(NA_character_, 40)),
+    stringsAsFactors = FALSE
+  )
+  crudos <- unique(as.character(documento))
+  abierto <- .perfilar_patrones(datos)
+  h <- .hallazgos_tipo(abierto, "faltantes_conjuntos")
+  # El control va primero: sin la regla, el barrido de abajo pasa vacio.
+  expect_equal(nrow(h), 1L)
+  expect_match(h$sugerencia, "~ documento < ", fixed = TRUE)
+  opciones <- .opciones_patrones()
+  opciones$proteger_datos_personales <- TRUE
+  protegido <- do.call(perfilar, c(list(datos), opciones))
+  h <- .hallazgos_tipo(protegido, "faltantes_conjuntos")
+  expect_equal(nrow(h), 1L)
+  expect_match(h$evidencia, "`documento` predice la presencia de estas columnas", fixed = TRUE)
+  expect_match(
+    h$evidencia, "corresponden seg\u00fan un umbral de `documento` que no se publica",
+    fixed = TRUE
+  )
+  expect_false(grepl("~ documento", h$sugerencia, fixed = TRUE))
+  textos <- c(h$descripcion, h$evidencia, h$sugerencia)
+  expect_false(any(vapply(
+    crudos, function(valor) any(grepl(valor, textos, fixed = TRUE)), logical(1L)
+  )))
+  # Tambien al publicar con proteccion un perfil abierto.
+  archivo <- tempfile(fileext = ".html")
+  on.exit(unlink(archivo), add = TRUE)
+  reportar(abierto, archivo = archivo, proteger_datos_personales = TRUE)
+  html <- paste(readLines(archivo, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+  expect_false(any(vapply(
+    crudos, function(valor) grepl(valor, html, fixed = TRUE), logical(1L)
+  )))
+})

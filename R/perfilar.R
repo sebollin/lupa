@@ -2270,8 +2270,15 @@
 #'   y 1,5 veces lo esperado por independencia, es un grupo conjunto. Las
 #'   columnas con más de 90 % de ausencias quedan afuera porque ahí la
 #'   coincidencia es trivial. Si el tope de 40 columnas recorta el grupo, el
-#'   texto dice cuántas más faltan en esas mismas filas. Para la dependencia se
-#'   exige una diferencia de al menos 20 puntos entre dos grupos de otra
+#'   texto dice cuántas más faltan en esas mismas filas. Una columna cuya
+#'   ausencia cae entera en grupos conjuntos no se examina además como
+#'   `posible_ausencia_estructural`: si otra columna predice en qué filas falta
+#'   el grupo entero, con la misma búsqueda y el mismo 99 %, la evidencia del
+#'   grupo publica la condición y cuántas de sus filas explica, y la sugerencia
+#'   trae la línea de `aplicabilidad` para cada columna. Si no hay regla y el
+#'   tope de 30 determinantes dejó columnas sin probar, la evidencia lo dice.
+#'   Para la dependencia se exige una diferencia de al menos 20 puntos entre
+#'   dos grupos de otra
 #'   columna, con al menos 20 filas por grupo y 10 ausentes en el grupo más
 #'   incompleto; los grupos son los niveles de una columna categórica de hasta
 #'   20 valores, o el máximo observado de una columna numérica contra el resto.
@@ -4429,12 +4436,17 @@ perfilar <- function(datos,
   columnas$moda[.modas_sin_leer(columnas)] <- NA_character_
   attr(hallazgos, "cobertura_diagnosticos") <- NULL
   if (isTRUE(ausencia_estructural)) {
+    # Los determinantes de la ausencia se preparan una vez para los dos
+    # diagnosticos que los prueban: la condicion de un bloque de faltantes
+    # conjuntos y la ausencia estructural.
+    determinantes_ausencia <- new.env(parent = emptyenv())
     conjuntos <- .medir_etapa_dbi(
       trazador_tiempos, "patrones_ausencia",
       .diagnosticar_patrones_ausencia(
         datos, nombres, resultados, aplicabilidad_resuelta,
         explicadas = character(), nombres_texto = nombres_texto,
-        marcas = marcas_reconocidas, fase = "conjuntos"
+        marcas = marcas_reconocidas, fase = "conjuntos",
+        medidos = determinantes_ausencia
       )
     )
     if (nrow(conjuntos$cobertura)) {
@@ -4460,7 +4472,8 @@ perfilar <- function(datos,
         datos, nombres, resultados, aplicabilidad_resuelta,
         umbral_faltantes_error, nombres_texto = nombres_texto,
         marcas = marcas_reconocidas, excluidas = conjuntos$conjuntas_cubiertas,
-        excluidas_sin_tope = conjuntos$cubiertas_sin_tope
+        excluidas_sin_tope = conjuntos$cubiertas_sin_tope,
+        medidos = determinantes_ausencia
       )
     )
     if (nrow(estructural$cobertura)) {

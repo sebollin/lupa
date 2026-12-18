@@ -4900,7 +4900,11 @@
   indices_dependencia <- which(
     hallazgos$tipo_hallazgo == "ausencia_dependiente"
   )
-  if (!length(indices) && !length(indices_dependencia)) return(hallazgos)
+  indices_conjuntos <- which(hallazgos$tipo_hallazgo == "faltantes_conjuntos")
+  if (!length(indices) && !length(indices_dependencia) &&
+      !length(indices_conjuntos)) {
+    return(hallazgos)
+  }
   # El determinante se reconoce comparando el comienzo de la evidencia con cada
   # nombre protegido, y no extrayendolo con una expresion: un nombre con un
   # acento grave dentro cortaba la extraccion y la sugerencia salia entera, con
@@ -4989,6 +4993,43 @@
       " porque esa columna est\u00e1 protegida. Con la regla declarada, la ausencia",
       " fuera de ese universo deja de contarse como defecto y el alcance queda",
       " escrito en `cobertura_diagnosticos` para `", columna, "`."
+    )
+  }
+  # Un bloque de faltantes conjuntos lleva, despues de sus cuentas, la regla que
+  # predice donde falta (`.hallazgo_faltantes_conjuntos()`), con el corte o los
+  # niveles del determinante en la evidencia y en la sugerencia. Igual que arriba:
+  # se conserva la prediccion y se tapa el criterio.
+  for (i in indices_conjuntos) {
+    evidencia <- as.character(hallazgos$evidencia[[i]])
+    if (is.na(evidencia)) next
+    marcas <- paste0(" `", textos_sensibles, "` predice la presencia de estas columnas ")
+    coinciden <- which(vapply(marcas, function(marca) {
+      grepl(marca, evidencia, fixed = TRUE, useBytes = TRUE)
+    }, logical(1L)))
+    if (!length(coinciden)) next
+    candidatos <- textos_sensibles[coinciden]
+    determinante <- candidatos[[which.max(nchar(candidatos, type = "bytes"))]]
+    inicio <- sub("\\. Las columnas corresponden cuando .*$", "", evidencia)
+    if (identical(inicio, evidencia)) inicio <- NA_character_
+    tipo_criterio <- if (grepl("por un umbral", evidencia, fixed = TRUE, useBytes = TRUE)) {
+      "un umbral"
+    } else {
+      "niveles"
+    }
+    hallazgos$evidencia[[i]] <- if (is.na(inicio)) {
+      "[evidencia protegida]"
+    } else paste0(
+      inicio,
+      ". Las columnas corresponden seg\u00fan ", tipo_criterio,
+      " de `", determinante,
+      "` que no se publica porque esa columna est\u00e1 protegida."
+    )
+    hallazgos$sugerencia[[i]] <- paste0(
+      "Si la ausencia conjunta es por dise\u00f1o, declararlo y volver a perfilar ",
+      "con `aplicabilidad` usando en `", determinante,
+      "` el criterio confirmado en la fuente. El criterio no se reproduce aqu\u00ed",
+      " porque esa columna est\u00e1 protegida; si es un bloque que no se carg\u00f3,",
+      " completar la carga antes de analizar."
     )
   }
   hallazgos
