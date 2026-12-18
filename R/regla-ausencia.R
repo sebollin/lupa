@@ -554,13 +554,12 @@
   salida
 }
 
-#' Regla interna que describe una declaracion de ausencia por columna.
-#'
-#' La estructura es deliberadamente interna: las vias de memoria y DBI siguen
-#' calculando cerca de sus datos, pero consultan la misma descripcion para
-#' clasificar columnas y comparar centinelas.
-#'
-#' @keywords internal
+# Regla interna que describe una declaracion de ausencia por columna.
+#
+# La estructura es deliberadamente interna: las vias de memoria y DBI siguen
+# calculando cerca de sus datos, pero consultan la misma descripcion para
+# clasificar columnas y comparar centinelas.
+#
 .regla_ausencia <- function(
     columna, clase, cadenas_ausencia = NULL,
     sentinelas_numericos = .numeros_na_locales,
@@ -628,13 +627,12 @@
   )
 }
 
-#' Clasifica una columna para comparar ausencias.
-#'
-#' El tipo del motor prevalece sobre la clase que el controlador devuelve. La
-#' inferencia solo participa cuando no hay tipo de motor y la columna llega como
-#' texto.
-#'
-#' @keywords internal
+# Clasifica una columna para comparar ausencias.
+#
+# El tipo del motor prevalece sobre la clase que el controlador devuelve. La
+# inferencia solo participa cuando no hay tipo de motor y la columna llega como
+# texto.
+#
 .clase_comparacion_ausencia <- function(
     prototipo = NULL, tipo_motor = NULL, senas = NULL, inferencia = NULL) {
   tipo <- if (length(tipo_motor) == 1L && !is.na(tipo_motor)) {
