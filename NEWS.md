@@ -115,6 +115,15 @@ que siguen.
   - `casi_duplicados_vocabulario` no toma dos valores de un solo carácter como errata
     uno del otro. Una columna de códigos de un carácter (`0`, `1`, `2`) tampoco trae ya
     el hallazgo `ok` que decía que no se formaron grupos.
+- **Con RMySQL, un `FLOAT` se lee con todas sus cifras.** RMySQL lo entregaba con seis,
+  y 1000000.1 y 1000000.2 llegaban iguales: en `perfilar_dbi()` salían recortados el
+  mínimo, el máximo y la moda, y con `bloque_filas` o la muestra del motor también los
+  distintos, la frecuencia de la moda y el desvío. Ahora dan lo mismo que con RMariaDB.
+- **`perfilar_dbi()` no cuenta lo que el controlador entregó juntado.** Con
+  `bloque_filas` o `universo = "muestra_motor"` los distintos y la moda se cuentan en R,
+  y dos valores distintos contaban como uno: un `numeric` de PostgreSQL sin escala desde
+  1e15, que llega como doble, y una hora de SQL Server con decimales de segundo, que odbc
+  corta. Ahora quedan en `NA` con el motivo; sin bloques los sigue contando el motor.
 - **`perfilar_dbi()` aplica en el resumen SQL lo que se declara.** La 0.1.2 no aplicaba
   nada y lo avisaba en la cobertura.
   - Los `sentinelas_numericos` declarados salen de las magnitudes y siguen contando en

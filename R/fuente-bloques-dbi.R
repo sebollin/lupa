@@ -1023,6 +1023,45 @@
   "bloques la cuenta el motor sobre el valor exacto."
 )
 
+.MOTIVO_DECIMAL_SIN_ESCALA_BLOQUES_DBI <- paste(
+  "El controlador entrega esta columna decimal sin escala declarada como un doble, y",
+  "desde 1e15 un doble ya no guarda decimales: valores distintos llegan iguales. Con",
+  "`bloque_filas` se cuenta en R sobre esos dobles; sin bloques la cuenta el motor",
+  "sobre el valor exacto."
+)
+.MOTIVO_HORA_SIN_FRACCION_BLOQUES_DBI <- paste(
+  "El controlador entreg\u00f3 las horas de esta columna sin la fracci\u00f3n de segundo",
+  "que declara su tipo: valores distintos llegan iguales. Con `bloque_filas` se cuenta",
+  "en R sobre lo que entreg\u00f3; sin bloques la cuenta el motor sobre el valor exacto."
+)
+
+# Si un decimal sin escala declarada pudo llegar juntado con otro: desde 1e15 su doble
+# no tiene lugar para decimales (5000000000000000.25 y 5000000000000000.50 dan el mismo).
+# Por debajo no se sabe (`.celdas_exactas_dbi()`).
+.decimal_sin_escala_junto_dbi <- function(valores, tipo) {
+  is.double(valores) && !inherits(valores, "integer64") &&
+    .tipo_declarado_decimal_dbi(tipo) && is.na(.escala_declarada_dbi(tipo)) &&
+    any(is.finite(valores) & abs(valores) >= 1e15)
+}
+
+# Si las horas de una columna de SQL Server que declara decimales de segundo llegaron
+# todas en segundos enteros: odbc corta la fraccion (12:00:00.100 y 12:00:00.900
+# llegan iguales). Si alguna trae fraccion, el controlador las entrega.
+.hora_sin_fraccion_dbi <- function(valores, tipo, conexion) {
+  if (!inherits(valores, "difftime") || length(tipo) != 1L || is.na(tipo) ||
+      !.es_transact_sql_dbi(.senas_conexion_dbi(conexion))) {
+    return(FALSE)
+  }
+  escala <- regmatches(
+    .minusculas_ascii(trimws(as.character(tipo))),
+    regexec("^time\\(([0-9])\\)$", .minusculas_ascii(trimws(as.character(tipo))))
+  )[[1L]]
+  if (length(escala) != 2L || identical(escala[[2L]], "0")) return(FALSE)
+  segundos <- as.numeric(valores, units = "secs")
+  segundos <- segundos[is.finite(segundos)]
+  length(segundos) > 0L && all(segundos == floor(segundos))
+}
+
 # La celda `i` de los instantes `x`, que R distingue de las demas: lejos de 1970 es un
 # segundo entero, y cerca no pasa de los microsegundos.
 .texto_instante_bloques_dbi <- function(i, x, tipo, conexion) {
@@ -1583,7 +1622,14 @@
       .moda_de_mapa(mapa)$posicion, mapa$representante, tipo_campo, conexion
     )
   }
-  if (instante_junto ||
+  # Lo que el controlador ya entrego juntado, y el doble no tiene como separar.
+  decimal_sin_escala <- .tipo_decimal_o_moneda_dbi(tipo_campo) && (
+    .decimal_sin_escala_junto_dbi(extremos, tipo_campo) ||
+      (is.data.frame(mapa) && .decimal_sin_escala_junto_dbi(mapa$representante, tipo_campo))
+  )
+  hora_cortada <- is.data.frame(mapa) &&
+    .hora_sin_fraccion_dbi(mapa$representante, tipo_campo, conexion)
+  if (instante_junto || decimal_sin_escala || hora_cortada ||
       ((entero_ancho || .tipo_decimal_o_moneda_dbi(tipo_campo)) &&
        (juntas(extremos) || (is.data.frame(mapa) && juntas(mapa$representante))))) {
     contadas <- c(
@@ -1597,7 +1643,11 @@
       fila[[nombre]] <- fila[[nombre]][NA_integer_]
     }
     sql$estado[tapar] <- "no_disponible"
-    sql$motivo[tapar] <- .MOTIVO_CELDAS_BLOQUES_JUNTAS_DBI
+    sql$motivo[tapar] <- if (hora_cortada) {
+      .MOTIVO_HORA_SIN_FRACCION_BLOQUES_DBI
+    } else if (decimal_sin_escala) {
+      .MOTIVO_DECIMAL_SIN_ESCALA_BLOQUES_DBI
+    } else .MOTIVO_CELDAS_BLOQUES_JUNTAS_DBI
   }
   # Con bloques el desvio sale de los dobles que entrego el controlador: un
   # decimal muy grande frente a su desvio no se publica (ver

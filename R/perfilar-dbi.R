@@ -604,7 +604,8 @@
       "SELECT c.column_id AS posicion, c.name AS columna, 1 AS legible, ",
       "CASE WHEN TYPE_NAME(c.system_type_id) IN ('decimal', 'numeric') ",
       "THEN TYPE_NAME(c.system_type_id) + '(' + CAST(c.precision AS VARCHAR(3)) + ",
-      "',' + CAST(c.scale AS VARCHAR(3)) + ')' ELSE TYPE_NAME(c.system_type_id) ",
+      "',' + CAST(c.scale AS VARCHAR(3)) + ')' WHEN TYPE_NAME(c.system_type_id) = 'time' ",
+      "THEN 'time(' + CAST(c.scale AS VARCHAR(3)) + ')' ELSE TYPE_NAME(c.system_type_id) ",
       "END AS tipo_motor, TYPE_NAME(c.system_type_id) AS tipo_declarado_motor, ",
       "o.type AS tipo_objeto, CASE WHEN c.is_nullable = 0 THEN 1 ELSE 0 END AS not_null, ",
       "c.max_length AS ancho_bytes ",
@@ -632,13 +633,15 @@
   # sabia que un `decimal(18,0)` guarda enteros: lo negaba por bloques y por la
   # muestra del motor aunque sus dobles fueran los valores (ver
   # `.desvio_mal_condicionado_dbi()`). Con `+` y no `CONCAT()`, que no existe
-  # antes de SQL Server 2012.
+  # antes de SQL Server 2012. Una hora, con sus decimales de segundo: con ellos los
+  # bloques saben si el controlador los corto (`.hora_sin_fraccion_dbi()`).
   sql <- paste0(
     "SELECT c.column_id AS posicion, c.name AS columna, ",
       "HAS_PERMS_BY_NAME(", objeto, ", 'OBJECT', 'SELECT', QUOTENAME(c.name), 'COLUMN') ",
       "AS legible, CASE WHEN TYPE_NAME(c.system_type_id) IN ('decimal', 'numeric') ",
       "THEN TYPE_NAME(c.system_type_id) + '(' + CAST(c.precision AS VARCHAR(3)) + ",
-      "',' + CAST(c.scale AS VARCHAR(3)) + ')' ELSE COALESCE(TYPE_NAME(c.system_type_id), ",
+      "',' + CAST(c.scale AS VARCHAR(3)) + ')' WHEN TYPE_NAME(c.system_type_id) = 'time' ",
+      "THEN 'time(' + CAST(c.scale AS VARCHAR(3)) + ')' ELSE COALESCE(TYPE_NAME(c.system_type_id), ",
       "TYPE_NAME(c.user_type_id)) END AS tipo_motor, ",
       "TYPE_NAME(c.user_type_id) AS tipo_declarado_motor, ",
     "o.type AS tipo_objeto, CASE WHEN c.is_nullable = 0 THEN 1 ELSE 0 END AS not_null, ",
@@ -25131,6 +25134,11 @@
   real <- if (es_postgres) !is.na(tipo) & tipo == "float4" else {
     rep(FALSE, length(tipo))
   }
+  # RMySQL lee un `FLOAT` por el texto que escribe el motor, de seis cifras:
+  # 1000000.1 y 1000000.2 llegan los dos como 1e+06. Sumado a un doble, el motor
+  # escribe el valor guardado entero, el mismo que entrega RMariaDB.
+  flotante_corto <- identical(.controlador_dbi(conexion), "RMySQL") & !is.na(tipo) &
+    grepl("^float( unsigned)?( zerofill)?$", tipo, perl = TRUE)
   doble <- if (es_postgres) {
     !is.na(tipo) & tipo %in% c("float8", "double precision")
   } else rep(FALSE, length(tipo))
@@ -25144,11 +25152,12 @@
     sin_signo <- rep(FALSE, length(campos_sql))
   }
   fijo <- fijo & !bit & !sin_signo
-  if (!any(fijo | money | real | doble | bit | sin_signo)) return(salida)
+  if (!any(fijo | money | real | doble | bit | sin_signo | flotante_corto)) return(salida)
   expresiones <- campos_sql
   expresiones[sin_signo] <- .lectura_sin_signo_dbi(conexion, campos_sql[sin_signo])
   expresiones[bit] <- paste0("CAST(", campos_sql[bit], " AS UNSIGNED)")
   expresiones[fijo] <- paste0("RTRIM(", campos_sql[fijo], ")")
+  expresiones[flotante_corto] <- paste0("(", campos_sql[flotante_corto], " + 0e0)")
   cambia <- money | real | doble
   expresiones[money] <- paste0("CAST(", campos_sql[money], " AS NUMERIC)")
   if (any(real)) {
@@ -25187,7 +25196,7 @@
   # Lleva alias la expresion que PostgreSQL o SQL Server no nombran como la
   # columna: el `RTRIM()` de un `char(n)` y el doble reconstruido (un `CASE`).
   proyeccion <- expresiones
-  con_alias <- fijo | doble_convertido | bit | sin_signo
+  con_alias <- fijo | doble_convertido | bit | sin_signo | flotante_corto
   if (any(con_alias)) {
     alias_dobles <- vapply(campos[con_alias], function(campo) {
       tryCatch(
@@ -25202,7 +25211,7 @@
       expresiones[con_alias], " AS ", alias_dobles
     )
   }
-  cambia <- money | real | doble_convertido | bit | sin_signo
+  cambia <- money | real | doble_convertido | bit | sin_signo | flotante_corto
   salida$campos_sql <- lecturas
   salida$proyeccion_sql <- proyeccion
   salida$convertidas <- data.frame(

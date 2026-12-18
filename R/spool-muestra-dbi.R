@@ -2857,7 +2857,8 @@
     datos, politica, centinelas = FALSE
   )
   columna_sql <- .nombres_para_operar(as.character(sql$columna))
-  retirar <- function(campo, j, metricas) {
+  retirar <- function(campo, j, metricas,
+                      motivo = .MOTIVO_CELDAS_LEIDAS_JUNTAS_DBI) {
     for (metrica in intersect(metricas, names(columnas))) {
       columnas[[metrica]][[j]] <<- NA
     }
@@ -2865,7 +2866,7 @@
       as.character(sql$metrica) %in% metricas &
       as.character(sql$estado) %in% .ESTADOS_QUE_AFIRMAN_VALOR_DBI
     sql$estado[filas] <<- "no_disponible"
-    sql$motivo[filas] <<- .MOTIVO_CELDAS_LEIDAS_JUNTAS_DBI
+    sql$motivo[filas] <<- motivo
   }
   for (i in seq_along(campos)) {
     campo <- campos[[i]]
@@ -2877,6 +2878,17 @@
     cuentan <- which(!is.na(v) & !no_aplica(campo, v))
     x <- v[cuentan]
     tipo <- .atributo_columna_dbi(tipos, campo, i) %||% NA_character_
+    # Horas sin la fraccion que declara su tipo: lo que se cuente sobre ellas es de
+    # otros valores (`.hora_sin_fraccion_dbi()`).
+    if (.hora_sin_fraccion_dbi(x, tipo, conexion)) {
+      retirar(
+        campo, j,
+        c("n_distintos", "tasa_distintos", "moda", "frecuencia_moda", "minimo", "maximo",
+          "media", "mediana", "desvio"),
+        .MOTIVO_HORA_SIN_FRACCION_MUESTRA_DBI
+      )
+      next
+    }
     exactas <- .celdas_exactas_dbi(
       x, .tipo_con_escritura_dbi(tipo, instantes[[campo]]), conexion
     )
@@ -2922,6 +2934,12 @@
   }
   list(columnas = columnas, sql = sql)
 }
+
+.MOTIVO_HORA_SIN_FRACCION_MUESTRA_DBI <- paste(
+  "El controlador entreg\u00f3 las horas de esta columna sin la fracci\u00f3n de segundo",
+  "que declara su tipo: valores distintos llegan iguales. La cifra la cuenta el motor",
+  "con `bloque_muestra = \"solo_agregados\"`."
+)
 
 .MOTIVO_CELDAS_LEIDAS_JUNTAS_DBI <- paste(
   "La muestra se lee en R, con un doble que no distingue todas las cifras que",
