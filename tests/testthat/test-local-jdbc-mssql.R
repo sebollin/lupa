@@ -20,7 +20,7 @@ test_that("perfilar_dbi() por JDBC en SQL Server da lo mismo que por ODBC", {
   on.exit(try(DBI::dbDisconnect(jdbc), silent = TRUE), add = TRUE)
   tabla <- "lupa_jdbc_prueba"
   .mlo_borrar(odbc_con, tabla)
-  on.exit(.mlo_borrar(odbc_con, tabla), add = TRUE)
+  on.exit(.mlo_borrar(odbc_con, tabla), add = TRUE, after = FALSE)
   DBI::dbExecute(odbc_con, paste0(
     "CREATE TABLE ", tabla, " (id int PRIMARY KEY, nombre nvarchar(50), ",
     "monto decimal(10,2), fecha date)"
