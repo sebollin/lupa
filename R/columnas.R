@@ -1326,6 +1326,15 @@
 # la conversion pasa por la misma inferencia y la misma convencion decimal que
 # el perfil. No devuelve nada mas: lo que no es de esas tres decisiones lo
 # decide cada grupo con su rebanada.
+# Cuantos valores tiene que pesar la inferencia de tipo de una columna con
+# cadenas declaradas ausentes para decidir sin ellas. Con el umbral de 0,8 que
+# usa el perfil, recien con cinco valores la decision tolera uno que no encaja
+# (4/5); con menos, la inferencia exige unanimidad, y uno, dos o tres valores
+# deciden solos. Por debajo, el tipo es el de la columna guardada, como si no se
+# hubiera declarado nada. Un centinela numerico declarado cuenta: es un numero.
+.MIN_VALORES_TIPO_SIN_DECLARADAS <- 5L
+.alcanzan_para_el_tipo <- function(n) isTRUE(n >= .MIN_VALORES_TIPO_SIN_DECLARADAS)
+
 .contexto_decisiones_columna <- function(
     x, sentinelas_numericos, aplicable = NULL, muestra = 1e5,
     clave_declarada = FALSE, cadenas_ausencia = NULL) {
@@ -1359,14 +1368,15 @@
   }
 
   # El tipo y la convencion decimal, sin las cadenas declaradas, como en
-  # `.perfilar_columna_con_ausencia()`. Si todo lo presente esta declarado,
-  # deciden con ellas.
+  # `.perfilar_columna_con_ausencia()`. Si no quedan valores suficientes para el
+  # tipo, deciden con ellas.
   declaradas <- .mascara_ausencia_declarada_entrada(x, NULL, cadenas_ausencia)
   x_tipo <- x_analisis
   if (any(declaradas) && length(declaradas) == length(x_tipo) &&
       any(!declaradas & !is.na(x_tipo))) {
     x_tipo[declaradas] <- NA
   }
+  se_infiere <- !.es_columna_blob(x) && .tipo_se_infiere_de_los_valores(x_analisis)
   claves_identidad <- if (is.character(x_identidad) ||
                           is.factor(x_identidad)) {
     .clave_bytes(x_identidad)
@@ -1381,20 +1391,26 @@
   ) {
     unique(x_tipo[!is.na(x_tipo)])
   } else NULL
-  numeros_texto <- .analizar_numeros_texto(
-    x_tipo, vocabulario = vocabulario, n_distintos = n_distintos,
-    directo = is.null(vocabulario) &&
-      (is.character(x_tipo) || is.factor(x_tipo))
-  )
-  inferencia <- .inferir_tipo_interno(
-    if (!.es_columna_blob(x) &&
-        .tipo_se_infiere_de_los_valores(x_analisis)) {
-      x_tipo
-    } else {
-      x_identidad
-    }, muestra = muestra, conservar_cache = TRUE,
-    convencion_numero_texto = numeros_texto$convencion
-  )
+  decidir <- function(x_tipo, vocabulario) {
+    numeros_texto <- .analizar_numeros_texto(
+      x_tipo, vocabulario = vocabulario, n_distintos = n_distintos,
+      directo = is.null(vocabulario) &&
+        (is.character(x_tipo) || is.factor(x_tipo))
+    )
+    list(numeros_texto = numeros_texto, inferencia = .inferir_tipo_interno(
+      if (se_infiere) x_tipo else x_identidad, muestra = muestra,
+      conservar_cache = TRUE, convencion_numero_texto = numeros_texto$convencion
+    ))
+  }
+  decision <- decidir(x_tipo, vocabulario)
+  if (se_infiere && !identical(x_tipo, x_analisis) &&
+      !.alcanzan_para_el_tipo(decision$inferencia$n_analizados)) {
+    decision <- decidir(x_analisis, if (is.null(vocabulario)) NULL else {
+      unique(x_analisis[!is.na(x_analisis)])
+    })
+  }
+  numeros_texto <- decision$numeros_texto
+  inferencia <- decision$inferencia
   formatos <- inferencia$formatos_fecha
   if (is.null(formatos)) formatos <- detectar_formatos_fecha(
     x_analisis, muestra = muestra
@@ -5067,9 +5083,11 @@
   # Con setenta `S/D` declarados y treinta importes, la columna guardada votaba
   # `texto` y la columna perdia el resumen, los atipicos y los negativos que
   # publica con esas celdas vacias. Un centinela numerico declarado si vota
-  # (`restituir_tipo`): es un numero, y dice que la columna es de numeros. Si no
-  # queda ningun valor -todo lo presente esta declarado-, decide la guardada
-  # (`inferencia_dada`).
+  # (`restituir_tipo`): es un numero, y dice que la columna es de numeros. Si
+  # quedan menos valores de los que la inferencia necesita para pesar evidencia
+  # (`.alcanzan_para_el_tipo()`), decide la guardada (`inferencia_dada`): dos
+  # numeros entre noventa y seis `S/D` de un campo libre no hacen una columna de
+  # numeros.
   se_infiere <- !.es_columna_blob(x) &&
     .tipo_se_infiere_de_los_valores(x_analisis_diagnostico)
   x_tipo <- if (se_infiere) x_analisis_diagnostico else x_identidad
@@ -5085,7 +5103,7 @@
     x_tipo, muestra = muestra, conservar_cache = TRUE,
     convencion_numero_texto = convencion_tipo
   )
-  if (!is.null(inferencia_dada) && identical(inferencia$tipo, "desconocido")) {
+  if (!is.null(inferencia_dada) && !.alcanzan_para_el_tipo(inferencia$n_analizados)) {
     inferencia <- inferencia_dada
     restituido <- TRUE
   }

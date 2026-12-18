@@ -1768,6 +1768,34 @@
   salida
 }
 
+# Sin las cadenas declaradas, la memoria infiere el tipo solo si su muestra trae
+# por lo menos cinco valores (`.alcanzan_para_el_tipo()`); con menos, decide la
+# columna guardada. Con mas filas que la muestra, cuantos de esos valores caen en
+# ella es hipergeometrico: si seguro son cinco o mas, vale la decision sin las
+# declaradas; si seguro son menos, la de la columna guardada; si puede ser
+# cualquiera, los tipos de las dos, y la causa.
+.decision_con_pocos_valores_dbi <- function(decision, pares, pares_tipo, limite,
+                                            convencion) {
+  if (is.null(decision) || identical(pares_tipo$analizables, pares$analizables)) {
+    return(decision)
+  }
+  quedan <- decision$detalle$presentes %||% 0
+  n_filas <- sum(pares$cuentas)
+  p_pocos <- stats::phyper(
+    .MIN_VALORES_TIPO_SIN_DECLARADAS - 1L, quedan, n_filas - quedan,
+    min(limite, n_filas)
+  )
+  epsilon <- .PROBABILIDAD_DECISION_TIPO_DBI
+  if (p_pocos < epsilon) return(decision)
+  guardada <- .decision_tipo_pares_dbi(
+    pares$analizables, pares$cuentas, limite, convencion
+  )
+  if (is.null(guardada) || 1 - p_pocos < epsilon) return(guardada)
+  decision$tipos <- unique(c(setdiff(decision$tipos, "desconocido"), guardada$tipos))
+  decision$causas <- union(setdiff(decision$causas, "presentes"), "pocos")
+  decision
+}
+
 # El motivo de una decision que depende de que filas caen en la muestra, con
 # las condiciones que la cambian.
 .motivo_decision_muestra_texto_dbi <- function(decision, extra = NULL) {
@@ -1803,6 +1831,11 @@
       "la columna tiene ", miles(detalle$presentes), " valores presentes ",
       "y la muestra puede no tocar ninguno"
     ),
+    if ("pocos" %in% decision$causas) paste0(
+      "la columna tiene ", miles(detalle$presentes), " valores fuera de las ",
+      "cadenas declaradas y la muestra puede tocar menos de cinco: con menos, ",
+      "el tipo es el de la columna con las cadenas"
+    ),
     if ("muestra" %in% decision$causas) paste0(
       "sobre la muestra sorteada la inferencia decide `",
       decision$tipo_muestra, "`"
@@ -1822,16 +1855,20 @@
 # Los pares (valor, cuenta) de una columna de texto con las cadenas declaradas
 # ausentes fuera de lo que decide el tipo: su texto pasa a `NA`, y su cuenta
 # queda. Un centinela numerico declarado es un numero y vota, como en la memoria
-# (`.celdas_que_votan_el_tipo()`).
+# (`.celdas_que_votan_el_tipo()`). Las filas que quedan se cuentan como en la
+# memoria: si no alcanzan para el tipo (`.alcanzan_para_el_tipo()`), decide la
+# columna guardada.
 .pares_sin_declaradas_dbi <- function(pares, sentinelas, cadenas) {
   if (!length(pares$analizables)) return(pares)
   declaradas <- .mascara_ausencia_declarada_entrada(
     pares$analizables, NULL, cadenas
   )
-  # Si todo lo presente esta declarado, decide la columna guardada, como en la
-  # memoria.
-  if (any(declaradas) && length(declaradas) == length(pares$analizables) &&
-      any(!declaradas & !is.na(pares$analizables))) {
+  if (!any(declaradas) || length(declaradas) != length(pares$analizables)) {
+    return(pares)
+  }
+  textos <- .recortar_borde_texto(pares$analizables)
+  quedan <- !declaradas & !is.na(textos) & nzchar(textos)
+  if (.alcanzan_para_el_tipo(sum(pares$cuentas[quedan]))) {
     pares$analizables[declaradas] <- NA
   }
   pares
@@ -2246,6 +2283,9 @@
     } else {
       decision <- .decision_tipo_pares_dbi(
         pares_tipo$analizables, pares_tipo$cuentas, limite, convencion
+      )
+      decision <- .decision_con_pocos_valores_dbi(
+        decision, pares, pares_tipo, limite, convencion
       )
       if (is.null(decision)) next
       numericos <- intersect(decision$tipos, c("entero", "doble"))

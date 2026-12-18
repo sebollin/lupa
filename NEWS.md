@@ -41,8 +41,10 @@ que siguen.
   declarados y treinta importes, el tipo se infería contando las celdas declaradas: la
   columna salía `texto` y perdía el resumen, `outliers`, `negativos_no_permitidos` y los
   formatos de fecha que publica con esas celdas vacías. Ahora el tipo es el de los
-  valores que quedan, también en `perfilar_dbi()` y en `perfilar_por()`. Un centinela
-  numérico declarado sigue votando: es un número.
+  valores que quedan, también en `perfilar_dbi()` y en `perfilar_por()`, si son por lo
+  menos cinco: con menos, uno, dos o tres valores de un campo libre decidían solos, y
+  el tipo sigue siendo el de la columna guardada. Un centinela numérico declarado sigue
+  votando: es un número.
 - **Una escala hecha con un signo (`*` a `*****`) ya no pierde su primer escalón.** La
   `*` está en la lista de marcas de ausencia: en una columna de puntuaciones se contaba
   como faltante disfrazado, y el plan por omisión la convertía en `NA`. Una marca hecha
