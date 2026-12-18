@@ -95,7 +95,15 @@ skip_if_not_installed("DBI")
   expect_true(all(grepl("no compara por bytes", et$motivo, fixed = TRUE, useBytes = TRUE)))
   sin <- .csrv_medir_mysql(mod, con)
   expect_gt(nrow(sin), 0L)
-  expect_identical(.csrv_medir_mysql(mod, con, conformidad = bateria), sin)
+  # Las lecturas dicen cuando se leyo cada tabla, y InnoDB puede actualizar su
+  # hora entre las dos mediciones: se compara lo medido.
+  sin_lecturas <- function(x) {
+    attr(x, "lecturas") <- NULL
+    x
+  }
+  con_bateria <- .csrv_medir_mysql(mod, con, conformidad = bateria)
+  expect_identical(sin_lecturas(con_bateria), sin_lecturas(sin))
+  expect_identical(nrow(attr(con_bateria, "lecturas")), nrow(attr(sin, "lecturas")))
   lugar <- lupa:::.lugar_del_motor_dbi(con)
   expect_identical(names(lugar$servidor), c("anfitrion", "puerto", "base"))
   expect_false(anyNA(lugar$servidor))

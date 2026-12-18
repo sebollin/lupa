@@ -1137,7 +1137,7 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
   if (!grepl("^[+-]?[0-9]+([.][0-9]+)?$", texto)) return(NA_character_)
   negativo <- startsWith(texto, "-")
   digitos <- sub("^0+(?=[0-9])", "", sub("^[+-]", "", texto), perl = TRUE)
-  if (grepl(".", digitos, fixed = TRUE)) digitos <- sub("[.]?0+$", "", digitos)
+  if (grepl(".", digitos, fixed = TRUE, useBytes = TRUE)) digitos <- sub("[.]?0+$", "", digitos)
   if (negativo && !identical(digitos, "0")) paste0("-", digitos) else digitos
 }
 
