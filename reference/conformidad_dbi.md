@@ -142,3 +142,17 @@ la misma guarda, como siempre.
 
 [`medir_dbi()`](https://sebollin.github.io/lupa/reference/medir_dbi.md),
 [`plan_medicion_dbi()`](https://sebollin.github.io/lupa/reference/plan_medicion_dbi.md)
+
+## Examples
+
+``` r
+if (requireNamespace("DBI", quietly = TRUE) &&
+    requireNamespace("RSQLite", quietly = TRUE)) {
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  DBI::dbWriteTable(con, "d", data.frame(x = c(1, NA, 3)))
+  mod <- modelo(instanciar(especializar(metricas_nucleo()$NoNulo, "NN"), "d", "x"))
+  bateria <- conformidad_dbi(con, mod)
+  bateria[, c("metrica_instanciada", "caso", "conformidad")]
+  DBI::dbDisconnect(con)
+}
+```

@@ -419,13 +419,13 @@ instancia <- instanciar(no_nulo, entidad = "personas", atributos = "edad")
 modelo_calidad <- modelo(instancia)
 medir(modelo_calidad, data.frame(edad = c(20, NA, 35)))
 #>                                                              id_medida
-#> 1 medicion-20261218T025254.677607-9096-NoNuloEdad@personas.edad-000001
-#> 2 medicion-20261218T025254.677607-9096-NoNuloEdad@personas.edad-000002
-#> 3 medicion-20261218T025254.677607-9096-NoNuloEdad@personas.edad-000003
+#> 1 medicion-20261218T054430.711171-9086-NoNuloEdad@personas.edad-000001
+#> 2 medicion-20261218T054430.711171-9086-NoNuloEdad@personas.edad-000002
+#> 3 medicion-20261218T054430.711171-9086-NoNuloEdad@personas.edad-000003
 #>                            id_medicion               fecha metrica
-#> 1 medicion-20261218T025254.677607-9096 2026-12-18 02:52:54  NoNulo
-#> 2 medicion-20261218T025254.677607-9096 2026-12-18 02:52:54  NoNulo
-#> 3 medicion-20261218T025254.677607-9096 2026-12-18 02:52:54  NoNulo
+#> 1 medicion-20261218T054430.711171-9086 2026-12-18 05:44:30  NoNulo
+#> 2 medicion-20261218T054430.711171-9086 2026-12-18 05:44:30  NoNulo
+#> 3 medicion-20261218T054430.711171-9086 2026-12-18 05:44:30  NoNulo
 #>   metrica_especifica      metrica_instanciada   dimension   factor orientacion
 #> 1         NoNuloEdad NoNuloEdad@personas.edad Completitud Densidad conformidad
 #> 2         NoNuloEdad NoNuloEdad@personas.edad Completitud Densidad conformidad
@@ -476,13 +476,13 @@ medir(
   data.frame(origen = c("sistema_a", "", NA), stringsAsFactors = FALSE)
 )
 #>                                                                    id_medida
-#> 1 medicion-20261218T025254.688711-9096-OrigenDeclarado@entrega.origen-000001
-#> 2 medicion-20261218T025254.688711-9096-OrigenDeclarado@entrega.origen-000002
-#> 3 medicion-20261218T025254.688711-9096-OrigenDeclarado@entrega.origen-000003
+#> 1 medicion-20261218T054430.722062-9086-OrigenDeclarado@entrega.origen-000001
+#> 2 medicion-20261218T054430.722062-9086-OrigenDeclarado@entrega.origen-000002
+#> 3 medicion-20261218T054430.722062-9086-OrigenDeclarado@entrega.origen-000003
 #>                            id_medicion               fecha         metrica
-#> 1 medicion-20261218T025254.688711-9096 2026-12-18 02:52:54 OrigenDeclarado
-#> 2 medicion-20261218T025254.688711-9096 2026-12-18 02:52:54 OrigenDeclarado
-#> 3 medicion-20261218T025254.688711-9096 2026-12-18 02:52:54 OrigenDeclarado
+#> 1 medicion-20261218T054430.722062-9086 2026-12-18 05:44:30 OrigenDeclarado
+#> 2 medicion-20261218T054430.722062-9086 2026-12-18 05:44:30 OrigenDeclarado
+#> 3 medicion-20261218T054430.722062-9086 2026-12-18 05:44:30 OrigenDeclarado
 #>   metrica_especifica            metrica_instanciada    dimension
 #> 1    OrigenDeclarado OrigenDeclarado@entrega.origen Trazabilidad
 #> 2    OrigenDeclarado OrigenDeclarado@entrega.origen Trazabilidad
@@ -514,11 +514,11 @@ medir(
   data.frame(fecha = as.Date(c("2026-06-29", "2026-07-01")))
 )
 #>                                                                   id_medida
-#> 1 medicion-20261218T025254.700320-9096-EntregaATiempo@entregas.fecha-000001
-#> 2 medicion-20261218T025254.700320-9096-EntregaATiempo@entregas.fecha-000002
+#> 1 medicion-20261218T054430.733099-9086-EntregaATiempo@entregas.fecha-000001
+#> 2 medicion-20261218T054430.733099-9086-EntregaATiempo@entregas.fecha-000002
 #>                            id_medicion               fecha
-#> 1 medicion-20261218T025254.700320-9096 2026-12-18 02:52:54
-#> 2 medicion-20261218T025254.700320-9096 2026-12-18 02:52:54
+#> 1 medicion-20261218T054430.733099-9086 2026-12-18 05:44:30
+#> 2 medicion-20261218T054430.733099-9086 2026-12-18 05:44:30
 #>                       metrica metrica_especifica           metrica_instanciada
 #> 1 OportunidadAtributoPorFecha     EntregaATiempo EntregaATiempo@entregas.fecha
 #> 2 OportunidadAtributoPorFecha     EntregaATiempo EntregaATiempo@entregas.fecha

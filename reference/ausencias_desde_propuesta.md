@@ -49,3 +49,27 @@ sin filas incluidas no aparecen y reciben el valor por omisión.
 [`detectar_tablas_codigos()`](https://sebollin.github.io/lupa/reference/detectar_tablas_codigos.md),
 [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md),
 [`perfilar_coleccion()`](https://sebollin.github.io/lupa/reference/perfilar_coleccion.md)
+
+## Examples
+
+``` r
+# Una propuesta como la que arma detectar_tablas_codigos(), con dos filas
+# marcadas para incluir.
+propuesta <- data.frame(
+  tabla = "personas", columna = c("cond", "cond", "zona"),
+  argumento = c("sentinelas_numericos", "sentinelas_numericos",
+                "cadenas_ausencia"),
+  codigo = c("9", "99", "S/D"), incluir = c(TRUE, FALSE, TRUE)
+)
+ausencias_desde_propuesta(propuesta, tabla = "personas")
+#> $sentinelas_numericos
+#> $sentinelas_numericos$cond
+#> [1] 9
+#> 
+#> 
+#> $cadenas_ausencia
+#> $cadenas_ausencia$zona
+#> [1] "S/D"
+#> 
+#> 
+```
