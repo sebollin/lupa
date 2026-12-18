@@ -558,8 +558,10 @@ que siguen.
   no se puede certificar sale `no_comparable`.
 - **Un perfil guardado por la 0.1.2 se puede comparar con uno nuevo**, y lo que cambió
   en el paquete no sale como un cambio de los datos: los dieciséis hallazgos nuevos, la
-  lectura de la ausencia declarada, las columnas de lista, la política que aplicó el
-  resumen SQL y lo que un tope dejó sin mirar salen `no_comparable`. Las filas de
+  `posible_ausencia_estructural` de una columna que hoy cubre un bloque de
+  `faltantes_conjuntos`, la lectura de la ausencia declarada, las columnas de lista, la
+  política que aplicó el resumen SQL y lo que un tope dejó sin mirar salen
+  `no_comparable`. Las filas de
   configuración dicen cuál fue, y volver a perfilar los datos anteriores lo resuelve.
   Dos hallazgos pueden salir igual sin que cambien los datos: `outliers` en un texto con
   enteros de más de 2^53 y `casi_duplicados_vocabulario` entre valores de una letra.

@@ -88,7 +88,33 @@
       )
     )
   })
-  salida[!vapply(salida, is.null, logical(1L))]
+  salida <- salida[!vapply(salida, is.null, logical(1L))]
+  # Una version que no buscaba faltantes conjuntos examinaba como ausencia
+  # estructural tambien las columnas que hoy cubre un bloque, y que hoy no se
+  # examinan (`.alcance_corte_ausencia()`): sobre los mismos datos, la regla de
+  # una columna de la 0.1.2 salia `resuelto` contra un perfil nuevo que la
+  # publica en el bloque. Sin bloques en el otro perfil no se saco ninguna.
+  for (lado in names(lados)) {
+    otro <- lados[[setdiff(names(lados), lado)]]$hallazgos
+    if ("faltantes_conjuntos" %in% .hallazgos_buscados_por(lados[[lado]]) ||
+        !is.data.frame(otro) ||
+        !any(as.character(otro$tipo_hallazgo) %in% "faltantes_conjuntos")) next
+    version <- as.character(lados[[lado]]$meta[["version", exact = TRUE]])
+    salida[[length(salida) + 1L]] <- list(
+      argumentos = "version", fila = NA_character_,
+      tipos = "posible_ausencia_estructural",
+      corte = .alcance_corte("posible_ausencia_estructural"), lado = lado,
+      excepto = character(), tabla = TRUE,
+      motivo = paste0(
+        "el perfil ", lado, " es de una versi\u00f3n del paquete que no buscaba ",
+        "faltantes conjuntos",
+        if (length(version) == 1L && !is.na(version)) paste0(" (", version, ")"),
+        ", y una columna cuya ausencia cubre un bloque ya no se examina como ",
+        "ausencia estructural"
+      )
+    )
+  }
+  salida
 }
 
 # Un perfil de una version que guardaba las fechas centinela y la declaracion por

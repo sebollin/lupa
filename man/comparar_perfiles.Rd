@@ -965,7 +965,10 @@ no se sabe si es nuevo en los datos. De un perfil que no lo registra se lee
 salir por un cambio del paquete y no de los datos: \code{outliers} \code{aparecido} en
 una columna de texto con enteros de más de 2^53, que antes no se miraba, y
 \code{casi_duplicados_vocabulario} \code{resuelto} entre dos valores de una sola letra,
-que ya no se agrupan.
+que ya no se agrupan. Y una \code{posible_ausencia_estructural} de la 0.1.2 sale
+\code{no_comparable}, y no \code{resuelto}, si el perfil nuevo tiene bloques de
+\code{faltantes_conjuntos}: una columna que un bloque cubre ya no se examina de a
+una, y la condición que la decidía va en la evidencia del bloque.
 
 Los hallazgos que cuentan filas de la tabla y no pertenecen a una columna
 concreta tampoco se declaran resueltos si aparecieron o desaparecieron

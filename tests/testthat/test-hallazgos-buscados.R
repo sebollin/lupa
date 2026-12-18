@@ -113,6 +113,41 @@ test_that("un hallazgo que la 0.1.2 buscaba y es nuevo de verdad sigue aparecien
   expect_setequal(clave(r), clave(entre_nuevos[conocidos, ]))
 })
 
+test_that("la regla de una columna de la 0.1.2 no se resuelve porque hoy la cubre un bloque", {
+  skip_on_cran()
+  n <- 160L
+  datos <- data.frame(
+    habilitada = rep(c("SI", "NO"), each = n / 2L),
+    importe = c(seq_len(n / 2L) + 0.25, rep(NA_real_, n / 2L)),
+    codigo = c(rep(c("AB", "CD", "EF", "GH"), length.out = n / 2L),
+               rep(NA_character_, n / 2L)),
+    stringsAsFactors = FALSE
+  )
+  nuevo <- .hb_perfil(datos, "2026-02-01")
+  expect_true("faltantes_conjuntos" %in% nuevo$hallazgos$tipo_hallazgo)
+  # La 0.1.2 publicaba la regla de cada columna: la que da cada una sola.
+  viejo <- .hb_de_version(.hb_perfil(datos, "2026-01-01"), "0.1.2")
+  reglas <- lapply(c("importe", "codigo"), function(columna) {
+    p <- .hb_perfil(datos[c("habilitada", columna)], "2026-01-01")
+    p$hallazgos[p$hallazgos$tipo_hallazgo == "posible_ausencia_estructural", , drop = FALSE]
+  })
+  viejo$hallazgos <- do.call(rbind, c(list(viejo$hallazgos), reglas))
+  expect_equal(sum(viejo$hallazgos$tipo_hallazgo == "posible_ausencia_estructural"), 2L)
+  r <- .hb_filas(viejo, nuevo)
+  r <- r[r$valor_anterior %in% "posible_ausencia_estructural", , drop = FALSE]
+  expect_setequal(r$columna, c("importe", "codigo"))
+  expect_identical(unique(as.character(r$cambio)), "no_comparable")
+  expect_match(r$descripcion, "no buscaba faltantes conjuntos (0.1.2)", fixed = TRUE)
+  # Sin bloque en el perfil nuevo, la regla que dejo de valer se resuelve.
+  sin <- datos
+  sin$importe <- seq_len(n) + 0.25
+  sin$codigo <- "AB"
+  r <- .hb_filas(viejo, .hb_perfil(sin, "2026-02-01"))
+  r <- r[r$valor_anterior %in% "posible_ausencia_estructural", , drop = FALSE]
+  expect_setequal(r$columna, c("importe", "codigo"))
+  expect_identical(unique(as.character(r$cambio)), "resuelto")
+})
+
 test_that("una version que solo guardaba lo declarado dice que no se declaro nada", {
   skip_on_cran()
   datos <- .hb_datos()
