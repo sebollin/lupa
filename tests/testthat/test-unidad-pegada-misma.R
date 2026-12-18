@@ -47,3 +47,18 @@ test_that("relleno de ceros, mayusculas o una sola letra son sufijos de codigo",
     expect_identical(.upm_tipo(x)$tipo_inferido, "texto", info = x[[1L]])
   }
 })
+
+test_that("las etiquetas sin cifras no deciden si los numeros con unidad son cantidades", {
+  # Una columna de pesos con dos anotaciones sigue siendo de cantidades: la
+  # condicion es sobre los valores que mezclan cifras y letras. La conversion no
+  # es segura, porque las anotaciones pasarian a faltantes.
+  fila <- .upm_tipo(c(paste0(1:18, "kg"), "SIN PESAR", "REVISAR"))
+  expect_identical(fila$tipo_inferido, "texto")
+  expect_identical(fila$numero_texto_unidad, "kg")
+  expect_identical(fila$n_numeros_texto, 18L)
+  expect_false(fila$numero_texto_seguro)
+  # Con otra forma que mezcla cifras y letras, la columna es de codigos.
+  expect_identical(
+    .upm_tipo(c(paste0(1:18, "kg"), "SIN PESAR", "A12"))$tipo_inferido, "identificador"
+  )
+})

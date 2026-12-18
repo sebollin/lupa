@@ -337,8 +337,12 @@ que siguen.
   escrito como texto y no como identificador. Un entero (`5ml`) sigue teniendo la forma
   de un código: si son ocho de cada diez y casi no se repiten, la columna es
   `identificador`, y los decimales bajan su `proporcion_tipo_inferido`, que antes era 1.
-  Salvo que toda la columna escriba números con la misma unidad (`5ml`, `10ml`, `2.5ml`):
-  son cantidades, y se leen como números escritos como texto. La unidad tiene que estar
+  Salvo que todos los valores de la columna que mezclan cifras y letras sean números con
+  la misma unidad (`5ml`, `10ml`, `2.5ml`): son cantidades, y se leen como números
+  escritos como texto. Una etiqueta sin cifras (`SIN PESAR`, `REVISAR`, `s/d`) no cuenta
+  para esa condición: una columna de pesos con dos anotaciones sigue siendo de cantidades,
+  y no de códigos, aunque su conversión no es segura (`numero_texto_seguro` es `FALSE`).
+  La unidad tiene que estar
   en minúsculas, como en la lista, y tener dos letras o más, y ningún número puede traer
   ceros a la izquierda: `007kg`, `1234CC`, `12KG`, `1v` y `12m2` siguen siendo códigos.
   La conversión se ofrece sin marcar, salvo que el resto de la columna tenga la misma
