@@ -2015,6 +2015,16 @@
 #'   intercalación distinta en el mismo servidor, que cambió desde que se armó.
 #' @export
 #' @seealso [medir_dbi()], [plan_medicion_dbi()]
+#' @examples
+#' if (requireNamespace("DBI", quietly = TRUE) &&
+#'     requireNamespace("RSQLite", quietly = TRUE)) {
+#'   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+#'   DBI::dbWriteTable(con, "d", data.frame(x = c(1, NA, 3)))
+#'   mod <- modelo(instanciar(especializar(metricas_nucleo()$NoNulo, "NN"), "d", "x"))
+#'   bateria <- conformidad_dbi(con, mod)
+#'   bateria[, c("metrica_instanciada", "caso", "conformidad")]
+#'   DBI::dbDisconnect(con)
+#' }
 conformidad_dbi <- function(conexion, modelo, tablas = NULL,
                             aplicabilidad = NULL, max_valores_in = 500L,
                             dialecto = "auto") {

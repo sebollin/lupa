@@ -32,6 +32,17 @@ por una tabla de códigos, la tabla dice qué significa cada valor y uno que no
 está es un huérfano, no un centinela. Las columnas sin filas incluidas no
 aparecen y reciben el valor por omisión.
 }
+\examples{
+# Una propuesta como la que arma detectar_tablas_codigos(), con dos filas
+# marcadas para incluir.
+propuesta <- data.frame(
+  tabla = "personas", columna = c("cond", "cond", "zona"),
+  argumento = c("sentinelas_numericos", "sentinelas_numericos",
+                "cadenas_ausencia"),
+  codigo = c("9", "99", "S/D"), incluir = c(TRUE, FALSE, TRUE)
+)
+ausencias_desde_propuesta(propuesta, tabla = "personas")
+}
 \seealso{
 \code{\link[=detectar_tablas_codigos]{detectar_tablas_codigos()}}, \code{\link[=perfilar]{perfilar()}}, \code{\link[=perfilar_coleccion]{perfilar_coleccion()}}
 }

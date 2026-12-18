@@ -103,6 +103,17 @@ por una guarda propia con los valores inventados (texto no ASCII en SQLite,
 una regla que da \code{NULL}, un cotejamiento que no es binario) queda registrado
 como \code{abstencion}: con los datos reales decide la misma guarda, como siempre.
 }
+\examples{
+if (requireNamespace("DBI", quietly = TRUE) &&
+    requireNamespace("RSQLite", quietly = TRUE)) {
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  DBI::dbWriteTable(con, "d", data.frame(x = c(1, NA, 3)))
+  mod <- modelo(instanciar(especializar(metricas_nucleo()$NoNulo, "NN"), "d", "x"))
+  bateria <- conformidad_dbi(con, mod)
+  bateria[, c("metrica_instanciada", "caso", "conformidad")]
+  DBI::dbDisconnect(con)
+}
+}
 \seealso{
 \code{\link[=medir_dbi]{medir_dbi()}}, \code{\link[=plan_medicion_dbi]{plan_medicion_dbi()}}
 }

@@ -711,6 +711,16 @@ print.tablas_codigos <- function(x, ...) {
 #' @export
 #'
 #' @seealso [detectar_tablas_codigos()], [perfilar()], [perfilar_coleccion()]
+#' @examples
+#' # Una propuesta como la que arma detectar_tablas_codigos(), con dos filas
+#' # marcadas para incluir.
+#' propuesta <- data.frame(
+#'   tabla = "personas", columna = c("cond", "cond", "zona"),
+#'   argumento = c("sentinelas_numericos", "sentinelas_numericos",
+#'                 "cadenas_ausencia"),
+#'   codigo = c("9", "99", "S/D"), incluir = c(TRUE, FALSE, TRUE)
+#' )
+#' ausencias_desde_propuesta(propuesta, tabla = "personas")
 ausencias_desde_propuesta <- function(propuesta, tabla = NULL) {
   if (inherits(propuesta, "tablas_codigos")) propuesta <- propuesta$propuesta
   necesarias <- c("tabla", "columna", "argumento", "codigo", "incluir")
