@@ -69,7 +69,7 @@ finding that flags it:
 | `id_registro` | `1` and `10` repeated; the 2 rows with `10` differ in the rest | `posible_identificador` (possible identifier); the repetition, once declared as a key (guide 2) |
 | `codigo_usuario` | `"S/D"` instead of a missing value; `USR0003` and `MAL-5` outside the format | `faltantes_disfrazados` (disguised missing values); the formats, none (see below why) |
 | `fecha_evento` | 5 date formats and a `"NULL"` | `formatos_fecha_mixtos` (mixed date formats), `faltantes_disfrazados` |
-| `canal` | `"web"`, `"Web"` and `"web "`; `"S/D"` and an empty cell | `mayusculas_inconsistentes` (inconsistent capitalization), `espacios_sobrantes` (extra spaces), `faltantes_disfrazados` |
+| `canal` | `"web"`, `"Web"` and `"web "`; `"S/D"` and an empty cell | `mayusculas_inconsistentes` (inconsistent capitalization), `espacios_sobrantes` (extra spaces), `casi_duplicados_vocabulario` (near-duplicate spellings), `faltantes_disfrazados` |
 | `monto` | `-99`, `0`, `-50` and `999999` | `faltantes_disfrazados` for the `-99`; the `0` and the `-50`, only if we declare that they are not allowed (`columnas_sin_ceros`, `columnas_no_negativas`: columns without zeros, non-negative columns); the `999999`, none (see below why) |
 | `sistema` | the same value in every row | `constante` (constant) |
 | `contacto` | synthetic emails and one malformed | `dato_personal_posible` (possible personal data); the malformed one, none (for the same reason as the formats of `codigo_usuario`) |
@@ -134,6 +134,7 @@ prometidos <- list(
   c("id_registro", "posible_identificador"), c("codigo_usuario", "faltantes_disfrazados"),
   c("fecha_evento", "formatos_fecha_mixtos"), c("fecha_evento", "faltantes_disfrazados"),
   c("canal", "mayusculas_inconsistentes"), c("canal", "espacios_sobrantes"),
+  c("canal", "casi_duplicados_vocabulario"),
   c("canal", "faltantes_disfrazados"), c("monto", "faltantes_disfrazados"),
   c("sistema", "constante"), c("contacto", "dato_personal_posible")
 )

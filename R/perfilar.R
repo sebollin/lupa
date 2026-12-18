@@ -3275,6 +3275,85 @@
 #'   `20`. Si se omiten columnas, `cobertura_diagnosticos` declara el recorte y
 #'   `meta$aritmetica_columnas` conserva los conteos de combinaciones.
 #'
+#' @section Campos de `columnas()`:
+#' [columnas()] devuelve una fila por columna de la tabla. Sus campos, por
+#' familia (los de geometrías, fechas o datos personales están en todas las
+#' filas, en `NA` donde no corresponden):
+#'
+#' * **Identidad y tipo**: `columna`; `tipo_declarado`, la clase guardada;
+#'   `tipo_inferido`, lo que se lee en los valores, con
+#'   `estado_tipo_inferido` (por ejemplo, `confirmado` o `candidato`),
+#'   `proporcion_tipo_inferido`, `n_filas_analizadas_tipo` y
+#'   `muestreado_tipo_inferido`, si salió de una muestra.
+#' * **Universo**: `n`, las filas; `n_aplicables`, `n_no_aplica`,
+#'   `n_aplicabilidad_indeterminada`,
+#'   `n_presentes_en_aplicabilidad_indeterminada` y
+#'   `n_presentes_fuera_de_aplicabilidad`, el reparto de las filas según la
+#'   regla de `aplicabilidad` (sin regla, todas aplicables).
+#' * **Ausencia**: `n_faltantes` y `prop_faltantes`, los `NA`;
+#'   `n_faltantes_disfrazados` (con su desglose
+#'   `n_faltantes_disfrazados_textuales` y `n_faltantes_disfrazados_numericos`)
+#'   y `prop_faltantes_disfrazados`, las marcas de ausencia;
+#'   `n_faltantes_totales` y `prop_faltantes_totales`, la suma. Las
+#'   proporciones son sobre el universo aplicable.
+#' * **Distintos y moda**: `n_distintos`, `tasa_distintos`, `moda` y
+#'   `frecuencia_moda`.
+#' * **Numeraciones**: si los enteros forman una secuencia densa, como un
+#'   correlativo: `secuencia_entera_densa`, `densidad_secuencia_entera`,
+#'   `n_posiciones_secuencia_entera`, `n_huecos_secuencia_entera`,
+#'   `hueco_maximo_secuencia_entera`, `salto_de_escala_secuencia_entera`,
+#'   `moda_sobresale_secuencia_entera` y los umbrales con que se decidió,
+#'   `umbral_densidad_secuencia_entera` y `min_distintos_secuencia_entera`.
+#' * **Largo del texto**: `longitud_minima`, `longitud_maxima`,
+#'   `longitud_media` y `n_longitudes_resumidas`, sobre cuántos valores se
+#'   calcularon.
+#' * **Resumen numérico**: `minimo`, `maximo`, `media`, `mediana`, `desvio`;
+#'   `minimo_exacto` y `maximo_exacto`, los extremos con sus cifras exactas
+#'   cuando un doble podría redondearlos; `n_valores_excluidos_resumen`, lo que
+#'   salió del resumen (centinelas declarados, no finitos); `n_ceros`,
+#'   `n_negativos`, `n_outliers`; `n_nan`, `n_infinito_positivo` y
+#'   `n_infinito_negativo`; `estado_resumen_cuantitativo`, por qué falta una
+#'   cifra (`no_aplica`, `omitidos_codigo`, `omitidos_precision`...); y
+#'   `unidad`, la del atributo `units` de la columna.
+#' * **Centinela sospechado**: `centinela_valor` y `centinela_repeticiones`,
+#'   un valor con la forma de un código de «sin dato» que queda fuera de los
+#'   límites de la columna y cuántas veces aparece, y
+#'   `densidad_sin_centinela`, la densidad de la numeración sin él.
+#' * **Fechas**: `minimo_fecha`, `maximo_fecha`, `media_fecha`,
+#'   `mediana_fecha`, `n_fechas_resumidas` y
+#'   `n_fechas_excluidas_granularidad`; `zona_horaria_origen`,
+#'   `n_filas_fecha_civil_distinta_utc` y `fecha_civil_distinta_utc`, si pasar
+#'   a UTC cambia el día civil. Con `resumen_fechas = TRUE`, además,
+#'   `n_fechas_centinela`, `n_fechas_centinela_declaradas`,
+#'   `n_fechas_fin_abierto`, `lectura_fechas_centinela`, `n_fechas_futuras`,
+#'   `lectura_fechas_futuras` y `ultimo_dato_fecha`.
+#' * **Geometrías** (columnas `sf`): `representacion_geometria`,
+#'   `motivo_representacion`, `crs_declarado`, `tipo_geometria`,
+#'   `dimension_geometria`, `dimensiones_no_evaluadas`,
+#'   `n_geometrias_vacias`, `n_geometrias_invalidas`, `n_validez_evaluados`,
+#'   `validez_criterio`, `validez_preprocesamiento`, `n_fuera_de_dominio`,
+#'   `n_dominio_evaluados`, `n_bbox_evaluados`, `n_geometrias_analizadas`,
+#'   `n_vertices_analizados`, y la caja envolvente `bbox_xmin`, `bbox_xmax`,
+#'   `bbox_ymin` y `bbox_ymax`, con `bbox_alcance`.
+#' * **Escritura del texto**: `n_blancos`, `n_espacios_borde`,
+#'   `n_variantes_mayusculas`, `n_variantes_unicode` y `unicode_evaluado`;
+#'   `n_controles_invisibles`, con `n_invisibles_eliminables`,
+#'   `n_espacios_invisibles` y `n_invisibles_significativos`;
+#'   `n_entidades_html` y `n_separadores_en_campo`.
+#' * **Codificación**: `n_codificacion_rota`, repartido en
+#'   `n_codificacion_reparable`, `n_codificacion_reparable_parcialmente`,
+#'   `n_codificacion_irreparable` y `n_codificacion_no_se_pudo`;
+#'   `estado_codificacion_reparacion`; y `n_codificacion_invalida`, los
+#'   textos que no son UTF-8 válido.
+#' * **Números escritos como texto**: `n_numeros_texto` y
+#'   `proporcion_numeros_texto`; `numero_texto_convencion`, la marca decimal
+#'   que se leyó; `numero_texto_ambiguo`, si un separador no dice si es de
+#'   miles o decimal; `numero_texto_seguro`, si la conversión a número es
+#'   segura; `numero_texto_unidad` y `numero_texto_moneda`.
+#' * **Datos personales**: `dato_personal_posible`, `tipo_dato_personal`,
+#'   `proporcion_dato_personal`, `poder_discriminante_dato_personal`,
+#'   `dato_personal_protegido` y `detalle_proteccion_personal`.
+#'
 #' @section Hallazgos de exactitud que se pueden apagar:
 #' El perfil emite cuatro hallazgos de exactitud. `texto_truncado` (valores
 #' cortados a mitad de palabra en un largo que se repite, con valores más cortos

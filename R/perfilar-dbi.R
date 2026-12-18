@@ -35966,7 +35966,10 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #' versión 0.1.2. En SQLite y DuckDB, un perfil por omisión manda además una
 #' consulta por los tipos que guarda cada columna (SQLite) o por la transacción
 #' abierta (DuckDB), y otra por la estabilidad de la tabla
-#' (`resumen_tabla$meta$estabilidad`).
+#' (`resumen_tabla$meta$estabilidad`). Con `cuentas_tabla_entera = FALSE` no se
+#' piden las 2 cuentas de la tabla entera: `duplicados_exactos` queda
+#' `no_solicitado`, `resumen_tabla$columnas` no trae `n_faltantes_disfrazados`,
+#' y `perfil_muestra` sigue contando los de las filas que leyó.
 #'
 #' Los agregados de una tabla ancha se emiten por lotes; `muestra` acota lo que
 #' se trae a R, no el trabajo del motor. `bloque_muestra` decide si se trae esa

@@ -2690,6 +2690,88 @@ delimitador, la cantidad de celdas y la distribución de valores por celda
 quedan en la evidencia del hallazgo.
 }
 
+\section{Campos de \code{columnas()}}{
+
+\code{\link[=columnas]{columnas()}} devuelve una fila por columna de la tabla. Sus campos, por
+familia (los de geometrías, fechas o datos personales están en todas las
+filas, en \code{NA} donde no corresponden):
+\itemize{
+\item \strong{Identidad y tipo}: \code{columna}; \code{tipo_declarado}, la clase guardada;
+\code{tipo_inferido}, lo que se lee en los valores, con
+\code{estado_tipo_inferido} (por ejemplo, \code{confirmado} o \code{candidato}),
+\code{proporcion_tipo_inferido}, \code{n_filas_analizadas_tipo} y
+\code{muestreado_tipo_inferido}, si salió de una muestra.
+\item \strong{Universo}: \code{n}, las filas; \code{n_aplicables}, \code{n_no_aplica},
+\code{n_aplicabilidad_indeterminada},
+\code{n_presentes_en_aplicabilidad_indeterminada} y
+\code{n_presentes_fuera_de_aplicabilidad}, el reparto de las filas según la
+regla de \code{aplicabilidad} (sin regla, todas aplicables).
+\item \strong{Ausencia}: \code{n_faltantes} y \code{prop_faltantes}, los \code{NA};
+\code{n_faltantes_disfrazados} (con su desglose
+\code{n_faltantes_disfrazados_textuales} y \code{n_faltantes_disfrazados_numericos})
+y \code{prop_faltantes_disfrazados}, las marcas de ausencia;
+\code{n_faltantes_totales} y \code{prop_faltantes_totales}, la suma. Las
+proporciones son sobre el universo aplicable.
+\item \strong{Distintos y moda}: \code{n_distintos}, \code{tasa_distintos}, \code{moda} y
+\code{frecuencia_moda}.
+\item \strong{Numeraciones}: si los enteros forman una secuencia densa, como un
+correlativo: \code{secuencia_entera_densa}, \code{densidad_secuencia_entera},
+\code{n_posiciones_secuencia_entera}, \code{n_huecos_secuencia_entera},
+\code{hueco_maximo_secuencia_entera}, \code{salto_de_escala_secuencia_entera},
+\code{moda_sobresale_secuencia_entera} y los umbrales con que se decidió,
+\code{umbral_densidad_secuencia_entera} y \code{min_distintos_secuencia_entera}.
+\item \strong{Largo del texto}: \code{longitud_minima}, \code{longitud_maxima},
+\code{longitud_media} y \code{n_longitudes_resumidas}, sobre cuántos valores se
+calcularon.
+\item \strong{Resumen numérico}: \code{minimo}, \code{maximo}, \code{media}, \code{mediana}, \code{desvio};
+\code{minimo_exacto} y \code{maximo_exacto}, los extremos con sus cifras exactas
+cuando un doble podría redondearlos; \code{n_valores_excluidos_resumen}, lo que
+salió del resumen (centinelas declarados, no finitos); \code{n_ceros},
+\code{n_negativos}, \code{n_outliers}; \code{n_nan}, \code{n_infinito_positivo} y
+\code{n_infinito_negativo}; \code{estado_resumen_cuantitativo}, por qué falta una
+cifra (\code{no_aplica}, \code{omitidos_codigo}, \code{omitidos_precision}...); y
+\code{unidad}, la del atributo \code{units} de la columna.
+\item \strong{Centinela sospechado}: \code{centinela_valor} y \code{centinela_repeticiones},
+un valor con la forma de un código de «sin dato» que queda fuera de los
+límites de la columna y cuántas veces aparece, y
+\code{densidad_sin_centinela}, la densidad de la numeración sin él.
+\item \strong{Fechas}: \code{minimo_fecha}, \code{maximo_fecha}, \code{media_fecha},
+\code{mediana_fecha}, \code{n_fechas_resumidas} y
+\code{n_fechas_excluidas_granularidad}; \code{zona_horaria_origen},
+\code{n_filas_fecha_civil_distinta_utc} y \code{fecha_civil_distinta_utc}, si pasar
+a UTC cambia el día civil. Con \code{resumen_fechas = TRUE}, además,
+\code{n_fechas_centinela}, \code{n_fechas_centinela_declaradas},
+\code{n_fechas_fin_abierto}, \code{lectura_fechas_centinela}, \code{n_fechas_futuras},
+\code{lectura_fechas_futuras} y \code{ultimo_dato_fecha}.
+\item \strong{Geometrías} (columnas \code{sf}): \code{representacion_geometria},
+\code{motivo_representacion}, \code{crs_declarado}, \code{tipo_geometria},
+\code{dimension_geometria}, \code{dimensiones_no_evaluadas},
+\code{n_geometrias_vacias}, \code{n_geometrias_invalidas}, \code{n_validez_evaluados},
+\code{validez_criterio}, \code{validez_preprocesamiento}, \code{n_fuera_de_dominio},
+\code{n_dominio_evaluados}, \code{n_bbox_evaluados}, \code{n_geometrias_analizadas},
+\code{n_vertices_analizados}, y la caja envolvente \code{bbox_xmin}, \code{bbox_xmax},
+\code{bbox_ymin} y \code{bbox_ymax}, con \code{bbox_alcance}.
+\item \strong{Escritura del texto}: \code{n_blancos}, \code{n_espacios_borde},
+\code{n_variantes_mayusculas}, \code{n_variantes_unicode} y \code{unicode_evaluado};
+\code{n_controles_invisibles}, con \code{n_invisibles_eliminables},
+\code{n_espacios_invisibles} y \code{n_invisibles_significativos};
+\code{n_entidades_html} y \code{n_separadores_en_campo}.
+\item \strong{Codificación}: \code{n_codificacion_rota}, repartido en
+\code{n_codificacion_reparable}, \code{n_codificacion_reparable_parcialmente},
+\code{n_codificacion_irreparable} y \code{n_codificacion_no_se_pudo};
+\code{estado_codificacion_reparacion}; y \code{n_codificacion_invalida}, los
+textos que no son UTF-8 válido.
+\item \strong{Números escritos como texto}: \code{n_numeros_texto} y
+\code{proporcion_numeros_texto}; \code{numero_texto_convencion}, la marca decimal
+que se leyó; \code{numero_texto_ambiguo}, si un separador no dice si es de
+miles o decimal; \code{numero_texto_seguro}, si la conversión a número es
+segura; \code{numero_texto_unidad} y \code{numero_texto_moneda}.
+\item \strong{Datos personales}: \code{dato_personal_posible}, \code{tipo_dato_personal},
+\code{proporcion_dato_personal}, \code{poder_discriminante_dato_personal},
+\code{dato_personal_protegido} y \code{detalle_proteccion_personal}.
+}
+}
+
 \section{Hallazgos de exactitud que se pueden apagar}{
 
 El perfil emite cuatro hallazgos de exactitud. \code{texto_truncado} (valores

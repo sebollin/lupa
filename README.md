@@ -318,7 +318,10 @@ in [Perfilar una base](https://sebollin.github.io/lupa/articles/perfilar-una-bas
     Each count is one more pass over the table: with many columns, or on
     PostgreSQL before 13, where the count sorts so as not to use up the server’s
     memory, a profile can take longer than with lupa 0.1.2. `plan_perfilado_dbi()`
-    lists those queries before anything runs.
+    lists those queries before anything runs. `cuentas_tabla_entera = FALSE`, in
+    both functions, skips the two counts: `resumen_tabla$meta$duplicados_exactos`
+    is then `no_solicitado`, the summary has no `n_faltantes_disfrazados`, and
+    `perfil_muestra` still counts those in the rows it read.
   - **Cost policy.** In `perfilar_dbi()`, `politica_costo = "todas"` (the
     default) computes the mode and the median in every column; `"por_cardinalidad"` skips
     the mode where the proportion of distinct values reaches `umbral_cardinalidad` (0.5),

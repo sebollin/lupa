@@ -273,7 +273,8 @@ columnas(perfil)[1:4, campos]
 ```
 
 `columnas()` trae, además del nombre de cada columna, `r ncol(columnas(perfil)) - 1L`
-campos analíticos; su significado, por familias, está en `?perfilar`.
+campos analíticos; su significado, por familias, está en la sección «Campos de
+`columnas()`» de `?perfilar`.
 
 Los accesores no inventan lo que no hay. `sql_perfil()` lista las consultas que
 se enviaron al motor. Sobre un perfil en memoria devuelve `NULL`, porque una

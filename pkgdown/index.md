@@ -316,7 +316,10 @@ en [Perfilar una base](https://sebollin.github.io/lupa/articles/perfilar-una-bas
     es otra pasada por la tabla: con muchas columnas, o en un PostgreSQL anterior a
     la 13, donde la cuenta ordena para no ocupar la memoria del servidor, un perfil
     puede tardar más que con la 0.1.2. `plan_perfilado_dbi()` muestra esas
-    consultas antes de correrlas.
+    consultas antes de correrlas. `cuentas_tabla_entera = FALSE`, en las dos
+    funciones, no las pide: `resumen_tabla$meta$duplicados_exactos` queda
+    `no_solicitado`, el resumen no trae `n_faltantes_disfrazados` y
+    `perfil_muestra` sigue contando los de las filas que leyó.
   - **Política de costo.** En `perfilar_dbi()`, `politica_costo = "todas"` (por
     omisión) mide moda y mediana en todas las columnas; `"por_cardinalidad"` omite
     la moda donde la proporción de distintos llega a `umbral_cardinalidad` (0,5),

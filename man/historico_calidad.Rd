@@ -125,5 +125,5 @@ evaluación.
 \seealso{
 \code{\link[=medir]{medir()}}, \code{\link[=evaluar]{evaluar()}}, \code{\link[=detectar_deriva_calidad]{detectar_deriva_calidad()}}, \code{\link[=reportar]{reportar()}}
 
-\code{\link[=historico_calidad]{historico_calidad()}}, \code{\link[=leer_historico]{leer_historico()}}
+\code{\link[=leer_historico]{leer_historico()}}
 }

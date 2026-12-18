@@ -1374,7 +1374,7 @@ historico_calidad <- function(..., detalle = c("resumen", "completo")) {
 
 #' @rdname historico_calidad
 #' @export
-#' @seealso [historico_calidad()], [leer_historico()]
+#' @seealso [leer_historico()]
 acumular_historico <- function(historico, ...,
                                detalle = c("resumen", "completo")) {
   detalle <- .elegir_opcion(detalle)
