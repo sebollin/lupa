@@ -52,7 +52,9 @@ que siguen.
   signo: dos largos o más (`*` y `**` alcanzan) y ningún otro valor, salvo otras marcas
   de ausencia si algún escalón no es una marca. Junto a texto, códigos o anotaciones,
   `**` y `***` son notas y la `*` sigue contando. Vale igual en `perfilar_dbi()`.
-  Declarada en `cadenas_ausencia`, cuenta siempre.
+  Declarada en `cadenas_ausencia`, cuenta siempre. Una columna de sólo `*`, `**` y `***`
+  se lee como escala: por la columna sola no se distingue de una `*` ausente con dos
+  notas, y quien sabe que es una ausencia la declara.
 - **El `NULL` de una columna de lista o de BLOB es un faltante**, en `perfilar()`,
   `medir()` y `perfilar_dbi()`. Antes era un valor más. Cambian sus faltantes, sus
   distintos y sus hallazgos, y `NoNulo` da 0 en esas filas. Todas las formas de un BLOB
