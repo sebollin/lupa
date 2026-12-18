@@ -2867,7 +2867,8 @@
         .moda_columna_dbi(
           conexion, fuente$tabla_sql, columna_moda_sql,
           preparacion$dialecto, presupuesto = presupuesto,
-          valor_sql = valor_moda_sql, orden_sql = orden_moda_sql
+          valor_sql = valor_moda_sql, orden_sql = orden_moda_sql,
+          particion_sql = .particion_moda_dbi(conexion, columna_moda_sql, tipo)
         )
       }
     }

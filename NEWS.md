@@ -336,6 +336,9 @@ que siguen.
   Contar las filas repetidas y los faltantes disfrazados de la tabla entera la recorre otra
   vez: con muchas columnas, o en un PostgreSQL anterior a la 13, donde se ordena para no
   ocupar la memoria del servidor, `perfilar_dbi()` puede tardar más que la 0.1.2.
+- En un PostgreSQL anterior a la 13, `perfilar_dbi()` cuenta también la moda ordenando
+  la columna, y no agrupándola: ahí el servidor no baja a disco lo que agrupa, y en una
+  tabla sin estadísticas ocupaba memoria sin tope. Da el mismo valor, y tarda más.
 - `perfilar_dbi()` lee del catálogo las claves únicas (con su semántica de `NULL`), las
   claves foráneas y si el motor las valida, y las columnas `NOT NULL` (`meta$catalogo`).
   No vuelve a medir lo que el catálogo garantiza, y lo publica con el estado

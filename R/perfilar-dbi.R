@@ -5659,6 +5659,12 @@
   if (identical(estrategia_arbol, "Sorted")) {
     return(list(ok = TRUE, metodo = "sort", motivo = NA_character_))
   }
+  # La moda sin agrupar (`.sql_moda_ordenada_dbi()`) no tiene `Aggregate`: ordena.
+  if (is.null(estrategia_arbol) &&
+      !grepl('"Strategy"', texto, fixed = TRUE, useBytes = TRUE) &&
+      grepl('"WindowAgg"', texto, fixed = TRUE, useBytes = TRUE)) {
+    return(list(ok = TRUE, metodo = "sort", motivo = NA_character_))
+  }
   estrategia <- regmatches(
     texto,
     regexpr('"Strategy"[[:space:]]*:[[:space:]]*"[A-Za-z]+"', texto,
@@ -5688,10 +5694,57 @@
   )
 }
 
+# Con que se parte un texto en la moda sin agrupar (`.sql_moda_ordenada_dbi()`): en
+# PostgreSQL anterior a la 12, por sus bytes. Junta lo mismo que la columna, porque
+# hasta la 11 toda intercalacion es determinista y su `=` compara bytes, y ordenar por
+# bytes es mucho mas rapido: dos millones de textos en 4 s y no en 21. No un `citext`,
+# cuyo `=` pasa a minusculas segun la intercalacion. Lo demas, por la columna.
+.particion_moda_dbi <- function(conexion, columna_sql, tipo) {
+  base <- if (length(tipo) == 1L && !is.na(tipo)) {
+    .minusculas_ascii(trimws(as.character(tipo)))
+  } else ""
+  texto <- grepl(
+    "^(text|varchar|character varying|character|char|bpchar)(\\(|$| )", base,
+    perl = TRUE
+  )
+  if (!texto || !identical(.motor_faltantes_dbi(.senas_conexion_dbi(conexion)),
+                           "postgresql") ||
+      !isTRUE(.version_servidor_postgresql_dbi(conexion) < 120000L)) {
+    return(columna_sql)
+  }
+  paste0("(", columna_sql, ' COLLATE "C")')
+}
+
+# La moda sin agrupar, para el servidor que agruparia en memoria
+# (`.agrupa_en_memoria_dbi()`): cada fila lleva la cuenta de su valor, que sale de
+# ordenar la columna, y gana la de mas filas y, entre ellas, la de menor `orden`. Es el
+# mismo grupo que elige `GROUP BY ... ORDER BY COUNT(*) DESC, orden ASC`. Con
+# `guardia`, tambien los valores que se contaron, en la misma sentencia. `particion`
+# es la columna, o una expresion que junta lo mismo y se ordena mas rapido
+# (`.particion_moda_dbi()`).
+.sql_moda_ordenada_dbi <- function(conexion, columna, tabla, valor, orden,
+                                   guardia = FALSE, particion = columna) {
+  alias <- function(nombre) .citar_identificador_dbi(conexion, nombre)
+  filas <- alias("lupa_moda_filas")
+  de <- function(nombre) paste0(filas, ".", alias(nombre))
+  paste0(
+    "SELECT ", de("valor"), " AS ", alias("valor"), ", ", de("frecuencia"), " AS ",
+    alias("frecuencia"),
+    if (guardia) paste0(", ", de("n_validos_guard"), " AS ", alias("n_validos_guard")),
+    " FROM (SELECT ", valor, " AS ", alias("valor"), ", COUNT(*) OVER (PARTITION BY ",
+    particion, ") AS ", alias("frecuencia"),
+    if (guardia) paste0(", COUNT(*) OVER () AS ", alias("n_validos_guard")),
+    ", ", orden, " AS ", alias("lupa_moda_orden"), " FROM ", tabla, " WHERE ",
+    columna, " IS NOT NULL) ", filas, " ORDER BY ", de("frecuencia"), " DESC, ",
+    de("lupa_moda_orden"), " ASC LIMIT 1"
+  )
+}
+
 .sql_moda_columna_dbi <- function(conexion, tabla_sql, columna_sql, dialecto,
                                   moda_guardian = NULL,
                                   valor_sql = columna_sql,
-                                  orden_sql = columna_sql) {
+                                  orden_sql = columna_sql,
+                                  particion_sql = columna_sql) {
   alias <- function(nombre) {
     .citar_identificador_dbi(conexion, nombre)
   }
@@ -5700,10 +5753,20 @@
     conexion, dialecto, columna_sql, tabla_sql, valor_sql, orden_sql
   )
   if (is.null(moda_guardian)) {
+    particion_sql <- gsub(columna_sql, libre$columna, particion_sql, fixed = TRUE)
     columna_sql <- libre$columna
     tabla_sql <- libre$tabla
     valor_sql <- libre$valor
     orden_sql <- libre$orden
+  }
+  if (is.null(moda_guardian) && .agrupa_en_memoria_dbi(conexion)) {
+    return(list(
+      sql = .sql_moda_ordenada_dbi(
+        conexion, columna_sql, tabla_sql, valor_sql, orden_sql,
+        particion = particion_sql
+      ),
+      filas = -1L
+    ))
   }
   sin_limite <- paste0(
     "SELECT ", valor_sql, " AS ", alias("valor"), ", ",
@@ -5717,7 +5780,7 @@
     sql = if (is.null(moda_guardian)) {
       if (is.null(acotada)) sin_limite else acotada
     } else moda_guardian$construir(
-      columna_sql, tabla_sql, valor_sql, orden_sql
+      columna_sql, tabla_sql, valor_sql, orden_sql, particion = particion_sql
     ),
     filas = if (is.null(acotada)) 1L else -1L
   )
@@ -5863,7 +5926,10 @@
       consulta <- .sql_moda_columna_dbi(
         conexion, if (is.null(tabla_sql)) .texto_tabla_dbi(tabla) else tabla_sql,
         .citar_identificador_dbi(conexion, columna), dialecto,
-        moda_guardian
+        moda_guardian,
+        particion_sql = .particion_moda_dbi(
+          conexion, .citar_identificador_dbi(conexion, columna), tipo_declarado
+        )
       )
       plan <- .plan_moda_derrame_dbi(conexion, consulta$sql, presupuesto)
       if (!isTRUE(plan$ok)) {
@@ -9097,14 +9163,21 @@
   # `valor` es lo que se lee del grupo: por omision la columna, y para un
   # decimal su texto exacto (ver `.expresion_decimal_moda_dbi()`). El grupo y el
   # desempate siguen siendo la columna.
-  construir <- function(columna, tabla, valor = columna, orden = columna) {
+  construir <- function(columna, tabla, valor = columna, orden = columna,
+                        particion = columna) {
     libre <- .columna_moda_sin_choque_dbi(
       conexion, dialecto, columna, tabla, valor, orden
     )
+    particion <- gsub(columna, libre$columna, particion, fixed = TRUE)
     columna <- libre$columna
     tabla <- libre$tabla
     valor <- libre$valor
     orden <- libre$orden
+    if (.agrupa_en_memoria_dbi(conexion)) {
+      return(.sql_moda_ordenada_dbi(
+        conexion, columna, tabla, valor, orden, guardia = TRUE, particion = particion
+      ))
+    }
     sin_limite <- paste0(
       "SELECT ", valor, " AS ", alias("valor"), ", ",
       .conteo_sql_dbi("COUNT(*)", .senas_conexion_dbi(conexion)), " AS ",
@@ -20254,13 +20327,14 @@
                               presupuesto, moda_guardian = NULL,
                               valor_sql = columna_sql,
                               orden_sql = columna_sql,
-                              texto_instante_sql = NULL) {
+                              texto_instante_sql = NULL,
+                              particion_sql = columna_sql) {
   alias <- function(nombre) {
     .citar_identificador_dbi(conexion, nombre)
   }
   consulta <- .sql_moda_columna_dbi(
     conexion, tabla_sql, columna_sql, dialecto, moda_guardian, valor_sql,
-    orden_sql
+    orden_sql, particion_sql = particion_sql
   )
   sql_moda <- consulta$sql
   # La escritura del motor de un instante se pide sobre la fila que la consulta
@@ -21313,7 +21387,8 @@
       .moda_columna_dbi(
         conexion, tabla_sql, columna_moda_sql, dialecto, presupuesto,
         moda_guardian = guardian_moda, valor_sql = valor_moda_sql,
-        orden_sql = orden_moda_sql, texto_instante_sql = texto_instante_sql
+        orden_sql = orden_moda_sql, texto_instante_sql = texto_instante_sql,
+        particion_sql = .particion_moda_dbi(conexion, columna_moda_sql, tipo_operacion)
       )
     } else {
       moda_precalculada
@@ -23515,7 +23590,10 @@
         conexion, tabla_metricas_sql, columna_moda_sql,
         dialecto, presupuesto, moda_guardian = guardian_moda,
         valor_sql = valor_moda_sql, orden_sql = orden_moda_sql,
-        texto_instante_sql = texto_instante_sql
+        texto_instante_sql = texto_instante_sql,
+        particion_sql = .particion_moda_dbi(
+          conexion, columna_moda_sql, tipo_motor_de(campo)
+        )
       )
     }
     policy_moda <- if (is.list(politicas_faltantes)) {
