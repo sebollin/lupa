@@ -44,6 +44,29 @@ test_that("un centinela numerico declarado si vota el tipo", {
   expect_identical(p$columnas$tipo_inferido, "texto")
 })
 
+test_that("un centinela numerico declarado vota tambien en una columna numerica", {
+  # La misma columna guardada como numero y como texto cuenta los mismos valores
+  # analizados: el `-9` declarado es un numero en las dos. Guardada como numero
+  # contaba cinco.
+  x <- c(-9, 1.25, 2.25, 3.25, 4.25, 5.25, NA)
+  datos <- data.frame(
+    monto = x, monto_texto = as.character(x), entero = c(-9L, 1:5, NA),
+    stringsAsFactors = FALSE
+  )
+  if (requireNamespace("bit64", quietly = TRUE)) {
+    datos$grande <- bit64::as.integer64(datos$entero)
+  }
+  p <- suppressWarnings(suppressMessages(perfilar(
+    datos, fecha = as.POSIXct("2026-01-15", tz = "UTC"),
+    analizar_dependencias = FALSE, sentinelas_numericos = -9
+  )))$columnas
+  expect_equal(p$n_filas_analizadas_tipo, rep(6L, nrow(p)), info = p$columna)
+  expect_identical(p$tipo_inferido[p$columna == "monto"], "doble")
+  # El centinela sigue fuera de las magnitudes.
+  expect_equal(p$minimo[p$columna %in% c("monto", "monto_texto")], c(1.25, 1.25))
+  expect_equal(p$n_valores_excluidos_resumen, rep(1L, nrow(p)), info = p$columna)
+})
+
 test_that("con menos de cinco valores fuera de lo declarado decide la columna guardada", {
   pocos <- list(
     numeros = c("17", "21", "23", "30"), fechas = c("2024-03-10", "2024-03-11", "2024-03-12"),

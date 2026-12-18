@@ -5103,7 +5103,14 @@
     x_tipo, muestra = muestra, conservar_cache = TRUE,
     convencion_numero_texto = convencion_tipo
   )
-  if (!is.null(inferencia_dada) && !.alcanzan_para_el_tipo(inferencia$n_analizados)) {
+  # Una columna cuyo tipo no sale de los valores -un numero guardado como
+  # numero- tiene el de su clase, y sus cuentas son las de la columna guardada:
+  # ahi el centinela declarado es un valor de esa clase y vota, como en una de
+  # texto. Con la de la verdad, `c(-9, 1.25, ..., NA)` con `-9` declarado
+  # contaba cinco valores analizados donde la misma columna escrita como texto
+  # contaba seis.
+  if (!is.null(inferencia_dada) &&
+      (!se_infiere || !.alcanzan_para_el_tipo(inferencia$n_analizados))) {
     inferencia <- inferencia_dada
     restituido <- TRUE
   }
