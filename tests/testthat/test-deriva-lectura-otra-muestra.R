@@ -814,7 +814,7 @@ test_that("con otra cantidad de filas leidas nada se quita: se afirma o queda no
   expect_identical(resto(al_reves), resto(main_al_reves))
 })
 
-test_that("un patron nuevo no se afirma contra una muestra de otra cantidad de filas", {
+test_that("un patron nuevo se afirma contra una muestra si las cotas lo prueban", {
   skip_on_cran()
   set.seed(20261129)
   viejo <- data.frame(
@@ -844,11 +844,12 @@ test_that("un patron nuevo no se afirma contra una muestra de otra cantidad de f
   r <- as.data.frame(.lectura_comparar(p_viejo, p_nuevo))
   fila <- r[r$aspecto == "patron" & is.na(r$valor_anterior), , drop = FALSE]
   expect_equal(nrow(fila), 1L)
-  expect_identical(fila$cambio, "no_comparable")
+  # La tabla vieja tiene a lo sumo 100 de sus 1.100 filas con el patron, y la nueva
+  # lo tiene en la mitad: las dos lecturas prueban que aparecio.
+  expect_identical(fila$cambio, "aparecido")
   expect_identical(fila$valor_actual, main_patron$valor_actual)
   expect_identical(as.character(fila$severidad),
                    as.character(main_patron$severidad))
-  expect_match(fila$descripcion, "1000 de las 1100 filas", fixed = TRUE)
   # La fila dice de que filas salio cada lado: los patrones de la lectura
   # anterior, de su muestra; los de la nueva, de la tabla entera.
   expect_identical(c(fila$universo_anterior, fila$universo_actual),
@@ -1665,11 +1666,11 @@ test_that("con otra compuerta, lo que trae una muestra no se afirma aunque la ot
   }
 })
 
-test_that("un formato que desaparece de toda la columna sigue siendo un error aunque no se afirme", {
+test_that("un formato que desaparece de toda la columna se afirma con muestra", {
   skip_on_cran()
   # La tabla vieja trae un formato en todas sus filas y la nueva, otro. Las
-  # dos se leen de a 1.000 de 3.000: no se puede afirmar que el formato viejo
-  # desaparecio, pero la fila no baja de `error`.
+  # dos se leen de a 1.000 de 3.000, y sus cotas prueban que el formato viejo
+  # desaparecio: la fila es la que se afirma sin la regla.
   set.seed(20261201)
   numeros <- sample.int(9000L, 3000L, TRUE)
   vieja <- data.frame(id = seq_len(3000L), codigo = sprintf("AB-%04d", numeros),
@@ -1695,9 +1696,7 @@ test_that("un formato que desaparece de toda la columna sigue siendo un error au
   expect_identical(as.character(se_fue$severidad), "error")
   r <- patrones(.lectura_comparar(p_vieja, p_nueva))
   expect_equal(nrow(r), nrow(como_main))
-  expect_true(all(r$cambio == "no_comparable"))
-  # Cada fila conserva sus dos valores y la severidad de la fila afirmada.
-  for (campo in c("valor_anterior", "valor_actual", "severidad", "delta")) {
+  for (campo in c("cambio", "valor_anterior", "valor_actual", "severidad", "delta")) {
     expect_identical(as.character(r[[campo]]), as.character(como_main[[campo]]))
   }
   expect_identical(

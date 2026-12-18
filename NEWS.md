@@ -462,8 +462,10 @@ que siguen.
   para todas las tablas de las que pudo salir. Con las mismas 2.000 filas en otro orden,
   leídas de a 200, la 0.1.2 afirmaba un cambio de formato en 17 de 20 pares. Un
   hallazgo, un patrón o un tipo inferido que sólo vio una lectura parcial sale
-  `no_comparable`, con sus dos valores y el motivo. La severidad de un cambio es la del
-  que la muestra prueba, no la del que midió. Con una muestra parcial de
+  `no_comparable`, con sus dos valores y el motivo, salvo un patrón cuyo cambio prueban
+  las dos lecturas: un código que cambió de forma en sus 2.200 filas se afirma leyendo
+  100. La severidad de un cambio es la del que la muestra prueba, no la del que midió, y
+  lo que no se afirma no es un `error`. Con una muestra parcial de
   `perfilar_dbi()` el tipo inferido sale igual, y los patrones y los hallazgos no se
   comparan: lo dice la fila `muestra`. `universo_anterior` y `universo_actual`
   dicen de qué filas salió cada lado; `rbind()` une una deriva
