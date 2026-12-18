@@ -324,6 +324,9 @@ que siguen.
   un tipo propio) se comparan por el texto con que los escribe el motor, porque su `=`
   puede dar por iguales valores distintos. Donde el motor no puede, la cifra sale de la
   muestra si leyó la tabla entera, o queda `NA` con el motivo.
+  Contar las filas repetidas y los faltantes disfrazados de la tabla entera la recorre otra
+  vez: con muchas columnas, o en un PostgreSQL anterior a la 13, donde se ordena para no
+  ocupar la memoria del servidor, `perfilar_dbi()` puede tardar más que la 0.1.2.
 - `perfilar_dbi()` lee del catálogo las claves únicas (con su semántica de `NULL`), las
   claves foráneas y si el motor las valida, y las columnas `NOT NULL` (`meta$catalogo`).
   No vuelve a medir lo que el catálogo garantiza, y lo publica con el estado
