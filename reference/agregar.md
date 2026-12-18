@@ -221,9 +221,9 @@ instancia <- instanciar(especifica, "personas", "edad")
 medidas <- medir(modelo(instancia), data.frame(edad = c(20, NA, 35)))
 agregar(medidas, "atributo", "ratio")
 #>                                                                                     id_medida
-#> 1 medicion-20261218T054416.336970-9086-agg-atributo-ratio-agregada:ratio:NoNulo@personas.edad
+#> 1 medicion-20261218T104631.950997-8175-agg-atributo-ratio-agregada:ratio:NoNulo@personas.edad
 #>                            id_medicion               fecha metrica
-#> 1 medicion-20261218T054416.336970-9086 2026-12-18 05:44:16  NoNulo
+#> 1 medicion-20261218T104631.950997-8175 2026-12-18 10:46:31  NoNulo
 #>   metrica_especifica   metrica_instanciada   dimension   factor orientacion
 #> 1             NoNulo agregada:ratio:NoNulo Completitud Densidad conformidad
 #>   granularidad tipo_resultado  entidad atributo fila objeto_medible resultado
