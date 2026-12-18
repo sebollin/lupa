@@ -43,7 +43,9 @@ que siguen.
   formatos de fecha que publica con esas celdas vacías. Ahora el tipo es el de los
   valores que quedan, también en `perfilar_dbi()` y en `perfilar_por()`, si son por lo
   menos cinco: con menos, uno, dos o tres valores de un campo libre decidían solos, y
-  el tipo sigue siendo el de la columna guardada. Un centinela numérico declarado sigue
+  el tipo sigue siendo el de la columna guardada. Los cinco se cuentan entre los
+  valores que analiza la inferencia: con una `muestra` menor que la columna, los de la
+  muestra. Un centinela numérico declarado sigue
   votando: es un número.
 - **Una escala hecha con un signo (`*` a `*****`) ya no pierde su primer escalón.** La
   `*` está en la lista de marcas de ausencia: en una columna de puntuaciones se contaba

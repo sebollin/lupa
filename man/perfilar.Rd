@@ -363,7 +363,9 @@ cuenta una sola vez, como faltante disfrazado) y las de presencia
 valores que quedan: una cadena declarada no vota, y un centinela numérico
 declarado sí, porque es un número. Si quedan menos de cinco, el tipo es el
 de la columna guardada, como sin declarar nada: dos números entre noventa
-\code{S/D} no hacen una columna de números. Todo lo demás la lee como ausente: el resumen y la secuencia entera, los atípicos,
+\code{S/D} no hacen una columna de números. Los cinco se cuentan entre los
+valores que analiza la inferencia: con una \code{muestra} menor que la columna,
+los de la muestra. Todo lo demás la lee como ausente: el resumen y la secuencia entera, los atípicos,
 la concentración, los dominios y las reglas de fecha, los formatos de
 fecha, los textos y números escritos, los patrones, los datos personales,
 la ley de Benford, las relaciones de orden, aritméticas y funcionales, la

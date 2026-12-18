@@ -47,6 +47,23 @@ test_that("una escala de dos escalones tampoco pierde el primero", {
   }
 })
 
+test_that("un blanco vale como NA: la escala queda y el blanco sigue contando", {
+  casos <- list(
+    list(c("*", "**", " ", "\t", "*", "***"), c(3L, 4L)),
+    list(c("*", "**", "***", " "), 4L), list(c("*", "**", "***", "\t"), 4L),
+    list(c("*", "**", "***", ""), 4L), list(c("*", " ", "**"), 2L)
+  )
+  for (k in casos) {
+    x <- k[[1L]]
+    p <- .eus_perfil(x)
+    info <- paste(x, collapse = "|")
+    expect_identical(.eus_disfrazados(p), length(k[[2L]]), info = info)
+    d <- data.frame(id = seq_along(x), puntaje = x, stringsAsFactors = FALSE)
+    r <- suppressWarnings(suppressMessages(aplicar(planificar_limpieza(p, d), d)))
+    expect_identical(which(is.na(r$datos$puntaje)), k[[2L]], info = info)
+  }
+})
+
 test_that("junto a texto, codigos o anotaciones, la marca de un signo cuenta", {
   casos <- list(
     list(c("recibido", "*", "observado", "**", "***", "*", "listo"), 2L),
