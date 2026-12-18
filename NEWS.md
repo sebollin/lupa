@@ -336,6 +336,10 @@ que siguen.
   Contar las filas repetidas y los faltantes disfrazados de la tabla entera la recorre otra
   vez: con muchas columnas, o en un PostgreSQL anterior a la 13, donde se ordena para no
   ocupar la memoria del servidor, `perfilar_dbi()` puede tardar más que la 0.1.2.
+- `perfilar_dbi(cuentas_tabla_entera = FALSE)` no pide al motor las filas repetidas ni
+  los faltantes disfrazados de la tabla entera, las dos cuentas que la recorren además
+  de los agregados de cada columna. El plan las lista con cero consultas. Por omisión
+  se siguen pidiendo.
 - En un PostgreSQL anterior a la 13, `perfilar_dbi()` cuenta también la moda ordenando
   la columna, y no agrupándola: ahí el servidor no baja a disco lo que agrupa, y en una
   tabla sin estadísticas ocupaba memoria sin tope. Da el mismo valor, y tarda más.

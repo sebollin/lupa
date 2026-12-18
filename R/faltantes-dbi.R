@@ -5414,8 +5414,11 @@
 # agregados, porque se sabe de antemano que la muestra es una parte de la tabla.
 # `"muestra"`: con `muestra = Inf` los cuenta `perfilar()` si la lee entera, y si
 # un tope la corta, el motor despues (`.faltantes_tras_muestra_dbi()`); cual de las
-# dos se sabe recien al leer. `"nadie"`: no se pidio leer ninguna fila.
+# dos se sabe recien al leer. `"nadie"`: no se pidio leer ninguna fila, o no se
+# pidio contar en el motor.
 .quien_cuenta_faltantes_dbi <- function(preparacion) {
+  # `cuentas_tabla_entera = FALSE`: el motor no los cuenta; la muestra, en lo que lee.
+  if (isFALSE(preparacion$cuentas_tabla_entera)) return("nadie")
   if (identical(preparacion$universo, "muestra_motor") ||
       is.finite(preparacion$muestra)) {
     "resumen"

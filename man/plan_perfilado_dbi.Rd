@@ -40,7 +40,8 @@ plan_perfilado_dbi(
   periodos = NULL,
   resumen_fechas = FALSE,
   fecha = NULL,
-  estrategia_no_sql = c("no_medible", "bloques")
+  estrategia_no_sql = c("no_medible", "bloques"),
+  cuentas_tabla_entera = TRUE
 )
 }
 \arguments{
@@ -415,6 +416,14 @@ se publica. Si \code{\link[=perfilar]{perfilar()}} no lee las dos columnas como 
 pasa de cinco millones de filas —ahí se deja de leer—, el periodo queda
 \code{no_disponible} con su motivo. Leer por bloques es lo que R lee en
 cualquier motor. Mismo nombre y valores que en \code{\link[=medir_dbi]{medir_dbi()}}.}
+
+\item{cuentas_tabla_entera}{\code{TRUE} (por omisión) o \code{FALSE}. Con \code{FALSE} el motor no
+cuenta las filas repetidas de la tabla entera (\code{meta$duplicados_exactos} queda
+\code{no_solicitado}) ni sus faltantes disfrazados (sin
+\code{resumen_tabla$columnas$n_faltantes_disfrazados}): son las dos cuentas que la
+recorren otra vez además de los agregados de cada columna, y en una tabla ancha o
+grande pueden ser lo más caro de la corrida. \code{perfil_muestra} sigue contando los
+suyos sobre lo que lee. El plan las lista con cero consultas.}
 }
 \value{
 Data frame de clase \code{plan_perfilado_dbi} con \code{clase_consulta},

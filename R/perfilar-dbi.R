@@ -25786,6 +25786,25 @@
   2L * length(.candidatos_mediana_cte_ventana_dbi(conexion))
 }
 
+# Las dos cuentas que recorren la tabla entera ademas de los agregados de cada columna,
+# y que `cuentas_tabla_entera = FALSE` no pide.
+.CLASES_CUENTAS_TABLA_ENTERA_DBI <- c(
+  "duplicados exactos (GROUP BY)", "conteos de faltantes disfrazados"
+)
+.MOTIVO_SIN_CUENTAS_TABLA_ENTERA_DBI <- paste(
+  "Con `cuentas_tabla_entera = FALSE` no se cuentan las filas repetidas de la tabla",
+  "entera."
+)
+
+.validar_cuentas_tabla_entera_dbi <- function(x) {
+  if (!is.logical(x) || length(x) != 1L || is.na(x)) {
+    .detener_dbi(
+      "lupa_error_argumento_dbi", "`cuentas_tabla_entera` debe ser TRUE o FALSE."
+    )
+  }
+  invisible(x)
+}
+
 .plan_consultas_dbi <- function(campos, es_numerico, metricas, incluir_valores,
                                   con_orden, dialecto, emitidas = 0,
                                   capacidades = NULL,
@@ -25822,7 +25841,8 @@
                                   verificar_clave_muestra = FALSE,
                                   verificar_clave_muestra_max = verificar_clave_muestra,
                                   alcance_estabilidad = "escanea la tabla completa",
-                                  tabla_vacia = FALSE) {
+                                  tabla_vacia = FALSE,
+                                  sin_cuentas_tabla_entera = FALSE) {
   n_columnas <- length(campos)
   n_numericas <- sum(es_numerico)
   con_valores <- isTRUE(incluir_valores)
@@ -26122,6 +26142,14 @@
   )
   plan <- plan[plan$n_consultas > 0 | plan$n_consultas_max > 0, , drop = FALSE]
   rownames(plan) <- NULL
+  # Lo que no se manda porque se pidio asi, con cero consultas.
+  if (isTRUE(sin_cuentas_tabla_entera)) {
+    plan <- rbind(plan, data.frame(
+      clase_consulta = .CLASES_CUENTAS_TABLA_ENTERA_DBI, n_consultas = 0,
+      alcance = "no se pide: `cuentas_tabla_entera = FALSE`", n_consultas_max = 0,
+      stringsAsFactors = FALSE
+    ))
+  }
   attr(plan, "verificar_estabilidad_min") <- est_req$min
   attr(plan, "verificar_estabilidad_max") <- est_req$max
   # El total NO es un techo cuando el motor rechaza lotes. La biseccion vuelve a
@@ -26430,7 +26458,8 @@
     alcance_estabilidad = .alcance_estabilidad_plan_dbi(conexion, preparacion),
     tabla_vacia = isTRUE(
       suppressWarnings(as.numeric(preparacion$n_total)) == 0
-    )
+    ),
+    sin_cuentas_tabla_entera = !isTRUE(preparacion$cuentas_tabla_entera %||% TRUE)
   )
 }
 
@@ -27994,7 +28023,8 @@ plan_perfilado_dbi <- function(conexion, tabla,
                                periodos = NULL,
                                resumen_fechas = FALSE,
                                fecha = NULL,
-                               estrategia_no_sql = c("no_medible", "bloques")) {
+                               estrategia_no_sql = c("no_medible", "bloques"),
+                               cuentas_tabla_entera = TRUE) {
   # Con la clase de la via, como en la corrida: salian como `simpleError`.
   if (!is.logical(compilar) || length(compilar) != 1L || is.na(compilar)) {
     .detener_dbi("lupa_error_argumento_dbi", "`compilar` debe ser TRUE o FALSE.")
@@ -28068,7 +28098,8 @@ plan_perfilado_dbi <- function(conexion, tabla,
       cadenas_ausencia = cadenas_ausencia,
       columnas_opcionales = columnas_opcionales,
       en_bloques = !is.null(bloque_filas)
-    )
+    ),
+    cuentas_tabla_entera = cuentas_tabla_entera
   )
   # El plan rechaza el tope que la corrida rechaza, en el mismo punto.
   .exigir_celdas_muestra_dbi(preparacion, max_celdas_muestra)
@@ -33467,8 +33498,10 @@ print.plan_perfilado_dbi <- function(x, ...) {
                           max_bytes_procesamiento = .MAX_BYTES_MUESTRA,
                           max_bytes_materializacion = .MAX_BYTES_MUESTRA,
                           clave = NULL, reglas_aplicabilidad = NULL,
-                          medir_tipos = TRUE, ausencia_declarada = NULL) {
+                          medir_tipos = TRUE, ausencia_declarada = NULL,
+                          cuentas_tabla_entera = TRUE) {
   .requerir_dbi()
+  .validar_cuentas_tabla_entera_dbi(cuentas_tabla_entera)
   max_bytes_procesamiento <- .validar_presupuesto_bytes_dbi(
     max_bytes_procesamiento, "max_bytes_procesamiento"
   )
@@ -34592,6 +34625,13 @@ print.plan_perfilado_dbi <- function(x, ...) {
       ])
     }
   )
+  if (!isTRUE(cuentas_tabla_entera) && is.list(plan_duplicados) &&
+      identical(plan_duplicados$modo, "consulta")) {
+    plan_duplicados$modo <- "no_solicitado"
+    plan_duplicados$n_consultas <- 0L
+    plan_duplicados$n_consultas_max <- 0L
+    plan_duplicados$motivo <- .MOTIVO_SIN_CUENTAS_TABLA_ENTERA_DBI
+  }
   # Las filas duplicadas se agrupan con la ausencia declarada en `NULL`, como
   # las cuenta `perfilar()`; se decide aca, con el plan, para que lo que el plan
   # anuncia sea lo que la corrida emite.
@@ -34664,6 +34704,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
     metricas = metricas_solicitadas, metricas_ejecucion = metricas_ejecucion,
     muestra = muestra,
     bloque_muestra = bloque_muestra,
+    cuentas_tabla_entera = isTRUE(cuentas_tabla_entera),
     max_consultas = max_consultas, presupuesto = presupuesto,
     instrumentar = isTRUE(instrumentar),
     tamano_lote = tamanos_lote$planos,
@@ -36848,6 +36889,13 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #'   pasa de cinco millones de filas —ahí se deja de leer—, el periodo queda
 #'   `no_disponible` con su motivo. Leer por bloques es lo que R lee en
 #'   cualquier motor. Mismo nombre y valores que en [medir_dbi()].
+#' @param cuentas_tabla_entera `TRUE` (por omisión) o `FALSE`. Con `FALSE` el motor no
+#'   cuenta las filas repetidas de la tabla entera (`meta$duplicados_exactos` queda
+#'   `no_solicitado`) ni sus faltantes disfrazados (sin
+#'   `resumen_tabla$columnas$n_faltantes_disfrazados`): son las dos cuentas que la
+#'   recorren otra vez además de los agregados de cada columna, y en una tabla ancha o
+#'   grande pueden ser lo más caro de la corrida. `perfil_muestra` sigue contando los
+#'   suyos sobre lo que lee. El plan las lista con cero consultas.
 #' @param ... Argumentos enviados a [perfilar()] para analizar la muestra.
 #'   `columnas_codigo` vale además en `resumen_tabla`: `media`, `mediana` y
 #'   `desvio` de una columna declarada quedan en `NA`, `no_aplica` con el
@@ -36991,6 +37039,7 @@ perfilar_dbi <- function(conexion, tabla,
                          aplicabilidad = NULL,
                          sentinelas_numericos = c(-9, -99, -999, -9999, 999),
                          estrategia_no_sql = c("no_medible", "bloques"),
+                         cuentas_tabla_entera = TRUE,
                          ...) {
   captura_argumentos <- .capturar_argumentos_perfilar_dbi(
     match.call(expand.dots = TRUE), environment(), list(...)
@@ -37176,7 +37225,8 @@ perfilar_dbi <- function(conexion, tabla,
       cadenas_ausencia = argumentos_muestra[["cadenas_ausencia"]],
       columnas_opcionales = columnas_opcionales,
       en_bloques = !is.null(bloque_filas)
-    )
+    ),
+    cuentas_tabla_entera = cuentas_tabla_entera
   )
   .exigir_celdas_muestra_dbi(preparacion, max_celdas_muestra)
   # Lo que devuelve cada auxiliar se desempaqueta enseguida y la lista se suelta:
@@ -37280,7 +37330,8 @@ perfilar_dbi <- function(conexion, tabla,
       aplicabilidad = aplicabilidad,
       sentinelas_numericos = sentinelas_numericos,
       cadenas_ausencia = argumentos_muestra[["cadenas_ausencia"]],
-      clave = argumentos_muestra[["clave"]]
+      clave = argumentos_muestra[["clave"]],
+      cuentas_tabla_entera = cuentas_tabla_entera
     ))
     resultado <- .cerrar_spool_perfilar_dbi(
       resultado = resultado, plan_corrida = plan_corrida, conexion = conexion,
