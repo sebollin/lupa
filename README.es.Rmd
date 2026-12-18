@@ -166,8 +166,8 @@ Entre las salidas de esa corrida aparecen:
 | Filas duplicadas exactas | `filas_duplicadas` | `r ev("filas_duplicadas")` |
 | Columnas repetidas | `columnas_duplicadas` | `r ev("columnas_duplicadas")` |
 
-El vocabulario completo, con lo que significa cada tipo de hallazgo, está en el
-artículo [Alcance y cobertura](https://sebollin.github.io/lupa/articles/alcance-y-cobertura.html).
+El vocabulario completo, con lo que significa cada tipo de hallazgo y agrupado por
+familia, está en el artículo [Alcance y cobertura](https://sebollin.github.io/lupa/articles/alcance-y-cobertura.html#vocabulario).
 
 ## Cómo se lee un perfil
 

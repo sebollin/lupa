@@ -612,7 +612,7 @@ su contrato:
   ([Codificación y locales](https://sebollin.github.io/lupa/articles/codificacion-y-locales.html)).
 - Sigue la calidad en el tiempo y crea informes HTML autocontenidos.
 
-## El vocabulario completo de `tipo_hallazgo`
+## El vocabulario completo de `tipo_hallazgo` {#vocabulario}
 
 ```{r vocabulario-calculo, include = FALSE}
 # Las cadenas que una expresión puede devolver como valor: un literal, las ramas
@@ -681,21 +681,163 @@ El paquete emite `r length(tipos)` nombres de `tipo_hallazgo`. Están en
 castellano porque forman parte de la API pública: cambiar uno es un cambio
 incompatible.
 
-La lista se calcula a partir del código del paquete, al construir esta página. Se
-recorren las funciones de `lupa` y se juntan 2 grupos de nombres:
+La lista se calcula a partir del código del paquete, al construir esta página: se
+recorren las funciones de `lupa` y se juntan los nombres que llegan como tipo al
+constructor de hallazgos y los que se asignan a un campo `tipo_hallazgo` o
+`hallazgo` (los tipos de pares de `detectar_duplicados_aproximados()` y las 2
+reglas de fechas personales). Las tablas de abajo dicen qué señala cada uno, por
+familia; la página no se construye si un nombre emitido no tiene su fila o si una
+fila nombra un tipo que el paquete ya no emite.
 
-- los que llegan como tipo al constructor interno de hallazgos;
-- los que se asignan a un campo `tipo_hallazgo` o `hallazgo`: los tipos de pares
-  de `detectar_duplicados_aproximados()` y las 2 reglas de fechas personales.
+La severidad no es parte del tipo: el mismo tipo puede salir `ok`, `sospechoso` o
+`error` según lo que se declaró (un dominio declarado da `error`; el que se infiere
+del nombre de la columna, `sospechoso`). La que corresponde en cada caso, y el
+argumento que apaga cada diagnóstico, están en `?perfilar`.
 
-La prueba `tests/testthat/test-vocabulario-publicado.R` lleva una lista explícita
-de los tipos emitidos. Si las 2 listas no coinciden, la página no se construye.
+**Ausencia**
 
-```{r vocabulario}
-mitad <- ceiling(length(tipos) / 2)
-izquierda <- tipos[seq_len(mitad)]
-derecha <- c(tipos[-seq_len(mitad)], rep("", 2 * mitad - length(tipos)))
-writeLines(paste0(formatC(izquierda, width = -40), derecha))
+| `tipo_hallazgo` | qué señala |
+| --- | --- |
+| `faltantes` | la proporción de ausentes de la columna supera `umbral_faltantes_sospechoso` o `umbral_faltantes_error` |
+| `faltantes_disfrazados` | valores que dicen «sin dato» sin estar codificados como `NA`: `"S/D"`, `"NULL"`, una celda en blanco, `-99` |
+| `posible_centinela_numerico` | un número que queda fuera de los límites de la columna y tiene la forma de un código de «sin dato»; no se cuenta como ausencia porque no se declaró |
+| `posible_ausencia_estructural` | una ausencia que parece por diseño: la decide el valor de otra columna, o las filas se reparten entre columnas sin pisarse. Trae la regla para declararla |
+| `regla_silencia_ausencia` | una columna declarada opcional, o con un universo declarado, que sigue vacía en la mayor parte de lo que le corresponde |
+| `faltantes_conjuntos` | varias columnas faltan en las mismas filas |
+| `ausencia_dependiente` | la proporción de ausentes de una columna cambia según el valor de otra, o de la combinación de dos |
+| `filas_vacias` | filas sin ningún valor |
+| `valor_fuera_de_aplicabilidad` | valores en filas donde la regla de `aplicabilidad` dice que la columna no corresponde |
+
+**Escritura del texto**
+
+| `tipo_hallazgo` | qué señala |
+| --- | --- |
+| `espacios_sobrantes` | espacios al principio o al final del texto |
+| `mayusculas_inconsistentes` | valores que sólo se diferencian por mayúsculas y minúsculas |
+| `casi_duplicados_vocabulario` | variantes de escritura de un mismo valor, agrupadas por distancia de edición; con 0 afectados, se buscaron y no se formó ningún grupo |
+| `variantes_equifrecuentes_vocabulario` | dos formas cercanas que se reparten la columna sin que ninguna domine; sólo con `variantes_equifrecuentes_vocabulario = TRUE` |
+| `normalizacion_unicode` | textos que se ven iguales y tienen representaciones Unicode distintas (NFC y NFD) |
+| `controles_invisibles` | caracteres de control o de ancho cero dentro del texto |
+| `entidades_html` | entidades HTML sin decodificar, como `&amp;` |
+| `separadores_en_campo` | saltos de línea dentro de los valores |
+| `celdas_multivaluadas` | una minoría de celdas que guarda varios valores, del mismo tipo y patrón que el resto de la columna |
+| `texto_truncado` | valores que se acumulan en un largo que parece el tope de un campo y cortan a mitad de palabra |
+| `patron_raro` | valores infrecuentes que no siguen el patrón dominante, por debajo de `umbral_patron_raro` |
+| `alta_cardinalidad` | una columna de texto con muchos valores distintos (más de `umbral_alta_cardinalidad`): texto libre, identificador o categoría mal normalizada |
+
+**Codificación**
+
+| `tipo_hallazgo` | qué señala |
+| --- | --- |
+| `codificacion_rota` | texto con señales de una conversión de codificación equivocada (mojibake); `estado_reparacion` dice si se puede reparar |
+| `codificacion_invalida` | texto con bytes que no forman UTF-8 válido; esos valores quedan fuera de los análisis de texto |
+| `nombres_columnas_problematicos` | nombres de columna no sintácticos o repetidos, o con bytes cuya codificación no se pudo establecer |
+
+**Fechas y horas**
+
+| `tipo_hallazgo` | qué señala |
+| --- | --- |
+| `formatos_fecha_mixtos` | conviven dos o más formatos de fecha o de fecha-hora |
+| `formato_fecha_ambiguo` | una columna de fechas donde no se puede saber si va primero el día o el mes; el rango no se calcula |
+| `anio_de_dos_digitos` | fechas con el año en dos cifras, que no dicen el siglo; el rango no se calcula |
+| `fecha_invalida` | valores con forma de fecha que no existen en el calendario, como el 30 de febrero |
+| `hora_invalida` | valores con forma de hora que no son una hora válida, como `12:61` |
+| `fecha_futura` | fechas posteriores a la del perfil en una columna donde no corresponden, por su nombre o por `dominios` |
+| `fecha_centinela` | fechas que se usan para decir «sin fecha», como `1900-01-01` o `9999-12-31`; las de `centinelas_fecha` se acusan desde la primera |
+| `fecha_nacimiento_fuera_rango` | en una columna de fecha de nacimiento, fechas anteriores a 1900 o posteriores a la del perfil |
+| `fecha_fallecimiento_fuera_rango` | lo mismo en una columna de fecha de fallecimiento |
+| `fecha_partida_columnas` | una fecha guardada en columnas separadas de año, mes y día |
+| `zona_horaria_fecha_hora` | fechas-hora cuya conversión a UTC cambia el día civil del dato |
+
+**Números**
+
+| `tipo_hallazgo` | qué señala |
+| --- | --- |
+| `outliers` | valores fuera de la horquilla de Tukey: del primer al tercer cuartil, ampliada una vez y media el rango intercuartílico a cada lado |
+| `valor_concentrado` | un valor que concentra una fracción inusualmente alta de la columna |
+| `valor_fuera_dominio` | valores fuera de su dominio: el declarado en `dominios` o el que se infiere del nombre (edades, porcentajes, proporciones, coordenadas) |
+| `ceros_no_permitidos` | ceros en una columna declarada en `columnas_sin_ceros` |
+| `negativos_no_permitidos` | negativos en una columna declarada en `columnas_no_negativas` |
+| `numero_como_texto` | números guardados como texto, con una convención decimal, una unidad o una moneda que se reconoce, o con un separador que no dice si es de miles o decimal |
+| `unidades_mixtas` | números escritos como texto que mezclan dos o más unidades |
+| `monedas_mixtas` | importes escritos como texto que mezclan dos o más monedas |
+| `escala_mixta` | una minoría de valores separada del resto por una potencia de diez: una mezcla de unidades o dos poblaciones |
+| `apilamiento` | más valores en múltiplos de 5 o de 10 de los que daría una medida sin redondear |
+| `serie_acumulada_retrocede` | una serie acumulada que baja en filas que no son el reinicio de un contador |
+| `desviacion_benford` | la frecuencia del primer dígito se aparta de la ley de Benford en una magnitud que crece por acumulación |
+| `valores_no_finitos` | `NaN` o infinitos; el rango describe sólo los finitos |
+| `valores_subnormales` | números subnormales, que casi siempre salen de reinterpretar bits o de un desbordamiento |
+| `integer64_fuera_precision_double` | enteros más allá de 2^53, que un doble no representa; los estadísticos aproximados se omiten |
+
+**Identificadores, claves y documentos**
+
+| `tipo_hallazgo` | qué señala |
+| --- | --- |
+| `posible_identificador` | una columna con la forma de un identificador o de un código de catálogo |
+| `identificador_con_ausentes` | una columna con forma de identificador (sus valores presentes son todos distintos) que tiene ausentes |
+| `casi_clave` | una columna casi única, con las colisiones concentradas en muy pocos valores |
+| `clave_no_unica` | la clave declarada en `clave` se repite entre las filas que la tienen completa |
+| `clave_con_ausentes` | la clave declarada tiene ausentes: no cumple `NOT NULL` |
+| `largo_codigo_inconsistente` | códigos con menos cifras que el largo dominante, que se escribe con ceros a la izquierda: pueden haber perdido los ceros |
+| `digito_verificador_invalido` | valores con la forma de un documento que no cumplen su dígito verificador, en una columna donde la mitad o más lo cumple |
+| `dato_personal_posible` | una columna que parece contener datos personales; es una clasificación, no un defecto, salvo con `datos_personales_permitidos = FALSE` |
+
+**Estructura de la tabla y de las columnas**
+
+| `tipo_hallazgo` | qué señala |
+| --- | --- |
+| `filas_duplicadas` | filas repetidas exactas |
+| `columnas_duplicadas` | dos o más columnas con el mismo contenido |
+| `constante` | una columna con un solo valor presente, o sin ninguno salvo marcas de ausencia |
+| `casi_constante` | una columna donde un valor ocupa casi todos los valores presentes |
+| `tipo_declarado_distinto` | el tipo guardado no coincide con el que se lee en los valores: fechas o números guardados como texto |
+| `tipo_compuesto_no_analizado` | una columna que no se puede escribir como texto, o con una tabla o una matriz por fila; no se analiza |
+| `relacion_funcional_columnas` | una columna que determina a otra salvo en una minoría de las filas |
+| `relacion_orden_columnas` | una relación `a <= b` entre dos columnas que se rompe en una minoría de las filas |
+| `relacion_aritmetica_columnas` | una regularidad aritmética o proporcional entre columnas (`y ~= x * 0.22`), con las filas que la rompen si las hay |
+
+**Geometrías** (columnas `sf`)
+
+| `tipo_hallazgo` | qué señala |
+| --- | --- |
+| `crs_no_declarado` | una columna de geometrías sin sistema de referencia |
+| `coordenada_fuera_dominio` | geometrías que, leídas en las unidades del sistema declarado, quedan fuera de su área de uso |
+| `geometria_invalida` | geometrías no válidas |
+| `geometria_vacia` | geometrías vacías |
+| `tipos_geometria_mixtos` | una columna que mezcla tipos de geometría |
+
+**Duplicados aproximados** (`detectar_duplicados_aproximados()`, o `perfilar(duplicados_aproximados = )`)
+
+| `tipo_hallazgo` | qué señala |
+| --- | --- |
+| `duplicados_exactos_columnas` | un par de filas con los mismos valores en las columnas comparadas |
+| `duplicados_exactos_normalizados` | un par de filas iguales después de normalizar mayúsculas, acentos y espacios |
+| `duplicados_aproximados` | un par de filas parecidas, por encima del umbral de similitud |
+| `bloqueo_por_con_perdida` | pares que `bloquear_por` dejó sin comparar porque su clave de bloqueo no coincide |
+
+```{r vocabulario-tablas-control, include = FALSE}
+# Cada nombre emitido tiene su fila en las tablas de arriba, y ninguna fila nombra
+# un tipo que el paquete ya no emite. Las tablas se leen del propio artículo.
+fuente <- knitr::current_input(dir = TRUE)
+if (is.null(fuente) || !file.exists(fuente)) stop("No encuentro la fuente del artículo.")
+lineas <- readLines(fuente, encoding = "UTF-8", warn = FALSE)
+desde <- grep("^## .*\\{#vocabulario\\}", lineas)
+if (length(desde) != 1L) stop("No encuentro el título de la sección del vocabulario.")
+hasta <- grep("^## ", lineas)
+hasta <- hasta[hasta > desde][1L]
+filas <- regmatches(
+  lineas[desde:hasta],
+  regexpr("^\\| `[a-z0-9_]+` \\|", lineas[desde:hasta])
+)
+documentados <- gsub("^\\| `|` \\|$", "", filas)
+documentados <- documentados[documentados != "tipo_hallazgo"]
+if (anyDuplicated(documentados)) {
+  stop("Tipos con dos filas: ", paste(unique(documentados[duplicated(documentados)]), collapse = ", "))
+}
+if (!setequal(documentados, tipos)) {
+  stop("Las tablas del vocabulario y los tipos emitidos no coinciden: ",
+       paste(c(setdiff(tipos, documentados), setdiff(documentados, tipos)), collapse = ", "))
+}
 ```
 
 ## Qué se enmascara y con qué alcance

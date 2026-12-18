@@ -222,7 +222,13 @@
 #' en la lista incorporada de marcas (`NC`, `999`) y su etiqueta no es de
 #' ausencia («Nivel completo»), la fila sale con `semantica =
 #' "codigo_valido_contado"` e `incluir = NA`: el perfil lo cuenta como faltante
-#' disfrazado y hoy no hay cómo retirar una marca incorporada de una columna.
+#' disfrazado. Si el código es un número, se retira de esa columna declarándole
+#' su propia lista, porque la entrada de una columna en `sentinelas_numericos`
+#' reemplaza la lista por omisión sólo en ella: la que arma
+#' [ausencias_desde_propuesta()] con los códigos confirmados ya lo hace, y si no
+#' hay ninguno que declarar, `sentinelas_numericos = list(<columna> = numeric())`.
+#' Una marca de texto incorporada (`NC`) no se puede retirar: `cadenas_ausencia`
+#' sólo agrega.
 #'
 #' @param coleccion Objeto creado por [coleccion()].
 #' @param perfil Objeto creado por [perfilar_coleccion()] sobre esa colección.

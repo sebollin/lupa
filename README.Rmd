@@ -168,8 +168,8 @@ Among the outputs of that run are:
 | Exact duplicate rows | `filas_duplicadas` | `r ev("filas_duplicadas")` |
 | Repeated columns | `columnas_duplicadas` | `r ev("columnas_duplicadas")` |
 
-The full vocabulary, with what each finding type means, is in the article
-[Alcance y cobertura](https://sebollin.github.io/lupa/articles/alcance-y-cobertura.html) (*Scope and coverage*).
+The full vocabulary, with what each finding type means, grouped by family, is in the article
+[Alcance y cobertura](https://sebollin.github.io/lupa/articles/alcance-y-cobertura.html#vocabulario) (*Scope and coverage*).
 
 ## How to read a profile
 

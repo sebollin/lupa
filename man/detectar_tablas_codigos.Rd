@@ -98,7 +98,13 @@ contar queda con \code{n_filas = NA} y su \code{motivo}.
 \strong{Un código válido que el perfil cuenta como ausencia.} Si un código está
 en la lista incorporada de marcas (\code{NC}, \code{999}) y su etiqueta no es de
 ausencia («Nivel completo»), la fila sale con \code{semantica = "codigo_valido_contado"} e \code{incluir = NA}: el perfil lo cuenta como faltante
-disfrazado y hoy no hay cómo retirar una marca incorporada de una columna.
+disfrazado. Si el código es un número, se retira de esa columna declarándole
+su propia lista, porque la entrada de una columna en \code{sentinelas_numericos}
+reemplaza la lista por omisión sólo en ella: la que arma
+\code{\link[=ausencias_desde_propuesta]{ausencias_desde_propuesta()}} con los códigos confirmados ya lo hace, y si no
+hay ninguno que declarar, \verb{sentinelas_numericos = list(<columna> = numeric())}.
+Una marca de texto incorporada (\code{NC}) no se puede retirar: \code{cadenas_ausencia}
+sólo agrega.
 }
 \examples{
 if (requireNamespace("RSQLite", quietly = TRUE)) {

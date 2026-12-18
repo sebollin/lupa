@@ -148,9 +148,9 @@ Cada fila de `hallazgos()` tiene los mismos campos.
 | `estado_reparacion` | en los hallazgos de codificación, si el texto se puede reparar; en los demás, `NA` |
 | `trazabilidad` | en qué filas está: sus índices y, si declaramos `clave`, sus valores; si el hallazgo no trae filas, `estado` lo dice (`no_aplica` o `no_disponible`) |
 
-El vocabulario completo de `tipo_hallazgo`, con lo que mide cada uno, está en el
-artículo
-[Alcance y cobertura](https://sebollin.github.io/lupa/articles/alcance-y-cobertura.html).
+El vocabulario completo de `tipo_hallazgo`, con lo que señala cada uno y agrupado
+por familia, está en el artículo
+[Alcance y cobertura](https://sebollin.github.io/lupa/articles/alcance-y-cobertura.html#vocabulario).
 
 ```{r comprobar-campos, echo = FALSE}
 stopifnot(identical(names(h), c(
@@ -583,21 +583,47 @@ Las palabras que usan el paquete y sus guías, en orden alfabético.
 
 - **alcance**: sobre qué filas y con qué método se calculó una cifra. En
   memoria, `perfilar()` cuenta ausentes, distintos y duplicados sobre todas las
-  filas. Patrones, tipos, formatos de fecha y dependencias los infiere sobre una
-  muestra de hasta
+  filas. Patrones, tipos, formatos de fecha, escalas y dependencias los infiere
+  sobre una muestra de hasta
   `r format(formals(perfilar)$muestra, big.mark = ".", decimal.mark = ",", scientific = FALSE)`
-  filas (`muestra`).
+  filas (`muestra`), elegidas por un hash de sus valores y no por su posición: la
+  misma tabla en otro orden da el mismo perfil.
 - **`alta_cardinalidad`**: hallazgo `sospechoso` de una columna de texto con
   muchos valores distintos. Puede ser texto libre, un identificador o una
   categoría mal normalizada; lo decide quien conoce la columna.
+- **ausencia declarada**: una celda que declaramos como «sin dato» con
+  `sentinelas_numericos` o `cadenas_ausencia`. El perfil la cuenta como faltante
+  disfrazado y la lee como `NA` en todo lo demás: resumen, patrones, reglas entre
+  columnas, dependencias y `aplicabilidad`. Sólo las cuentas de ausencia y de
+  presencia (`n_distintos`, la moda) y el tipo inferido ven la celda guardada.
 - **centinela**: un valor que se usa para decir "sin dato", como `-99`, `"S/D"`
-  o `"NULL"`. En la API se escriben `sentinelas_*` (`sentinelas_numericos`,
-  `sentinelas_naniar`). Los que trae el paquete por omisión se informan; los que
-  declaramos, además, salen del resumen numérico.
-- **cobertura**: tiene 2 sentidos. La *cobertura de diagnósticos*
+  o `"NULL"`. Los argumentos que los declaran son `sentinelas_numericos` (números,
+  con la lista amplia `sentinelas_naniar` como alternativa), `cadenas_ausencia`
+  (textos) y `centinelas_fecha` (fechas, con *c*). Los que trae el paquete por
+  omisión se informan como sospecha; los números y los textos que declaramos, para
+  toda la tabla o por columna (`list(edad = 999)`), pasan a ser ausencia declarada
+  (arriba). Una fecha de `centinelas_fecha` se acusa como `fecha_centinela` desde
+  la primera aparición, pero no es ausencia declarada: sigue en el rango de la
+  columna.
+- **cobertura**: tiene varios sentidos. La *cobertura de diagnósticos*
   (`cobertura(perfil)`) lista los controles que no se pudieron ejecutar, con su
   motivo. La *cobertura de un marco* (`cobertura_analisis()`) dice qué factores
-  del marco quedaron medidos, sin declarar o fuera de alcance.
+  del marco quedaron medidos, sin declarar o fuera de alcance. La *cobertura de
+  métricas* (`attr(medicion, "cobertura_metricas")`) dice qué métricas no se
+  midieron y por qué. Entre 2 tablas, en `detectar_relaciones()`, la *cobertura*
+  es la proporción de los valores de un lado que aparecen en el otro.
+- **decisión**: en esta guía, lo que resolvemos sobre un hallazgo con
+  `decidir_hallazgos()`: `"aceptado"`, `"falso_positivo"` o
+  `"propiedad_legitima"`. Al aplicarla, `estado_decision` dice si sigue valiendo
+  o si el hallazgo vuelve como `revisar` o `decidido_sin_verificar`. No confundir
+  con `decision_grupo`, la elección entre acciones excluyentes de un plan de
+  limpieza, ni con `decision_medicion` de `analizar()`, que dice qué métricas se
+  midieron.
+- **deriva**: lo que cambió entre 2 perfiles de la misma tabla
+  (`comparar_perfiles()`): un hallazgo `aparecido` o `resuelto`, un rango, un
+  formato, la distribución. Lo que la comparación no puede probar, porque una
+  muestra no lo vio o porque cambió lo declarado, sale `no_comparable`, nunca como
+  un cambio de los datos.
 - **dimensión y factor**: los 2 niveles de un marco. Por ejemplo, la dimensión
   Exactitud agrupa el factor Correctitud sintáctica.
 - **entidad, atributo, instancia**: el vocabulario de los marcos de calidad.
@@ -621,6 +647,10 @@ Las palabras que usan el paquete y sus guías, en orden alfabético.
 - **modelo de calidad**: el conjunto de métricas instanciadas que se van a medir
   (`modelo()`). No calcula un índice global. El argumento `modelo` de
   `cobertura_analisis()` recibe un marco, no un modelo.
+- **muestra**: en `perfilar()`, las filas sobre las que se infieren patrones,
+  tipos y formatos (ver *alcance*). En `perfilar_dbi()`, el argumento `muestra`
+  acota cuántas filas se traen a R, y `muestra_motor`, cuántas sortea el motor
+  para los agregados cuando `universo = "muestra_motor"`.
 - **perfil**: el resultado de `perfilar()`; con otra forma, el de
   `perfilar_dbi()` y el de `perfilar_coleccion()`.
 - **perfil de evaluación**: otra cosa: un conjunto de reglas con umbral
@@ -630,11 +660,14 @@ Las palabras que usan el paquete y sus guías, en orden alfabético.
   `aplicar = TRUE`, sobre una copia, y deja un registro.
 - **severidad**: `ok` (informativo), `sospechoso` (merece revisión) o `error`
   (cruzó un criterio declarado), en ese orden.
-- **universo**: tiene 2 sentidos. El *universo de una columna* son las filas
-  donde corresponde que tenga valor: por omisión todas, y se recorta con
+- **universo**: tiene varios sentidos. El *universo de una columna* son las
+  filas donde corresponde que tenga valor: por omisión todas, y se recorta con
   `aplicabilidad`. En `perfilar_dbi()`, el argumento `universo` dice sobre qué
   filas del motor se calculan los agregados SQL: `"tabla_completa"`, por
-  omisión, o `"muestra_motor"`.
+  omisión, o `"muestra_motor"`. El *universo de una métrica* son las unidades que
+  evalúa: la completitud evalúa todas las celdas, y una métrica de validez sólo
+  las que tienen valor. En `comparar_perfiles()`, `universo_anterior` y
+  `universo_actual` dicen de qué filas salió cada lado de una comparación.
 - **vacío por diseño**: una celda vacía que es correcta, porque la columna no
   corresponde a esa fila. Quien no tiene auto no tiene marca de auto. Se declara;
   lo explica [5. El vacío por diseño](vacio-por-diseno.html).
