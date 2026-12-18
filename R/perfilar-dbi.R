@@ -1393,7 +1393,11 @@
   # RMySQL lista con `DESCRIBE`, que calla la columna sin permiso. Si ademas se va a
   # consultar el catalogo, en su lugar va la consulta de cero filas sobre la tabla
   # entera, que es la de RMariaDB: cuesta lo mismo y el rechazo dice que hay otras.
-  con_cero_filas <- isTRUE(catalogo) && inherits(conexion, "MySQLConnection") &&
+  # Y RJDBC hereda el `dbListFields()` generico de DBI, que manda
+  # `SELECT * FROM t LIMIT 0`: SQL Server no conoce `LIMIT` y rechaza la
+  # consulta. La de cero filas vale en todos los motores.
+  con_cero_filas <- ((isTRUE(catalogo) && inherits(conexion, "MySQLConnection")) ||
+                       inherits(conexion, "JDBCConnection")) &&
     is.character(tabla_sql) && length(tabla_sql) == 1L && !is.na(tabla_sql)
   if (omitir_listado) {
     listados <- character()
@@ -24921,7 +24925,7 @@
     tipos <- .tipos_declarados_duckdb_dbi(
       conexion, tabla_sql, campos, esquema$tipos, presupuesto
     )
-    names(tipos) <- campos
+    if (!is.null(tipos)) names(tipos) <- campos
     tipos_motor <- esquema$tipos_motor
     if (!is.null(tipos_motor)) names(tipos_motor) <- campos
     prototipo <- esquema$datos
