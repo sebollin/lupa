@@ -1942,7 +1942,10 @@ no ocupar la memoria del servidor, un perfil puede tardar más que con la
 versión 0.1.2. En SQLite y DuckDB, un perfil por omisión manda además una
 consulta por los tipos que guarda cada columna (SQLite) o por la transacción
 abierta (DuckDB), y otra por la estabilidad de la tabla
-(\code{resumen_tabla$meta$estabilidad}).
+(\code{resumen_tabla$meta$estabilidad}). Con \code{cuentas_tabla_entera = FALSE} no se
+piden las 2 cuentas de la tabla entera: \code{duplicados_exactos} queda
+\code{no_solicitado}, \code{resumen_tabla$columnas} no trae \code{n_faltantes_disfrazados},
+y \code{perfil_muestra} sigue contando los de las filas que leyó.
 
 Los agregados de una tabla ancha se emiten por lotes; \code{muestra} acota lo que
 se trae a R, no el trabajo del motor. \code{bloque_muestra} decide si se trae esa

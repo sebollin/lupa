@@ -669,6 +669,19 @@ que siguen.
   artículo de evidencia, 68,7 %, era con cuatro filas por banda; con las tres que usa el
   paquete es 40,6 %.
 
+- «Alcance y cobertura» dice qué señala cada uno de los 76 tipos de hallazgo, agrupados
+  por familia. Antes publicaba sólo los nombres.
+- Las guías que viajan con el paquete muestran más: «Explorar columnas», cómo medir a
+  escala con el resumen, el semáforo, `medir_dbi()`, `plan_medicion_dbi()` y
+  `conformidad_dbi()`; «Leer un perfil», cómo releer y editar el archivo de decisiones;
+  «El vacío por diseño», la declaración de ausencia por columna y las tablas de códigos;
+  «Estructura no declarada», lo que el catálogo del motor declara y valida.
+- `?perfilar` describe los campos de `columnas()`, y la ayuda y el README de
+  `perfilar_dbi()` dicen el costo de las cuentas de la tabla entera, cómo apagarlas y
+  dónde queda la estabilidad de la lectura.
+- `?detectar_tablas_codigos` corrige cómo se retira un código numérico de la lista
+  incorporada: se le declara a esa columna su propia lista.
+
 ## Correcciones
 
 - **`perfilar_dbi()` lee SQL Server por JDBC.** Con una conexión de RJDBC no llegaba a
