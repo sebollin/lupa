@@ -1401,6 +1401,17 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
   .corte_de_cobertura(cobertura, fila)$patrones
 }
 
+# Las filas de la tabla que leyo un perfil, no las del perfil: el de la muestra
+# de `perfilar_dbi()` tiene en `filas_totales` las de su muestra, y la tabla en
+# `filas_totales_fuente`. Si una muestra no sabe cuantas tiene su tabla, `Inf`:
+# no se prueba nada de ella.
+.filas_de_la_tabla_deriva <- function(perfil) {
+  muestra <- .informacion_muestra_deriva(perfil)
+  if (is.finite(muestra$filas_totales_fuente)) return(muestra$filas_totales_fuente)
+  if (muestra$es_muestra) return(Inf)
+  as.numeric(perfil$meta$filas_totales)
+}
+
 # Los patrones de la columna entera: los de su resumen mas los de los textos que
 # el tope de largo saco, con la proporcion sobre todas las filas. La del resumen
 # es la de los valores que entraron, y compararla como si fuera de la columna
@@ -1500,7 +1511,7 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
     sin_guardar = sin_guardar * evaluados / total,
     lectura = list(
       leidos = valores + cortados$total,
-      sin_leer = max(0, perfil$meta$filas_totales - perfil$meta$muestra_efectiva)
+      sin_leer = max(0, .filas_de_la_tabla_deriva(perfil) - perfil$meta$muestra_efectiva)
     ),
     # Lo mas que puede tener un patron del que no se sabe ni la huella.
     sin_huella = max(
@@ -4706,9 +4717,12 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #'
 #' Los patrones se buscan en las filas leídas, así que uno que está en un solo
 #' perfil sale `aparecido` sólo si la lectura anterior cubría su tabla y
-#' `desaparecido` sólo si la cubre la nueva; si no, sale `no_comparable` con
-#' sus dos valores y la severidad que tenía —un formato que desaparece de toda
-#' la columna sigue siendo un `error`, aunque no se afirme—. Vale también con
+#' `desaparecido` sólo si la cubre la nueva. Si no, y las cotas de las dos
+#' lecturas (abajo) prueban que su proporción cambió en las tablas, sale
+#' `modificado` con el patrón en los dos valores: la tabla que no se leyó entera
+#' puede tenerlo en las filas que no se leyeron. Si no lo prueban, o el cambio
+#' no llega a `umbral_cambio`, sale `no_comparable` con sus dos valores, y no es
+#' un `error`. Vale también con
 #' la misma cantidad de filas leídas, y entonces sin fila `muestra`: dos
 #' muestras del mismo tamaño no son las mismas filas cuando la tabla cambió
 #' —una fila vieja sale de la muestra desplazada por una nueva, y entra cuando
@@ -5896,8 +5910,7 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
   agregar <- function(columna, aspecto, cambio, severidad, valor_anterior,
                       valor_actual, delta = NA_real_, cambio_relativo = NA_real_,
                       significativo = TRUE, descripcion, evidencia = "",
-                      universo = NULL, sin_probar = FALSE,
-                      probado_en_la_tabla = FALSE) {
+                      universo = NULL, sin_probar = FALSE) {
     k <<- k + 1L
     if (is.null(universo)) {
       clave <- if (length(columna) && !is.na(columna)) columna else NA_character_
@@ -5927,11 +5940,6 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
     # (`.cambio_de_la_tabla_deriva()`) o porque el resumen de patrones estaba
     # lleno: no dice nada de lo que sale de la columna entera.
     if (sin_probar) attr(cambios[[k]], "sin_probar") <<- TRUE
-    # Un patron que esta en una sola lectura y cuyo cambio las dos lecturas
-    # prueban de las tablas (`.comparar_patrones_deriva()`).
-    if (probado_en_la_tabla) {
-      attr(cambios[[k]], "probado_en_la_tabla") <<- TRUE
-    }
   }
   # `modificar()` reescribe las filas ya guardadas: lo que una politica decide
   # en una columna se sabe despues de comparar sus medidas.
@@ -6882,39 +6890,54 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
         valor_a <- if (is.na(en_a)) NA_character_ else patron
         valor_b <- if (is.na(en_b)) NA_character_ else patron
         if (antes$minimo == antes$maximo && ahora$minimo == ahora$maximo) {
-          if (antes$maximo == 0) {
-            prueba <- de_un_lado(antes, ahora, ahora$minimo)
-            severidad <- if (prueba$probado) {
-              grado(ahora$minimo, prueba$minimo)
-            } else {
-              grado(ahora$minimo, .minimo_en_la_tabla_deriva(ahora, columna_b$lectura))
-            }
-            agregar(
-              columna, "patron", "aparecido", severidad$severidad,
-              NA_character_, patron, delta = ahora$minimo, significativo = TRUE,
-              probado_en_la_tabla = prueba$probado,
-              descripcion = "Apareci\u00f3 un patr\u00f3n de formato nuevo.",
-              evidencia = paste0(
-                "Proporci\u00f3n actual: ", fmt(ahora$minimo),
-                if (nzchar(severidad$aviso)) paste0(".", severidad$aviso)
+          if (antes$maximo == 0 || ahora$maximo == 0) {
+            sube <- antes$maximo == 0
+            delta <- if (sube) ahora$minimo else -antes$minimo
+            # Que falte en una lectura prueba que falta en su tabla solo si la leyo
+            # entera. Si no, lo que las cotas prueban es que la proporcion cambio:
+            # se afirma como `modificado`, y puede quedar en las filas que no leyo.
+            # Medido: un formato que pasaba del 30 % de un millon de filas a 1, 3 o
+            # 10, leidas de a 100.000, salia `desaparecido`.
+            # Como el de un patron que esta en los dos, se informa si alcanza
+            # `umbral_cambio`.
+            sin_leer <- if (sube) columna_a$lectura$sin_leer else columna_b$lectura$sin_leer
+            prueba <- if (sin_leer > 0 && .alcanza_umbral_deriva(delta, umbral_cambio)) {
+              de_un_lado(antes, ahora, delta)
+            } else list(probado = FALSE)
+            if (prueba$probado) {
+              severidad <- grado(delta, prueba$minimo)
+              agregar(
+                columna, "patron", "modificado", severidad$severidad, patron, patron,
+                delta = delta, significativo = TRUE,
+                descripcion = paste0(
+                  if (sube) "Aument\u00f3" else "Baj\u00f3",
+                  " la proporci\u00f3n de un patr\u00f3n de formato: la lectura ",
+                  if (sube) "anterior" else "nueva", " no lo vio en las filas que ",
+                  "ley\u00f3, y su tabla puede tenerlo en las que no ley\u00f3."
+                ),
+                evidencia = paste0(
+                  "Proporci\u00f3n: ", fmt(antes$minimo), " -> ", fmt(ahora$minimo),
+                  ".", severidad$aviso
+                )
               )
-            )
-            next
-          }
-          if (ahora$maximo == 0) {
-            prueba <- de_un_lado(antes, ahora, -antes$minimo)
-            severidad <- if (prueba$probado) {
-              grado(antes$minimo, prueba$minimo)
+              next
+            }
+            severidad <- if (sube) {
+              grado(ahora$minimo, .minimo_en_la_tabla_deriva(ahora, columna_b$lectura))
             } else {
               grado(antes$minimo, .minimo_en_la_tabla_deriva(antes, columna_a$lectura))
             }
             agregar(
-              columna, "patron", "desaparecido", severidad$severidad,
-              patron, NA_character_, delta = -antes$minimo, significativo = TRUE,
-              probado_en_la_tabla = prueba$probado,
-              descripcion = "Desapareci\u00f3 un patr\u00f3n de formato anterior.",
+              columna, "patron", if (sube) "aparecido" else "desaparecido",
+              severidad$severidad, if (sube) NA_character_ else patron,
+              if (sube) patron else NA_character_, delta = delta,
+              significativo = TRUE,
+              descripcion = if (sube) {
+                "Apareci\u00f3 un patr\u00f3n de formato nuevo."
+              } else "Desapareci\u00f3 un patr\u00f3n de formato anterior.",
               evidencia = paste0(
-                "Proporci\u00f3n anterior: ", fmt(antes$minimo),
+                if (sube) "Proporci\u00f3n actual: " else "Proporci\u00f3n anterior: ",
+                fmt(if (sube) ahora$minimo else antes$minimo),
                 if (nzchar(severidad$aviso)) paste0(".", severidad$aviso)
               )
             )
@@ -12278,10 +12301,9 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
       )
     }
     # La fila conserva la severidad que tendria afirmada, salvo la de un patron
-    # que esta en una sola lectura: ese se afirma si las dos lecturas prueban el
-    # cambio de las tablas, y si no, no es un `error`. Medido: un codigo que
-    # cambio de forma en sus 2.200 filas salia `no_comparable / error` leyendo 100,
-    # 500 o 2.000, y las cotas lo prueban con cualquiera de las tres.
+    # que esta en una sola lectura y cuyo cambio no prueban las dos
+    # (`.comparar_patrones_deriva()` publica `modificado` si lo prueban): esa no es
+    # un `error`.
     sin_afirmar <- function(x, descripcion) {
       x$cambio <- "no_comparable"
       x$descripcion <- descripcion
@@ -12297,7 +12319,6 @@ comparar_perfiles <- function(anterior, actual, umbral_cambio = 0.05,
       if (identical(aspecto, "patron")) {
         solo_nuevo <- is.na(x$valor_anterior[[1L]]) && !is.na(x$valor_actual[[1L]])
         solo_viejo <- !is.na(x$valor_anterior[[1L]]) && is.na(x$valor_actual[[1L]])
-        if (isTRUE(attr(x, "probado_en_la_tabla"))) return(x)
         if ((solo_nuevo && !lecturas$a$cubre) || (solo_viejo && !lecturas$b$cubre)) {
           if (identical(as.character(x$severidad[[1L]]), "error")) {
             x$severidad <- "sospechoso"

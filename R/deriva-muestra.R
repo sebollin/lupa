@@ -18,6 +18,7 @@
 .proporcion_en_la_tabla_deriva <- function(minimo, maximo, lectura, cola) {
   leidos <- lectura$leidos
   if (!isTRUE(lectura$sin_leer > 0)) return(c(minimo, maximo))
+  if (!is.finite(lectura$sin_leer)) return(c(0, 1))
   total <- leidos + lectura$sin_leer
   # La proporcion del perfil por su denominador es un entero, salvo la coma
   # flotante.
@@ -44,16 +45,20 @@
 }
 
 # La probabilidad de cada cola para que dos intervalos que no se tocan sean tan
-# raros como `.Z_RUIDO_DERIVA` errores tipicos de la diferencia, que es el nivel
-# del resto de la deriva. Si una sola lectura es una muestra, es la de ese
-# valor; si lo son las dos, que fallen a la vez es mas raro que que falle una.
+# raros como `.Z_RUIDO_DERIVA` errores tipicos, el nivel del resto de la deriva.
+# Se separan en falso solo si yerra alguna de las dos cotas, asi que a cada
+# lectura que es una muestra le toca una parte igual del nivel: la cuenta es
+# exacta, sin suponer nada de la forma de las dos hipergeometricas. Repartirlo
+# como si tuvieran que errar las dos fallaba cuando una lectura era casi su tabla
+# entera: su cota es casi un hecho, y alcanzaba con que errara la otra. Medido: el
+# 0,37 % de 3.000 pares de tablas con la misma proporcion, contra el 0,05 % del
+# nivel.
 .cola_de_las_lecturas_deriva <- function(lectura_a, lectura_b) {
-  error <- vapply(list(lectura_a, lectura_b), function(x) {
-    if (!isTRUE(x$sin_leer > 0)) return(0)
-    sqrt(x$sin_leer / ((x$leidos + x$sin_leer - 1) * x$leidos))
-  }, numeric(1L))
-  if (!any(error > 0)) return(0)
-  stats::pnorm(-.Z_RUIDO_DERIVA * sqrt(sum(error^2)) / sum(error))
+  muestras <- sum(vapply(list(lectura_a, lectura_b), function(x) {
+    isTRUE(x$sin_leer > 0)
+  }, logical(1L)))
+  if (!muestras) return(0)
+  stats::pnorm(-.Z_RUIDO_DERIVA) / muestras
 }
 
 # Si el cambio de una proporcion entre dos lecturas es de las tablas y no de las
@@ -65,6 +70,12 @@
 # (`.grado_probado_deriva()`)- y, si no esta probado, el motivo para la
 # descripcion de la fila.
 .cambio_de_la_tabla_deriva <- function(antes, ahora, delta, lectura_a, lectura_b) {
+  if (!all(is.finite(c(lectura_a$sin_leer, lectura_b$sin_leer)))) {
+    return(list(probado = FALSE, minimo = 0, motivo = paste(
+      "una de las lecturas es una muestra de una tabla cuyas filas no se",
+      "contaron"
+    )))
+  }
   if (!isTRUE(lectura_a$sin_leer > 0) && !isTRUE(lectura_b$sin_leer > 0)) {
     return(list(probado = TRUE, minimo = abs(delta), motivo = NA_character_))
   }

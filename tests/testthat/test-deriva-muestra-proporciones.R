@@ -163,7 +163,8 @@ test_that("la severidad sale de lo que la muestra prueba de la tabla", {
   }
   cerca <- grado(0.5, 0.2978, lectura)
   expect_identical(cerca$severidad, "sospechoso")
-  expect_match(cerca$aviso, "prueban: al menos 0.17", fixed = TRUE)
+  # Lo que prueban con el nivel repartido entre las dos muestras.
+  expect_match(cerca$aviso, "prueban: al menos 0.16", fixed = TRUE)
   expect_identical(grado(0.5, 0.25, lectura), list(severidad = "error", aviso = ""))
   expect_identical(grado(0.5, 0.35, lectura),
                    list(severidad = "sospechoso", aviso = ""))

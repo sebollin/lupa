@@ -169,9 +169,12 @@ proporción la tabla puede quedar del otro lado del tope que las separa.
 
 Los patrones se buscan en las filas leídas, así que uno que está en un solo
 perfil sale \code{aparecido} sólo si la lectura anterior cubría su tabla y
-\code{desaparecido} sólo si la cubre la nueva; si no, sale \code{no_comparable} con
-sus dos valores y la severidad que tenía —un formato que desaparece de toda
-la columna sigue siendo un \code{error}, aunque no se afirme—. Vale también con
+\code{desaparecido} sólo si la cubre la nueva. Si no, y las cotas de las dos
+lecturas (abajo) prueban que su proporción cambió en las tablas, sale
+\code{modificado} con el patrón en los dos valores: la tabla que no se leyó entera
+puede tenerlo en las filas que no se leyeron. Si no lo prueban, o el cambio
+no llega a \code{umbral_cambio}, sale \code{no_comparable} con sus dos valores, y no es
+un \code{error}. Vale también con
 la misma cantidad de filas leídas, y entonces sin fila \code{muestra}: dos
 muestras del mismo tamaño no son las mismas filas cuando la tabla cambió
 —una fila vieja sale de la muestra desplazada por una nueva, y entra cuando

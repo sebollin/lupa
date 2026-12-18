@@ -832,30 +832,19 @@ test_that("un patron nuevo se afirma contra una muestra si las cotas lo prueban"
   p_nuevo <- .lectura_perfil(nuevo, muestra = 1000L)
   expect_identical(as.numeric(p_viejo$meta$muestra_efectiva), 1000)
   expect_identical(as.numeric(p_nuevo$meta$muestra_efectiva), 900)
-  como_main <- as.data.frame(testthat::with_mocked_bindings(
-    .lectura_comparar(p_viejo, p_nuevo),
-    .lectura_memoria_deriva = function(lado) NULL
-  ))
-  main_patron <- como_main[como_main$aspecto == "patron" &
-                             is.na(como_main$valor_anterior), , drop = FALSE]
-  # La premisa: sin la regla, el patron nuevo sale `aparecido`.
-  expect_equal(nrow(main_patron), 1L)
-  expect_identical(main_patron$cambio, "aparecido")
   r <- as.data.frame(.lectura_comparar(p_viejo, p_nuevo))
-  fila <- r[r$aspecto == "patron" & is.na(r$valor_anterior), , drop = FALSE]
+  fila <- r[r$aspecto == "patron" & r$valor_actual %in% "9+/a+", , drop = FALSE]
   expect_equal(nrow(fila), 1L)
   # La tabla vieja tiene a lo sumo 100 de sus 1.100 filas con el patron, y la nueva
-  # lo tiene en la mitad: las dos lecturas prueban que aparecio.
-  expect_identical(fila$cambio, "aparecido")
-  expect_identical(fila$valor_actual, main_patron$valor_actual)
-  expect_identical(as.character(fila$severidad),
-                   as.character(main_patron$severidad))
+  # lo tiene en la mitad: las dos lecturas prueban que subio, no que la vieja no lo
+  # tenga.
+  expect_identical(fila$cambio, "modificado")
+  expect_identical(fila$valor_anterior, "9+/a+")
+  expect_identical(as.character(fila$severidad), "error")
   # La fila dice de que filas salio cada lado: los patrones de la lectura
   # anterior, de su muestra; los de la nueva, de la tabla entera.
   expect_identical(c(fila$universo_anterior, fila$universo_actual),
                    c("muestra", "tabla_completa"))
-  expect_identical(fila$universo_anterior, main_patron$universo_anterior)
-  expect_identical(fila$universo_actual, main_patron$universo_actual)
 })
 
 test_that("el tipo inferido de una columna de texto es una compuerta que sale de la muestra", {
@@ -1669,8 +1658,8 @@ test_that("con otra compuerta, lo que trae una muestra no se afirma aunque la ot
 test_that("un formato que desaparece de toda la columna se afirma con muestra", {
   skip_on_cran()
   # La tabla vieja trae un formato en todas sus filas y la nueva, otro. Las
-  # dos se leen de a 1.000 de 3.000, y sus cotas prueban que el formato viejo
-  # desaparecio: la fila es la que se afirma sin la regla.
+  # dos se leen de a 1.000 de 3.000, y sus cotas prueban que el formato viejo bajo:
+  # `modificado`, con la severidad y el cambio de la fila que se afirma sin la regla.
   set.seed(20261201)
   numeros <- sample.int(9000L, 3000L, TRUE)
   vieja <- data.frame(id = seq_len(3000L), codigo = sprintf("AB-%04d", numeros),
@@ -1685,21 +1674,10 @@ test_that("un formato que desaparece de toda la columna se afirma con muestra", 
     x <- as.data.frame(x)
     x[x$aspecto == "patron" & x$columna %in% "codigo", , drop = FALSE]
   }
-  como_main <- patrones(testthat::with_mocked_bindings(
-    .lectura_comparar(p_vieja, p_nueva),
-    .lectura_memoria_deriva = function(lado) NULL
-  ))
-  # La premisa: sin la regla, el formato viejo sale `desaparecido / error`.
-  se_fue <- como_main[is.na(como_main$valor_actual), , drop = FALSE]
-  expect_equal(nrow(se_fue), 1L)
-  expect_identical(se_fue$cambio, "desaparecido")
-  expect_identical(as.character(se_fue$severidad), "error")
   r <- patrones(.lectura_comparar(p_vieja, p_nueva))
-  expect_equal(nrow(r), nrow(como_main))
-  for (campo in c("cambio", "valor_anterior", "valor_actual", "severidad", "delta")) {
-    expect_identical(as.character(r[[campo]]), as.character(como_main[[campo]]))
-  }
-  expect_identical(
-    as.character(r$severidad[is.na(r$valor_actual)]), "error"
-  )
+  # El formato viejo baja y el nuevo sube, los dos `modificado` con `error`.
+  expect_equal(nrow(r), 2L)
+  expect_true(all(r$cambio == "modificado"))
+  expect_true(all(as.character(r$severidad) == "error"))
+  expect_setequal(r$valor_anterior, c("A+-9+", "9+/a+"))
 })
