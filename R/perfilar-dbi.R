@@ -923,8 +923,21 @@
     pos <- cuerpo[corte == k & !(tipos[cuerpo] == "coma" & niveles[cuerpo] == 1L)]
     if (!length(pos)) return(NULL)
     primero <- pos[[1L]]
+    # `PERIOD FOR SYSTEM_TIME (...)` y `VECTOR INDEX (...)` no son columnas, pero las dos
+    # palabras no son reservadas: con `sql_quote_show_create = 0` una columna `period`
+    # o `vector` se escribe sin comillas, y la definicion empieza igual. Lo dice la
+    # palabra que sigue.
+    segunda <- if (length(pos) > 1L && identical(tipos[[pos[[2L]]]], "palabra")) {
+      .mayusculas_ascii(valores[[pos[[2L]]]])
+    } else ""
+    clausula <- switch(
+      .mayusculas_ascii(valores[[primero]]),
+      PERIOD = identical(segunda, "FOR"),
+      VECTOR = segunda %in% c("INDEX", "KEY"),
+      TRUE
+    )
     if (identical(tipos[[primero]], "palabra") &&
-        .mayusculas_ascii(valores[[primero]]) %in% no_columna) {
+        .mayusculas_ascii(valores[[primero]]) %in% no_columna && isTRUE(clausula)) {
       next
     }
     if (!tipos[[primero]] %in% c("ident", "palabra") ||

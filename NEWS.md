@@ -336,6 +336,9 @@ que siguen.
   Contar las filas repetidas y los faltantes disfrazados de la tabla entera la recorre otra
   vez: con muchas columnas, o en un PostgreSQL anterior a la 13, donde se ordena para no
   ocupar la memoria del servidor, `perfilar_dbi()` puede tardar más que la 0.1.2.
+- `medir_dbi()` mide la columna `INVISIBLE` de una temporal de MySQL que se llama
+  `period` o `vector` aunque la sesión tenga `sql_quote_show_create = 0`: sin comillas,
+  se la tomaba por una cláusula `PERIOD FOR` o `VECTOR INDEX` y quedaba sin medir.
 - `perfilar_dbi(cuentas_tabla_entera = FALSE)` no pide al motor las filas repetidas ni
   los faltantes disfrazados de la tabla entera, las dos cuentas que la recorren además
   de los agregados de cada columna. El plan las lista con cero consultas. Por omisión
