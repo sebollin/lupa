@@ -1,7 +1,9 @@
-# Una marca del catalogo hecha de un signo repetido (`*`, `-`, `.`) es el primer
-# escalon de una escala cuando la columna trae otras dos repeticiones del mismo
-# signo que no son marcas. En una puntuacion de `*` a `*****`, contar la `*`
-# como faltante hacia que el plan por omision borrara la nota mas baja.
+# Una marca del catalogo hecha de un signo repetido (`*`, `-`, `.`) es un escalon
+# cuando la columna es una escala de ese signo: dos largos o mas y ningun otro
+# valor, salvo marcas de ausencia si algun escalon no es una marca. En una
+# puntuacion de `*` a `*****`, contar la `*` como faltante hacia que el plan por
+# omision borrara la nota mas baja. Junto a texto o anotaciones, `**` y `***` son
+# notas, y la `*` sigue siendo una ausencia.
 
 .eus_perfil <- function(x, ...) {
   suppressWarnings(suppressMessages(perfilar(
@@ -33,10 +35,45 @@ test_that("la escala de estrellas no pierde su primer escalon", {
   expect_identical(.eus_disfrazados(.eus_perfil(x)), 2L)
 })
 
+test_that("una escala de dos escalones tampoco pierde el primero", {
+  for (x in list(c("*", "**", "*", "**", NA), c("-", "--", "-", "--"),
+                 c("?", "??", "?", "??"), c(".", "..", "...", ".", NA),
+                 c(" * ", "\t** ", "*** ", NA, " *"))) {
+    p <- .eus_perfil(x)
+    expect_identical(.eus_disfrazados(p), 0L, info = paste(x, collapse = "|"))
+    d <- data.frame(id = seq_along(x), puntaje = x, stringsAsFactors = FALSE)
+    r <- suppressWarnings(suppressMessages(aplicar(planificar_limpieza(p, d), d)))
+    expect_identical(is.na(r$datos$puntaje), is.na(x), info = paste(x, collapse = "|"))
+  }
+})
+
+test_that("junto a texto, codigos o anotaciones, la marca de un signo cuenta", {
+  casos <- list(
+    list(c("recibido", "*", "observado", "**", "***", "*", "listo"), 2L),
+    list(c("AB-12", "-", "--", "---", "CD-34", "-", "--"), 2L),
+    list(c("inicio", "-", "--", "---", "-", "final"), 2L),
+    list(c("aceptado", "?", "??", "???", "?", "rechazado"), 2L),
+    list(c("bien", ".", "..", "...", "....", ".....", NA), 3L),
+    list(c("  * ", NA, " **", "\t*** ", "*\t", "nota"), 2L),
+    # Todas marcas: no hay escalon que no lo sea, y no hay escala.
+    list(c(".", "..", "s/d", NA, "."), 4L)
+  )
+  for (k in casos) {
+    x <- k[[1L]]
+    p <- .eus_perfil(x)
+    expect_identical(.eus_disfrazados(p), k[[2L]], info = paste(x, collapse = "|"))
+    d <- data.frame(id = seq_along(x), puntaje = x, stringsAsFactors = FALSE)
+    plan <- suppressWarnings(suppressMessages(planificar_limpieza(p, d)))
+    expect_true(any(plan$columna %in% "puntaje" &
+                      plan$estrategia %in% "convertir_ausencias_textuales"),
+                info = paste(x, collapse = "|"))
+  }
+})
+
 test_that("sin escala, la marca de un signo sigue siendo una ausencia", {
   # Una sola repeticion mas no es una escala.
   expect_identical(.eus_disfrazados(.eus_perfil(c(rep("-", 3), "--", "a", "b"))), 3L)
-  # `.`, `..` y `...` son todas marcas: ninguna es un escalon de otra.
+  # Con otros valores al lado, `.`, `..` y `...` no son una escala.
   expect_identical(.eus_disfrazados(.eus_perfil(c(".", "..", "...", "a", "b"))), 3L)
   # Una `*` sola, sin el resto de la escala.
   expect_identical(.eus_disfrazados(.eus_perfil(c("*", "*", "a", "b", "c"))), 2L)

@@ -46,8 +46,10 @@ que siguen.
 - **Una escala hecha con un signo (`*` a `*****`) ya no pierde su primer escalón.** La
   `*` está en la lista de marcas de ausencia: en una columna de puntuaciones se contaba
   como faltante disfrazado, y el plan por omisión la convertía en `NA`. Una marca hecha
-  de un signo repetido (`*`, `-`, `.`) no cuenta si la columna trae otras dos
-  repeticiones del mismo signo que no son marcas; vale igual en `perfilar_dbi()`.
+  de un signo repetido (`*`, `-`, `.`) no cuenta cuando la columna es una escala de ese
+  signo: dos largos o más (`*` y `**` alcanzan) y ningún otro valor, salvo otras marcas
+  de ausencia si algún escalón no es una marca. Junto a texto, códigos o anotaciones,
+  `**` y `***` son notas y la `*` sigue contando. Vale igual en `perfilar_dbi()`.
   Declarada en `cadenas_ausencia`, cuenta siempre.
 - **El `NULL` de una columna de lista o de BLOB es un faltante**, en `perfilar()`,
   `medir()` y `perfilar_dbi()`. Antes era un valor más. Cambian sus faltantes, sus

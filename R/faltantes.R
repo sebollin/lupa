@@ -120,24 +120,33 @@ sentinelas_naniar <- c(-9, -99, -999, -9999, 9999, 66, 77, 88)
 }
 
 # Las marcas del catalogo hechas de un solo signo repetido (`*`, `-`, `.`) que en
-# la columna son el primer escalon de una escala: la columna trae ademas por lo
-# menos otras dos repeticiones del mismo signo que no son marcas. En una
-# puntuacion de `*` a `*****`, la `*` es la nota mas baja, y contarla como
-# faltante hacia que el plan por omision la borrara. Es la misma guarda que la
-# de `sd` y `nc`: el veredicto depende de la columna, no del valor. Con una sola
-# repeticion mas (`-` y `--`) no hay escala, y la marca sigue contando.
-.marcas_de_una_familia <- function(normalizados, cadenas) {
-  de_un_signo <- cadenas[grepl("^([^[:alnum:][:space:]])\\1*$", cadenas, perl = TRUE)]
+# la columna son un escalon de una escala. En una puntuacion de `*` a `*****`, la
+# `*` es la nota mas baja, y contarla como faltante hacia que el plan por omision
+# la borrara. Es la misma guarda que la de `sd` y `nc`: el veredicto depende de la
+# columna, no del valor.
+#
+# Una escala es una columna hecha de ese signo: dos largos o mas (`*` y `**`
+# alcanzan) y ningun otro valor presente, salvo marcas de ausencia cuando la
+# escala trae un escalon que no es marca. Junto a texto, codigos o anotaciones,
+# `**` y `***` son notas o separadores y la `*` sigue siendo una ausencia; y en
+# `.`, `..` y `s/d`, todas marcas, no hay escala que mirar.
+.marcas_de_una_familia <- function(normalizados, cadenas, declaradas = character()) {
+  patron <- "^([^[:alnum:][:space:]])\\1*$"
+  de_un_signo <- cadenas[grepl(patron, cadenas, perl = TRUE)]
   if (!length(de_un_signo) || !length(normalizados)) return(character())
-  valores <- unique(normalizados[!is.na(normalizados)])
-  valores <- valores[!valores %in% cadenas]
-  if (!length(valores)) return(character())
-  signos <- unique(substr(de_un_signo, 1L, 1L))
-  con_escala <- signos[vapply(signos, function(signo) {
-    patron <- paste0("^(", .escapar_regex(signo), ")+$")
-    sum(grepl(patron, valores, perl = TRUE)) >= 2L
+  valores <- unique(normalizados[!is.na(normalizados) & nzchar(normalizados)])
+  if (!any(de_un_signo %in% valores)) return(character())
+  repetidos <- valores[grepl(patron, valores, perl = TRUE)]
+  signo_de <- substr(repetidos, 1L, 1L)
+  marcas <- c(cadenas, declaradas)
+  signos <- unique(signo_de)
+  escalas <- signos[vapply(signos, function(signo) {
+    familia <- repetidos[signo_de == signo]
+    resto <- setdiff(valores, familia)
+    length(familia) >= 2L && (!length(resto) ||
+      (all(resto %in% marcas) && !all(familia %in% marcas)))
   }, logical(1L))]
-  de_un_signo[substr(de_un_signo, 1L, 1L) %in% con_escala]
+  de_un_signo[substr(de_un_signo, 1L, 1L) %in% escalas]
 }
 
 # Las cifras exactas de cada centinela normalizado (`NA` donde se declaro como
@@ -178,13 +187,11 @@ sentinelas_naniar <- c(-9, -99, -999, -9999, 9999, 66, 77, 88)
   if (!.cadenas_na_locales_ambiguas_aplican(normalizados)) {
     cadenas <- setdiff(cadenas, .cadenas_na_ambiguas)
   }
-  cadenas <- setdiff(cadenas, .marcas_de_una_familia(normalizados, cadenas))
-  if (length(cadenas_ausencia)) {
-    cadenas <- unique(c(
-      cadenas, .minusculas_para_comparar(cadenas_ausencia)
-    ))
-  }
-  cadenas
+  declaradas <- if (length(cadenas_ausencia)) {
+    .minusculas_para_comparar(cadenas_ausencia)
+  } else character()
+  cadenas <- setdiff(cadenas, .marcas_de_una_familia(normalizados, cadenas, declaradas))
+  unique(c(cadenas, declaradas))
 }
 
 # El numero de cada texto para compararlo con los centinelas: con la convencion
