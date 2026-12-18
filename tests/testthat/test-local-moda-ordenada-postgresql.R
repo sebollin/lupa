@@ -6,7 +6,9 @@ testthat::skip_on_cran()
 
 .mop_perfil <- function(con, en_memoria, ...) {
   testthat::local_mocked_bindings(
-    .agrupa_en_memoria_dbi = function(...) en_memoria, .package = "lupa"
+    .agrupa_en_memoria_dbi = function(...) en_memoria,
+    .forma_moda_dbi = function(...) list(ordenar = en_memoria, motivo = "prueba"),
+    .package = "lupa"
   )
   r <- .mlo_callar(perfilar_dbi(
     con, "lupa_mop", fecha = as.Date("2026-01-15"), analizar_dependencias = FALSE, ...

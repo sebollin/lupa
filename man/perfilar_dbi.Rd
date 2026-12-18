@@ -607,6 +607,11 @@ la muestra, que si lee la tabla entera dice cómo está escrita. Sólo si el
 motor no puede (una columna de SQLite sin tipo, más escrituras de las que
 entran en una consulta) sale de \code{perfil_muestra}, y ahí únicamente si R
 representa cada celda y el controlador la entrega entera.
+En PostgreSQL, \code{resumen_tabla$meta$forma_moda} dice cómo se contó la moda de cada
+columna (\code{agrupada} u \code{ordenada}) y por qué. Hasta la 12 el servidor no baja a
+disco lo que agrupa: se agrupa sólo si los distintos exactos de la columna, por el
+ancho de sus valores, entran en la mitad de \code{work_mem}; si no, se ordena, que es
+más lento y da el mismo valor.
 Una \code{fecha} declarada queda también en \code{resumen_tabla$meta$fecha_hora}, con
 \code{resumen_tabla$meta$fecha_declarada = TRUE}, aunque no haya muestra
 (\code{bloque_muestra = "solo_agregados"}); sin \code{fecha}, esos campos no están.

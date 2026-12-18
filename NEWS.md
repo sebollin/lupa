@@ -340,9 +340,13 @@ que siguen.
   los faltantes disfrazados de la tabla entera, las dos cuentas que la recorren además
   de los agregados de cada columna. El plan las lista con cero consultas. Por omisión
   se siguen pidiendo.
-- En un PostgreSQL anterior a la 13, `perfilar_dbi()` cuenta también la moda ordenando
-  la columna, y no agrupándola: ahí el servidor no baja a disco lo que agrupa, y en una
-  tabla sin estadísticas ocupaba memoria sin tope. Da el mismo valor, y tarda más.
+- En un PostgreSQL anterior a la 13, `perfilar_dbi()` agrupa la moda de una columna sólo
+  si sabe que entra en `work_mem`: por sus distintos exactos y el ancho de sus valores.
+  Si no, la cuenta ordenando: ahí el servidor no baja a disco lo que agrupa, y en una
+  columna que el planificador creía de pocos valores ocupaba memoria sin tope, también
+  con estadísticas. Da el mismo valor; `meta$forma_moda` dice cómo se contó cada una.
+- La estimación del derrame de `perfilar_dbi()` en PostgreSQL leía `work_mem` mil
+  veces más chico (`pg_settings` lo da en kB) y avisaba derrames que no iba a haber.
 - `perfilar_dbi()` lee del catálogo las claves únicas (con su semántica de `NULL`), las
   claves foráneas y si el motor las valida, y las columnas `NOT NULL` (`meta$catalogo`).
   No vuelve a medir lo que el catálogo garantiza, y lo publica con el estado

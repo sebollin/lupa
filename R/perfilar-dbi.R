@@ -5079,7 +5079,11 @@
     ))
   }
   work_texto <- as.character(consulta$datos$setting[[posicion_work[[1L]]]])
-  work_bytes <- .parsear_memoria_postgresql_dbi(work_texto)
+  # `pg_settings` da `work_mem` en kB y sin la unidad: `4096` son 4 MB, y se leian
+  # como 4096 bytes. Con la unidad escrita (`SHOW work_mem`, `4MB`) se respeta.
+  work_bytes <- .parsear_memoria_postgresql_dbi(
+    if (grepl("^[0-9]+$", trimws(work_texto))) paste0(trimws(work_texto), "kB") else work_texto
+  )
   if (!is.finite(work_bytes)) {
     return(list(
       ok = FALSE, motivo = paste0(
@@ -5694,6 +5698,100 @@
   )
 }
 
+# Cuanto ocupa en el resumen por hash cada valor distinto, ademas de su ancho: la
+# entrada de la tabla, la tupla y su cuenta. Medido en la 9.3.
+.BYTES_GRUPO_MODA_DBI <- 128
+
+# Como se cuenta la moda de una columna en un servidor que agruparia en memoria
+# (`.agrupa_en_memoria_dbi()`). Se agrupa, como en la 0.1.2, solo si se sabe que entra:
+# los distintos exactos de la misma expresion sobre la misma tabla, por lo que ocupa
+# cada uno, en la mitad de `work_mem`. El ancho de un texto sale de su largo declarado,
+# o del promedio de `pg_stats`; sin ninguno, se ordena. Lo demas que podria agrupar en
+# memoria sin tope (una cuenta estimada, otra expresion, sin `work_mem`) tambien.
+# Devuelve si se ordena y por que; el motivo es `NA` fuera de PostgreSQL.
+.forma_moda_dbi <- function(conexion, campo, distintos, columna_sql, tabla_sql, tipo,
+                            presupuesto, aproximado = FALSE) {
+  if (!identical(.motor_faltantes_dbi(.senas_conexion_dbi(conexion)), "postgresql")) {
+    return(list(ordenar = FALSE, motivo = NA_character_))
+  }
+  if (!.agrupa_en_memoria_dbi(conexion)) {
+    return(list(ordenar = FALSE, motivo = paste(
+      "Desde PostgreSQL 13 el servidor baja a disco lo que agrupa."
+    )))
+  }
+  ordenar <- function(...) list(ordenar = TRUE, motivo = paste0(...))
+  if (isTRUE(aproximado)) return(ordenar("Los distintos de la columna se estimaron."))
+  n <- if (is.list(distintos) && isTRUE(distintos$ok)) {
+    .numero_dbi(distintos$valor)
+  } else NA_real_
+  if (length(n) != 1L || !is.finite(n)) {
+    return(ordenar("No se contaron los distintos de la columna."))
+  }
+  sql <- as.character(distintos$sql %||% "")
+  if (length(sql) != 1L || is.na(sql) ||
+      !grepl(columna_sql, sql, fixed = TRUE, useBytes = TRUE) ||
+      !grepl(tabla_sql, sql, fixed = TRUE, useBytes = TRUE)) {
+    return(ordenar("Los distintos se contaron sobre otra expresi\u00f3n o tabla que la moda."))
+  }
+  memoria <- if (!is.null(presupuesto)) presupuesto$memoria_derrame
+  work_mem <- if (is.list(memoria) && isTRUE(memoria$ok)) {
+    .numero_dbi(memoria$work_mem_bytes)
+  } else NA_real_
+  if (length(work_mem) != 1L || !is.finite(work_mem)) {
+    return(ordenar("No se ley\u00f3 `work_mem` del servidor."))
+  }
+  ancho <- .ancho_valor_moda_dbi(campo, tipo, presupuesto)
+  if (!is.finite(ancho)) {
+    return(ordenar("No se sabe el ancho de sus valores."))
+  }
+  ocupa <- n * (ancho + .BYTES_GRUPO_MODA_DBI)
+  detalle <- paste0(
+    .entero_sql_dbi(n), " distintos de unos ", .entero_sql_dbi(ancho),
+    " bytes ocupar\u00edan ", .entero_sql_dbi(ocupa), " bytes; `work_mem` es ",
+    .entero_sql_dbi(work_mem), "."
+  )
+  if (ocupa > work_mem / 2) return(ordenar(detalle))
+  list(ordenar = FALSE, motivo = detalle)
+}
+
+# Los bytes de un valor de la columna, para `.forma_moda_dbi()`: los de un tipo de ancho
+# fijo, los de un texto o un decimal por lo que declara, y si no el promedio de
+# `pg_stats` que leyo la estimacion del derrame. `NA` si no se sabe.
+.ancho_valor_moda_dbi <- function(campo, tipo, presupuesto) {
+  base <- if (length(tipo) == 1L && !is.na(tipo)) {
+    .minusculas_ascii(trimws(as.character(tipo)))
+  } else ""
+  if (grepl(paste0(
+    "^(smallint|integer|int|int2|int4|int8|bigint|real|double precision|float4|",
+    "float8|boolean|bool|date|time|timetz|timestamp|timestamptz|interval|money|",
+    "uuid|oid)( |\\(|$)"
+  ), base, perl = TRUE)) {
+    return(16)
+  }
+  declarado <- regmatches(base, regexec(
+    "^(character varying|varchar|character|char|bpchar|numeric|decimal)\\(([0-9]+)",
+    base, perl = TRUE
+  ))[[1L]]
+  if (length(declarado) == 3L) {
+    largo <- as.numeric(declarado[[3L]])
+    # Un caracter ocupa hasta cuatro bytes en UTF-8; un decimal, dos cifras por byte.
+    return(if (declarado[[2L]] %in% c("numeric", "decimal")) largo / 2 + 16 else
+      4 * largo + 4)
+  }
+  estadisticas <- if (!is.null(presupuesto)) presupuesto$estadisticas_derrame
+  if (is.list(estadisticas) && isTRUE(estadisticas$ok)) {
+    fila <- tryCatch(
+      .estadisticas_familia_derrame_dbi(estadisticas$datos, campo),
+      error = function(e) NULL
+    )
+    if (is.list(fila) && isTRUE(fila$ok) && length(fila$avg_width) == 1L &&
+        isTRUE(is.finite(as.numeric(fila$avg_width)))) {
+      return(as.numeric(fila$avg_width))
+    }
+  }
+  NA_real_
+}
+
 # Con que se parte un texto en la moda sin agrupar (`.sql_moda_ordenada_dbi()`): en
 # PostgreSQL anterior a la 12, por sus bytes. Junta lo mismo que la columna, porque
 # hasta la 11 toda intercalacion es determinista y su `=` compara bytes, y ordenar por
@@ -5744,7 +5842,8 @@
                                   moda_guardian = NULL,
                                   valor_sql = columna_sql,
                                   orden_sql = columna_sql,
-                                  particion_sql = columna_sql) {
+                                  particion_sql = columna_sql,
+                                  ordenar = .agrupa_en_memoria_dbi(conexion)) {
   alias <- function(nombre) {
     .citar_identificador_dbi(conexion, nombre)
   }
@@ -5759,7 +5858,7 @@
     valor_sql <- libre$valor
     orden_sql <- libre$orden
   }
-  if (is.null(moda_guardian) && .agrupa_en_memoria_dbi(conexion)) {
+  if (is.null(moda_guardian) && isTRUE(ordenar)) {
     return(list(
       sql = .sql_moda_ordenada_dbi(
         conexion, columna_sql, tabla_sql, valor_sql, orden_sql,
@@ -5780,7 +5879,8 @@
     sql = if (is.null(moda_guardian)) {
       if (is.null(acotada)) sin_limite else acotada
     } else moda_guardian$construir(
-      columna_sql, tabla_sql, valor_sql, orden_sql, particion = particion_sql
+      columna_sql, tabla_sql, valor_sql, orden_sql, particion = particion_sql,
+      ordenar = ordenar
     ),
     filas = if (is.null(acotada)) 1L else -1L
   )
@@ -9164,7 +9264,8 @@
   # decimal su texto exacto (ver `.expresion_decimal_moda_dbi()`). El grupo y el
   # desempate siguen siendo la columna.
   construir <- function(columna, tabla, valor = columna, orden = columna,
-                        particion = columna) {
+                        particion = columna,
+                        ordenar = .agrupa_en_memoria_dbi(conexion)) {
     libre <- .columna_moda_sin_choque_dbi(
       conexion, dialecto, columna, tabla, valor, orden
     )
@@ -9173,7 +9274,7 @@
     tabla <- libre$tabla
     valor <- libre$valor
     orden <- libre$orden
-    if (.agrupa_en_memoria_dbi(conexion)) {
+    if (isTRUE(ordenar)) {
       return(.sql_moda_ordenada_dbi(
         conexion, columna, tabla, valor, orden, guardia = TRUE, particion = particion
       ))
@@ -20328,13 +20429,14 @@
                               valor_sql = columna_sql,
                               orden_sql = columna_sql,
                               texto_instante_sql = NULL,
-                              particion_sql = columna_sql) {
+                              particion_sql = columna_sql,
+                              ordenar = .agrupa_en_memoria_dbi(conexion)) {
   alias <- function(nombre) {
     .citar_identificador_dbi(conexion, nombre)
   }
   consulta <- .sql_moda_columna_dbi(
     conexion, tabla_sql, columna_sql, dialecto, moda_guardian, valor_sql,
-    orden_sql, particion_sql = particion_sql
+    orden_sql, particion_sql = particion_sql, ordenar = ordenar
   )
   sql_moda <- consulta$sql
   # La escritura del motor de un instante se pide sobre la fila que la consulta
@@ -23517,6 +23619,7 @@
   ]
   modas <- vector("list", length(columnas_modas))
   names(modas) <- columnas_modas
+  formas_moda <- list()
   if (length(columnas_modas) && !is.null(presupuesto) &&
       !isTRUE(presupuesto$aviso_derrame_moda_emitido)) {
     estimacion_aviso <- .filtrar_estimacion_derrame_dbi(
@@ -23576,6 +23679,11 @@
         prototipo_campo, tipo_motor_de(campo), conexion
       )
     )
+    formas_moda[[campo]] <- .forma_moda_dbi(
+      conexion, campo, agregados$conteos[[campo]]$distintos, columna_moda_sql,
+      tabla_metricas_sql, tipo_motor_de(campo), presupuesto,
+      aproximado = !is.null(aproximaciones$distintos)
+    )
     guardian_moda <- moda_guardian
     modas[[campo]] <- if (isTRUE(is.na(valor_moda_sql))) {
       list(
@@ -23593,7 +23701,8 @@
         texto_instante_sql = texto_instante_sql,
         particion_sql = .particion_moda_dbi(
           conexion, columna_moda_sql, tipo_motor_de(campo)
-        )
+        ),
+        ordenar = formas_moda[[campo]]$ordenar
       )
     }
     policy_moda <- if (is.list(politicas_faltantes)) {
@@ -24092,6 +24201,17 @@
   )
   meta$catalogo <- catalogo_garantias
   meta$duplicados_exactos <- duplicados_exactos
+  # Donde la moda pudo agruparse en la memoria del servidor: como se conto cada una.
+  formas_moda <- Filter(function(x) !is.na(x$motivo), formas_moda)
+  if (length(formas_moda)) {
+    meta$forma_moda <- data.frame(
+      columna = names(formas_moda),
+      forma = ifelse(vapply(formas_moda, `[[`, logical(1L), "ordenar"),
+                     "ordenada", "agrupada"),
+      motivo = vapply(formas_moda, `[[`, character(1L), "motivo"),
+      stringsAsFactors = FALSE, row.names = NULL
+    )
+  }
   # Solo con una politica declarada: que aplico el resumen y que no.
   if (isTRUE(ausencia$activa)) {
     meta$politica_ausencia <- .meta_politica_ausencia_dbi(ausencia)
@@ -36988,6 +37108,11 @@ print.plan_perfilado_dbi <- function(x, ...) {
 #'   motor no puede (una columna de SQLite sin tipo, más escrituras de las que
 #'   entran en una consulta) sale de `perfil_muestra`, y ahí únicamente si R
 #'   representa cada celda y el controlador la entrega entera.
+#'   En PostgreSQL, `resumen_tabla$meta$forma_moda` dice cómo se contó la moda de cada
+#'   columna (`agrupada` u `ordenada`) y por qué. Hasta la 12 el servidor no baja a
+#'   disco lo que agrupa: se agrupa sólo si los distintos exactos de la columna, por el
+#'   ancho de sus valores, entran en la mitad de `work_mem`; si no, se ordena, que es
+#'   más lento y da el mismo valor.
 #'   Una `fecha` declarada queda también en `resumen_tabla$meta$fecha_hora`, con
 #'   `resumen_tabla$meta$fecha_declarada = TRUE`, aunque no haya muestra
 #'   (`bloque_muestra = "solo_agregados"`); sin `fecha`, esos campos no están.
