@@ -119,6 +119,27 @@ sentinelas_naniar <- c(-9, -99, -999, -9999, 9999, 66, 77, 88)
   as.numeric(sentinelas)[exactitud$representable]
 }
 
+# Las marcas del catalogo hechas de un solo signo repetido (`*`, `-`, `.`) que en
+# la columna son el primer escalon de una escala: la columna trae ademas por lo
+# menos otras dos repeticiones del mismo signo que no son marcas. En una
+# puntuacion de `*` a `*****`, la `*` es la nota mas baja, y contarla como
+# faltante hacia que el plan por omision la borrara. Es la misma guarda que la
+# de `sd` y `nc`: el veredicto depende de la columna, no del valor. Con una sola
+# repeticion mas (`-` y `--`) no hay escala, y la marca sigue contando.
+.marcas_de_una_familia <- function(normalizados, cadenas) {
+  de_un_signo <- cadenas[grepl("^([^[:alnum:][:space:]])\\1*$", cadenas, perl = TRUE)]
+  if (!length(de_un_signo) || !length(normalizados)) return(character())
+  valores <- unique(normalizados[!is.na(normalizados)])
+  valores <- valores[!valores %in% cadenas]
+  if (!length(valores)) return(character())
+  signos <- unique(substr(de_un_signo, 1L, 1L))
+  con_escala <- signos[vapply(signos, function(signo) {
+    patron <- paste0("^(", .escapar_regex(signo), ")+$")
+    sum(grepl(patron, valores, perl = TRUE)) >= 2L
+  }, logical(1L))]
+  de_un_signo[substr(de_un_signo, 1L, 1L) %in% con_escala]
+}
+
 # Las cifras exactas de cada centinela normalizado (`NA` donde se declaro como
 # doble) y si cada una es un doble exacto: un centinela `integer64` se compara
 # en `integer64`, y con un doble solo si el doble lo escribe exacto
@@ -157,6 +178,7 @@ sentinelas_naniar <- c(-9, -99, -999, -9999, 9999, 66, 77, 88)
   if (!.cadenas_na_locales_ambiguas_aplican(normalizados)) {
     cadenas <- setdiff(cadenas, .cadenas_na_ambiguas)
   }
+  cadenas <- setdiff(cadenas, .marcas_de_una_familia(normalizados, cadenas))
   if (length(cadenas_ausencia)) {
     cadenas <- unique(c(
       cadenas, .minusculas_para_comparar(cadenas_ausencia)
