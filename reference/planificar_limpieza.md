@@ -767,7 +767,8 @@ copia para acotar: sin ella termina `fallida` y dice por qué.
 
 [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md),
 [`guiar_limpieza()`](https://sebollin.github.io/lupa/reference/guiar_limpieza.md),
-[`detectar_dependencias()`](https://sebollin.github.io/lupa/reference/detectar_dependencias.md)
+[`detectar_dependencias()`](https://sebollin.github.io/lupa/reference/detectar_dependencias.md),
+[`aplicar_decisiones()`](https://sebollin.github.io/lupa/reference/aplicar_decisiones.md)
 
 ## Examples
 

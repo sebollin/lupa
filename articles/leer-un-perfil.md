@@ -163,9 +163,9 @@ tiene los mismos campos.
 | `estado_reparacion` | en los hallazgos de codificación, si el texto se puede reparar; en los demás, `NA` |
 | `trazabilidad` | en qué filas está: sus índices y, si declaramos `clave`, sus valores; si el hallazgo no trae filas, `estado` lo dice (`no_aplica` o `no_disponible`) |
 
-El vocabulario completo de `tipo_hallazgo`, con lo que mide cada uno,
-está en el artículo [Alcance y
-cobertura](https://sebollin.github.io/lupa/articles/alcance-y-cobertura.html).
+El vocabulario completo de `tipo_hallazgo`, con lo que señala cada uno y
+agrupado por familia, está en el artículo [Alcance y
+cobertura](https://sebollin.github.io/lupa/articles/alcance-y-cobertura.html#vocabulario).
 
 Veamos uno entero: las mayúsculas de `canal`, con los textos largos
 fuera de la tabla.
@@ -304,8 +304,9 @@ columnas(perfil)[1:4, campos]
 
 [`columnas()`](https://sebollin.github.io/lupa/reference/accesores_perfil.md)
 trae, además del nombre de cada columna, 117 campos analíticos; su
-significado, por familias, está en
-[`?perfilar`](https://sebollin.github.io/lupa/reference/perfilar.md).
+significado, por familias, está en la sección «Campos de
+[`columnas()`](https://sebollin.github.io/lupa/reference/accesores_perfil.md)»
+de [`?perfilar`](https://sebollin.github.io/lupa/reference/perfilar.md).
 
 Los accesores no inventan lo que no hay.
 [`sql_perfil()`](https://sebollin.github.io/lupa/reference/accesores_perfil.md)
@@ -532,15 +533,15 @@ discordante ni como concordante, y sale del universo evaluado
 ## Decidir sobre los hallazgos y que valga la próxima vez
 
 Un perfil de una base real puede traer decenas de miles de hallazgos, y
-la mayoría se repite entrega tras entrega. Si cada vez volvés a leer lo
-que ya revisaste, el perfil no sirve. El ciclo es: decidir una vez,
+la mayoría se repite entrega tras entrega. Si cada vez volvemos a leer
+lo que ya revisamos, el perfil no sirve. El ciclo es: decidir una vez,
 guardar la decisión en un archivo y aplicarla en la entrega siguiente.
 Lo decidido no desaparece: se muestra aparte de lo pendiente, con su
 motivo.
 
-Armamos una entrega de pagos con dos hallazgos que ya conocemos: unos
-montos atípicos y una columna de observaciones que es opcional. Le damos
-un nombre a la tabla con `nombre`, porque el nombre es parte de la
+Armamos una entrega de pagos con 2 cosas que ya conocemos: unos montos
+atípicos y una columna de observaciones que es opcional. Le damos un
+nombre a la tabla con `nombre`, porque el nombre es parte de la
 identidad de cada hallazgo.
 
 ``` r
@@ -562,13 +563,21 @@ identificar_hallazgos(p1)[, c("id_hallazgo", "severidad", "n_afectados")]
 #> 4            pagos||obs|faltantes sospechoso          40
 ```
 
+El perfil trae 4 hallazgos. Los atípicos son 3: los 2 que sembramos y un
+`127.2` que la regla también marca. Las observaciones salen 2 veces:
+faltan en 40 filas (`faltantes`) y, donde están, dicen siempre lo mismo
+(`constante`). Y `id` tiene la forma de un identificador.
+
 [`identificar_hallazgos()`](https://sebollin.github.io/lupa/reference/identificar_hallazgos.md)
 le da a cada hallazgo una identidad que no depende del orden de las
-filas: tabla, columna y tipo. Con esa identidad decidimos. Hay tres
-decisiones: `"aceptado"` (es un defecto y lo reconocemos),
-`"falso_positivo"` (el paquete se equivocó) y `"propiedad_legitima"` (es
-cierto, pero no es un defecto). Toda decisión lleva un motivo y quién la
-toma.
+filas: tabla, grupo, columna y tipo, separados por `|`. El grupo es el
+de
+[`perfilar_por()`](https://sebollin.github.io/lupa/reference/perfilar_por.md);
+acá está vacío, y por eso se ven 2 barras seguidas. Con esa identidad
+decidimos. Hay tres decisiones: `"aceptado"` (es un defecto y lo
+reconocemos), `"falso_positivo"` (el paquete se equivocó) y
+`"propiedad_legitima"` (es cierto, pero no es un defecto). Toda decisión
+lleva un motivo y quién la toma.
 
 ``` r
 
@@ -577,7 +586,7 @@ decisiones <- decidir_hallazgos(
   quien = "equipo de datos", tipo_hallazgo = "faltantes"
 )
 decisiones <- decidir_hallazgos(
-  p1, "aceptado", motivo = "Dos montos atipicos ya conocidos.",
+  p1, "aceptado", motivo = "Los 3 montos at\u00edpicos ya se revisaron.",
   quien = "equipo de datos", tipo_hallazgo = "outliers",
   datos = entrega1, decisiones = decisiones
 )
@@ -589,11 +598,31 @@ decisiones[, c("id_hallazgo", "decision", "quien")]
 #> 2 pagos||monto|outliers           aceptado equipo de datos
 ```
 
+Los otros 2 hallazgos quedan sin decidir: van a seguir como pendientes.
+
 El archivo es un CSV que se edita a mano y se versiona con el proyecto
 (acá es temporal). Además del motivo guarda lo que vimos al decidir: la
 severidad, la cantidad de filas afectadas y una huella del contenido
 afectado. Para los valores atípicos la huella necesita los valores, por
 eso pasamos `datos`.
+[`leer_decisiones()`](https://sebollin.github.io/lupa/reference/guardar_decisiones.md)
+lo vuelve a leer y lo valida:
+
+``` r
+
+leidas <- leer_decisiones(archivo)
+names(leidas)
+#>  [1] "id_hallazgo"       "tabla"             "grupo"             "columna"          
+#>  [5] "tipo_hallazgo"     "decision"          "motivo"            "quien"            
+#>  [9] "fecha"             "severidad"         "n_afectados"       "evidencia"        
+#> [13] "huella_valores"    "huella_filas"      "detalle"           "huella_estructura"
+```
+
+A mano se editan `decision`, `motivo`, `quien` y `fecha`, y una decisión
+se retira borrando su fila. Lo demás es lo que se vio al decidir
+(`severidad`, `n_afectados`, `evidencia`, las huellas y `detalle`) y no
+se toca: una fila escrita sin esas columnas, o con ellas cambiadas,
+vuelve como `revisar` en la entrega siguiente.
 
 La entrega siguiente trae los mismos montos atípicos en cantidad, pero
 con otros valores. Perfilamos y aplicamos el archivo.
@@ -654,15 +683,16 @@ Un descarte sin verificar tampoco deja que
 [`aplicar()`](https://sebollin.github.io/lupa/reference/planificar_limpieza.md)
 limpie sobre esa decisión: en un
 [`analizar()`](https://sebollin.github.io/lupa/reference/analizar.md),
-sus acciones del plan quedan sin aplicar hasta que las revises.
+sus acciones del plan quedan sin aplicar hasta que las revisemos.
 
 Qué verifica cada tipo de hallazgo depende de lo que puede cambiar sin
 que cambie la cuenta. Los hallazgos de valores, como los atípicos,
-necesitan los valores: pasá `datos` al decidir y al aplicar, o usá
-`analizar(conservar_datos = TRUE)`. Los de filas, como los faltantes, se
-verifican con las filas afectadas, y para nombrarlas sin depender del
-orden hace falta una `clave`. Los de estructura se verifican con las
-columnas, sin datos. Con clave y datos verifica casi todo.
+necesitan los valores: hay que pasar `datos` al decidir y al aplicar, o
+usar `analizar(conservar_datos = TRUE)`. Los de filas, como los
+faltantes, se verifican con las filas afectadas, y para nombrarlas sin
+depender del orden hace falta una `clave`. Los de estructura se
+verifican con las columnas, sin datos. Con clave y datos verifica casi
+todo.
 
 ## Glosario
 
@@ -672,22 +702,56 @@ Las palabras que usan el paquete y sus guías, en orden alfabético.
   memoria,
   [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
   cuenta ausentes, distintos y duplicados sobre todas las filas.
-  Patrones, tipos, formatos de fecha y dependencias los infiere sobre
-  una muestra de hasta 100.000 filas (`muestra`).
+  Patrones, tipos, formatos de fecha, escalas y dependencias los infiere
+  sobre una muestra de hasta 100.000 filas (`muestra`), elegidas por un
+  hash de sus valores y no por su posición: la misma tabla en otro orden
+  da el mismo perfil.
 - **`alta_cardinalidad`**: hallazgo `sospechoso` de una columna de texto
   con muchos valores distintos. Puede ser texto libre, un identificador
   o una categoría mal normalizada; lo decide quien conoce la columna.
+- **ausencia declarada**: una celda que declaramos como «sin dato» con
+  `sentinelas_numericos` o `cadenas_ausencia`. El perfil la cuenta como
+  faltante disfrazado y la lee como `NA` en todo lo demás: resumen,
+  patrones, reglas entre columnas, dependencias y `aplicabilidad`. Sólo
+  las cuentas de ausencia y de presencia (`n_distintos`, la moda) y el
+  tipo inferido ven la celda guardada.
 - **centinela**: un valor que se usa para decir “sin dato”, como `-99`,
-  `"S/D"` o `"NULL"`. En la API se escriben `sentinelas_*`
-  (`sentinelas_numericos`, `sentinelas_naniar`). Los que trae el paquete
-  por omisión se informan; los que declaramos, además, salen del resumen
-  numérico.
-- **cobertura**: tiene 2 sentidos. La *cobertura de diagnósticos*
+  `"S/D"` o `"NULL"`. Los argumentos que los declaran son
+  `sentinelas_numericos` (números, con la lista amplia
+  `sentinelas_naniar` como alternativa), `cadenas_ausencia` (textos) y
+  `centinelas_fecha` (fechas, con *c*). Los que trae el paquete por
+  omisión se informan como sospecha; los números y los textos que
+  declaramos, para toda la tabla o por columna (`list(edad = 999)`),
+  pasan a ser ausencia declarada (arriba). Una fecha de
+  `centinelas_fecha` se acusa como `fecha_centinela` desde la primera
+  aparición, pero no es ausencia declarada: sigue en el rango de la
+  columna.
+- **cobertura**: tiene varios sentidos. La *cobertura de diagnósticos*
   (`cobertura(perfil)`) lista los controles que no se pudieron ejecutar,
   con su motivo. La *cobertura de un marco*
   ([`cobertura_analisis()`](https://sebollin.github.io/lupa/reference/cobertura_analisis.md))
   dice qué factores del marco quedaron medidos, sin declarar o fuera de
-  alcance.
+  alcance. La *cobertura de métricas*
+  (`attr(medicion, "cobertura_metricas")`) dice qué métricas no se
+  midieron y por qué. Entre 2 tablas, en
+  [`detectar_relaciones()`](https://sebollin.github.io/lupa/reference/detectar_relaciones.md),
+  la *cobertura* es la proporción de los valores de un lado que aparecen
+  en el otro.
+- **decisión**: en esta guía, lo que resolvemos sobre un hallazgo con
+  [`decidir_hallazgos()`](https://sebollin.github.io/lupa/reference/decidir_hallazgos.md):
+  `"aceptado"`, `"falso_positivo"` o `"propiedad_legitima"`. Al
+  aplicarla, `estado_decision` dice si sigue valiendo o si el hallazgo
+  vuelve como `revisar` o `decidido_sin_verificar`. No confundir con
+  `decision_grupo`, la elección entre acciones excluyentes de un plan de
+  limpieza, ni con `decision_medicion` de
+  [`analizar()`](https://sebollin.github.io/lupa/reference/analizar.md),
+  que dice qué métricas se midieron.
+- **deriva**: lo que cambió entre 2 perfiles de la misma tabla
+  ([`comparar_perfiles()`](https://sebollin.github.io/lupa/reference/comparar_perfiles.md)):
+  un hallazgo `aparecido` o `resuelto`, un rango, un formato, la
+  distribución. Lo que la comparación no puede probar, porque una
+  muestra no lo vio o porque cambió lo declarado, sale `no_comparable`,
+  nunca como un cambio de los datos.
 - **dimensión y factor**: los 2 niveles de un marco. Por ejemplo, la
   dimensión Exactitud agrupa el factor Correctitud sintáctica.
 - **entidad, atributo, instancia**: el vocabulario de los marcos de
@@ -723,6 +787,14 @@ Las palabras que usan el paquete y sus guías, en orden alfabético.
   No calcula un índice global. El argumento `modelo` de
   [`cobertura_analisis()`](https://sebollin.github.io/lupa/reference/cobertura_analisis.md)
   recibe un marco, no un modelo.
+- **muestra**: en
+  [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md),
+  las filas sobre las que se infieren patrones, tipos y formatos (ver
+  *alcance*). En
+  [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md),
+  el argumento `muestra` acota cuántas filas se traen a R, y
+  `muestra_motor`, cuántas sortea el motor para los agregados cuando
+  `universo = "muestra_motor"`.
 - **perfil**: el resultado de
   [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md);
   con otra forma, el de
@@ -741,12 +813,18 @@ Las palabras que usan el paquete y sus guías, en orden alfabético.
   un registro.
 - **severidad**: `ok` (informativo), `sospechoso` (merece revisión) o
   `error` (cruzó un criterio declarado), en ese orden.
-- **universo**: tiene 2 sentidos. El *universo de una columna* son las
-  filas donde corresponde que tenga valor: por omisión todas, y se
+- **universo**: tiene varios sentidos. El *universo de una columna* son
+  las filas donde corresponde que tenga valor: por omisión todas, y se
   recorta con `aplicabilidad`. En
   [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md),
   el argumento `universo` dice sobre qué filas del motor se calculan los
   agregados SQL: `"tabla_completa"`, por omisión, o `"muestra_motor"`.
+  El *universo de una métrica* son las unidades que evalúa: la
+  completitud evalúa todas las celdas, y una métrica de validez sólo las
+  que tienen valor. En
+  [`comparar_perfiles()`](https://sebollin.github.io/lupa/reference/comparar_perfiles.md),
+  `universo_anterior` y `universo_actual` dicen de qué filas salió cada
+  lado de una comparación.
 - **vacío por diseño**: una celda vacía que es correcta, porque la
   columna no corresponde a esa fila. Quien no tiene auto no tiene marca
   de auto. Se declara; lo explica [5. El vacío por
@@ -799,7 +877,8 @@ calidad](https://sebollin.github.io/lupa/articles/marcos-y-modelos.html).
   [`detectar_discordancias()`](https://sebollin.github.io/lupa/reference/detectar_discordancias.md)
   encuentra las filas donde se contradicen.
 - [`decidir_hallazgos()`](https://sebollin.github.io/lupa/reference/decidir_hallazgos.md),
-  [`guardar_decisiones()`](https://sebollin.github.io/lupa/reference/guardar_decisiones.md)
+  [`guardar_decisiones()`](https://sebollin.github.io/lupa/reference/guardar_decisiones.md),
+  [`leer_decisiones()`](https://sebollin.github.io/lupa/reference/guardar_decisiones.md)
   y
   [`aplicar_decisiones()`](https://sebollin.github.io/lupa/reference/aplicar_decisiones.md)
   hacen que una decisión valga en la entrega siguiente: lo decidido se

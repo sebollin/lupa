@@ -885,67 +885,529 @@ autocontenidos.</li>
 </ul>
 </div>
 <div class="section level2">
-<h2 id="el-vocabulario-completo-de-tipo_hallazgo">El vocabulario completo de <code>tipo_hallazgo</code><a class="anchor" aria-label="anchor" href="#el-vocabulario-completo-de-tipo_hallazgo"></a>
+<h2 id="vocabulario">El vocabulario completo de <code>tipo_hallazgo</code><a class="anchor" aria-label="anchor" href="#vocabulario"></a>
 </h2>
 <p>El paquete emite 76 nombres de <code>tipo_hallazgo</code>. Están en
 castellano porque forman parte de la API pública: cambiar uno es un
 cambio incompatible.</p>
 <p>La lista se calcula a partir del código del paquete, al construir
-esta página. Se recorren las funciones de <code>lupa</code> y se juntan
-2 grupos de nombres:</p>
-<ul>
-<li>los que llegan como tipo al constructor interno de hallazgos;</li>
-<li>los que se asignan a un campo <code>tipo_hallazgo</code> o
-<code>hallazgo</code>: los tipos de pares de
-<code><a href="../reference/detectar_duplicados_aproximados.html">detectar_duplicados_aproximados()</a></code> y las 2 reglas de fechas
-personales.</li>
-</ul>
-<p>La prueba <code>tests/testthat/test-vocabulario-publicado.R</code>
-lleva una lista explícita de los tipos emitidos. Si las 2 listas no
-coinciden, la página no se construye.</p>
-<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="va">mitad</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/Round.html" class="external-link">ceiling</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/length.html" class="external-link">length</a></span><span class="op">(</span><span class="va">tipos</span><span class="op">)</span> <span class="op">/</span> <span class="fl">2</span><span class="op">)</span></span>
-<span><span class="va">izquierda</span> <span class="op">&lt;-</span> <span class="va">tipos</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/seq.html" class="external-link">seq_len</a></span><span class="op">(</span><span class="va">mitad</span><span class="op">)</span><span class="op">]</span></span>
-<span><span class="va">derecha</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="va">tipos</span><span class="op">[</span><span class="op">-</span><span class="fu"><a href="https://rdrr.io/r/base/seq.html" class="external-link">seq_len</a></span><span class="op">(</span><span class="va">mitad</span><span class="op">)</span><span class="op">]</span>, <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="st">""</span>, <span class="fl">2</span> <span class="op">*</span> <span class="va">mitad</span> <span class="op">-</span> <span class="fu"><a href="https://rdrr.io/r/base/length.html" class="external-link">length</a></span><span class="op">(</span><span class="va">tipos</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span>
-<span><span class="fu"><a href="https://rdrr.io/r/base/writeLines.html" class="external-link">writeLines</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/paste.html" class="external-link">paste0</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/formatc.html" class="external-link">formatC</a></span><span class="op">(</span><span class="va">izquierda</span>, width <span class="op">=</span> <span class="op">-</span><span class="fl">40</span><span class="op">)</span>, <span class="va">derecha</span><span class="op">)</span><span class="op">)</span></span>
-<span><span class="co">#&gt; alta_cardinalidad                       filas_vacias</span></span>
-<span><span class="co">#&gt; anio_de_dos_digitos                     formato_fecha_ambiguo</span></span>
-<span><span class="co">#&gt; apilamiento                             formatos_fecha_mixtos</span></span>
-<span><span class="co">#&gt; ausencia_dependiente                    geometria_invalida</span></span>
-<span><span class="co">#&gt; bloqueo_por_con_perdida                 geometria_vacia</span></span>
-<span><span class="co">#&gt; casi_clave                              hora_invalida</span></span>
-<span><span class="co">#&gt; casi_constante                          identificador_con_ausentes</span></span>
-<span><span class="co">#&gt; casi_duplicados_vocabulario             integer64_fuera_precision_double</span></span>
-<span><span class="co">#&gt; celdas_multivaluadas                    largo_codigo_inconsistente</span></span>
-<span><span class="co">#&gt; ceros_no_permitidos                     mayusculas_inconsistentes</span></span>
-<span><span class="co">#&gt; clave_con_ausentes                      monedas_mixtas</span></span>
-<span><span class="co">#&gt; clave_no_unica                          negativos_no_permitidos</span></span>
-<span><span class="co">#&gt; codificacion_invalida                   nombres_columnas_problematicos</span></span>
-<span><span class="co">#&gt; codificacion_rota                       normalizacion_unicode</span></span>
-<span><span class="co">#&gt; columnas_duplicadas                     numero_como_texto</span></span>
-<span><span class="co">#&gt; constante                               outliers</span></span>
-<span><span class="co">#&gt; controles_invisibles                    patron_raro</span></span>
-<span><span class="co">#&gt; coordenada_fuera_dominio                posible_ausencia_estructural</span></span>
-<span><span class="co">#&gt; crs_no_declarado                        posible_centinela_numerico</span></span>
-<span><span class="co">#&gt; dato_personal_posible                   posible_identificador</span></span>
-<span><span class="co">#&gt; desviacion_benford                      regla_silencia_ausencia</span></span>
-<span><span class="co">#&gt; digito_verificador_invalido             relacion_aritmetica_columnas</span></span>
-<span><span class="co">#&gt; duplicados_aproximados                  relacion_funcional_columnas</span></span>
-<span><span class="co">#&gt; duplicados_exactos_columnas             relacion_orden_columnas</span></span>
-<span><span class="co">#&gt; duplicados_exactos_normalizados         separadores_en_campo</span></span>
-<span><span class="co">#&gt; entidades_html                          serie_acumulada_retrocede</span></span>
-<span><span class="co">#&gt; escala_mixta                            texto_truncado</span></span>
-<span><span class="co">#&gt; espacios_sobrantes                      tipo_compuesto_no_analizado</span></span>
-<span><span class="co">#&gt; faltantes                               tipo_declarado_distinto</span></span>
-<span><span class="co">#&gt; faltantes_conjuntos                     tipos_geometria_mixtos</span></span>
-<span><span class="co">#&gt; faltantes_disfrazados                   unidades_mixtas</span></span>
-<span><span class="co">#&gt; fecha_centinela                         valor_concentrado</span></span>
-<span><span class="co">#&gt; fecha_fallecimiento_fuera_rango         valor_fuera_de_aplicabilidad</span></span>
-<span><span class="co">#&gt; fecha_futura                            valor_fuera_dominio</span></span>
-<span><span class="co">#&gt; fecha_invalida                          valores_no_finitos</span></span>
-<span><span class="co">#&gt; fecha_nacimiento_fuera_rango            valores_subnormales</span></span>
-<span><span class="co">#&gt; fecha_partida_columnas                  variantes_equifrecuentes_vocabulario</span></span>
-<span><span class="co">#&gt; filas_duplicadas                        zona_horaria_fecha_hora</span></span></code></pre></div>
+esta página: se recorren las funciones de <code>lupa</code> y se juntan
+los nombres que llegan como tipo al constructor de hallazgos y los que
+se asignan a un campo <code>tipo_hallazgo</code> o <code>hallazgo</code>
+(los tipos de pares de <code><a href="../reference/detectar_duplicados_aproximados.html">detectar_duplicados_aproximados()</a></code> y
+las 2 reglas de fechas personales). Las tablas de abajo dicen qué señala
+cada uno, por familia; la página no se construye si un nombre emitido no
+tiene su fila o si una fila nombra un tipo que el paquete ya no
+emite.</p>
+<p>La severidad no es parte del tipo: el mismo tipo puede salir
+<code>ok</code>, <code>sospechoso</code> o <code>error</code> según lo
+que se declaró (un dominio declarado da <code>error</code>; el que se
+infiere del nombre de la columna, <code>sospechoso</code>). La que
+corresponde en cada caso, y el argumento que apaga cada diagnóstico,
+están en <code><a href="../reference/perfilar.html">?perfilar</a></code>.</p>
+<p><strong>Ausencia</strong></p>
+<table class="table">
+<colgroup>
+<col width="50%">
+<col width="50%">
+</colgroup>
+<thead><tr class="header">
+<th><code>tipo_hallazgo</code></th>
+<th>qué señala</th>
+</tr></thead>
+<tbody>
+<tr class="odd">
+<td><code>faltantes</code></td>
+<td>la proporción de ausentes de la columna supera
+<code>umbral_faltantes_sospechoso</code> o
+<code>umbral_faltantes_error</code>
+</td>
+</tr>
+<tr class="even">
+<td><code>faltantes_disfrazados</code></td>
+<td>valores que dicen «sin dato» sin estar codificados como
+<code>NA</code>: <code>"S/D"</code>, <code>"NULL"</code>, una celda en
+blanco, <code>-99</code>
+</td>
+</tr>
+<tr class="odd">
+<td><code>posible_centinela_numerico</code></td>
+<td>un número que queda fuera de los límites de la columna y tiene la
+forma de un código de «sin dato»; no se cuenta como ausencia porque no
+se declaró</td>
+</tr>
+<tr class="even">
+<td><code>posible_ausencia_estructural</code></td>
+<td>una ausencia que parece por diseño: la decide el valor de otra
+columna, o las filas se reparten entre columnas sin pisarse. Trae la
+regla para declararla</td>
+</tr>
+<tr class="odd">
+<td><code>regla_silencia_ausencia</code></td>
+<td>una columna declarada opcional, o con un universo declarado, que
+sigue vacía en la mayor parte de lo que le corresponde</td>
+</tr>
+<tr class="even">
+<td><code>faltantes_conjuntos</code></td>
+<td>varias columnas faltan en las mismas filas</td>
+</tr>
+<tr class="odd">
+<td><code>ausencia_dependiente</code></td>
+<td>la proporción de ausentes de una columna cambia según el valor de
+otra, o de la combinación de dos</td>
+</tr>
+<tr class="even">
+<td><code>filas_vacias</code></td>
+<td>filas sin ningún valor</td>
+</tr>
+<tr class="odd">
+<td><code>valor_fuera_de_aplicabilidad</code></td>
+<td>valores en filas donde la regla de <code>aplicabilidad</code> dice
+que la columna no corresponde</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Escritura del texto</strong></p>
+<table class="table">
+<colgroup>
+<col width="50%">
+<col width="50%">
+</colgroup>
+<thead><tr class="header">
+<th><code>tipo_hallazgo</code></th>
+<th>qué señala</th>
+</tr></thead>
+<tbody>
+<tr class="odd">
+<td><code>espacios_sobrantes</code></td>
+<td>espacios al principio o al final del texto</td>
+</tr>
+<tr class="even">
+<td><code>mayusculas_inconsistentes</code></td>
+<td>valores que sólo se diferencian por mayúsculas y minúsculas</td>
+</tr>
+<tr class="odd">
+<td><code>casi_duplicados_vocabulario</code></td>
+<td>variantes de escritura de un mismo valor, agrupadas por distancia de
+edición; con 0 afectados, se buscaron y no se formó ningún grupo</td>
+</tr>
+<tr class="even">
+<td><code>variantes_equifrecuentes_vocabulario</code></td>
+<td>dos formas cercanas que se reparten la columna sin que ninguna
+domine; sólo con
+<code>variantes_equifrecuentes_vocabulario = TRUE</code>
+</td>
+</tr>
+<tr class="odd">
+<td><code>normalizacion_unicode</code></td>
+<td>textos que se ven iguales y tienen representaciones Unicode
+distintas (NFC y NFD)</td>
+</tr>
+<tr class="even">
+<td><code>controles_invisibles</code></td>
+<td>caracteres de control o de ancho cero dentro del texto</td>
+</tr>
+<tr class="odd">
+<td><code>entidades_html</code></td>
+<td>entidades HTML sin decodificar, como <code>&amp;amp;</code>
+</td>
+</tr>
+<tr class="even">
+<td><code>separadores_en_campo</code></td>
+<td>saltos de línea dentro de los valores</td>
+</tr>
+<tr class="odd">
+<td><code>celdas_multivaluadas</code></td>
+<td>una minoría de celdas que guarda varios valores, del mismo tipo y
+patrón que el resto de la columna</td>
+</tr>
+<tr class="even">
+<td><code>texto_truncado</code></td>
+<td>valores que se acumulan en un largo que parece el tope de un campo y
+cortan a mitad de palabra</td>
+</tr>
+<tr class="odd">
+<td><code>patron_raro</code></td>
+<td>valores infrecuentes que no siguen el patrón dominante, por debajo
+de <code>umbral_patron_raro</code>
+</td>
+</tr>
+<tr class="even">
+<td><code>alta_cardinalidad</code></td>
+<td>una columna de texto con muchos valores distintos (más de
+<code>umbral_alta_cardinalidad</code>): texto libre, identificador o
+categoría mal normalizada</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Codificación</strong></p>
+<table class="table">
+<colgroup>
+<col width="50%">
+<col width="50%">
+</colgroup>
+<thead><tr class="header">
+<th><code>tipo_hallazgo</code></th>
+<th>qué señala</th>
+</tr></thead>
+<tbody>
+<tr class="odd">
+<td><code>codificacion_rota</code></td>
+<td>texto con señales de una conversión de codificación equivocada
+(mojibake); <code>estado_reparacion</code> dice si se puede reparar</td>
+</tr>
+<tr class="even">
+<td><code>codificacion_invalida</code></td>
+<td>texto con bytes que no forman UTF-8 válido; esos valores quedan
+fuera de los análisis de texto</td>
+</tr>
+<tr class="odd">
+<td><code>nombres_columnas_problematicos</code></td>
+<td>nombres de columna no sintácticos o repetidos, o con bytes cuya
+codificación no se pudo establecer</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Fechas y horas</strong></p>
+<table class="table">
+<colgroup>
+<col width="50%">
+<col width="50%">
+</colgroup>
+<thead><tr class="header">
+<th><code>tipo_hallazgo</code></th>
+<th>qué señala</th>
+</tr></thead>
+<tbody>
+<tr class="odd">
+<td><code>formatos_fecha_mixtos</code></td>
+<td>conviven dos o más formatos de fecha o de fecha-hora</td>
+</tr>
+<tr class="even">
+<td><code>formato_fecha_ambiguo</code></td>
+<td>una columna de fechas donde no se puede saber si va primero el día o
+el mes; el rango no se calcula</td>
+</tr>
+<tr class="odd">
+<td><code>anio_de_dos_digitos</code></td>
+<td>fechas con el año en dos cifras, que no dicen el siglo; el rango no
+se calcula</td>
+</tr>
+<tr class="even">
+<td><code>fecha_invalida</code></td>
+<td>valores con forma de fecha que no existen en el calendario, como el
+30 de febrero</td>
+</tr>
+<tr class="odd">
+<td><code>hora_invalida</code></td>
+<td>valores con forma de hora que no son una hora válida, como
+<code>12:61</code>
+</td>
+</tr>
+<tr class="even">
+<td><code>fecha_futura</code></td>
+<td>fechas posteriores a la del perfil en una columna donde no
+corresponden, por su nombre o por <code>dominios</code>
+</td>
+</tr>
+<tr class="odd">
+<td><code>fecha_centinela</code></td>
+<td>fechas que se usan para decir «sin fecha», como
+<code>1900-01-01</code> o <code>9999-12-31</code>; las de
+<code>centinelas_fecha</code> se acusan desde la primera</td>
+</tr>
+<tr class="even">
+<td><code>fecha_nacimiento_fuera_rango</code></td>
+<td>en una columna de fecha de nacimiento, fechas anteriores a 1900 o
+posteriores a la del perfil</td>
+</tr>
+<tr class="odd">
+<td><code>fecha_fallecimiento_fuera_rango</code></td>
+<td>lo mismo en una columna de fecha de fallecimiento</td>
+</tr>
+<tr class="even">
+<td><code>fecha_partida_columnas</code></td>
+<td>una fecha guardada en columnas separadas de año, mes y día</td>
+</tr>
+<tr class="odd">
+<td><code>zona_horaria_fecha_hora</code></td>
+<td>fechas-hora cuya conversión a UTC cambia el día civil del dato</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Números</strong></p>
+<table class="table">
+<colgroup>
+<col width="50%">
+<col width="50%">
+</colgroup>
+<thead><tr class="header">
+<th><code>tipo_hallazgo</code></th>
+<th>qué señala</th>
+</tr></thead>
+<tbody>
+<tr class="odd">
+<td><code>outliers</code></td>
+<td>valores fuera de la horquilla de Tukey: del primer al tercer
+cuartil, ampliada una vez y media el rango intercuartílico a cada
+lado</td>
+</tr>
+<tr class="even">
+<td><code>valor_concentrado</code></td>
+<td>un valor que concentra una fracción inusualmente alta de la
+columna</td>
+</tr>
+<tr class="odd">
+<td><code>valor_fuera_dominio</code></td>
+<td>valores fuera de su dominio: el declarado en <code>dominios</code> o
+el que se infiere del nombre (edades, porcentajes, proporciones,
+coordenadas)</td>
+</tr>
+<tr class="even">
+<td><code>ceros_no_permitidos</code></td>
+<td>ceros en una columna declarada en
+<code>columnas_sin_ceros</code>
+</td>
+</tr>
+<tr class="odd">
+<td><code>negativos_no_permitidos</code></td>
+<td>negativos en una columna declarada en
+<code>columnas_no_negativas</code>
+</td>
+</tr>
+<tr class="even">
+<td><code>numero_como_texto</code></td>
+<td>números guardados como texto, con una convención decimal, una unidad
+o una moneda que se reconoce, o con un separador que no dice si es de
+miles o decimal</td>
+</tr>
+<tr class="odd">
+<td><code>unidades_mixtas</code></td>
+<td>números escritos como texto que mezclan dos o más unidades</td>
+</tr>
+<tr class="even">
+<td><code>monedas_mixtas</code></td>
+<td>importes escritos como texto que mezclan dos o más monedas</td>
+</tr>
+<tr class="odd">
+<td><code>escala_mixta</code></td>
+<td>una minoría de valores separada del resto por una potencia de diez:
+una mezcla de unidades o dos poblaciones</td>
+</tr>
+<tr class="even">
+<td><code>apilamiento</code></td>
+<td>más valores en múltiplos de 5 o de 10 de los que daría una medida
+sin redondear</td>
+</tr>
+<tr class="odd">
+<td><code>serie_acumulada_retrocede</code></td>
+<td>una serie acumulada que baja en filas que no son el reinicio de un
+contador</td>
+</tr>
+<tr class="even">
+<td><code>desviacion_benford</code></td>
+<td>la frecuencia del primer dígito se aparta de la ley de Benford en
+una magnitud que crece por acumulación</td>
+</tr>
+<tr class="odd">
+<td><code>valores_no_finitos</code></td>
+<td>
+<code>NaN</code> o infinitos; el rango describe sólo los
+finitos</td>
+</tr>
+<tr class="even">
+<td><code>valores_subnormales</code></td>
+<td>números subnormales, que casi siempre salen de reinterpretar bits o
+de un desbordamiento</td>
+</tr>
+<tr class="odd">
+<td><code>integer64_fuera_precision_double</code></td>
+<td>enteros más allá de 2^53, que un doble no representa; los
+estadísticos aproximados se omiten</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Identificadores, claves y documentos</strong></p>
+<table class="table">
+<colgroup>
+<col width="50%">
+<col width="50%">
+</colgroup>
+<thead><tr class="header">
+<th><code>tipo_hallazgo</code></th>
+<th>qué señala</th>
+</tr></thead>
+<tbody>
+<tr class="odd">
+<td><code>posible_identificador</code></td>
+<td>una columna con la forma de un identificador o de un código de
+catálogo</td>
+</tr>
+<tr class="even">
+<td><code>identificador_con_ausentes</code></td>
+<td>una columna con forma de identificador (sus valores presentes son
+todos distintos) que tiene ausentes</td>
+</tr>
+<tr class="odd">
+<td><code>casi_clave</code></td>
+<td>una columna casi única, con las colisiones concentradas en muy pocos
+valores</td>
+</tr>
+<tr class="even">
+<td><code>clave_no_unica</code></td>
+<td>la clave declarada en <code>clave</code> se repite entre las filas
+que la tienen completa</td>
+</tr>
+<tr class="odd">
+<td><code>clave_con_ausentes</code></td>
+<td>la clave declarada tiene ausentes: no cumple
+<code>NOT NULL</code>
+</td>
+</tr>
+<tr class="even">
+<td><code>largo_codigo_inconsistente</code></td>
+<td>códigos con menos cifras que el largo dominante, que se escribe con
+ceros a la izquierda: pueden haber perdido los ceros</td>
+</tr>
+<tr class="odd">
+<td><code>digito_verificador_invalido</code></td>
+<td>valores con la forma de un documento que no cumplen su dígito
+verificador, en una columna donde la mitad o más lo cumple</td>
+</tr>
+<tr class="even">
+<td><code>dato_personal_posible</code></td>
+<td>una columna que parece contener datos personales; es una
+clasificación, no un defecto, salvo con
+<code>datos_personales_permitidos = FALSE</code>
+</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Estructura de la tabla y de las columnas</strong></p>
+<table class="table">
+<colgroup>
+<col width="50%">
+<col width="50%">
+</colgroup>
+<thead><tr class="header">
+<th><code>tipo_hallazgo</code></th>
+<th>qué señala</th>
+</tr></thead>
+<tbody>
+<tr class="odd">
+<td><code>filas_duplicadas</code></td>
+<td>filas repetidas exactas</td>
+</tr>
+<tr class="even">
+<td><code>columnas_duplicadas</code></td>
+<td>dos o más columnas con el mismo contenido</td>
+</tr>
+<tr class="odd">
+<td><code>constante</code></td>
+<td>una columna con un solo valor presente, o sin ninguno salvo marcas
+de ausencia</td>
+</tr>
+<tr class="even">
+<td><code>casi_constante</code></td>
+<td>una columna donde un valor ocupa casi todos los valores
+presentes</td>
+</tr>
+<tr class="odd">
+<td><code>tipo_declarado_distinto</code></td>
+<td>el tipo guardado no coincide con el que se lee en los valores:
+fechas o números guardados como texto</td>
+</tr>
+<tr class="even">
+<td><code>tipo_compuesto_no_analizado</code></td>
+<td>una columna que no se puede escribir como texto, o con una tabla o
+una matriz por fila; no se analiza</td>
+</tr>
+<tr class="odd">
+<td><code>relacion_funcional_columnas</code></td>
+<td>una columna que determina a otra salvo en una minoría de las
+filas</td>
+</tr>
+<tr class="even">
+<td><code>relacion_orden_columnas</code></td>
+<td>una relación <code>a &lt;= b</code> entre dos columnas que se rompe
+en una minoría de las filas</td>
+</tr>
+<tr class="odd">
+<td><code>relacion_aritmetica_columnas</code></td>
+<td>una regularidad aritmética o proporcional entre columnas
+(<code>y ~= x * 0.22</code>), con las filas que la rompen si las
+hay</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Geometrías</strong> (columnas <code>sf</code>)</p>
+<table class="table">
+<colgroup>
+<col width="50%">
+<col width="50%">
+</colgroup>
+<thead><tr class="header">
+<th><code>tipo_hallazgo</code></th>
+<th>qué señala</th>
+</tr></thead>
+<tbody>
+<tr class="odd">
+<td><code>crs_no_declarado</code></td>
+<td>una columna de geometrías sin sistema de referencia</td>
+</tr>
+<tr class="even">
+<td><code>coordenada_fuera_dominio</code></td>
+<td>geometrías que, leídas en las unidades del sistema declarado, quedan
+fuera de su área de uso</td>
+</tr>
+<tr class="odd">
+<td><code>geometria_invalida</code></td>
+<td>geometrías no válidas</td>
+</tr>
+<tr class="even">
+<td><code>geometria_vacia</code></td>
+<td>geometrías vacías</td>
+</tr>
+<tr class="odd">
+<td><code>tipos_geometria_mixtos</code></td>
+<td>una columna que mezcla tipos de geometría</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Duplicados aproximados</strong>
+(<code><a href="../reference/detectar_duplicados_aproximados.html">detectar_duplicados_aproximados()</a></code>, o
+<code>perfilar(duplicados_aproximados = )</code>)</p>
+<table class="table">
+<colgroup>
+<col width="50%">
+<col width="50%">
+</colgroup>
+<thead><tr class="header">
+<th><code>tipo_hallazgo</code></th>
+<th>qué señala</th>
+</tr></thead>
+<tbody>
+<tr class="odd">
+<td><code>duplicados_exactos_columnas</code></td>
+<td>un par de filas con los mismos valores en las columnas
+comparadas</td>
+</tr>
+<tr class="even">
+<td><code>duplicados_exactos_normalizados</code></td>
+<td>un par de filas iguales después de normalizar mayúsculas, acentos y
+espacios</td>
+</tr>
+<tr class="odd">
+<td><code>duplicados_aproximados</code></td>
+<td>un par de filas parecidas, por encima del umbral de similitud</td>
+</tr>
+<tr class="even">
+<td><code>bloqueo_por_con_perdida</code></td>
+<td>pares que <code>bloquear_por</code> dejó sin comparar porque su
+clave de bloqueo no coincide</td>
+</tr>
+</tbody>
+</table>
 </div>
 <div class="section level2">
 <h2 id="qué-se-enmascara-y-con-qué-alcance">Qué se enmascara y con qué alcance<a class="anchor" aria-label="anchor" href="#qu%C3%A9-se-enmascara-y-con-qu%C3%A9-alcance"></a>

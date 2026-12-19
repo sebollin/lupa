@@ -74,7 +74,8 @@ plan_perfilado_dbi(
   periodos = NULL,
   resumen_fechas = FALSE,
   fecha = NULL,
-  estrategia_no_sql = c("no_medible", "bloques")
+  estrategia_no_sql = c("no_medible", "bloques"),
+  cuentas_tabla_entera = TRUE
 )
 ```
 
@@ -545,6 +546,21 @@ plan_perfilado_dbi(
   su motivo. Leer por bloques es lo que R lee en cualquier motor. Mismo
   nombre y valores que en
   [`medir_dbi()`](https://sebollin.github.io/lupa/reference/medir_dbi.md).
+
+- cuentas_tabla_entera:
+
+  `TRUE` (por omisión) o `FALSE`. Con `FALSE` el motor no cuenta las
+  filas repetidas de la tabla entera (`meta$duplicados_exactos` queda
+  `no_solicitado`) ni sus faltantes disfrazados (sin
+  `resumen_tabla$columnas$n_faltantes_disfrazados`): son las dos cuentas
+  que la recorren otra vez además de los agregados de cada columna, y en
+  una tabla ancha o grande pueden ser lo más caro de la corrida.
+  `perfil_muestra` sigue contando los suyos sobre lo que lee. El plan
+  las lista con cero consultas. Con `universo = "muestra_motor"` o
+  `bloque_filas` el motor no las cuenta nunca: el plan las lista con
+  cero y el motivo de esa vía, y en la muestra del motor
+  `n_faltantes_disfrazados` es la cuenta de la muestra, que sale sin
+  otra consulta.
 
 ## Value
 

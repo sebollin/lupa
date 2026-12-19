@@ -228,9 +228,9 @@ analizar(
   los atributos de su clase (`class`, `tzone`, `units`, `dim`), y
   `tzone` y `units` pasan por el piso: las etiquetas de valor de un
   `haven_labelled` se quitan. Para conservar sus valores debe usarse
-  `proteger_datos_personales = FALSE` al crear el analisis y al
-  guardarlo. La opcion del guardado no recupera valores que el analisis
-  ya enmascaro.
+  `proteger_datos_personales = FALSE` al crear el análisis y al
+  guardarlo. La opción del guardado no recupera valores que el análisis
+  ya enmascaró.
 
 - proteger_datos_personales:
 

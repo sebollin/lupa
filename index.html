@@ -100,6 +100,7 @@
 <li>faltantes disfrazados de <code>"S/D"</code> o de <code>-99</code>;</li>
 <li>el mismo dato escrito de varias formas;</li>
 <li>fechas en formatos mezclados;</li>
+<li>valores que no pueden ser: fechas que no existen en el calendario, edades o coordenadas fuera de rango, códigos que perdieron los ceros a la izquierda;</li>
 <li>filas y columnas repetidas;</li>
 <li>estructura que nadie declaró.</li>
 </ul>
@@ -134,7 +135,7 @@
 <p>Depende sólo de <a href="https://CRAN.R-project.org/package=cli" class="external-link"><code>cli</code></a> y <a href="https://CRAN.R-project.org/package=data.table" class="external-link"><code>data.table</code></a>. Los sugeridos habilitan capacidades acotadas:</p>
 <ul>
 <li>
-<a href="https://CRAN.R-project.org/package=DBI" class="external-link"><code>DBI</code></a> con un controlador (<a href="https://CRAN.R-project.org/package=RSQLite" class="external-link"><code>RSQLite</code></a>, <a href="https://CRAN.R-project.org/package=duckdb" class="external-link"><code>duckdb</code></a>, <a href="https://CRAN.R-project.org/package=RPostgres" class="external-link"><code>RPostgres</code></a> u <a href="https://CRAN.R-project.org/package=odbc" class="external-link"><code>odbc</code></a>) para perfilar dentro de una base;</li>
+<a href="https://CRAN.R-project.org/package=DBI" class="external-link"><code>DBI</code></a> con un controlador (<a href="https://CRAN.R-project.org/package=RSQLite" class="external-link"><code>RSQLite</code></a>, <a href="https://CRAN.R-project.org/package=duckdb" class="external-link"><code>duckdb</code></a>, <a href="https://CRAN.R-project.org/package=RPostgres" class="external-link"><code>RPostgres</code></a>, <a href="https://CRAN.R-project.org/package=RMariaDB" class="external-link"><code>RMariaDB</code></a>, <a href="https://CRAN.R-project.org/package=RMySQL" class="external-link"><code>RMySQL</code></a> u <a href="https://CRAN.R-project.org/package=odbc" class="external-link"><code>odbc</code></a>) para perfilar y medir dentro de una base;</li>
 <li>
 <a href="https://CRAN.R-project.org/package=stringdist" class="external-link"><code>stringdist</code></a> para comparar texto de forma aproximada;</li>
 <li>
@@ -163,7 +164,7 @@
 <span><span class="co">#&gt;    fecha_evento       alta_cardinalidad sospechoso</span></span>
 <span><span class="co">#&gt;    fecha_evento tipo_declarado_distinto sospechoso</span></span></code></pre></div>
 <p>Una <code>columna</code> en <code>&lt;NA&gt;</code> es un hallazgo de la tabla entera, como las filas duplicadas.</p>
-<p>Lo que no se pudo medir no desaparece. En esta tabla quedaron 9 diagnósticos sin evaluar, contando cada uno en cada columna donde no pudo correr: la búsqueda de valores atípicos, por ejemplo, necesita más valores de los que hay. <code>cobertura(perfil)</code> dice cuáles, en qué columna, por qué y cómo resolverlo:</p>
+<p>Lo que no se pudo medir no desaparece. En esta tabla la cobertura tiene 9 filas, una por diagnóstico y columna donde no pudo correr: la búsqueda de valores atípicos, por ejemplo, necesita más valores de los que hay. <code>cobertura(perfil)</code> dice cuáles, en qué columna, por qué y cómo resolverlo:</p>
 <div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/as.data.frame.html" class="external-link">as.data.frame</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/table.html" class="external-link">table</a></span><span class="op">(</span>diagnostico <span class="op">=</span> <span class="fu"><a href="reference/accesores_perfil.html">cobertura</a></span><span class="op">(</span><span class="va">perfil</span><span class="op">)</span><span class="op">$</span><span class="va">diagnostico</span><span class="op">)</span>, responseName <span class="op">=</span> <span class="st">"columnas"</span><span class="op">)</span></span>
 <span><span class="co">#&gt;              diagnostico columnas</span></span>
@@ -276,7 +277,7 @@
 </tr>
 </tbody>
 </table>
-<p>El vocabulario completo, con lo que significa cada tipo de hallazgo, está en el artículo <a href="https://sebollin.github.io/lupa/articles/alcance-y-cobertura.html">Alcance y cobertura</a>.</p>
+<p>El vocabulario completo, con lo que significa cada tipo de hallazgo y agrupado por familia, está en el artículo <a href="https://sebollin.github.io/lupa/articles/alcance-y-cobertura.html#vocabulario">Alcance y cobertura</a>.</p>
 </div>
 <div class="section level2">
 <h2 id="cómo-se-lee-un-perfil">Cómo se lee un perfil<a class="anchor" aria-label="anchor" href="#c%C3%B3mo-se-lee-un-perfil"></a>
@@ -453,7 +454,7 @@
 </tr>
 </tbody>
 </table>
-<p>Con <code>orden_muestra</code>, la lectura de <code>muestra = n</code> se puede rehacer; sin él también, si el catálogo garantiza una clave o se la declara con <code>clave =</code>. Si no, son las primeras filas que entrega el motor, en un orden que SQL no garantiza. Lo leído a R se describe en <code>perfil_muestra$meta$origen_dbi$muestreo</code>; <code>resumen_tabla$meta$muestreo</code> existe sólo con <code>universo = "muestra_motor"</code>. No hay lectura instantánea: <code>resumen_tabla$meta$snapshot</code> es <code>FALSE</code>, porque cada agregado se mide en su propia consulta y la tabla puede cambiar entre una y otra.</p>
+<p>Con <code>orden_muestra</code>, la lectura de <code>muestra = n</code> se puede rehacer; sin él también, si el catálogo garantiza una clave o se la declara con <code>clave =</code>. Si no, son las primeras filas que entrega el motor, en un orden que SQL no garantiza. Lo leído a R se describe en <code>perfil_muestra$meta$origen_dbi$muestreo</code>; <code>resumen_tabla$meta$muestreo</code> existe sólo con <code>universo = "muestra_motor"</code>. No hay lectura instantánea: <code>resumen_tabla$meta$snapshot</code> es <code>FALSE</code>, porque cada agregado se mide en su propia consulta y la tabla puede cambiar entre una y otra. <code>resumen_tabla$meta$estabilidad</code> dice si cambió durante la lectura, y con qué control: el contador de modificaciones del motor donde lo hay, y si no, el conteo de filas y el máximo de una clave.</p>
 <p>Los motores probados son DuckDB, MariaDB, MySQL, PostgreSQL, SQL Server y SQLite. El recorrido paso a paso está en <a href="https://sebollin.github.io/lupa/articles/perfilar-una-base.html">Perfilar una base</a>.</p>
 </div>
 <div class="section level2">
@@ -461,7 +462,9 @@
 </h2>
 <ul>
 <li>
-<strong>Topes de muestra.</strong> Lo que se trae o se muestrea en R se corta en 1.000.000 celdas (<code>max_celdas_muestra</code>) y 512 MiB (<code>max_bytes_muestra</code>), y el recorte queda en <code><a href="reference/accesores_perfil.html">cobertura()</a></code> con el tope que mandó (<a href="https://sebollin.github.io/lupa/articles/motores-y-escala.html#topes">Motores y escala</a>). En <code>muestra_motor</code>, el spool usa un tamaño máximo de fila conservador antes de cada <code>dbFetch(n)</code>. El texto largo se pide como largo y resumen MD5, así que su contenido no puede hacer que una lectura pase esa cota; los tipos sin cota conocida se sondean de a una fila. Registra las filas pedidas y efectivas, el tamaño medido y la fracción real antes de devolver el perfil.</li>
+<strong>Topes de muestra.</strong> Lo que se trae o se muestrea en R se corta en 1.000.000 celdas (<code>max_celdas_muestra</code>) y 512 MiB (<code>max_bytes_muestra</code>), y el recorte queda en <code><a href="reference/accesores_perfil.html">cobertura()</a></code> con el tope que mandó (<a href="https://sebollin.github.io/lupa/articles/motores-y-escala.html#topes">Motores y escala</a>). En <code>muestra_motor</code>, cada <code>dbFetch(n)</code> se dimensiona con un tamaño máximo de fila conservador. El texto largo se pide como largo y resumen MD5, así que su contenido no puede hacer que una lectura pase esa cota; los tipos sin cota conocida se sondean de a una fila. Registra las filas pedidas y efectivas, el tamaño medido y la fracción real antes de devolver el perfil.</li>
+<li>
+<strong>Cuentas de la tabla entera.</strong> Además de los agregados, <code><a href="reference/perfilar_dbi.html">perfilar_dbi()</a></code> le pide al motor las filas repetidas exactas de toda la tabla y, si lo que se lee a R es sólo una parte, los faltantes disfrazados de cada columna. Cada cuenta es otra pasada por la tabla: con muchas columnas, o en un PostgreSQL anterior a la 13, donde la cuenta ordena para no ocupar la memoria del servidor, un perfil puede tardar más que con la 0.1.2. <code><a href="reference/plan_perfilado_dbi.html">plan_perfilado_dbi()</a></code> muestra esas consultas antes de correrlas. <code>cuentas_tabla_entera = FALSE</code>, en las dos funciones, no las pide: <code>resumen_tabla$meta$duplicados_exactos</code> queda <code>no_solicitado</code>, el resumen no trae <code>n_faltantes_disfrazados</code> y <code>perfil_muestra</code> sigue contando los de las filas que leyó.</li>
 <li>
 <strong>Política de costo.</strong> En <code><a href="reference/perfilar_dbi.html">perfilar_dbi()</a></code>, <code>politica_costo = "todas"</code> (por omisión) mide moda y mediana en todas las columnas; <code>"por_cardinalidad"</code> omite la moda donde la proporción de distintos llega a <code>umbral_cardinalidad</code> (0,5), y <code><a href="reference/plan_perfilado_dbi.html">plan_perfilado_dbi()</a></code> muestra las consultas antes de correrlas (<a href="https://sebollin.github.io/lupa/articles/motores-y-escala.html#politica-de-costo">Motores y escala</a>).</li>
 <li>
@@ -469,7 +472,7 @@
 <li>
 <strong>Tablas anchas.</strong> Desde 100.000 celdas, una sesión interactiva recibe un aviso de cuánto puede tardar <code><a href="reference/perfilar.html">perfilar()</a></code>; la estimación usa una referencia del código (5.000 celdas por segundo), fijada por debajo de la medición más lenta, con columnas numéricas y categóricas y con columnas iguales de códigos de texto; las mediciones fechadas están en <a href="https://sebollin.github.io/lupa/articles/evidencia-y-rendimiento.html">Evidencia y rendimiento</a>.</li>
 <li>
-<strong>Millones de filas en memoria.</strong> <code><a href="reference/perfilar.html">perfilar()</a></code> y <code><a href="reference/analizar.html">analizar()</a></code> tardan minutos, no segundos: conviene perfilar una muestra o usar <code><a href="reference/perfilar_dbi.html">perfilar_dbi()</a></code>. Las cifras medidas, con su fecha, están en <a href="https://sebollin.github.io/lupa/articles/evidencia-y-rendimiento.html">Evidencia y rendimiento</a>.</li>
+<strong>Millones de filas en memoria.</strong> <code><a href="reference/perfilar.html">perfilar()</a></code> y <code><a href="reference/analizar.html">analizar()</a></code> tardan minutos, no segundos: conviene perfilar una muestra o usar <code><a href="reference/perfilar_dbi.html">perfilar_dbi()</a></code>. Un <code><a href="reference/medir.html">medir()</a></code> completo devuelve una fila por celda medida, así que su memoria crece con filas por columnas: <code>medir(detalle = "resumen")</code> devuelve una fila por métrica y objeto, con sus cuentas, y <code><a href="reference/medir_dbi.html">medir_dbi()</a></code> mide dentro de la base. Las cifras medidas, con su fecha, están en <a href="https://sebollin.github.io/lupa/articles/evidencia-y-rendimiento.html">Evidencia y rendimiento</a>.</li>
 </ul>
 </div>
 <div class="section level2">
@@ -540,21 +543,21 @@
 <li>
 <a href="https://sebollin.github.io/lupa/articles/leer-un-perfil.html">Leer un perfil</a>: las severidades, qué trae cada hallazgo, los accesores, las claves, las contradicciones entre columnas, cómo decidir sobre los hallazgos para que valga en la entrega siguiente y el glosario.</li>
 <li>
-<a href="https://sebollin.github.io/lupa/articles/explorar-columnas.html">Explorar columnas con <code>analizar()</code></a>: qué arma <code><a href="reference/analizar.html">analizar()</a></code> en una llamada, cómo se leen patrones, tipos, fechas, distribuciones, asociaciones y tiempo, y cómo se guarda y se informa.</li>
+<a href="https://sebollin.github.io/lupa/articles/explorar-columnas.html">Explorar columnas con <code>analizar()</code></a>: qué arma <code><a href="reference/analizar.html">analizar()</a></code> en una llamada, cómo se leen patrones, tipos, fechas, distribuciones, asociaciones y tiempo, cómo se mide a escala (el resumen, el semáforo y la medición dentro de una base) y cómo se guarda y se informa.</li>
 <li>
 <a href="https://sebollin.github.io/lupa/articles/estructura-no-declarada.html">Estructura no declarada</a>: claves candidatas, relaciones entre tablas y dependencias entre columnas.</li>
 <li>
-<a href="https://sebollin.github.io/lupa/articles/vacio-por-diseno.html">El vacío por diseño</a>: celdas vacías que son correctas, la señal que pide declararlas y todo lo que se le declara al paquete.</li>
+<a href="https://sebollin.github.io/lupa/articles/vacio-por-diseno.html">El vacío por diseño</a>: celdas vacías que son correctas, la señal que pide declararlas, todo lo que se le declara al paquete y cómo una tabla de códigos de la base propone qué declarar.</li>
 <li>
 <a href="https://sebollin.github.io/lupa/articles/limpiar-con-un-plan.html">Limpiar con un plan</a>: qué propone el plan, cómo se aplica sobre una copia y qué deja sin cubrir.</li>
 <li>
-<a href="https://sebollin.github.io/lupa/articles/del-hallazgo-a-la-metrica.html">Del hallazgo a la métrica</a>: de los hallazgos a una propuesta de métricas, que se miden, se agregan y se evalúan contra un umbral.</li>
+<a href="https://sebollin.github.io/lupa/articles/del-hallazgo-a-la-metrica.html">Del hallazgo a la métrica</a>: de los hallazgos a una propuesta de métricas, que se miden, se agregan, se resumen con sus cuentas, se pintan con cortes declarados y se evalúan contra un umbral.</li>
 <li>
 <a href="https://sebollin.github.io/lupa/articles/marcos-y-modelos.html">Marcos y modelos de calidad</a>: un marco propio, métricas en tres niveles, el tablero, un índice con pesos declarados y los marcos incluidos.</li>
 <li>
-<a href="https://sebollin.github.io/lupa/articles/historico-y-deriva.html">Comparar entregas y seguir la calidad</a>: comparar entregas, separar un cambio real de un redondeo y buscar deriva en un histórico.</li>
+<a href="https://sebollin.github.io/lupa/articles/historico-y-deriva.html">Comparar entregas y seguir la calidad</a>: comparar entregas, separar un cambio real de un redondeo, qué prueba una muestra y qué no, la deriva de la distribución y la deriva en un histórico.</li>
 <li>
-<a href="https://sebollin.github.io/lupa/articles/perfilar-una-base.html">Perfilar una base</a>: los dos bloques de <code><a href="reference/perfilar_dbi.html">perfilar_dbi()</a></code>, qué trae a R cada opción y dónde queda el metadato del muestreo.</li>
+<a href="https://sebollin.github.io/lupa/articles/perfilar-una-base.html">Perfilar una base</a>: los dos bloques de <code><a href="reference/perfilar_dbi.html">perfilar_dbi()</a></code>, qué trae a R cada opción, dónde queda el metadato del muestreo y cómo compilar el plan antes de correrlo.</li>
 <li>
 <a href="https://sebollin.github.io/lupa/articles/colecciones.html">Colecciones</a>: perfilar las tablas de una base, leer lo que no se pudo medir, armar el informe de la colección y buscar relaciones entre ellas.</li>
 <li>

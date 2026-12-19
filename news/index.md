@@ -55,6 +55,36 @@ en las secciones que siguen.
   (`benchmark/medir_vecinos_centinela.R`). Si uno que no se acusa es un
   faltante, se declara con `sentinelas_numericos`.
 
+- **Una cadena declarada ausente ya no decide el tipo de la columna.**
+  Con setenta `S/D` declarados y treinta importes, el tipo se infería
+  contando las celdas declaradas: la columna salía `texto` y perdía el
+  resumen, `outliers`, `negativos_no_permitidos` y los formatos de fecha
+  que publica con esas celdas vacías. Ahora el tipo es el de los valores
+  que quedan, también en
+  [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+  y en
+  [`perfilar_por()`](https://sebollin.github.io/lupa/reference/perfilar_por.md),
+  si son por lo menos cinco: con menos, uno, dos o tres valores de un
+  campo libre decidían solos, y el tipo sigue siendo el de la columna
+  guardada. Los cinco se cuentan entre los valores que analiza la
+  inferencia: con una `muestra` menor que la columna, los de la muestra.
+  Un centinela numérico declarado sigue votando: es un número.
+
+- **Una escala hecha con un signo (`*` a `*****`) ya no pierde su primer
+  escalón.** La `*` está en la lista de marcas de ausencia: en una
+  columna de puntuaciones se contaba como faltante disfrazado, y el plan
+  por omisión la convertía en `NA`. Una marca hecha de un signo repetido
+  (`*`, `-`, `.`) no cuenta cuando la columna es una escala de ese
+  signo: dos largos o más (`*` y `**` alcanzan) y ningún otro valor,
+  salvo otras marcas de ausencia si algún escalón no es una marca. Junto
+  a texto, códigos o anotaciones, `**` y `***` son notas y la `*` sigue
+  contando. Vale igual en
+  [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md).
+  Declarada en `cadenas_ausencia`, cuenta siempre. Una columna de sólo
+  `*`, `**` y `***` se lee como escala: por la columna sola no se
+  distingue de una `*` ausente con dos notas, y quien sabe que es una
+  ausencia la declara.
+
 - **El `NULL` de una columna de lista o de BLOB es un faltante**, en
   [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md),
   [`medir()`](https://sebollin.github.io/lupa/reference/medir.md) y
@@ -71,6 +101,15 @@ en las secciones que siguen.
   duplicados los igualaban a todos o a un texto. Los dominios y los
   referenciales aceptan BLOB. Lo que no se puede medir sobre uno (una
   expresión regular, un rango) se declara, y su moda no se publica.
+
+- **Una columna que falta junto con otras ya no tiene su propia
+  `posible_ausencia_estructural`** cuando toda su ausencia cae en
+  bloques de `faltantes_conjuntos` (ver «Perfilado»): dos columnas que
+  faltan juntas salían como dos ausencias estructurales. La condición
+  que predice el bloque, si la hay, va en la evidencia del bloque, con
+  las filas que explica, y su sugerencia trae la línea de
+  `aplicabilidad` para cada columna. La severidad de los `faltantes` de
+  esas columnas no cambia: la regla tampoco la bajaba.
 
 - **Los espacios que no son ASCII en el borde de una celda cuentan como
   los demás**: el espacio duro y los que traen las planillas. Un `s/d`
@@ -175,6 +214,31 @@ en las secciones que siguen.
     carácter como errata uno del otro. Una columna de códigos de un
     carácter (`0`, `1`, `2`) tampoco trae ya el hallazgo `ok` que decía
     que no se formaron grupos.
+
+- **Con RMySQL, un `FLOAT` se lee con todas sus cifras.** RMySQL lo
+  entregaba con seis, y 1000000.1 y 1000000.2 llegaban iguales: en
+  [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+  salían recortados el mínimo, el máximo y la moda, y con `bloque_filas`
+  o la muestra del motor también los distintos, la frecuencia de la moda
+  y el desvío. Ahora dan lo mismo que con RMariaDB.
+
+- **Por JDBC, un `bit` de SQL Server se perfila como lógico.** RJDBC lo
+  entrega como el texto `0` o `1`, y
+  [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+  publicaba mínimo, máximo, media, desvío y ceros de una columna de
+  verdaderos y falsos, con la moda `1`. Ahora da lo mismo que por ODBC.
+
+- **[`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+  no cuenta lo que el controlador entregó juntado.** Con `bloque_filas`
+  o `universo = "muestra_motor"` los distintos y la moda se cuentan en
+  R, y dos valores distintos contaban como uno: un `numeric` de
+  PostgreSQL sin escala desde 1e15, que llega como doble, y una hora de
+  SQL Server con decimales de segundo, que odbc corta. Ahora quedan en
+  `NA` con el motivo; sin bloques los sigue contando el motor. En la
+  muestra del motor, de esa hora cortada tampoco se publican el mínimo,
+  el máximo, la media, la mediana ni el desvío, que salían de las horas
+  sin su fracción: quedan `no_disponible`, y los cuenta el motor con
+  `bloque_muestra = "solo_agregados"`.
 
 - **[`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
   aplica en el resumen SQL lo que se declara.** La 0.1.2 no aplicaba
@@ -385,8 +449,12 @@ en las secciones que siguen.
     `ausencia_dependiente`, `filas_vacias`): columnas que faltan en las
     mismas filas, una ausencia que depende del valor de otra columna y
     filas sin ningún valor. Los dos primeros son `ok`, con una prueba
-    corregida por todas las comparaciones de la tabla.
-    `ausencia_estructural = FALSE` los apaga.
+    corregida por todas las comparaciones de la tabla. Una columna cuya
+    ausencia cae entera en bloques de faltantes conjuntos no se examina
+    además como ausencia estructural: si otra columna predice dónde
+    falta el bloque, la evidencia del bloque dice la condición y cuántas
+    de sus filas explica, y la sugerencia trae la línea de
+    `aplicabilidad`. `ausencia_estructural = FALSE` los apaga.
   - **Identificadores y constancia** (`identificador_con_ausentes`,
     `casi_constante`): un identificador con hasta un 10 % de faltantes y
     una columna donde un valor ocupa el 99 % o más.
@@ -453,10 +521,19 @@ en las secciones que siguen.
   como número escrito como texto y no como identificador. Un entero
   (`5ml`) sigue teniendo la forma de un código: si son ocho de cada diez
   y casi no se repiten, la columna es `identificador`, y los decimales
-  bajan su `proporcion_tipo_inferido`, que antes era 1. La conversión se
-  ofrece sin marcar, salvo que el resto de la columna tenga la misma
-  unidad. Con un espacio (`120 kcal`) se marca si la unidad está en una
-  lista de las comunes.
+  bajan su `proporcion_tipo_inferido`, que antes era 1. Salvo que todos
+  los valores de la columna que mezclan cifras y letras sean números con
+  la misma unidad (`5ml`, `10ml`, `2.5ml`): son cantidades, y se leen
+  como números escritos como texto. Una etiqueta sin cifras
+  (`SIN PESAR`, `REVISAR`, `s/d`) no cuenta para esa condición: una
+  columna de pesos con dos anotaciones sigue siendo de cantidades, y no
+  de códigos, aunque su conversión no es segura (`numero_texto_seguro`
+  es `FALSE`). La unidad tiene que estar en minúsculas, como en la
+  lista, y tener dos letras o más, y ningún número puede traer ceros a
+  la izquierda: `007kg`, `1234CC`, `12KG`, `1v` y `12m2` siguen siendo
+  códigos. La conversión se ofrece sin marcar, salvo que el resto de la
+  columna tenga la misma unidad. Con un espacio (`120 kcal`) se marca si
+  la unidad está en una lista de las comunes.
 - El código de moneda (`USD 35`) acepta un espacio duro o fino antes del
   número, y un espacio duro dentro de un importe ya no se acusa como
   control invisible. Un importe con ceros a la izquierda (`USD 000101`)
@@ -502,6 +579,27 @@ en las secciones que siguen.
   del servidor,
   [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
   puede tardar más que la 0.1.2.
+- [`medir_dbi()`](https://sebollin.github.io/lupa/reference/medir_dbi.md)
+  mide la columna `INVISIBLE` de una temporal de MySQL que se llama
+  `period` o `vector` aunque la sesión tenga
+  `sql_quote_show_create = 0`: sin comillas, se la tomaba por una
+  cláusula `PERIOD FOR` o `VECTOR INDEX` y quedaba sin medir.
+- `perfilar_dbi(cuentas_tabla_entera = FALSE)` no pide al motor las
+  filas repetidas ni los faltantes disfrazados de la tabla entera, las
+  dos cuentas que la recorren además de los agregados de cada columna.
+  El plan las lista con cero consultas. Por omisión se siguen pidiendo.
+- En un PostgreSQL anterior a la 13,
+  [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+  agrupa la moda de una columna sólo si sabe que entra en `work_mem`:
+  por sus distintos exactos y el ancho de sus valores. Si no, la cuenta
+  ordenando: ahí el servidor no baja a disco lo que agrupa, y en una
+  columna que el planificador creía de pocos valores ocupaba memoria sin
+  tope, también con estadísticas. Da el mismo valor; `meta$forma_moda`
+  dice cómo se contó cada una.
+- La estimación del derrame de
+  [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+  en PostgreSQL leía `work_mem` mil veces más chico (`pg_settings` lo da
+  en kB) y avisaba derrames que no iba a haber.
 - [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
   lee del catálogo las claves únicas (con su semántica de `NULL`), las
   claves foráneas y si el motor las valida, y las columnas `NOT NULL`
@@ -692,15 +790,30 @@ en las secciones que siguen.
   2.000 filas en otro orden, leídas de a 200, la 0.1.2 afirmaba un
   cambio de formato en 17 de 20 pares. Un hallazgo, un patrón o un tipo
   inferido que sólo vio una lectura parcial sale `no_comparable`, con
-  sus dos valores y el motivo. La severidad de un cambio es la del que
-  la muestra prueba, no la del que midió. Con una muestra parcial de
-  [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
-  el tipo inferido sale igual, y los patrones y los hallazgos no se
-  comparan: lo dice la fila `muestra`. `universo_anterior` y
-  `universo_actual` dicen de qué filas salió cada lado;
-  [`rbind()`](https://rdrr.io/r/base/cbind.html) une una deriva guardada
-  antes con ellas en `NA`. Una tabla de hasta 100.000 filas y un millón
-  de celdas se lee entera por omisión, y en ella nada de esto cambia.
+  sus dos valores y el motivo, salvo un patrón cuyo cambio prueban las
+  dos lecturas: un código que cambió de forma en sus 2.200 filas se
+  afirma leyendo
+  100. Se afirma como `modificado`: las filas que una muestra no leyó
+       pueden tener el formato que no vio, así que `aparecido` y
+       `desaparecido` piden que el lado que no lo tiene haya leído su
+       tabla entera. Con la misma proporción en las dos tablas, un
+       cambio se afirma en falso a lo sumo al nivel del resto de la
+       comparación, y por eso con muestras chicas se afirman menos
+       cambios de proporción: con dos muestras de 1.000 filas de una
+       tabla de 20.000, una baja del 30 % al 20 % se afirma en el 59 %
+       de los pares, y con 5.000 filas, en todos. Por omisión
+       [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
+       lee de a 100.000. La severidad de un cambio es la del que la
+       muestra prueba, no la del que midió, y lo que no se afirma no es
+       un `error`. Con una muestra parcial de
+       [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+       el tipo inferido sale igual, y los patrones y los hallazgos no se
+       comparan: lo dice la fila `muestra`. `universo_anterior` y
+       `universo_actual` dicen de qué filas salió cada lado;
+       [`rbind()`](https://rdrr.io/r/base/cbind.html) une una deriva
+       guardada antes con ellas en `NA`. Una tabla de hasta 100.000
+       filas y un millón de celdas se lee entera por omisión, y en ella
+       nada de esto cambia.
 - [`comparar_perfiles()`](https://sebollin.github.io/lupa/reference/comparar_perfiles.md)
   **no afirma lo que decide una política que cambió.** Con los mismos
   datos, declarar un centinela, un dominio, `normalizar = FALSE` o una
@@ -716,13 +829,15 @@ en las secciones que siguen.
   `no_comparable`.
 - **Un perfil guardado por la 0.1.2 se puede comparar con uno nuevo**, y
   lo que cambió en el paquete no sale como un cambio de los datos: los
-  dieciséis hallazgos nuevos, la lectura de la ausencia declarada, las
-  columnas de lista, la política que aplicó el resumen SQL y lo que un
-  tope dejó sin mirar salen `no_comparable`. Las filas de configuración
-  dicen cuál fue, y volver a perfilar los datos anteriores lo resuelve.
-  Dos hallazgos pueden salir igual sin que cambien los datos: `outliers`
-  en un texto con enteros de más de 2^53 y `casi_duplicados_vocabulario`
-  entre valores de una letra.
+  dieciséis hallazgos nuevos, la `posible_ausencia_estructural` de una
+  columna que hoy cubre un bloque de `faltantes_conjuntos`, la lectura
+  de la ausencia declarada, las columnas de lista, la política que
+  aplicó el resumen SQL y lo que un tope dejó sin mirar salen
+  `no_comparable`. Las filas de configuración dicen cuál fue, y volver a
+  perfilar los datos anteriores lo resuelve. Dos hallazgos pueden salir
+  igual sin que cambien los datos: `outliers` en un texto con enteros de
+  más de 2^53 y `casi_duplicados_vocabulario` entre valores de una
+  letra.
 - [`comparar_perfiles()`](https://sebollin.github.io/lupa/reference/comparar_perfiles.md)
   mide la deriva de la distribución: `deriva_media`, `deriva_dispersion`
   y `deriva_categorias`. Cada fila exige un tamaño de efecto y que la
@@ -866,15 +981,18 @@ en las secciones que siguen.
 
 - Guía nueva, «Cruzar dos bases», para comparar una tabla de cada una de
   dos conexiones. También en inglés, como «Crossing two databases».
+
 - «Motores y escala» muestra qué aplica el resumen SQL de lo que se
   declara, y cómo comprobar con
   [`conformidad_dbi()`](https://sebollin.github.io/lupa/reference/conformidad_dbi.md)
   que el servidor cuenta igual que R. «Perfilar una base», cómo compilar
   un plan antes de correrlo. Las dos, también en inglés.
+
 - «Comparar entregas y seguir la calidad» muestra qué prueba una muestra
   y la deriva de la distribución, y explica el sello de definición y sus
   avisos; «Leer un perfil», cómo decidir sobre los hallazgos, y
   «Colecciones», el informe de la colección.
+
 - La ayuda de
   [`detectar_duplicados_aproximados()`](https://sebollin.github.io/lupa/reference/detectar_duplicados_aproximados.md)
   dice qué pierde LSH según el largo del texto y cómo pedir la
@@ -882,8 +1000,41 @@ en las secciones que siguen.
   de evidencia, 68,7 %, era con cuatro filas por banda; con las tres que
   usa el paquete es 40,6 %.
 
+- «Alcance y cobertura» dice qué señala cada uno de los 76 tipos de
+  hallazgo, agrupados por familia. Antes publicaba sólo los nombres.
+
+- Las guías que viajan con el paquete muestran más: «Explorar columnas»,
+  cómo medir a escala con el resumen, el semáforo,
+  [`medir_dbi()`](https://sebollin.github.io/lupa/reference/medir_dbi.md),
+  [`plan_medicion_dbi()`](https://sebollin.github.io/lupa/reference/plan_medicion_dbi.md)
+  y
+  [`conformidad_dbi()`](https://sebollin.github.io/lupa/reference/conformidad_dbi.md);
+  «Leer un perfil», cómo releer y editar el archivo de decisiones; «El
+  vacío por diseño», la declaración de ausencia por columna y las tablas
+  de códigos; «Estructura no declarada», lo que el catálogo del motor
+  declara y valida.
+
+- [`?perfilar`](https://sebollin.github.io/lupa/reference/perfilar.md)
+  describe los campos de
+  [`columnas()`](https://sebollin.github.io/lupa/reference/accesores_perfil.md),
+  y la ayuda y el README de
+  [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+  dicen el costo de las cuentas de la tabla entera, cómo apagarlas y
+  dónde queda la estabilidad de la lectura.
+
+- [`?detectar_tablas_codigos`](https://sebollin.github.io/lupa/reference/detectar_tablas_codigos.md)
+  corrige cómo se retira un código numérico de la lista incorporada: se
+  le declara a esa columna su propia lista.
+
 ### Correcciones
 
+- **[`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+  lee SQL Server por JDBC.** Con una conexión de RJDBC no llegaba a leer
+  el esquema de ninguna tabla, también en la 0.1.2: el `dbListFields()`
+  de RJDBC manda `SELECT * FROM tabla LIMIT 0`, que SQL Server rechaza.
+  Las columnas se listan ahora con una consulta de cero filas que vale
+  en todos los motores. Con RJDBC, una columna `bit` llega como número y
+  se perfila como tal.
 - **Una columna de textos muy largos que empiezan igual ya no cierra la
   sesión de R.** Pasaba en
   [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)

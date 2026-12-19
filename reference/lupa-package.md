@@ -25,28 +25,45 @@ explica cada parte.
 
 Desde el perfil, el recorrido sigue estas etapas, cada una con su guía:
 
-1.  explorar columnas y reunir el diagnóstico en un objeto con
+1.  decidir sobre los hallazgos una vez, con su motivo, y que la
+    decisión valga en la entrega siguiente:
+    [`decidir_hallazgos()`](https://sebollin.github.io/lupa/reference/decidir_hallazgos.md),
+    [`guardar_decisiones()`](https://sebollin.github.io/lupa/reference/guardar_decisiones.md)
+    y
+    [`aplicar_decisiones()`](https://sebollin.github.io/lupa/reference/aplicar_decisiones.md);
+
+2.  explorar columnas y reunir el diagnóstico en un objeto con
     [`analizar()`](https://sebollin.github.io/lupa/reference/analizar.md),
     y compartirlo en un HTML autocontenido con
     [`reportar()`](https://sebollin.github.io/lupa/reference/reportar.md);
 
-2.  perfilar dentro de una base con
+3.  perfilar dentro de una base con
     [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md),
     o una colección de tablas con
-    [`perfilar_coleccion()`](https://sebollin.github.io/lupa/reference/perfilar_coleccion.md);
+    [`perfilar_coleccion()`](https://sebollin.github.io/lupa/reference/perfilar_coleccion.md),
+    y proponer desde sus tablas de códigos qué valores declarar como
+    ausencia
+    ([`detectar_tablas_codigos()`](https://sebollin.github.io/lupa/reference/detectar_tablas_codigos.md));
 
-3.  limpiar una copia con un plan editable:
+4.  limpiar una copia con un plan editable:
     [`planificar_limpieza()`](https://sebollin.github.io/lupa/reference/planificar_limpieza.md)
     y
     [`aplicar()`](https://sebollin.github.io/lupa/reference/planificar_limpieza.md);
 
-4.  convertir lo confirmado en mediciones explícitas y evaluarlas:
+5.  convertir lo confirmado en mediciones explícitas y evaluarlas:
     [`proponer_modelo()`](https://sebollin.github.io/lupa/reference/proponer_modelo.md),
     [`modelo()`](https://sebollin.github.io/lupa/reference/modelo_calidad.md),
     [`medir()`](https://sebollin.github.io/lupa/reference/medir.md) y
     [`evaluar()`](https://sebollin.github.io/lupa/reference/evaluar.md);
+    medirlas dentro de la base con
+    [`medir_dbi()`](https://sebollin.github.io/lupa/reference/medir_dbi.md)
+    (y comprobar con
+    [`conformidad_dbi()`](https://sebollin.github.io/lupa/reference/conformidad_dbi.md)
+    que el motor cuenta igual que R); y clasificar las cifras con cortes
+    propios con
+    [`semaforo_calidad()`](https://sebollin.github.io/lupa/reference/semaforo_calidad.md);
 
-5.  comparar entregas y seguir la calidad en el tiempo con
+6.  comparar entregas y seguir la calidad en el tiempo con
     [`comparar_perfiles()`](https://sebollin.github.io/lupa/reference/comparar_perfiles.md)
     y
     [`historico_calidad()`](https://sebollin.github.io/lupa/reference/historico_calidad.md).

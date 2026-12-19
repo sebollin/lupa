@@ -87,8 +87,10 @@ decidir_hallazgos(
 
 Una tabla `decisiones_hallazgos`: una fila por hallazgo decidido, con
 `id_hallazgo`, `tabla`, `grupo`, `columna`, `tipo_hallazgo`, `decision`,
-`motivo`, `quien`, `fecha` y lo visto al decidir (`severidad`,
-`n_afectados`, `evidencia`).
+`motivo`, `quien`, `fecha` y lo visto al decidir: `severidad`,
+`n_afectados`, `evidencia`, las huellas `huella_valores`, `huella_filas`
+y `huella_estructura` (`NA` la que no se pudo calcular) y `detalle`, el
+desglose de la ausencia en `faltantes` y `faltantes_disfrazados`.
 
 ## Details
 
@@ -150,19 +152,18 @@ los que pueden cambiar sin que cambie la cuenta: en los hallazgos de
 valores (`outliers`, dominios, patrones, `faltantes_disfrazados`, casi
 duplicados...), los valores; en `faltantes`, las filas y el detalle; en
 `filas_duplicadas` y otros de filas, las filas (o los valores de las
-filas completas); en los estructurales, la estructura. Está escrito en
-una tabla cerrada, y una prueba avisa si el paquete publica un tipo que
-no está. Con todo lo requerido comparado y coincidente la decisión queda
-verificada; si algún componente comparado difiere, es `revisar` (sólo
-significa «cambió»); si algún requerido no se guardó al decidir, no se
-pudo calcular ahora o no se puede calcular de ningún lado, es
-`decidido_sin_verificar` y `verificacion` dice cuál. Un componente no
-requerido que falta de un lado sólo se declara en `verificacion`. Así,
-decidir con clave y aplicar con clave y `datos` verifica `faltantes`,
-pero deja sin verificar a `outliers` (que necesita los valores al
-decidir); y el cambio de un centinela de texto por otro con la misma
-cuenta se ve sólo con `datos` en los dos lados, porque
-`faltantes_disfrazados` requiere los valores. En el resultado de
+filas completas); en los estructurales, la estructura. Con todo lo
+requerido comparado y coincidente la decisión queda verificada; si algún
+componente comparado difiere, es `revisar` (sólo significa «cambió»); si
+algún requerido no se guardó al decidir, no se pudo calcular ahora o no
+se puede calcular de ningún lado, es `decidido_sin_verificar` y
+`verificacion` dice cuál. Un componente no requerido que falta de un
+lado sólo se declara en `verificacion`. Así, decidir con clave y aplicar
+con clave y `datos` verifica `faltantes`, pero deja sin verificar a
+`outliers` (que necesita los valores al decidir); y el cambio de un
+centinela de texto por otro con la misma cuenta se ve sólo con `datos`
+en los dos lados, porque `faltantes_disfrazados` requiere los valores.
+En el resultado de
 [`perfilar_por()`](https://sebollin.github.io/lupa/reference/perfilar_por.md)
 las filas son posiciones de la tabla: con `datos` la huella de valores
 se calcula como en
@@ -178,8 +179,9 @@ personales activa, los datos que conserva
 están enmascarados y no se usan para la huella de valores. **Límites:**
 en
 [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
-sin `orden_muestra`, la muestra puede cambiar de filas entre corridas y
-el detalle con ella; el motivo de una decisión se publica tal cual en
+sin `orden_muestra` ni una clave (la declarada en `clave` o la que
+garantiza el catálogo), la muestra puede cambiar de filas entre corridas
+y el detalle con ella; el motivo de una decisión se publica tal cual en
 [`reportar()`](https://sebollin.github.io/lupa/reference/reportar.md),
 también con `proteger_datos_personales`: no conviene escribir en él
 valores de columnas personales.
@@ -213,7 +215,7 @@ decisiones
 #>                                              motivo           quien
 #> 1 La columna es opcional por diseño del formulario. equipo de datos
 #>                  fecha  severidad n_afectados
-#> 1 2026-12-18T10:46:38Z sospechoso           2
+#> 1 2026-12-19T01:04:33Z sospechoso           2
 #>                                             evidencia huella_valores
 #> 1 0 ausentes reales y 2 disfrazados (0.154 del total)           <NA>
 #>   huella_filas                                                    detalle

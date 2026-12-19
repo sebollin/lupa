@@ -1,15 +1,14 @@
-# Perfilar una muestra leída mediante DBI
+# Perfilar una tabla dentro de una base de datos DBI
 
-Calcula en SQL un resumen sobre la tabla completa o sobre una relación
-muestreada por el motor, según `universo`. Con
-`universo = "muestra_motor"` y `bloque_muestra = "con_muestra"`, ejecuta
-una sola selección y la materializa en un spool externo de la sesión
-cliente; el resumen y
-[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
-leen esa misma materialización. Con `bloque_muestra = "solo_agregados"`,
-el resumen usa la relación muestreada sin seleccionar filas para el
-cliente. `bloque_muestra = "solo_agregados"` sigue omitiendo el objeto
-`perfil_muestra`, pero no vuelve a seleccionar filas.
+Perfila una tabla sin traerla entera a R y devuelve dos bloques. En
+`resumen_tabla`, el motor calcula en SQL los agregados de cada columna
+(conteos, rango, distintos, moda, mediana) y las filas repetidas; en
+`perfil_muestra`, las filas que caben en `max_celdas_muestra` y
+`max_bytes_muestra` se leen a R y se perfilan con
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md).
+Por omisión los agregados recorren la tabla entera y la lectura intenta
+traer todas las filas que entran en esos topes: no es una muestra
+barata. `muestra` acota sólo la lectura.
 
 ## Usage
 
@@ -51,6 +50,7 @@ perfilar_dbi(
   aplicabilidad = NULL,
   sentinelas_numericos = c(-9, -99, -999, -9999, 999),
   estrategia_no_sql = c("no_medible", "bloques"),
+  cuentas_tabla_entera = TRUE,
   ...
 )
 ```
@@ -625,6 +625,21 @@ perfilar_dbi(
   nombre y valores que en
   [`medir_dbi()`](https://sebollin.github.io/lupa/reference/medir_dbi.md).
 
+- cuentas_tabla_entera:
+
+  `TRUE` (por omisión) o `FALSE`. Con `FALSE` el motor no cuenta las
+  filas repetidas de la tabla entera (`meta$duplicados_exactos` queda
+  `no_solicitado`) ni sus faltantes disfrazados (sin
+  `resumen_tabla$columnas$n_faltantes_disfrazados`): son las dos cuentas
+  que la recorren otra vez además de los agregados de cada columna, y en
+  una tabla ancha o grande pueden ser lo más caro de la corrida.
+  `perfil_muestra` sigue contando los suyos sobre lo que lee. El plan
+  las lista con cero consultas. Con `universo = "muestra_motor"` o
+  `bloque_filas` el motor no las cuenta nunca: el plan las lista con
+  cero y el motivo de esa vía, y en la muestra del motor
+  `n_faltantes_disfrazados` es la cuenta de la muestra, que sale sin
+  otra consulta.
+
 - ...:
 
   Argumentos enviados a
@@ -732,18 +747,31 @@ declarada en un texto, después de la muestra, que si lee la tabla entera
 dice cómo está escrita. Sólo si el motor no puede (una columna de SQLite
 sin tipo, más escrituras de las que entran en una consulta) sale de
 `perfil_muestra`, y ahí únicamente si R representa cada celda y el
-controlador la entrega entera. Una `fecha` declarada queda también en
-`resumen_tabla$meta$fecha_hora`, con
+controlador la entrega entera. En PostgreSQL,
+`resumen_tabla$meta$forma_moda` dice cómo se contó la moda de cada
+columna (`agrupada` u `ordenada`) y por qué. Hasta la 12 el servidor no
+baja a disco lo que agrupa: se agrupa sólo si los distintos exactos de
+la columna, por el ancho de sus valores, entran en la mitad de
+`work_mem`; si no, se ordena, que es más lento y da el mismo valor. Una
+`fecha` declarada queda también en `resumen_tabla$meta$fecha_hora`, con
 `resumen_tabla$meta$fecha_declarada = TRUE`, aunque no haya muestra
 (`bloque_muestra = "solo_agregados"`); sin `fecha`, esos campos no
 están.
 
 ## Details
 
+Con `universo = "muestra_motor"`, los agregados se calculan sobre una
+muestra que sortea el motor. Con `bloque_muestra = "con_muestra"`, esa
+selección se ejecuta una sola vez y se guarda en una copia temporal del
+lado de R, que leen el resumen y
+[`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md).
+Con `bloque_muestra = "solo_agregados"` no se traen filas y no hay
+`perfil_muestra`.
+
 La función no escribe en tablas del usuario ni crea objetos temporales
-para decidir capacidades; `muestra_motor` puede crear un spool externo
-temporal de sesión, con bytes, checksum, presupuesto y estado. `DBI` es
-una dependencia opcional. Cada agregado no disponible queda en `NA` y su
+para decidir capacidades; `muestra_motor` puede crear una copia temporal
+de la sesión, con bytes, checksum, presupuesto y estado. `DBI` es una
+dependencia opcional. Cada agregado no disponible queda en `NA` y su
 consulta, estado y motivo se conservan en `resumen_tabla$sql`. Las
 expresiones se ejecutan como capacidades a comprobar, no como un
 dialecto SQL universal.
@@ -2158,6 +2186,25 @@ no comparan las cifras que la política cambia: las dejan `no_comparable`
 con el motivo `politica_ausencia:sin_aplicar_vs_aplicada`.
 
 ## Costo
+
+Además de los agregados por columna, el perfil cuenta en el motor, sobre
+la tabla entera, las filas repetidas exactas
+(`resumen_tabla$meta$duplicados_exactos`) y, si la lectura a R cubre
+sólo una parte de las filas, los faltantes disfrazados de cada columna
+(`resumen_tabla$columnas$n_faltantes_disfrazados`). Cada cuenta es otra
+pasada por la tabla, y
+[`plan_perfilado_dbi()`](https://sebollin.github.io/lupa/reference/plan_perfilado_dbi.md)
+las lista como «duplicados exactos (GROUP BY)» y «conteos de faltantes
+disfrazados». Con muchas columnas, o en un PostgreSQL anterior a la 13,
+donde la cuenta ordena para no ocupar la memoria del servidor, un perfil
+puede tardar más que con la versión 0.1.2. En SQLite y DuckDB, un perfil
+por omisión manda además una consulta por los tipos que guarda cada
+columna (SQLite) o por la transacción abierta (DuckDB), y otra por la
+estabilidad de la tabla (`resumen_tabla$meta$estabilidad`). Con
+`cuentas_tabla_entera = FALSE` no se piden las 2 cuentas de la tabla
+entera: `duplicados_exactos` queda `no_solicitado`,
+`resumen_tabla$columnas` no trae `n_faltantes_disfrazados`, y
+`perfil_muestra` sigue contando los de las filas que leyó.
 
 Los agregados de una tabla ancha se emiten por lotes; `muestra` acota lo
 que se trae a R, no el trabajo del motor. `bloque_muestra` decide si se

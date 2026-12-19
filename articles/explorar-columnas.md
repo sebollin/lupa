@@ -15,6 +15,8 @@ cómo lo compartimos?
 > - qué mide
 >   [`analizar()`](https://sebollin.github.io/lupa/reference/analizar.md)
 >   por su cuenta y cómo se apaga;
+> - cómo se mide a escala: el resumen de la medición, el semáforo y la
+>   medición dentro de una base;
 > - cuándo conviene
 >   [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
 >   y cuándo
@@ -57,9 +59,12 @@ pueden obtener sueltos con su propia función:
 | `temporal` | período observado, huecos y frecuencia propuesta | [`analizar_tiempo()`](https://sebollin.github.io/lupa/reference/analizar_tiempo.md) |
 | `propuesta_modelo`, `decision_medicion` | las métricas sugeridas y cuáles se midieron | [`proponer_modelo()`](https://sebollin.github.io/lupa/reference/proponer_modelo.md) |
 | `tablero`, `medicion` | la medición agregada | [`medir()`](https://sebollin.github.io/lupa/reference/medir.md), [`agregar()`](https://sebollin.github.io/lupa/reference/agregar.md), [`tablero_calidad()`](https://sebollin.github.io/lupa/reference/tablero_calidad.md) |
+| `detalle_medicion` | las medidas fila a fila; sólo con `conservar_detalle_medicion = TRUE` | [`medir()`](https://sebollin.github.io/lupa/reference/medir.md) |
+| `evaluacion` | la medición contra reglas con umbral; sólo con `perfil_evaluacion` | [`evaluar()`](https://sebollin.github.io/lupa/reference/evaluar.md) |
 | `cobertura` | qué factores del marco de calidad quedaron medidos | [`cobertura_analisis()`](https://sebollin.github.io/lupa/reference/cobertura_analisis.md) |
 | `plan_limpieza` | acciones posibles, ninguna aplicada | [`planificar_limpieza()`](https://sebollin.github.io/lupa/reference/planificar_limpieza.md) |
 | `advertencias` | lo que el análisis propuso y queda por confirmar | — |
+| `datos` | una copia de la entrada; sólo con `conservar_datos = TRUE` | — |
 | `meta` | nombre, fecha y qué decisiones tomó la corrida | — |
 
 Los accesores del perfil también leen el análisis: `hallazgos(analisis)`
@@ -388,6 +393,132 @@ quedaron medidos (por omisión, el de AGESIC). Los marcos se explican en
 [8. Marcos y modelos de
 calidad](https://sebollin.github.io/lupa/articles/marcos-y-modelos.html).
 
+## Medir a escala y dentro de la base
+
+El tablero de
+[`analizar()`](https://sebollin.github.io/lupa/reference/analizar.md)
+sale de una medición completa, que guarda una medida por celda: con
+millones de filas, eso son millones de medidas en memoria. Para medir lo
+confirmado a esa escala hay 2 vías.
+
+La primera es pedir sólo el resumen.
+[`modelo_desde_propuesta()`](https://sebollin.github.io/lupa/reference/modelo_desde_propuesta.md)
+convierte la propuesta en un modelo, con las filas activas, y
+`medir(detalle = "resumen")` da una fila por métrica y objeto, con las
+cuentas que la sostienen:
+
+``` r
+
+activo <- modelo_desde_propuesta(analisis$propuesta_modelo)
+resumen <- medir(
+  activo, datos_operativos,
+  id_medicion = "enero", fecha = "2026-01-15", detalle = "resumen"
+)
+resumen[, c("metrica_instanciada", "resultado", "numerador", "denominador",
+            "estado_cuentas")]
+#> 
+#> ── Resumen de medición ───────────────────────────────────────────────────────────────────
+#> ℹ 5 métricas resumidas
+#>    metrica_instanciada resultado numerador denominador estado_cuentas
+#>       EntidadDuplicada 0.1538462         2          13        cierran
+#>           NoNulo:canal 0.8461538        11          13        cierran
+#>  NoNulo:codigo_usuario 0.9230769        12          13        cierran
+#>    NoNulo:fecha_evento 0.9230769        12          13        cierran
+#>           NoNulo:monto 0.9230769        12          13        cierran
+```
+
+`estado_cuentas` dice si las cuentas de cada cifra cierran. Sobre ese
+resumen,
+[`semaforo_calidad()`](https://sebollin.github.io/lupa/reference/semaforo_calidad.md)
+pinta cada cifra con cortes que declara quien mide. El paquete no trae
+cortes de fábrica ni combina dimensiones en un color de la tabla:
+
+``` r
+
+# Cortes de este ejemplo, no del paquete.
+semaforo <- semaforo_calidad(resumen, cortes = list(Completitud = c(0.80, 0.95),
+                                                    Unicidad = c(0.90, 1)))
+as.data.frame(semaforo)[, c("dimension", "metrica_instanciada", "valor",
+                            "escala_comparada", "nivel")]
+#>     dimension   metrica_instanciada     valor escala_comparada    nivel
+#> 1    Unicidad      EntidadDuplicada 0.1538462        1 - valor     rojo
+#> 2 Completitud          NoNulo:canal 0.8461538            valor amarillo
+#> 3 Completitud NoNulo:codigo_usuario 0.9230769            valor amarillo
+#> 4 Completitud   NoNulo:fecha_evento 0.9230769            valor amarillo
+#> 5 Completitud          NoNulo:monto 0.9230769            valor amarillo
+```
+
+`EntidadDuplicada` es una métrica de defecto: el semáforo compara
+`1 - valor`, como el tablero, y lo dice `escala_comparada`.
+
+La segunda vía es medir dentro de la base, sin traer las filas a R.
+[`medir_dbi()`](https://sebollin.github.io/lupa/reference/medir_dbi.md)
+recibe el mismo modelo y una conexión DBI; `tablas` dice qué tabla de la
+base es cada entidad del modelo.
+[`plan_medicion_dbi()`](https://sebollin.github.io/lupa/reference/plan_medicion_dbi.md)
+muestra antes por qué vía va cada métrica, sin medir nada:
+
+``` r
+
+con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+DBI::dbWriteTable(con, "eventos", datos_operativos)
+tablas <- c("entrega de ejemplo" = "eventos")
+plan <- plan_medicion_dbi(activo, con, tablas = tablas)
+as.data.frame(plan)[, c("metrica_instanciada", "via")]
+#>     metrica_instanciada             via
+#> 1      EntidadDuplicada      no_medible
+#> 2          NoNulo:canal sql_consolidado
+#> 3 NoNulo:codigo_usuario sql_consolidado
+#> 4   NoNulo:fecha_evento sql_consolidado
+#> 5          NoNulo:monto sql_consolidado
+```
+
+``` r
+
+en_la_base <- medir_dbi(
+  activo, con, tablas = tablas, id_medicion = "enero", fecha = "2026-01-15"
+)
+as.data.frame(en_la_base)[, c("metrica_instanciada", "resultado", "numerador",
+                              "denominador")]
+#>     metrica_instanciada resultado numerador denominador
+#> 1          NoNulo:canal 0.8461538        11          13
+#> 2 NoNulo:codigo_usuario 0.9230769        12          13
+#> 3   NoNulo:fecha_evento 0.9230769        12          13
+#> 4          NoNulo:monto 0.9230769        12          13
+attr(en_la_base, "cobertura_metricas")[, c("metrica_instanciada", "estado")]
+#>   metrica_instanciada     estado
+#> 1    EntidadDuplicada no_medible
+```
+
+El motor cuenta lo mismo que R en las 4 métricas de completitud.
+`EntidadDuplicada` compara filas entre sí y no tiene traducción a SQL:
+queda `no_medible`, con su motivo, y
+[`medir_dbi()`](https://sebollin.github.io/lupa/reference/medir_dbi.md)
+lo avisa. Nunca se aproxima ni se cuenta como cero. Lo que se puede
+medir fila por fila y no se traduce se mide en R, leyendo por bloques,
+con `estrategia_no_sql = "bloques"`.
+
+[`conformidad_dbi()`](https://sebollin.github.io/lupa/reference/conformidad_dbi.md)
+comprueba, regla por regla y con valores inventados, que el motor de la
+conexión cuenta igual que R. No lee filas de la tabla, sólo su esquema:
+
+``` r
+
+conformidad <- conformidad_dbi(con, activo, tablas = tablas)
+table(conformidad$conformidad)
+#> 
+#> abstencion   conforme 
+#>          1          7
+DBI::dbDisconnect(con)
+```
+
+Una regla `no_conforme` deja de contarse en el motor si se pasa la
+batería a `medir_dbi(..., conformidad = conformidad)`. La `abstencion`
+es la de `EntidadDuplicada`, que el motor no mide. Los motores probados,
+lo que cada uno mide y la conformidad en un servidor real están en el
+artículo [Motores y
+escala](https://sebollin.github.io/lupa/articles/motores-y-escala.html).
+
 ## ⏱ ¿`perfilar()` o `analizar()`?
 
 - [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
@@ -427,7 +558,9 @@ no son una pasada rápida. A esa escala conviene una de estas vías:
   [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md),
   que calcula los agregados en el motor y deja elegir cuántas filas trae
   a R (ver [10. Perfilar una
-  base](https://sebollin.github.io/lupa/articles/perfilar-una-base.html)).
+  base](https://sebollin.github.io/lupa/articles/perfilar-una-base.html));
+- medir lo confirmado con el resumen o dentro de la base, como en [Medir
+  a escala y dentro de la base](#medir-a-escala).
 
 Los tiempos medidos sobre tablas de ese tamaño, con su fecha y su
 entorno, están en el artículo [Evidencia y
@@ -471,9 +604,16 @@ identical(hallazgos(recuperado), hallazgos(analisis))
 
 [`reportar()`](https://sebollin.github.io/lupa/reference/reportar.md)
 convierte el análisis en un HTML autocontenido, que se abre en cualquier
-navegador sin instalar nada. También acepta perfiles, mediciones,
-evaluaciones y planes sueltos; un análisis ya los trae. Estas son las
-secciones del informe:
+navegador sin instalar nada. También acepta perfiles, mediciones
+completas, evaluaciones, planes, el resultado de
+[`aplicar()`](https://sebollin.github.io/lupa/reference/planificar_limpieza.md)
+y el de
+[`perfilar_coleccion()`](https://sebollin.github.io/lupa/reference/perfilar_coleccion.md);
+un análisis ya trae los primeros. No acepta el resumen de una medición
+ni el objeto entero de
+[`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md):
+de éste se reporta `$perfil_muestra`. Estas son las secciones del
+informe:
 
 ``` r
 
@@ -519,6 +659,12 @@ unlink(c(archivo_html, archivo_rds))
   [`analizar()`](https://sebollin.github.io/lupa/reference/analizar.md)
   mide lo que la propuesta deja activo; `decision_medicion` dice qué se
   midió y `medir_propuesta = FALSE` lo apaga.
+- A escala, `medir(detalle = "resumen")` da una fila por métrica con sus
+  cuentas,
+  [`semaforo_calidad()`](https://sebollin.github.io/lupa/reference/semaforo_calidad.md)
+  la pinta con cortes propios y
+  [`medir_dbi()`](https://sebollin.github.io/lupa/reference/medir_dbi.md)
+  mide en la base lo que el motor cuenta igual que R.
 - [`guardar_analisis()`](https://sebollin.github.io/lupa/reference/persistir_analisis.md)
   guarda el recorrido sin los datos, y
   [`reportar()`](https://sebollin.github.io/lupa/reference/reportar.md)

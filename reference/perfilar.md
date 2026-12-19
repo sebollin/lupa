@@ -293,7 +293,7 @@ perfilar(
   declararlo son `0,730`, sale `faltantes` y el plan propone dos
   acciones.
 
-  El universo tambien llega a la limpieza. El perfil guarda la regla, el
+  El universo también llega a la limpieza. El perfil guarda la regla, el
   plan la lleva y
   [`aplicar()`](https://sebollin.github.io/lupa/reference/planificar_limpieza.md)
   no toca las celdas que quedan fuera: una `S/D` en una fila donde la
@@ -368,33 +368,40 @@ perfilar(
   es un grupo conjunto. Las columnas con más de 90 % de ausencias quedan
   afuera porque ahí la coincidencia es trivial. Si el tope de 40
   columnas recorta el grupo, el texto dice cuántas más faltan en esas
-  mismas filas. Para la dependencia se exige una diferencia de al menos
-  20 puntos entre dos grupos de otra columna, con al menos 20 filas por
-  grupo y 10 ausentes en el grupo más incompleto; los grupos son los
-  niveles de una columna categórica de hasta 20 valores, o el máximo
-  observado de una columna numérica contra el resto. Una columna casi
-  clave —casi un valor por fila— no se usa para agrupar. Como entre
-  muchas columnas siempre aparece alguna diferencia por azar, la señal
-  sólo se publica si además una prueba global de independencia entre la
-  ausencia y los grupos (chi-cuadrado, o la exacta de Fisher con
-  esperados chicos) rechaza con un p ajustado por Bonferroni —sobre
-  todas las comparaciones de la tabla— de 0,0001 o menos. La evidencia
-  publica las proporciones, el cociente de riesgos, la V de Cramér y ese
-  p ajustado. Si ninguna de las dos columnas por separado explica la
-  ausencia, también se busca una dependencia de la combinación de dos
-  determinantes de pocos niveles. Cada celda observada de la grilla
-  necesita al menos 20 filas, la grilla debe cubrir al menos la mitad de
-  sus combinaciones y la diferencia entre la celda más ausente y la
-  menos ausente conserva el mínimo de 20 puntos y 10 ausentes. Se
-  examinan como máximo 120 parejas, priorizando las grillas pequeñas;
-  las parejas omitidas se declaran en `cobertura_diagnosticos`. El
-  hallazgo usa el mismo tipo `ausencia_dependiente`, con las dos celdas,
-  el efecto y el cociente de riesgos, y no cambia el universo
-  automáticamente; la combinación necesita además una V de Cramér de
-  0,23 o más y que el efecto se sostenga en dos mitades de cada celda.
-  El examen se detiene en 40 columnas candidatas y 40 determinantes, y
-  lo que queda afuera se declara en `cobertura_diagnosticos`. Los tres
-  patrones usan este mismo interruptor y `FALSE` los apaga junto con
+  mismas filas. Una columna cuya ausencia cae entera en grupos conjuntos
+  no se examina además como `posible_ausencia_estructural`: si otra
+  columna predice en qué filas falta el grupo entero, con la misma
+  búsqueda y el mismo 99 %, la evidencia del grupo publica la condición
+  y cuántas de sus filas explica, y la sugerencia trae la línea de
+  `aplicabilidad` para cada columna. Si no hay regla y el tope de 30
+  determinantes dejó columnas sin probar, la evidencia lo dice. Para la
+  dependencia se exige una diferencia de al menos 20 puntos entre dos
+  grupos de otra columna, con al menos 20 filas por grupo y 10 ausentes
+  en el grupo más incompleto; los grupos son los niveles de una columna
+  categórica de hasta 20 valores, o el máximo observado de una columna
+  numérica contra el resto. Una columna casi clave —casi un valor por
+  fila— no se usa para agrupar. Como entre muchas columnas siempre
+  aparece alguna diferencia por azar, la señal sólo se publica si además
+  una prueba global de independencia entre la ausencia y los grupos
+  (chi-cuadrado, o la exacta de Fisher con esperados chicos) rechaza con
+  un p ajustado por Bonferroni —sobre todas las comparaciones de la
+  tabla— de 0,0001 o menos. La evidencia publica las proporciones, el
+  cociente de riesgos, la V de Cramér y ese p ajustado. Si ninguna de
+  las dos columnas por separado explica la ausencia, también se busca
+  una dependencia de la combinación de dos determinantes de pocos
+  niveles. Cada celda observada de la grilla necesita al menos 20 filas,
+  la grilla debe cubrir al menos la mitad de sus combinaciones y la
+  diferencia entre la celda más ausente y la menos ausente conserva el
+  mínimo de 20 puntos y 10 ausentes. Se examinan como máximo 120
+  parejas, priorizando las grillas pequeñas; las parejas omitidas se
+  declaran en `cobertura_diagnosticos`. El hallazgo usa el mismo tipo
+  `ausencia_dependiente`, con las dos celdas, el efecto y el cociente de
+  riesgos, y no cambia el universo automáticamente; la combinación
+  necesita además una V de Cramér de 0,23 o más y que el efecto se
+  sostenga en dos mitades de cada celda. El examen se detiene en 40
+  columnas candidatas y 40 determinantes, y lo que queda afuera se
+  declara en `cobertura_diagnosticos`. Los tres patrones usan este mismo
+  interruptor y `FALSE` los apaga junto con
   `posible_ausencia_estructural`.
 
 - sentinelas_numericos:
@@ -432,9 +439,15 @@ perfilar(
   unas pocas cuentas ven la celda tal como está guardada. Son las de
   ausencia (`n_faltantes`, los faltantes disfrazados,
   `n_valores_excluidos_resumen` y su estado: lo declarado se cuenta una
-  sola vez, como faltante disfrazado), las de presencia (`n_distintos`,
-  `tasa_distintos`, la moda) y el tipo inferido. Todo lo demás la lee
-  como ausente: el resumen y la secuencia entera, los atípicos, la
+  sola vez, como faltante disfrazado) y las de presencia (`n_distintos`,
+  `tasa_distintos`, la moda). El tipo inferido sale de los valores que
+  quedan: una cadena declarada no vota, y un centinela numérico
+  declarado sí, porque es un número. Si quedan menos de cinco, el tipo
+  es el de la columna guardada, como sin declarar nada: dos números
+  entre noventa `S/D` no hacen una columna de números. Los cinco se
+  cuentan entre los valores que analiza la inferencia: con una `muestra`
+  menor que la columna, los de la muestra. Todo lo demás la lee como
+  ausente: el resumen y la secuencia entera, los atípicos, la
   concentración, los dominios y las reglas de fecha, los formatos de
   fecha, los textos y números escritos, los patrones, los datos
   personales, la ley de Benford, las relaciones de orden, aritméticas y
@@ -1354,27 +1367,27 @@ perfilar(
 
 - max_largo_valor_vocabulario:
 
-  Maximo de bytes o caracteres permitido en cada valor que entra en los
-  diagnosticos textuales costosos. Por defecto es `10000`, elegido
-  porque las expresiones regulares, la normalizacion y la comparacion de
+  Máximo de bytes o caracteres permitido en cada valor que entra en los
+  diagnósticos textuales costosos. Por defecto es `10000`, elegido
+  porque las expresiones regulares, la normalización y la comparación de
   textos largos dejan de ser una medida razonable. Los valores que
-  superan el tope quedan fuera de esos diagnosticos, se cuentan
+  superan el tope quedan fuera de esos diagnósticos, se cuentan
   completos para las medidas de la columna y se declaran en
-  `cobertura_diagnosticos`. `Inf` quita el tope. El limite especifico de
+  `cobertura_diagnosticos`. `Inf` quita el tope. El límite específico de
   casi duplicados conserva este mismo valor para no ejecutar una
   distancia sobre cadenas sin presupuesto. La inferencia de tipo, los
-  conteos baratos, las dependencias, los estadisticos y la clasificacion
+  conteos baratos, las dependencias, los estadísticos y la clasificación
   de datos personales se calculan sobre el universo completo que resulte
-  aplicable; esta ultima mira de cada texto largo sus dos puntas, sin
+  aplicable; esta última mira de cada texto largo sus dos puntas, sin
   los espacios del borde, que alcanzan para saber si es un correo o un
-  documento. Cada diagnostico que omita los valores largos agrega su
+  documento. Cada diagnóstico que omita los valores largos agrega su
   propia fila de cobertura, con
   `dependencia = "texto_largo_no_evaluado"`.
 
 - max_celdas_muestra:
 
-  Maximo de celdas que puede contener la muestra comun de los
-  diagnosticos que muestrean filas. Por defecto es `1000000`; se calcula
+  Máximo de celdas que puede contener la muestra común de los
+  diagnósticos que muestrean filas. Por defecto es `1000000`; se calcula
   como filas efectivas por columnas de la tabla. Si reduce la muestra,
   `cobertura_diagnosticos` informa las filas y celdas solicitadas, el
   umbral y el nuevo alcance. `Inf` desactiva este tope. Uno que no deja
@@ -1383,8 +1396,8 @@ perfilar(
 
 - max_bytes_muestra:
 
-  Maximo de bytes de la muestra materializada que alimenta los
-  diagnosticos que muestrean filas. Por defecto es `512 MiB`. Si la
+  Máximo de bytes de la muestra materializada que alimenta los
+  diagnósticos que muestrean filas. Por defecto es `512 MiB`. Si la
   tabla no supera `muestra` y cabe entera, se lee entera. Si no, la
   muestra es el prefijo más largo de la huella que cabe en este tope y
   en `max_celdas_muestra`: primero se mide el candidato entero y, sólo
@@ -1401,12 +1414,12 @@ perfilar(
 
   Si es `TRUE`, avisa en sesiones interactivas cuando las celdas
   proyectadas superan `umbral_celdas_aviso_tabla_ancha`. El aviso es una
-  estimacion y queda en silencio en scripts no interactivos.
+  estimación y queda en silencio en scripts no interactivos.
 
 - umbral_celdas_aviso_tabla_ancha:
 
   Cantidad de celdas a partir de la cual se emite el aviso de tabla
-  ancha. Por defecto, `100000`; `Inf` lo desactiva explicitamente.
+  ancha. Por defecto, `100000`; `Inf` lo desactiva explícitamente.
 
 - dominios:
 
@@ -1570,11 +1583,11 @@ ejemplo fila, columna, formato o par). En `mayusculas_inconsistentes`,
 contienen esos valores, no sólo las filas defectuosas; por eso su total
 puede ser mayor que `n_afectados`. En `casi_duplicados_vocabulario`, la
 traza incluye todas las filas cuyos valores pertenecen al grupo elegido,
-incluida la forma dominante. La distancia es una senal heuristica, no
+incluida la forma dominante. La distancia es una señal heurística, no
 una prueba de que cada fila deba corregirse; la evidencia declara
-cuantas filas mostradas pertenecen a las formas variantes y cuantas a
+cuántas filas mostradas pertenecen a las formas variantes y cuántas a
 las formas dominantes. En `filas_duplicadas`, el conteo y la traza
-incluyen todas las filas participantes de los grupos; el numero de
+incluyen todas las filas participantes de los grupos; el número de
 excedentes queda en la evidencia. `columnas_duplicadas` publica un
 hallazgo por grupo de columnas con el mismo contenido, no uno por par:
 `columna` es la primera del grupo en el orden de los datos, la evidencia
@@ -2086,7 +2099,7 @@ conversión descarta lo que no puede leer en los dos casos—,
 `estado_resumen_cuantitativo = "calculados_sobre_valores"` declaran ese
 alcance parcial.
 
-Los limites de Tukey se publican solo cuando hay al menos 20 valores
+Los límites de Tukey se publican solo cuando hay al menos 20 valores
 finitos y el recorrido intercuartilico es positivo. Si falta alguna
 condicion, `n_outliers` queda en `NA` y `cobertura_diagnosticos` explica
 el motivo y como reunir evidencia suficiente; un IQR cero no convierte
@@ -3013,6 +3026,104 @@ interpreta comas en nombres o direcciones como listas; el delimitador,
 la cantidad de celdas y la distribución de valores por celda quedan en
 la evidencia del hallazgo.
 
+## Campos de [`columnas()`](https://sebollin.github.io/lupa/reference/accesores_perfil.md)
+
+[`columnas()`](https://sebollin.github.io/lupa/reference/accesores_perfil.md)
+devuelve una fila por columna de la tabla. Sus campos, por familia (los
+de geometrías, fechas o datos personales están en todas las filas, en
+`NA` donde no corresponden):
+
+- **Identidad y tipo**: `columna`; `tipo_declarado`, la clase guardada;
+  `tipo_inferido`, lo que se lee en los valores, con
+  `estado_tipo_inferido` (por ejemplo, `confirmado` o `candidato`),
+  `proporcion_tipo_inferido`, `n_filas_analizadas_tipo` y
+  `muestreado_tipo_inferido`, si salió de una muestra.
+
+- **Universo**: `n`, las filas; `n_aplicables`, `n_no_aplica`,
+  `n_aplicabilidad_indeterminada`,
+  `n_presentes_en_aplicabilidad_indeterminada` y
+  `n_presentes_fuera_de_aplicabilidad`, el reparto de las filas según la
+  regla de `aplicabilidad` (sin regla, todas aplicables).
+
+- **Ausencia**: `n_faltantes` y `prop_faltantes`, los `NA`;
+  `n_faltantes_disfrazados` (con su desglose
+  `n_faltantes_disfrazados_textuales` y
+  `n_faltantes_disfrazados_numericos`) y `prop_faltantes_disfrazados`,
+  las marcas de ausencia; `n_faltantes_totales` y
+  `prop_faltantes_totales`, la suma. Las proporciones son sobre el
+  universo aplicable.
+
+- **Distintos y moda**: `n_distintos`, `tasa_distintos`, `moda` y
+  `frecuencia_moda`.
+
+- **Numeraciones**: si los enteros forman una secuencia densa, como un
+  correlativo: `secuencia_entera_densa`, `densidad_secuencia_entera`,
+  `n_posiciones_secuencia_entera`, `n_huecos_secuencia_entera`,
+  `hueco_maximo_secuencia_entera`, `salto_de_escala_secuencia_entera`,
+  `moda_sobresale_secuencia_entera` y los umbrales con que se decidió,
+  `umbral_densidad_secuencia_entera` y `min_distintos_secuencia_entera`.
+
+- **Largo del texto**: `longitud_minima`, `longitud_maxima`,
+  `longitud_media` y `n_longitudes_resumidas`, sobre cuántos valores se
+  calcularon.
+
+- **Resumen numérico**: `minimo`, `maximo`, `media`, `mediana`,
+  `desvio`; `minimo_exacto` y `maximo_exacto`, los extremos con sus
+  cifras exactas cuando un doble podría redondearlos;
+  `n_valores_excluidos_resumen`, lo que salió del resumen (centinelas
+  declarados, no finitos); `n_ceros`, `n_negativos`, `n_outliers`;
+  `n_nan`, `n_infinito_positivo` y `n_infinito_negativo`;
+  `estado_resumen_cuantitativo`, por qué falta una cifra (`no_aplica`,
+  `omitidos_codigo`, `omitidos_precision`...); y `unidad`, la del
+  atributo `units` de la columna.
+
+- **Centinela sospechado**: `centinela_valor` y
+  `centinela_repeticiones`, un valor con la forma de un código de «sin
+  dato» que queda fuera de los límites de la columna y cuántas veces
+  aparece, y `densidad_sin_centinela`, la densidad de la numeración sin
+  él.
+
+- **Fechas**: `minimo_fecha`, `maximo_fecha`, `media_fecha`,
+  `mediana_fecha`, `n_fechas_resumidas` y
+  `n_fechas_excluidas_granularidad`; `zona_horaria_origen`,
+  `n_filas_fecha_civil_distinta_utc` y `fecha_civil_distinta_utc`, si
+  pasar a UTC cambia el día civil. Con `resumen_fechas = TRUE`, además,
+  `n_fechas_centinela`, `n_fechas_centinela_declaradas`,
+  `n_fechas_fin_abierto`, `lectura_fechas_centinela`,
+  `n_fechas_futuras`, `lectura_fechas_futuras` y `ultimo_dato_fecha`.
+
+- **Geometrías** (columnas `sf`): `representacion_geometria`,
+  `motivo_representacion`, `crs_declarado`, `tipo_geometria`,
+  `dimension_geometria`, `dimensiones_no_evaluadas`,
+  `n_geometrias_vacias`, `n_geometrias_invalidas`,
+  `n_validez_evaluados`, `validez_criterio`, `validez_preprocesamiento`,
+  `n_fuera_de_dominio`, `n_dominio_evaluados`, `n_bbox_evaluados`,
+  `n_geometrias_analizadas`, `n_vertices_analizados`, y la caja
+  envolvente `bbox_xmin`, `bbox_xmax`, `bbox_ymin` y `bbox_ymax`, con
+  `bbox_alcance`.
+
+- **Escritura del texto**: `n_blancos`, `n_espacios_borde`,
+  `n_variantes_mayusculas`, `n_variantes_unicode` y `unicode_evaluado`;
+  `n_controles_invisibles`, con `n_invisibles_eliminables`,
+  `n_espacios_invisibles` y `n_invisibles_significativos`;
+  `n_entidades_html` y `n_separadores_en_campo`.
+
+- **Codificación**: `n_codificacion_rota`, repartido en
+  `n_codificacion_reparable`, `n_codificacion_reparable_parcialmente`,
+  `n_codificacion_irreparable` y `n_codificacion_no_se_pudo`;
+  `estado_codificacion_reparacion`; y `n_codificacion_invalida`, los
+  textos que no son UTF-8 válido.
+
+- **Números escritos como texto**: `n_numeros_texto` y
+  `proporcion_numeros_texto`; `numero_texto_convencion`, la marca
+  decimal que se leyó; `numero_texto_ambiguo`, si un separador no dice
+  si es de miles o decimal; `numero_texto_seguro`, si la conversión a
+  número es segura; `numero_texto_unidad` y `numero_texto_moneda`.
+
+- **Datos personales**: `dato_personal_posible`, `tipo_dato_personal`,
+  `proporcion_dato_personal`, `poder_discriminante_dato_personal`,
+  `dato_personal_protegido` y `detalle_proteccion_personal`.
+
 ## Hallazgos de exactitud que se pueden apagar
 
 El perfil emite cuatro hallazgos de exactitud. `texto_truncado` (valores
@@ -3045,7 +3156,10 @@ unidades o dos poblaciones distintas. Los cuatro se filtran por su
 [`descubrir_patrones()`](https://sebollin.github.io/lupa/reference/descubrir_patrones.md),
 [`detectar_dependencias()`](https://sebollin.github.io/lupa/reference/detectar_dependencias.md),
 [`proponer_modelo()`](https://sebollin.github.io/lupa/reference/proponer_modelo.md),
-[`planificar_limpieza()`](https://sebollin.github.io/lupa/reference/planificar_limpieza.md)
+[`planificar_limpieza()`](https://sebollin.github.io/lupa/reference/planificar_limpieza.md),
+[`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md),
+[`comparar_perfiles()`](https://sebollin.github.io/lupa/reference/comparar_perfiles.md),
+[`decidir_hallazgos()`](https://sebollin.github.io/lupa/reference/decidir_hallazgos.md)
 
 ## Examples
 

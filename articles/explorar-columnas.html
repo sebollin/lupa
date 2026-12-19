@@ -104,6 +104,8 @@ cada pieza;</li>
 <li>cómo se leen patrones, tipos, fechas, escalas, distribuciones,
 asociaciones y tiempo;</li>
 <li>qué mide <code><a href="../reference/analizar.html">analizar()</a></code> por su cuenta y cómo se apaga;</li>
+<li>cómo se mide a escala: el resumen de la medición, el semáforo y la
+medición dentro de una base;</li>
 <li>cuándo conviene <code><a href="../reference/perfilar.html">perfilar()</a></code> y cuándo
 <code><a href="../reference/analizar.html">analizar()</a></code>;</li>
 <li>cómo guardamos el análisis y producimos un informe HTML.</li>
@@ -188,6 +190,20 @@ cobertura de diagnósticos</td>
 </td>
 </tr>
 <tr class="even">
+<td><code>detalle_medicion</code></td>
+<td>las medidas fila a fila; sólo con
+<code>conservar_detalle_medicion = TRUE</code>
+</td>
+<td><code><a href="../reference/medir.html">medir()</a></code></td>
+</tr>
+<tr class="odd">
+<td><code>evaluacion</code></td>
+<td>la medición contra reglas con umbral; sólo con
+<code>perfil_evaluacion</code>
+</td>
+<td><code><a href="../reference/evaluar.html">evaluar()</a></code></td>
+</tr>
+<tr class="even">
 <td><code>cobertura</code></td>
 <td>qué factores del marco de calidad quedaron medidos</td>
 <td><code><a href="../reference/cobertura_analisis.html">cobertura_analisis()</a></code></td>
@@ -203,6 +219,13 @@ cobertura de diagnósticos</td>
 <td>—</td>
 </tr>
 <tr class="odd">
+<td><code>datos</code></td>
+<td>una copia de la entrada; sólo con
+<code>conservar_datos = TRUE</code>
+</td>
+<td>—</td>
+</tr>
+<tr class="even">
 <td><code>meta</code></td>
 <td>nombre, fecha y qué decisiones tomó la corrida</td>
 <td>—</td>
@@ -512,6 +535,108 @@ explican en <a href="https://sebollin.github.io/lupa/articles/marcos-y-modelos.h
 Marcos y modelos de calidad</a>.</p>
 </div>
 <div class="section level2">
+<h2 id="medir-a-escala">Medir a escala y dentro de la base<a class="anchor" aria-label="anchor" href="#medir-a-escala"></a>
+</h2>
+<p>El tablero de <code><a href="../reference/analizar.html">analizar()</a></code> sale de una medición completa,
+que guarda una medida por celda: con millones de filas, eso son millones
+de medidas en memoria. Para medir lo confirmado a esa escala hay 2
+vías.</p>
+<p>La primera es pedir sólo el resumen.
+<code><a href="../reference/modelo_desde_propuesta.html">modelo_desde_propuesta()</a></code> convierte la propuesta en un
+modelo, con las filas activas, y <code>medir(detalle = "resumen")</code>
+da una fila por métrica y objeto, con las cuentas que la sostienen:</p>
+<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">activo</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/modelo_desde_propuesta.html">modelo_desde_propuesta</a></span><span class="op">(</span><span class="va">analisis</span><span class="op">$</span><span class="va">propuesta_modelo</span><span class="op">)</span></span>
+<span><span class="va">resumen</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/medir.html">medir</a></span><span class="op">(</span></span>
+<span>  <span class="va">activo</span>, <span class="va">datos_operativos</span>,</span>
+<span>  id_medicion <span class="op">=</span> <span class="st">"enero"</span>, fecha <span class="op">=</span> <span class="st">"2026-01-15"</span>, detalle <span class="op">=</span> <span class="st">"resumen"</span></span>
+<span><span class="op">)</span></span>
+<span><span class="va">resumen</span><span class="op">[</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"metrica_instanciada"</span>, <span class="st">"resultado"</span>, <span class="st">"numerador"</span>, <span class="st">"denominador"</span>,</span>
+<span>            <span class="st">"estado_cuentas"</span><span class="op">)</span><span class="op">]</span></span>
+<span><span class="co">#&gt; </span></span>
+<span><span class="co">#&gt; <span style="color: #00BBBB;">──</span> <span style="font-weight: bold;">Resumen de medición</span> <span style="color: #00BBBB;">───────────────────────────────────────────────────────────────────</span></span></span>
+<span><span class="co">#&gt; <span style="color: #00BBBB;">ℹ</span> 5 métricas resumidas</span></span>
+<span><span class="co">#&gt;    metrica_instanciada resultado numerador denominador estado_cuentas</span></span>
+<span><span class="co">#&gt;       EntidadDuplicada 0.1538462         2          13        cierran</span></span>
+<span><span class="co">#&gt;           NoNulo:canal 0.8461538        11          13        cierran</span></span>
+<span><span class="co">#&gt;  NoNulo:codigo_usuario 0.9230769        12          13        cierran</span></span>
+<span><span class="co">#&gt;    NoNulo:fecha_evento 0.9230769        12          13        cierran</span></span>
+<span><span class="co">#&gt;           NoNulo:monto 0.9230769        12          13        cierran</span></span></code></pre></div>
+<p><code>estado_cuentas</code> dice si las cuentas de cada cifra
+cierran. Sobre ese resumen, <code><a href="../reference/semaforo_calidad.html">semaforo_calidad()</a></code> pinta cada
+cifra con cortes que declara quien mide. El paquete no trae cortes de
+fábrica ni combina dimensiones en un color de la tabla:</p>
+<div class="sourceCode" id="cb13"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="co"># Cortes de este ejemplo, no del paquete.</span></span>
+<span><span class="va">semaforo</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/semaforo_calidad.html">semaforo_calidad</a></span><span class="op">(</span><span class="va">resumen</span>, cortes <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>Completitud <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.80</span>, <span class="fl">0.95</span><span class="op">)</span>,</span>
+<span>                                                    Unicidad <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.90</span>, <span class="fl">1</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/as.data.frame.html" class="external-link">as.data.frame</a></span><span class="op">(</span><span class="va">semaforo</span><span class="op">)</span><span class="op">[</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"dimension"</span>, <span class="st">"metrica_instanciada"</span>, <span class="st">"valor"</span>,</span>
+<span>                            <span class="st">"escala_comparada"</span>, <span class="st">"nivel"</span><span class="op">)</span><span class="op">]</span></span>
+<span><span class="co">#&gt;     dimension   metrica_instanciada     valor escala_comparada    nivel</span></span>
+<span><span class="co">#&gt; 1    Unicidad      EntidadDuplicada 0.1538462        1 - valor     rojo</span></span>
+<span><span class="co">#&gt; 2 Completitud          NoNulo:canal 0.8461538            valor amarillo</span></span>
+<span><span class="co">#&gt; 3 Completitud NoNulo:codigo_usuario 0.9230769            valor amarillo</span></span>
+<span><span class="co">#&gt; 4 Completitud   NoNulo:fecha_evento 0.9230769            valor amarillo</span></span>
+<span><span class="co">#&gt; 5 Completitud          NoNulo:monto 0.9230769            valor amarillo</span></span></code></pre></div>
+<p><code>EntidadDuplicada</code> es una métrica de defecto: el semáforo
+compara <code>1 - valor</code>, como el tablero, y lo dice
+<code>escala_comparada</code>.</p>
+<p>La segunda vía es medir dentro de la base, sin traer las filas a R.
+<code><a href="../reference/medir_dbi.html">medir_dbi()</a></code> recibe el mismo modelo y una conexión DBI;
+<code>tablas</code> dice qué tabla de la base es cada entidad del
+modelo. <code><a href="../reference/plan_medicion_dbi.html">plan_medicion_dbi()</a></code> muestra antes por qué vía va
+cada métrica, sin medir nada:</p>
+<div class="sourceCode" id="cb14"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">con</span> <span class="op">&lt;-</span> <span class="fu">DBI</span><span class="fu">::</span><span class="fu"><a href="https://dbi.r-dbi.org/reference/dbConnect.html" class="external-link">dbConnect</a></span><span class="op">(</span><span class="fu">RSQLite</span><span class="fu">::</span><span class="fu"><a href="https://rsqlite.r-dbi.org/reference/SQLite.html" class="external-link">SQLite</a></span><span class="op">(</span><span class="op">)</span>, <span class="st">":memory:"</span><span class="op">)</span></span>
+<span><span class="fu">DBI</span><span class="fu">::</span><span class="fu"><a href="https://dbi.r-dbi.org/reference/dbWriteTable.html" class="external-link">dbWriteTable</a></span><span class="op">(</span><span class="va">con</span>, <span class="st">"eventos"</span>, <span class="va">datos_operativos</span><span class="op">)</span></span>
+<span><span class="va">tablas</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"entrega de ejemplo"</span> <span class="op">=</span> <span class="st">"eventos"</span><span class="op">)</span></span>
+<span><span class="va">plan</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/plan_medicion_dbi.html">plan_medicion_dbi</a></span><span class="op">(</span><span class="va">activo</span>, <span class="va">con</span>, tablas <span class="op">=</span> <span class="va">tablas</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/as.data.frame.html" class="external-link">as.data.frame</a></span><span class="op">(</span><span class="va">plan</span><span class="op">)</span><span class="op">[</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"metrica_instanciada"</span>, <span class="st">"via"</span><span class="op">)</span><span class="op">]</span></span>
+<span><span class="co">#&gt;     metrica_instanciada             via</span></span>
+<span><span class="co">#&gt; 1      EntidadDuplicada      no_medible</span></span>
+<span><span class="co">#&gt; 2          NoNulo:canal sql_consolidado</span></span>
+<span><span class="co">#&gt; 3 NoNulo:codigo_usuario sql_consolidado</span></span>
+<span><span class="co">#&gt; 4   NoNulo:fecha_evento sql_consolidado</span></span>
+<span><span class="co">#&gt; 5          NoNulo:monto sql_consolidado</span></span></code></pre></div>
+<div class="sourceCode" id="cb15"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">en_la_base</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/medir_dbi.html">medir_dbi</a></span><span class="op">(</span></span>
+<span>  <span class="va">activo</span>, <span class="va">con</span>, tablas <span class="op">=</span> <span class="va">tablas</span>, id_medicion <span class="op">=</span> <span class="st">"enero"</span>, fecha <span class="op">=</span> <span class="st">"2026-01-15"</span></span>
+<span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/as.data.frame.html" class="external-link">as.data.frame</a></span><span class="op">(</span><span class="va">en_la_base</span><span class="op">)</span><span class="op">[</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"metrica_instanciada"</span>, <span class="st">"resultado"</span>, <span class="st">"numerador"</span>,</span>
+<span>                              <span class="st">"denominador"</span><span class="op">)</span><span class="op">]</span></span>
+<span><span class="co">#&gt;     metrica_instanciada resultado numerador denominador</span></span>
+<span><span class="co">#&gt; 1          NoNulo:canal 0.8461538        11          13</span></span>
+<span><span class="co">#&gt; 2 NoNulo:codigo_usuario 0.9230769        12          13</span></span>
+<span><span class="co">#&gt; 3   NoNulo:fecha_evento 0.9230769        12          13</span></span>
+<span><span class="co">#&gt; 4          NoNulo:monto 0.9230769        12          13</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/attr.html" class="external-link">attr</a></span><span class="op">(</span><span class="va">en_la_base</span>, <span class="st">"cobertura_metricas"</span><span class="op">)</span><span class="op">[</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"metrica_instanciada"</span>, <span class="st">"estado"</span><span class="op">)</span><span class="op">]</span></span>
+<span><span class="co">#&gt;   metrica_instanciada     estado</span></span>
+<span><span class="co">#&gt; 1    EntidadDuplicada no_medible</span></span></code></pre></div>
+<p>El motor cuenta lo mismo que R en las 4 métricas de completitud.
+<code>EntidadDuplicada</code> compara filas entre sí y no tiene
+traducción a SQL: queda <code>no_medible</code>, con su motivo, y
+<code><a href="../reference/medir_dbi.html">medir_dbi()</a></code> lo avisa. Nunca se aproxima ni se cuenta como
+cero. Lo que se puede medir fila por fila y no se traduce se mide en R,
+leyendo por bloques, con <code>estrategia_no_sql = "bloques"</code>.</p>
+<p><code><a href="../reference/conformidad_dbi.html">conformidad_dbi()</a></code> comprueba, regla por regla y con
+valores inventados, que el motor de la conexión cuenta igual que R. No
+lee filas de la tabla, sólo su esquema:</p>
+<div class="sourceCode" id="cb16"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">conformidad</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/conformidad_dbi.html">conformidad_dbi</a></span><span class="op">(</span><span class="va">con</span>, <span class="va">activo</span>, tablas <span class="op">=</span> <span class="va">tablas</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/table.html" class="external-link">table</a></span><span class="op">(</span><span class="va">conformidad</span><span class="op">$</span><span class="va">conformidad</span><span class="op">)</span></span>
+<span><span class="co">#&gt; </span></span>
+<span><span class="co">#&gt; abstencion   conforme </span></span>
+<span><span class="co">#&gt;          1          7</span></span>
+<span><span class="fu">DBI</span><span class="fu">::</span><span class="fu"><a href="https://dbi.r-dbi.org/reference/dbDisconnect.html" class="external-link">dbDisconnect</a></span><span class="op">(</span><span class="va">con</span><span class="op">)</span></span></code></pre></div>
+<p>Una regla <code>no_conforme</code> deja de contarse en el motor si se
+pasa la batería a
+<code>medir_dbi(..., conformidad = conformidad)</code>. La
+<code>abstencion</code> es la de <code>EntidadDuplicada</code>, que el
+motor no mide. Los motores probados, lo que cada uno mide y la
+conformidad en un servidor real están en el artículo <a href="https://sebollin.github.io/lupa/articles/motores-y-escala.html">Motores
+y escala</a>.</p>
+</div>
+<div class="section level2">
 <h2 id="perfilar-o-analizar">⏱ ¿<code>perfilar()</code> o <code>analizar()</code>?<a class="anchor" aria-label="anchor" href="#perfilar-o-analizar"></a>
 </h2>
 <ul>
@@ -527,7 +652,7 @@ la propuesta medida, el plan y el tablero.</li>
 <p>Cada pieza está exportada, así que se puede llamar suelta sin pagar
 el recorrido entero. Por ejemplo, las frecuencias de una sola columna,
 con un tope de 3 valores:</p>
-<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb17"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">zona</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/distribucion_valores.html">distribucion_valores</a></span><span class="op">(</span><span class="va">datos_operativos</span><span class="op">[</span><span class="st">"zona"</span><span class="op">]</span>, max_valores <span class="op">=</span> <span class="fl">3</span><span class="op">)</span></span>
 <span><span class="va">zona</span><span class="op">$</span><span class="va">frecuencias</span><span class="op">[</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"valor"</span>, <span class="st">"frecuencia"</span><span class="op">)</span><span class="op">]</span></span>
 <span><span class="co">#&gt;    valor frecuencia</span></span>
@@ -548,7 +673,8 @@ falta;</li>
 <li>perfilar dentro de la base con <code><a href="../reference/perfilar_dbi.html">perfilar_dbi()</a></code>, que
 calcula los agregados en el motor y deja elegir cuántas filas trae a R
 (ver <a href="https://sebollin.github.io/lupa/articles/perfilar-una-base.html">10.
-Perfilar una base</a>).</li>
+Perfilar una base</a>);</li>
+<li>medir lo confirmado con el resumen o dentro de la base, como en <a href="#medir-a-escala">Medir a escala y dentro de la base</a>.</li>
 </ul>
 <p>Los tiempos medidos sobre tablas de ese tamaño, con su fecha y su
 entorno, están en el artículo <a href="https://sebollin.github.io/lupa/articles/evidencia-y-rendimiento.html">Evidencia
@@ -571,7 +697,7 @@ otra sesión. Por omisión, <code><a href="../reference/persistir_analisis.html"
 pequeñas, para no serializar sus entornos.</li>
 </ul>
 <p><code>meta$persistencia</code> declara qué se guardó y qué no:</p>
-<div class="sourceCode" id="cb13"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb18"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">archivo_rds</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempfile</a></span><span class="op">(</span>fileext <span class="op">=</span> <span class="st">".rds"</span><span class="op">)</span></span>
 <span><span class="fu"><a href="../reference/persistir_analisis.html">guardar_analisis</a></span><span class="op">(</span><span class="va">analisis</span>, <span class="va">archivo_rds</span><span class="op">)</span></span>
 <span><span class="va">recuperado</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/persistir_analisis.html">leer_analisis</a></span><span class="op">(</span><span class="va">archivo_rds</span><span class="op">)</span></span>
@@ -585,9 +711,13 @@ pequeñas, para no serializar sus entornos.</li>
 <span><span class="co">#&gt; [1] TRUE</span></span></code></pre></div>
 <p><code><a href="../reference/reportar.html">reportar()</a></code> convierte el análisis en un HTML
 autocontenido, que se abre en cualquier navegador sin instalar nada.
-También acepta perfiles, mediciones, evaluaciones y planes sueltos; un
-análisis ya los trae. Estas son las secciones del informe:</p>
-<div class="sourceCode" id="cb14"><pre class="downlit sourceCode r">
+También acepta perfiles, mediciones completas, evaluaciones, planes, el
+resultado de <code><a href="../reference/planificar_limpieza.html">aplicar()</a></code> y el de
+<code><a href="../reference/perfilar_coleccion.html">perfilar_coleccion()</a></code>; un análisis ya trae los primeros. No
+acepta el resumen de una medición ni el objeto entero de
+<code><a href="../reference/perfilar_dbi.html">perfilar_dbi()</a></code>: de éste se reporta
+<code>$perfil_muestra</code>. Estas son las secciones del informe:</p>
+<div class="sourceCode" id="cb19"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">archivo_html</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/reportar.html">reportar</a></span><span class="op">(</span></span>
 <span>  <span class="va">analisis</span>,</span>
 <span>  archivo <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempfile</a></span><span class="op">(</span>fileext <span class="op">=</span> <span class="st">".html"</span><span class="op">)</span>,</span>
@@ -609,7 +739,7 @@ el navegador; acá borramos los 2 archivos al terminar. Con
 valores de las columnas que parecen datos personales. El alcance de esa
 protección está en el artículo <a href="https://sebollin.github.io/lupa/articles/alcance-y-cobertura.html">Alcance
 y cobertura</a>.</p>
-<div class="sourceCode" id="cb15"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb20"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/unlink.html" class="external-link">unlink</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="va">archivo_html</span>, <span class="va">archivo_rds</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
 </div>
 <div class="section level2">
@@ -627,6 +757,10 @@ asociaciones son medidas, y se leen con los datos a la vista.</li>
 <li>Por omisión, <code><a href="../reference/analizar.html">analizar()</a></code> mide lo que la propuesta deja
 activo; <code>decision_medicion</code> dice qué se midió y
 <code>medir_propuesta = FALSE</code> lo apaga.</li>
+<li>A escala, <code>medir(detalle = "resumen")</code> da una fila por
+métrica con sus cuentas, <code><a href="../reference/semaforo_calidad.html">semaforo_calidad()</a></code> la pinta con
+cortes propios y <code><a href="../reference/medir_dbi.html">medir_dbi()</a></code> mide en la base lo que el
+motor cuenta igual que R.</li>
 <li>
 <code><a href="../reference/persistir_analisis.html">guardar_analisis()</a></code> guarda el recorrido sin los datos, y
 <code><a href="../reference/reportar.html">reportar()</a></code> lo vuelve un HTML autocontenido.</li>

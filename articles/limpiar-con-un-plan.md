@@ -197,7 +197,10 @@ acciones que marcamos a mano.
 
 [`aplicar()`](https://sebollin.github.io/lupa/reference/planificar_limpieza.md)
 ejecuta las acciones con `aplicar = TRUE` sobre una copia. El original
-queda intacto, y el registro dice qué hizo cada acción:
+queda intacto. La impresión separa las celdas que cambiaron de las filas
+que sólo se marcaron, y
+[`summary()`](https://rdrr.io/r/base/summary.html) lo dice acción por
+acción:
 
 ``` r
 
@@ -205,13 +208,26 @@ copia <- datos_administrativos
 resultado <- aplicar(plan, datos_administrativos)
 identical(datos_administrativos, copia)
 #> [1] TRUE
-resultado$registro[, c("id_accion", "estrategia", "estado", "n_cambiadas")]
-#>     id_accion                    estrategia    estado n_cambiadas
-#> 1 accion-0011       marcar_filas_duplicadas ejecutada           2
-#> 2 accion-0002 convertir_ausencias_textuales ejecutada           1
-#> 3 accion-0006 convertir_ausencias_textuales ejecutada           2
-#> 4 accion-0014    marcar_columnas_duplicadas ejecutada           1
+resultado
+#> 
+#> ── Resultado de limpieza ─────────────────────────────────────────────────────────────────
+#> ✔ 4 acciones ejecutadas
+#> 3 celdas cambiadas por las acciones (una celda que tocan dos acciones cuenta dos veces;
+#> el detalle está en `registro`)
+#> 2 filas marcadas; el detalle está en `registro`
+summary(resultado)[, c("id_accion", "estrategia", "estado", "n_cambiadas",
+                       "n_filas_marcadas")]
+#>     id_accion                    estrategia    estado n_cambiadas n_filas_marcadas
+#> 1 accion-0011       marcar_filas_duplicadas ejecutada           0                2
+#> 2 accion-0002 convertir_ausencias_textuales ejecutada           1                0
+#> 3 accion-0006 convertir_ausencias_textuales ejecutada           2                0
+#> 4 accion-0014    marcar_columnas_duplicadas ejecutada           0                0
 ```
+
+El detalle completo, con la justificación y los parámetros de cada
+acción, está en `resultado$registro`. Ahí `n_cambiadas` cuenta lo que
+tocó cada acción, y en una acción que marca eso son las filas marcadas.
+`reportar(resultado)` lo publica en un HTML.
 
 Veamos los valores antes y después en las 2 columnas que cambiaron:
 
@@ -273,6 +289,14 @@ dice `fallida` con su motivo, incluso cuando el estimado está ausente
 (`NA`). La excepción es una acción de texto cuyo problema ya resolvió
 una acción anterior del mismo plan: queda `ejecutada`, con
 `n_cambiadas = 0`.
+
+Si decidimos sobre los hallazgos con
+[`aplicar_decisiones()`](https://sebollin.github.io/lupa/reference/aplicar_decisiones.md)
+([2. Leer un
+perfil](https://sebollin.github.io/lupa/articles/leer-un-perfil.md)), el
+plan deja sin aplicar las acciones de un hallazgo descartado, también si
+el descarte no se pudo verificar: la acción sigue en el plan, con
+`aplicar = FALSE`, hasta que la activemos.
 
 Las acciones destructivas nunca son recomendadas. Aunque las activemos
 en el plan,

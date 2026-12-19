@@ -169,6 +169,18 @@ Nada de esto modifica los datos ni declara el modelo:
 Una entrega futura puede contradecirlas. La documentación del sistema es
 la que puede confirmarlas como reglas.
 
+En una base de datos, parte de esa documentación está en el catálogo del
+motor.
+[`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+lee la clave primaria, las claves únicas, las claves foráneas y las
+columnas `NOT NULL`, y las publica en `resumen_tabla$meta$catalogo`, con
+lo que el motor garantiza de cada una: lo garantizado no se vuelve a
+medir. Declarado tampoco quiere decir validado. SQLite, por ejemplo, no
+comprueba las claves foráneas si la conexión no lo pide
+(`PRAGMA foreign_keys`), y el catálogo lo dice: la clave figura con
+`validada = FALSE`. Cómo se lee está en [10. Perfilar una
+base](https://sebollin.github.io/lupa/articles/perfilar-una-base.html).
+
 ## Resumen
 
 - [`detectar_claves()`](https://sebollin.github.io/lupa/reference/detectar_claves.md)
@@ -182,7 +194,9 @@ la que puede confirmarlas como reglas.
   [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)
   las busca por su cuenta.
 - Lo que los datos cumplen hoy lo confirma la documentación del sistema,
-  no el paquete.
+  no el paquete. En una base,
+  [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+  lee del catálogo lo que el motor declara y si lo valida.
 
 ## 🧭 Paso siguiente
 

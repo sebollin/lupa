@@ -133,7 +133,8 @@ que **no** suma con las otras cuatro casillas, y el atributo
 
 [`medir()`](https://sebollin.github.io/lupa/reference/medir.md),
 [`agregar()`](https://sebollin.github.io/lupa/reference/agregar.md),
-[`indice_calidad()`](https://sebollin.github.io/lupa/reference/indice_calidad.md)
+[`indice_calidad()`](https://sebollin.github.io/lupa/reference/indice_calidad.md),
+[`semaforo_calidad()`](https://sebollin.github.io/lupa/reference/semaforo_calidad.md)
 
 ## Examples
 

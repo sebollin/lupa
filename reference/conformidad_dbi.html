@@ -128,8 +128,17 @@ usa sólo para leer el esquema de las columnas.</p></dd>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
     <p>Un <code>data.frame</code> de clase <code>conformidad_dbi</code>, con una fila por regla y
-caso. La columna <code>conformidad</code> dice si el motor cuenta igual que R, no si
-la regla se puede medir:</p><ul><li><p><code>conforme</code>: con estos valores el motor y R dan el mismo numerador y el
+caso. Sus columnas: <code>motor</code>, <code>version</code> e <code>intercalacion</code> (las del motor
+caracterizado); <code>metrica_instanciada</code> y <code>metrica</code>; <code>regla</code>, la forma de la
+regla que se tradujo (<code>no_ausente</code>, <code>en_rango</code>, <code>predicado_fila</code>...);
+<code>caso</code>, la familia de valores inventados (<code>limites_doble</code>,
+<code>limites_texto</code>...); <code>esquema</code> y <code>condicion</code> (abajo); <code>n_motor</code> y <code>n_r</code>,
+el numerador que contaron el motor y R, y <code>denominador_motor</code> y
+<code>denominador_r</code>, sus denominadores; <code>coincide</code>, si los dos pares son
+iguales; <code>conformidad</code>, <code>motivo</code>, y <code>accion</code>, lo que hará
+<code>medir_dbi(conformidad = )</code> con esa regla (<code>NA</code> si no cambia nada). La
+columna <code>conformidad</code> dice si el motor cuenta igual que R, no si la regla
+se puede medir:</p><ul><li><p><code>conforme</code>: con estos valores el motor y R dan el mismo numerador y el
 mismo denominador. No asegura que <code><a href="medir_dbi.html">medir_dbi()</a></code> mida la regla: con los
 datos reales puede abstenerse por su esquema o por una guarda.</p></li>
 <li><p><code>no_conforme</code>: el motor cuenta y da distinto que R. Es lo único que hace

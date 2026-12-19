@@ -196,8 +196,8 @@ entera[, campos]
 writeLines(strwrap(parcial$descripcion[2], 88))
 #> No se afirma que cambió la proporción de un patrón de formato: la diferencia cabe en lo
 #> que cambia una muestra de las mismas filas a otra: con los 150 valores que leyó la
-#> lectura anterior su tabla puede tener entre 0.0210 y 0.1100; con los 150 valores que
-#> leyó la lectura nueva su tabla puede tener entre 0.0730 y 0.2000.
+#> lectura anterior su tabla puede tener entre 0.0125 y 0.1435; con los 150 valores que
+#> leyó la lectura nueva su tabla puede tener entre 0.0540 y 0.2400.
 ```
 
 Con 150 valores la diferencia puede ser de la muestra, y la fila lo dice

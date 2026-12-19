@@ -58,8 +58,17 @@ conformidad_dbi(
 ## Value
 
 Un `data.frame` de clase `conformidad_dbi`, con una fila por regla y
-caso. La columna `conformidad` dice si el motor cuenta igual que R, no
-si la regla se puede medir:
+caso. Sus columnas: `motor`, `version` e `intercalacion` (las del motor
+caracterizado); `metrica_instanciada` y `metrica`; `regla`, la forma de
+la regla que se tradujo (`no_ausente`, `en_rango`, `predicado_fila`...);
+`caso`, la familia de valores inventados (`limites_doble`,
+`limites_texto`...); `esquema` y `condicion` (abajo); `n_motor` y `n_r`,
+el numerador que contaron el motor y R, y `denominador_motor` y
+`denominador_r`, sus denominadores; `coincide`, si los dos pares son
+iguales; `conformidad`, `motivo`, y `accion`, lo que hará
+`medir_dbi(conformidad = )` con esa regla (`NA` si no cambia nada). La
+columna `conformidad` dice si el motor cuenta igual que R, no si la
+regla se puede medir:
 
 - `conforme`: con estos valores el motor y R dan el mismo numerador y el
   mismo denominador. No asegura que

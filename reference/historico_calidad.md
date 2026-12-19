@@ -141,7 +141,6 @@ su evaluación.
 [`detectar_deriva_calidad()`](https://sebollin.github.io/lupa/reference/detectar_deriva_calidad.md),
 [`reportar()`](https://sebollin.github.io/lupa/reference/reportar.md)
 
-`historico_calidad()`,
 [`leer_historico()`](https://sebollin.github.io/lupa/reference/guardar_historico.md)
 
 ## Examples

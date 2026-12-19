@@ -11,7 +11,9 @@ corresponde.
 > - la señal con que `lupa` avisa que hay algo para declarar;
 > - cómo declaramos el universo de una columna, y qué error nuevo se
 >   vuelve visible;
-> - todo lo que se le puede declarar al paquete, en una sola tabla.
+> - todo lo que se le puede declarar al paquete, en una sola tabla;
+> - cómo una tabla de códigos de la base propone qué códigos significan
+>   “sin dato”.
 
 ## Qué pasa si no se declara nada
 
@@ -323,7 +325,9 @@ table(as.character(hallazgos(plano)$tipo_hallazgo))
 
 Por grupo, cada atributo se perfila contra su propio dominio. Las
 columnas enteramente ausentes dentro del grupo se descartan antes de
-perfilar, y ése es el paso que desactiva el faltante falso.
+perfilar, y ése es el paso que desactiva el faltante falso. Una columna
+vacía en toda la tabla, que todos los grupos descartan, no se pierde:
+`attr(por_grupo, "hallazgos_tabla")` la informa una vez.
 
 ``` r
 
@@ -430,11 +434,11 @@ las demás vías de perfilado los reciben por `argumentos_perfil` o `...`:
 | en qué filas corresponde una columna | `aplicabilidad` | las filas fuera del universo no cuentan como faltantes; aparece `valor_fuera_de_aplicabilidad`; la regla queda en [`cobertura()`](https://sebollin.github.io/lupa/reference/accesores_perfil.md) |
 | que la ausencia nunca es defecto | `columnas_opcionales` | los faltantes no se informan; si la columna sigue muy vacía, `regla_silencia_ausencia` |
 | que un número es un código, no una magnitud | `columnas_codigo` | sin media, mediana, desvío, límites de Tukey ni Benford; se conservan mínimo, máximo, moda y conteos; en [`analizar()`](https://sebollin.github.io/lupa/reference/analizar.md), escala nominal |
-| qué números significan “sin dato” | `sentinelas_numericos` | se cuentan como faltantes disfrazados y ninguna otra familia los lee como valor: salen de media, mediana, mínimo, máximo, desvío, de los cuantiles de [`analizar()`](https://sebollin.github.io/lupa/reference/analizar.md), de los patrones, las reglas entre columnas, las dependencias y las asociaciones, y el predicado de `aplicabilidad` que los lee deja la fila indeterminada. Las cuentas de presencia (`n_distintos`, la moda) siguen contando la celda guardada |
-| qué textos significan “sin dato” | `cadenas_ausencia` | se suman a los que el paquete reconoce, se cuentan como faltantes disfrazados y, como los centinelas declarados, ninguna otra familia los lee como valor |
+| qué números significan “sin dato” | `sentinelas_numericos` (un vector para toda la tabla, o una lista por columna: `list(edad = 999)`) | se cuentan como faltantes disfrazados y ninguna otra familia los lee como valor: salen de media, mediana, mínimo, máximo, desvío, de los cuantiles de [`analizar()`](https://sebollin.github.io/lupa/reference/analizar.md), de los patrones, las reglas entre columnas, las dependencias y las asociaciones, y el predicado de `aplicabilidad` que los lee deja la fila indeterminada. Las cuentas de presencia (`n_distintos`, la moda) siguen contando la celda guardada |
+| qué textos significan “sin dato” | `cadenas_ausencia` (vector o lista por columna, como el anterior) | se suman a los que el paquete reconoce, se cuentan como faltantes disfrazados y, como los centinelas declarados, ninguna otra familia los lee como valor |
 | dónde un cero o un negativo no es admisible | `columnas_sin_ceros`, `columnas_no_negativas` | aparecen `ceros_no_permitidos` y `negativos_no_permitidos` |
 | qué valores puede tomar una columna | `dominios` | lo que cae afuera sale `valor_fuera_dominio`, con severidad `error`. Sin declararlo, el nombre de la columna alcanza para edades, porcentajes, coordenadas y fechas; `FALSE` lo apaga |
-| qué fechas significan “sin dato” | `centinelas_fecha` | se acusan como `error` desde la primera aparición |
+| qué fechas significan “sin dato” | `centinelas_fecha` | se acusan como `error`, en `fecha_centinela`, desde la primera aparición. No son ausencia declarada como las 2 anteriores: siguen en el rango de la columna y no cuentan como faltantes |
 | qué columnas son el inicio y el fin de un período | `periodos` | `general$periodos` cuenta los válidos, los abiertos y los que terminan antes de empezar |
 | qué columnas identifican una fila | `clave` | la trazabilidad trae el valor de la clave de cada fila señalada; una clave repetida o con ausentes es un `error` (`clave_no_unica`, `clave_con_ausentes`) |
 | qué columnas traen datos personales | `columnas_personales` | se clasifican como datos personales aunque ni el nombre ni la forma los delaten, y con `proteger_datos_personales = TRUE` sus valores salen enmascarados |
@@ -486,11 +490,14 @@ rbind(
 #> 2    edad                       3  40.85714     62                           3
 ```
 
-`sentinelas_numericos` reemplaza la lista entera: declaramos exactamente
-los valores que valen como “sin dato” en nuestros datos. El paquete trae
-además `sentinelas_naniar`, una lista más amplia. Se pide de manera
-explícita, porque valores como `66`, `77` y `88` pueden ser datos
-legítimos:
+Un vector en `sentinelas_numericos` reemplaza la lista entera, en todas
+las columnas: declaramos exactamente los valores que valen como “sin
+dato” en nuestros datos. Una lista por columna, `list(edad = 999)`, la
+reemplaza sólo en las columnas que nombra; las demás conservan la lista
+por omisión, con su reserva. Sirve cuando un `99` es «no sabe» en una
+columna y una edad en la de al lado. El paquete trae además
+`sentinelas_naniar`, una lista más amplia. Se pide de manera explícita,
+porque valores como `66`, `77` y `88` pueden ser datos legítimos:
 
 ``` r
 
@@ -505,6 +512,86 @@ c(
 #> por_omision      naniar 
 #>           0           2
 ```
+
+### Una tabla de códigos que dice qué es “sin dato”
+
+En una base, los códigos suelen tener su propia tabla, con una etiqueta
+por código. Si la etiqueta dice «No sabe» o «Sin dato», esa tabla ya
+sabe qué declarar.
+[`detectar_tablas_codigos()`](https://sebollin.github.io/lupa/reference/detectar_tablas_codigos.md)
+busca en una colección las tablas chicas que otras usan como códigos,
+lee sus etiquetas y **propone** declarar esos códigos como ausencia en
+cada columna que los usa. No aplica nada: cada propuesta nace con
+`incluir = FALSE`.
+
+``` r
+
+con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+sql <- c(
+  "CREATE TABLE nivel (cod INTEGER PRIMARY KEY, etiqueta TEXT)",
+  paste("INSERT INTO nivel VALUES (1, 'Primaria'), (2, 'Secundaria'),",
+        "(9, 'No sabe'), (999, 'Nivel completo')"),
+  "CREATE TABLE personas (id INTEGER, nivel INTEGER REFERENCES nivel (cod))"
+)
+for (sentencia in sql) invisible(DBI::dbExecute(con, sentencia))
+personas <- data.frame(id = 1:40, nivel = rep(c(1L, 2L, 9L, 999L), 10))
+invisible(DBI::dbAppendTable(con, "personas", personas))
+
+base <- coleccion(con, c("nivel", "personas"))
+tablas_codigos <- detectar_tablas_codigos(
+  base, perfilar_coleccion(base, bloque_muestra = "solo_agregados")
+)
+propuesta <- tablas_codigos$propuesta
+as.data.frame(propuesta)[, c("codigo", "etiqueta", "columna", "semantica",
+                             "incluir", "n_filas")]
+#>   codigo       etiqueta columna             semantica incluir n_filas
+#> 1      9        No sabe   nivel           no_responde   FALSE      10
+#> 2    999 Nivel completo   nivel codigo_valido_contado      NA      10
+```
+
+El `9` («No sabe») es una ausencia que nadie declaró. El `999` es al
+revés: un código válido («Nivel completo») que la lista por omisión
+sospecha. Sale con `semantica = "codigo_valido_contado"` e
+`incluir = NA`, para que no pase inadvertido. Confirmamos el `9`, y
+[`ausencias_desde_propuesta()`](https://sebollin.github.io/lupa/reference/ausencias_desde_propuesta.md)
+arma la declaración por columna:
+
+``` r
+
+propuesta$incluir <- propuesta$semantica == "no_responde"
+declaracion <- ausencias_desde_propuesta(propuesta, tabla = "personas")
+declaracion
+#> $sentinelas_numericos
+#> $sentinelas_numericos$nivel
+#> [1] 9
+disfrazados <- function(perfil) {
+  h <- hallazgos(perfil)
+  h$evidencia[h$tipo_hallazgo == "faltantes_disfrazados" & h$columna == "nivel"]
+}
+c(
+  por_omision = disfrazados(perfilar(personas, analizar_dependencias = FALSE)),
+  declarado = disfrazados(do.call(
+    perfilar, c(list(personas, analizar_dependencias = FALSE), declaracion)
+  ))
+)
+#> por_omision   declarado 
+#>  "999 (10)"    "9 (10)"
+DBI::dbDisconnect(con)
+```
+
+Por omisión, el perfil contaba como faltante el `999`, que es un nivel
+válido, y no veía el `9`. Con la declaración cuenta el `9`, y el `999`
+deja de contarse: la entrada de una columna reemplaza la lista por
+omisión sólo en ella. La misma declaración sirve para
+[`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md),
+y sin `tabla`,
+[`ausencias_desde_propuesta()`](https://sebollin.github.io/lupa/reference/ausencias_desde_propuesta.md)
+la arma por tabla para
+[`perfilar_coleccion()`](https://sebollin.github.io/lupa/reference/perfilar_coleccion.md).
+Cómo se reconoce una tabla de códigos y qué etiquetas cuentan está en
+[`?detectar_tablas_codigos`](https://sebollin.github.io/lupa/reference/detectar_tablas_codigos.md)
+y en el artículo
+[Colecciones](https://sebollin.github.io/lupa/articles/colecciones.html).
 
 El artículo [Alcance y
 cobertura](https://sebollin.github.io/lupa/articles/alcance-y-cobertura.html)
@@ -526,7 +613,10 @@ trae los detalles de cada declaración:
 - Declarar el universo hace visible `valor_fuera_de_aplicabilidad`, el
   error del otro lado.
 - Códigos, centinelas, claves, datos personales y unidades se declaran
-  igual: el paquete no los adivina.
+  igual: el paquete no los adivina. Los centinelas se declaran para toda
+  la tabla o por columna, y una tabla de códigos de la base puede
+  proponerlos
+  ([`detectar_tablas_codigos()`](https://sebollin.github.io/lupa/reference/detectar_tablas_codigos.md)).
 
 ## 🧭 Paso siguiente
 

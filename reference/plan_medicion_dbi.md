@@ -114,10 +114,10 @@ plan_medicion_dbi(
   memoria: en DuckDB con `try(decode())` (una versión sin
   [`try()`](https://rdrr.io/r/base/try.html) lo declara `no_medible`) y
   en SQLite con su guarda de siempre para el texto no ASCII, porque
-  SQLite no valida UTF-8. En PostgreSQL, MySQL, MariaDB y SQL Server la
-  traducción está escrita pero todavía no se comparó con la medición en
-  memoria: se declara `no_medible` con ese motivo, y con
-  `estrategia_no_sql = "bloques"` la regla se mide en R, por bytes.
+  SQLite no valida UTF-8. En PostgreSQL, MySQL, MariaDB y SQL Server
+  esas reglas quedan `no_medible`, con el motivo, porque su traducción
+  no se comparó con la medición en memoria; con
+  `estrategia_no_sql = "bloques"` se miden en R, por bytes.
 
 - compilar:
 

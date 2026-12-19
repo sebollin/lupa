@@ -340,7 +340,7 @@ con universo de trescientas, treinta de ellas vacías: declarándolo, la
 proporción de faltantes es <code>0,100</code>, no hay hallazgo y el plan no propone
 nada; sin declararlo son <code>0,730</code>, sale <code>faltantes</code> y el plan propone dos
 acciones.</p>
-<p>El universo tambien llega a la limpieza. El perfil guarda la regla, el plan
+<p>El universo también llega a la limpieza. El perfil guarda la regla, el plan
 la lleva y <code><a href="planificar_limpieza.html">aplicar()</a></code> no toca las celdas que quedan fuera: una <code>S/D</code> en una
 fila donde la columna no corresponde no se convierte en ausencia, y las
 acciones que marcan o eliminan filas solo consideran ese universo. Si la
@@ -403,8 +403,15 @@ dos o más columnas ausentes, al menos 10 filas y al menos 1 % de la tabla,
 y 1,5 veces lo esperado por independencia, es un grupo conjunto. Las
 columnas con más de 90 % de ausencias quedan afuera porque ahí la
 coincidencia es trivial. Si el tope de 40 columnas recorta el grupo, el
-texto dice cuántas más faltan en esas mismas filas. Para la dependencia se
-exige una diferencia de al menos 20 puntos entre dos grupos de otra
+texto dice cuántas más faltan en esas mismas filas. Una columna cuya
+ausencia cae entera en grupos conjuntos no se examina además como
+<code>posible_ausencia_estructural</code>: si otra columna predice en qué filas falta
+el grupo entero, con la misma búsqueda y el mismo 99 %, la evidencia del
+grupo publica la condición y cuántas de sus filas explica, y la sugerencia
+trae la línea de <code>aplicabilidad</code> para cada columna. Si no hay regla y el
+tope de 30 determinantes dejó columnas sin probar, la evidencia lo dice.
+Para la dependencia se exige una diferencia de al menos 20 puntos entre
+dos grupos de otra
 columna, con al menos 20 filas por grupo y 10 ausentes en el grupo más
 incompleto; los grupos son los niveles de una columna categórica de hasta
 20 valores, o el máximo observado de una columna numérica contra el resto.
@@ -462,9 +469,14 @@ otro hallazgo del perfil: el perfil se calcula sobre la tabla con las
 celdas declaradas en <code>NA</code>, y solo unas pocas cuentas ven la celda tal como
 está guardada. Son las de ausencia (<code>n_faltantes</code>, los faltantes
 disfrazados, <code>n_valores_excluidos_resumen</code> y su estado: lo declarado se
-cuenta una sola vez, como faltante disfrazado), las de presencia
-(<code>n_distintos</code>, <code>tasa_distintos</code>, la moda) y el tipo inferido. Todo lo
-demás la lee como ausente: el resumen y la secuencia entera, los atípicos,
+cuenta una sola vez, como faltante disfrazado) y las de presencia
+(<code>n_distintos</code>, <code>tasa_distintos</code>, la moda). El tipo inferido sale de los
+valores que quedan: una cadena declarada no vota, y un centinela numérico
+declarado sí, porque es un número. Si quedan menos de cinco, el tipo es el
+de la columna guardada, como sin declarar nada: dos números entre noventa
+<code>S/D</code> no hacen una columna de números. Los cinco se cuentan entre los
+valores que analiza la inferencia: con una <code>muestra</code> menor que la columna,
+los de la muestra. Todo lo demás la lee como ausente: el resumen y la secuencia entera, los atípicos,
 la concentración, los dominios y las reglas de fecha, los formatos de
 fecha, los textos y números escritos, los patrones, los datos personales,
 la ley de Benford, las relaciones de orden, aritméticas y funcionales, la
@@ -1337,26 +1349,26 @@ pero no el de pares.</p></dd>
 
 
 <dt id="arg-max-largo-valor-vocabulario">max_largo_valor_vocabulario<a class="anchor" aria-label="anchor" href="#arg-max-largo-valor-vocabulario"></a></dt>
-<dd><p>Maximo de bytes o caracteres permitido en
-cada valor que entra en los diagnosticos textuales costosos. Por defecto es
-<code>10000</code>, elegido porque las expresiones regulares, la normalizacion y la
-comparacion de textos largos dejan de ser una medida razonable. Los valores
-que superan el tope quedan fuera de esos diagnosticos, se cuentan completos
+<dd><p>Máximo de bytes o caracteres permitido en
+cada valor que entra en los diagnósticos textuales costosos. Por defecto es
+<code>10000</code>, elegido porque las expresiones regulares, la normalización y la
+comparación de textos largos dejan de ser una medida razonable. Los valores
+que superan el tope quedan fuera de esos diagnósticos, se cuentan completos
 para las medidas de la columna y se declaran en <code>cobertura_diagnosticos</code>.
-<code>Inf</code> quita el tope. El limite especifico de casi duplicados conserva este
+<code>Inf</code> quita el tope. El límite específico de casi duplicados conserva este
 mismo valor para no ejecutar una distancia sobre cadenas sin presupuesto.
 La inferencia de tipo, los conteos baratos, las dependencias, los
-estadisticos y la clasificacion de datos personales se calculan sobre el
-universo completo que resulte aplicable; esta ultima mira de cada texto
+estadísticos y la clasificación de datos personales se calculan sobre el
+universo completo que resulte aplicable; esta última mira de cada texto
 largo sus dos puntas, sin los espacios del borde, que alcanzan para saber si
 es un correo o un documento.
-Cada diagnostico que omita los valores largos agrega su propia fila de
+Cada diagnóstico que omita los valores largos agrega su propia fila de
 cobertura, con <code>dependencia = "texto_largo_no_evaluado"</code>.</p></dd>
 
 
 <dt id="arg-max-celdas-muestra">max_celdas_muestra<a class="anchor" aria-label="anchor" href="#arg-max-celdas-muestra"></a></dt>
-<dd><p>Maximo de celdas que puede contener la muestra
-comun de los diagnosticos que muestrean filas. Por defecto es <code>1000000</code>;
+<dd><p>Máximo de celdas que puede contener la muestra
+común de los diagnósticos que muestrean filas. Por defecto es <code>1000000</code>;
 se calcula como filas efectivas por columnas de la tabla. Si reduce la
 muestra, <code>cobertura_diagnosticos</code> informa las filas y celdas solicitadas,
 el umbral y el nuevo alcance. <code>Inf</code> desactiva este tope. Uno que no deja
@@ -1365,8 +1377,8 @@ celda por columna.</p></dd>
 
 
 <dt id="arg-max-bytes-muestra">max_bytes_muestra<a class="anchor" aria-label="anchor" href="#arg-max-bytes-muestra"></a></dt>
-<dd><p>Maximo de bytes de la muestra materializada que
-alimenta los diagnosticos que muestrean filas. Por defecto es <code>512 MiB</code>.
+<dd><p>Máximo de bytes de la muestra materializada que
+alimenta los diagnósticos que muestrean filas. Por defecto es <code>512 MiB</code>.
 Si la tabla no supera <code>muestra</code> y cabe entera, se lee entera. Si no, la
 muestra es el prefijo más largo de la huella que cabe en este tope y en
 <code>max_celdas_muestra</code>: primero se mide el candidato entero y, sólo si no
@@ -1383,13 +1395,13 @@ ocupa más y, con el mismo tope, se muestrea en menos filas.</p></dd>
 <dt id="arg-avisar-costo-tabla-ancha">avisar_costo_tabla_ancha<a class="anchor" aria-label="anchor" href="#arg-avisar-costo-tabla-ancha"></a></dt>
 <dd><p>Si es <code>TRUE</code>, avisa en sesiones interactivas
 cuando las celdas proyectadas superan <code>umbral_celdas_aviso_tabla_ancha</code>.
-El aviso es una estimacion y queda en silencio en scripts no interactivos.</p></dd>
+El aviso es una estimación y queda en silencio en scripts no interactivos.</p></dd>
 
 
 <dt id="arg-umbral-celdas-aviso-tabla-ancha">umbral_celdas_aviso_tabla_ancha<a class="anchor" aria-label="anchor" href="#arg-umbral-celdas-aviso-tabla-ancha"></a></dt>
 <dd><p>Cantidad de celdas a partir de la cual
 se emite el aviso de tabla ancha. Por defecto, <code>100000</code>; <code>Inf</code> lo desactiva
-explicitamente.</p></dd>
+explícitamente.</p></dd>
 
 
 <dt id="arg-dominios">dominios<a class="anchor" aria-label="anchor" href="#arg-dominios"></a></dt>
@@ -1537,11 +1549,11 @@ contienen esos valores, no sólo las filas defectuosas; por eso su total
 puede ser mayor que <code>n_afectados</code>. En <code>casi_duplicados_vocabulario</code>, la
 traza incluye todas las filas cuyos
 valores pertenecen al grupo elegido, incluida la forma dominante. La
-distancia es una senal heuristica, no una prueba de que cada fila deba
-corregirse; la evidencia declara cuantas filas mostradas pertenecen a las
-formas variantes y cuantas a las formas dominantes.
+distancia es una señal heurística, no una prueba de que cada fila deba
+corregirse; la evidencia declara cuántas filas mostradas pertenecen a las
+formas variantes y cuántas a las formas dominantes.
 En <code>filas_duplicadas</code>, el conteo y la traza incluyen todas las filas
-participantes de los grupos; el numero de excedentes queda en la
+participantes de los grupos; el número de excedentes queda en la
 evidencia. <code>columnas_duplicadas</code> publica un hallazgo por grupo de
 columnas con el mismo contenido, no uno por par: <code>columna</code> es la primera
 del grupo en el orden de los datos, la evidencia nombra a todas
@@ -1990,7 +2002,7 @@ no, porque la conversión descarta lo que no puede leer en los dos casos—,
 <code>n_valores_excluidos_resumen</code> y
 <code>estado_resumen_cuantitativo = "calculados_sobre_valores"</code> declaran ese
 alcance parcial.</p>
-<p>Los limites de Tukey se publican solo cuando hay al menos 20 valores finitos
+<p>Los límites de Tukey se publican solo cuando hay al menos 20 valores finitos
 y el recorrido intercuartilico es positivo. Si falta alguna condicion,
 <code>n_outliers</code> queda en <code>NA</code> y <code>cobertura_diagnosticos</code> explica el motivo y
 como reunir evidencia suficiente; un IQR cero no convierte una categoria
@@ -2819,6 +2831,86 @@ delimitador, la cantidad de celdas y la distribución de valores por celda
 quedan en la evidencia del hallazgo.</p>
     </div>
     <div class="section level2">
+    <h2 id="campos-de-columnas-">Campos de <code><a href="accesores_perfil.html">columnas()</a></code><a class="anchor" aria-label="anchor" href="#campos-de-columnas-"></a></h2>
+
+
+<p><code><a href="accesores_perfil.html">columnas()</a></code> devuelve una fila por columna de la tabla. Sus campos, por
+familia (los de geometrías, fechas o datos personales están en todas las
+filas, en <code>NA</code> donde no corresponden):</p><ul><li><p><strong>Identidad y tipo</strong>: <code>columna</code>; <code>tipo_declarado</code>, la clase guardada;
+<code>tipo_inferido</code>, lo que se lee en los valores, con
+<code>estado_tipo_inferido</code> (por ejemplo, <code>confirmado</code> o <code>candidato</code>),
+<code>proporcion_tipo_inferido</code>, <code>n_filas_analizadas_tipo</code> y
+<code>muestreado_tipo_inferido</code>, si salió de una muestra.</p></li>
+<li><p><strong>Universo</strong>: <code>n</code>, las filas; <code>n_aplicables</code>, <code>n_no_aplica</code>,
+<code>n_aplicabilidad_indeterminada</code>,
+<code>n_presentes_en_aplicabilidad_indeterminada</code> y
+<code>n_presentes_fuera_de_aplicabilidad</code>, el reparto de las filas según la
+regla de <code>aplicabilidad</code> (sin regla, todas aplicables).</p></li>
+<li><p><strong>Ausencia</strong>: <code>n_faltantes</code> y <code>prop_faltantes</code>, los <code>NA</code>;
+<code>n_faltantes_disfrazados</code> (con su desglose
+<code>n_faltantes_disfrazados_textuales</code> y <code>n_faltantes_disfrazados_numericos</code>)
+y <code>prop_faltantes_disfrazados</code>, las marcas de ausencia;
+<code>n_faltantes_totales</code> y <code>prop_faltantes_totales</code>, la suma. Las
+proporciones son sobre el universo aplicable.</p></li>
+<li><p><strong>Distintos y moda</strong>: <code>n_distintos</code>, <code>tasa_distintos</code>, <code>moda</code> y
+<code>frecuencia_moda</code>.</p></li>
+<li><p><strong>Numeraciones</strong>: si los enteros forman una secuencia densa, como un
+correlativo: <code>secuencia_entera_densa</code>, <code>densidad_secuencia_entera</code>,
+<code>n_posiciones_secuencia_entera</code>, <code>n_huecos_secuencia_entera</code>,
+<code>hueco_maximo_secuencia_entera</code>, <code>salto_de_escala_secuencia_entera</code>,
+<code>moda_sobresale_secuencia_entera</code> y los umbrales con que se decidió,
+<code>umbral_densidad_secuencia_entera</code> y <code>min_distintos_secuencia_entera</code>.</p></li>
+<li><p><strong>Largo del texto</strong>: <code>longitud_minima</code>, <code>longitud_maxima</code>,
+<code>longitud_media</code> y <code>n_longitudes_resumidas</code>, sobre cuántos valores se
+calcularon.</p></li>
+<li><p><strong>Resumen numérico</strong>: <code>minimo</code>, <code>maximo</code>, <code>media</code>, <code>mediana</code>, <code>desvio</code>;
+<code>minimo_exacto</code> y <code>maximo_exacto</code>, los extremos con sus cifras exactas
+cuando un doble podría redondearlos; <code>n_valores_excluidos_resumen</code>, lo que
+salió del resumen (centinelas declarados, no finitos); <code>n_ceros</code>,
+<code>n_negativos</code>, <code>n_outliers</code>; <code>n_nan</code>, <code>n_infinito_positivo</code> y
+<code>n_infinito_negativo</code>; <code>estado_resumen_cuantitativo</code>, por qué falta una
+cifra (<code>no_aplica</code>, <code>omitidos_codigo</code>, <code>omitidos_precision</code>...); y
+<code>unidad</code>, la del atributo <code>units</code> de la columna.</p></li>
+<li><p><strong>Centinela sospechado</strong>: <code>centinela_valor</code> y <code>centinela_repeticiones</code>,
+un valor con la forma de un código de «sin dato» que queda fuera de los
+límites de la columna y cuántas veces aparece, y
+<code>densidad_sin_centinela</code>, la densidad de la numeración sin él.</p></li>
+<li><p><strong>Fechas</strong>: <code>minimo_fecha</code>, <code>maximo_fecha</code>, <code>media_fecha</code>,
+<code>mediana_fecha</code>, <code>n_fechas_resumidas</code> y
+<code>n_fechas_excluidas_granularidad</code>; <code>zona_horaria_origen</code>,
+<code>n_filas_fecha_civil_distinta_utc</code> y <code>fecha_civil_distinta_utc</code>, si pasar
+a UTC cambia el día civil. Con <code>resumen_fechas = TRUE</code>, además,
+<code>n_fechas_centinela</code>, <code>n_fechas_centinela_declaradas</code>,
+<code>n_fechas_fin_abierto</code>, <code>lectura_fechas_centinela</code>, <code>n_fechas_futuras</code>,
+<code>lectura_fechas_futuras</code> y <code>ultimo_dato_fecha</code>.</p></li>
+<li><p><strong>Geometrías</strong> (columnas <code>sf</code>): <code>representacion_geometria</code>,
+<code>motivo_representacion</code>, <code>crs_declarado</code>, <code>tipo_geometria</code>,
+<code>dimension_geometria</code>, <code>dimensiones_no_evaluadas</code>,
+<code>n_geometrias_vacias</code>, <code>n_geometrias_invalidas</code>, <code>n_validez_evaluados</code>,
+<code>validez_criterio</code>, <code>validez_preprocesamiento</code>, <code>n_fuera_de_dominio</code>,
+<code>n_dominio_evaluados</code>, <code>n_bbox_evaluados</code>, <code>n_geometrias_analizadas</code>,
+<code>n_vertices_analizados</code>, y la caja envolvente <code>bbox_xmin</code>, <code>bbox_xmax</code>,
+<code>bbox_ymin</code> y <code>bbox_ymax</code>, con <code>bbox_alcance</code>.</p></li>
+<li><p><strong>Escritura del texto</strong>: <code>n_blancos</code>, <code>n_espacios_borde</code>,
+<code>n_variantes_mayusculas</code>, <code>n_variantes_unicode</code> y <code>unicode_evaluado</code>;
+<code>n_controles_invisibles</code>, con <code>n_invisibles_eliminables</code>,
+<code>n_espacios_invisibles</code> y <code>n_invisibles_significativos</code>;
+<code>n_entidades_html</code> y <code>n_separadores_en_campo</code>.</p></li>
+<li><p><strong>Codificación</strong>: <code>n_codificacion_rota</code>, repartido en
+<code>n_codificacion_reparable</code>, <code>n_codificacion_reparable_parcialmente</code>,
+<code>n_codificacion_irreparable</code> y <code>n_codificacion_no_se_pudo</code>;
+<code>estado_codificacion_reparacion</code>; y <code>n_codificacion_invalida</code>, los
+textos que no son UTF-8 válido.</p></li>
+<li><p><strong>Números escritos como texto</strong>: <code>n_numeros_texto</code> y
+<code>proporcion_numeros_texto</code>; <code>numero_texto_convencion</code>, la marca decimal
+que se leyó; <code>numero_texto_ambiguo</code>, si un separador no dice si es de
+miles o decimal; <code>numero_texto_seguro</code>, si la conversión a número es
+segura; <code>numero_texto_unidad</code> y <code>numero_texto_moneda</code>.</p></li>
+<li><p><strong>Datos personales</strong>: <code>dato_personal_posible</code>, <code>tipo_dato_personal</code>,
+<code>proporcion_dato_personal</code>, <code>poder_discriminante_dato_personal</code>,
+<code>dato_personal_protegido</code> y <code>detalle_proteccion_personal</code>.</p></li>
+</ul></div>
+    <div class="section level2">
     <h2 id="hallazgos-de-exactitud-que-se-pueden-apagar">Hallazgos de exactitud que se pueden apagar<a class="anchor" aria-label="anchor" href="#hallazgos-de-exactitud-que-se-pueden-apagar"></a></h2>
 
 
@@ -2849,7 +2941,8 @@ poblaciones distintas. Los cuatro se filtran por su <code>tipo_hallazgo</code>.<
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>
     <div class="dont-index"><p><code><a href="descubrir_patrones.html">descubrir_patrones()</a></code>, <code><a href="detectar_dependencias.html">detectar_dependencias()</a></code>,
-<code><a href="proponer_modelo.html">proponer_modelo()</a></code>, <code><a href="planificar_limpieza.html">planificar_limpieza()</a></code></p></div>
+<code><a href="proponer_modelo.html">proponer_modelo()</a></code>, <code><a href="planificar_limpieza.html">planificar_limpieza()</a></code>, <code><a href="perfilar_dbi.html">perfilar_dbi()</a></code>,
+<code><a href="comparar_perfiles.html">comparar_perfiles()</a></code>, <code><a href="decidir_hallazgos.html">decidir_hallazgos()</a></code></p></div>
     </div>
 
     <div class="section level2">

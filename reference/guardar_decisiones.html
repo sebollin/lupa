@@ -116,7 +116,13 @@ cuál se usó.</p></dd>
     </div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
-    <p>El archivo se escribe en UTF-8 con marca de orden de bytes, que es lo que una
+    <p>A mano se editan <code>decision</code>, <code>motivo</code>, <code>quien</code> y <code>fecha</code>. Las demás columnas
+son lo que se vio al decidir (<code>severidad</code>, <code>n_afectados</code>, <code>evidencia</code>, las
+huellas y <code>detalle</code>) y no se editan: <code><a href="aplicar_decisiones.html">aplicar_decisiones()</a></code> las compara con
+la corrida nueva, y una fila escrita sin ellas, o con ellas cambiadas, vuelve
+como <code>revisar</code>. Para decidir sobre un hallazgo nuevo, conviene hacerlo con
+<code><a href="decidir_hallazgos.html">decidir_hallazgos()</a></code> y pasar el resultado anterior en <code>decisiones</code>.</p>
+<p>El archivo se escribe en UTF-8 con marca de orden de bytes, que es lo que una
 planilla necesita para abrirlo con sus acentos. Al leer se acepta UTF-8 con o
 sin marca, con coma o punto y coma; si los bytes no son UTF-8 válido se leen
 como Windows-1252 (lo que guarda una planilla de Windows) y se avisa. La
@@ -149,7 +155,7 @@ un motivo se conservan tal cual.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   tipo_hallazgo       decision                 motivo           quien</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 1     faltantes falso_positivo Revisado en la fuente. equipo de datos</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>                  fecha  severidad n_afectados</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 1 2026-12-18T10:46:44Z sospechoso           2</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 1 2026-12-19T01:04:41Z sospechoso           2</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>                                             evidencia huella_valores</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 1 0 ausentes reales y 2 disfrazados (0.154 del total)           &lt;NA&gt;</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   huella_filas                                                    detalle</span>

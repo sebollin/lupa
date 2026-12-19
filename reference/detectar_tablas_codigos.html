@@ -189,7 +189,13 @@ contar queda con <code>n_filas = NA</code> y su <code>motivo</code>.</p>
 <p><strong>Un código válido que el perfil cuenta como ausencia.</strong> Si un código está
 en la lista incorporada de marcas (<code>NC</code>, <code>999</code>) y su etiqueta no es de
 ausencia («Nivel completo»), la fila sale con <code>semantica = "codigo_valido_contado"</code> e <code>incluir = NA</code>: el perfil lo cuenta como faltante
-disfrazado y hoy no hay cómo retirar una marca incorporada de una columna.</p>
+disfrazado. Si el código es un número, se retira de esa columna declarándole
+su propia lista, porque la entrada de una columna en <code>sentinelas_numericos</code>
+reemplaza la lista por omisión sólo en ella: la que arma
+<code><a href="ausencias_desde_propuesta.html">ausencias_desde_propuesta()</a></code> con los códigos confirmados ya lo hace, y si no
+hay ninguno que declarar, <code>sentinelas_numericos = list(&lt;columna&gt; = numeric())</code>.
+Una marca de texto incorporada (<code>NC</code>) no se puede retirar: <code>cadenas_ausencia</code>
+sólo agrega.</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>

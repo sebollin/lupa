@@ -199,7 +199,8 @@ lectura de catálogo ya disponible.</p>
 <span>  periodos <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  resumen_fechas <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  fecha <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  estrategia_no_sql <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"no_medible"</span>, <span class="st">"bloques"</span><span class="op">)</span></span>
+<span>  estrategia_no_sql <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"no_medible"</span>, <span class="st">"bloques"</span><span class="op">)</span>,</span>
+<span>  cuentas_tabla_entera <span class="op">=</span> <span class="cn">TRUE</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -640,6 +641,19 @@ se publica. Si <code><a href="perfilar.html">perfilar()</a></code> no lee las do
 pasa de cinco millones de filas —ahí se deja de leer—, el periodo queda
 <code>no_disponible</code> con su motivo. Leer por bloques es lo que R lee en
 cualquier motor. Mismo nombre y valores que en <code><a href="medir_dbi.html">medir_dbi()</a></code>.</p></dd>
+
+
+<dt id="arg-cuentas-tabla-entera">cuentas_tabla_entera<a class="anchor" aria-label="anchor" href="#arg-cuentas-tabla-entera"></a></dt>
+<dd><p><code>TRUE</code> (por omisión) o <code>FALSE</code>. Con <code>FALSE</code> el motor no
+cuenta las filas repetidas de la tabla entera (<code>meta$duplicados_exactos</code> queda
+<code>no_solicitado</code>) ni sus faltantes disfrazados (sin
+<code>resumen_tabla$columnas$n_faltantes_disfrazados</code>): son las dos cuentas que la
+recorren otra vez además de los agregados de cada columna, y en una tabla ancha o
+grande pueden ser lo más caro de la corrida. <code>perfil_muestra</code> sigue contando los
+suyos sobre lo que lee. El plan las lista con cero consultas. Con
+<code>universo = "muestra_motor"</code> o <code>bloque_filas</code> el motor no las cuenta nunca: el plan
+las lista con cero y el motivo de esa vía, y en la muestra del motor
+<code>n_faltantes_disfrazados</code> es la cuenta de la muestra, que sale sin otra consulta.</p></dd>
 
 </dl></div>
     <div class="section level2">

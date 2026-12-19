@@ -48,6 +48,16 @@ leer_decisiones(archivo)
 
 ## Details
 
+A mano se editan `decision`, `motivo`, `quien` y `fecha`. Las demás
+columnas son lo que se vio al decidir (`severidad`, `n_afectados`,
+`evidencia`, las huellas y `detalle`) y no se editan:
+[`aplicar_decisiones()`](https://sebollin.github.io/lupa/reference/aplicar_decisiones.md)
+las compara con la corrida nueva, y una fila escrita sin ellas, o con
+ellas cambiadas, vuelve como `revisar`. Para decidir sobre un hallazgo
+nuevo, conviene hacerlo con
+[`decidir_hallazgos()`](https://sebollin.github.io/lupa/reference/decidir_hallazgos.md)
+y pasar el resultado anterior en `decisiones`.
+
 El archivo se escribe en UTF-8 con marca de orden de bytes, que es lo
 que una planilla necesita para abrirlo con sus acentos. Al leer se
 acepta UTF-8 con o sin marca, con coma o punto y coma; si los bytes no
@@ -83,7 +93,7 @@ leer_decisiones(archivo)
 #>   tipo_hallazgo       decision                 motivo           quien
 #> 1     faltantes falso_positivo Revisado en la fuente. equipo de datos
 #>                  fecha  severidad n_afectados
-#> 1 2026-12-18T10:46:44Z sospechoso           2
+#> 1 2026-12-19T01:04:41Z sospechoso           2
 #>                                             evidencia huella_valores
 #> 1 0 ausentes reales y 2 disfrazados (0.154 del total)           <NA>
 #>   huella_filas                                                    detalle

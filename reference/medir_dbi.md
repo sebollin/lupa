@@ -1,10 +1,10 @@
 # Medir un modelo de calidad dentro de una base de datos DBI
 
-Evalúa un modelo de calidad directamente en el motor SQL (SQLite,
-DuckDB, PostgreSQL actual y 9.3, MySQL, MariaDB y SQL Server verificados
-según la política de motores, sus verificaciones de metadatos y sus
-guardas) y devuelve un resumen de clase `medicion_resumen` con el mismo
-contrato de columnas que `medir(..., detalle = "resumen")`.
+Evalúa un modelo de calidad directamente en el motor SQL, sin traer las
+filas a R, y devuelve un resumen de clase `medicion_resumen` con las
+mismas columnas que `medir(..., detalle = "resumen")`. Los motores
+probados son SQLite, DuckDB, PostgreSQL (también 9.3), MySQL, MariaDB y
+SQL Server.
 
 ## Usage
 
@@ -145,10 +145,10 @@ medir_dbi(
   memoria: en DuckDB con `try(decode())` (una versión sin
   [`try()`](https://rdrr.io/r/base/try.html) lo declara `no_medible`) y
   en SQLite con su guarda de siempre para el texto no ASCII, porque
-  SQLite no valida UTF-8. En PostgreSQL, MySQL, MariaDB y SQL Server la
-  traducción está escrita pero todavía no se comparó con la medición en
-  memoria: se declara `no_medible` con ese motivo, y con
-  `estrategia_no_sql = "bloques"` la regla se mide en R, por bytes.
+  SQLite no valida UTF-8. En PostgreSQL, MySQL, MariaDB y SQL Server
+  esas reglas quedan `no_medible`, con el motivo, porque su traducción
+  no se comparó con la medición en memoria; con
+  `estrategia_no_sql = "bloques"` se miden en R, por bytes.
 
 - conformidad:
 
@@ -175,15 +175,25 @@ medir_dbi(
 Un `data.frame` de clase `medicion_resumen` (sin heredar de `medicion`)
 con las columnas del resumen —también las de sus cuentas, ver
 [`medir()`](https://sebollin.github.io/lupa/reference/medir.md)— y los
-atributos de `medir(detalle = "resumen")` más `ejecucion_dbi`. En
-SQLite, donde la corrida preguntó si una columna de afinidad numérica
-guarda texto, `ejecucion_dbi$texto_guardado` dice la respuesta por tabla
-y columna (`texto`, `sin_texto`, `blob` o `desconocido`): la columna que
-guarda texto se mide sobre su lectura como texto con la conversión de
-SQLite (`CAST(x AS TEXT)`), y lo que necesita números sobre ella se
-declara `no_medible`. Cada fila sale de una sola lectura, y cada lectura
-de una tabla queda en `attr(x, "lecturas")`: si dos lecturas de la misma
-tabla en la corrida ven distinto número de filas, sus cifras quedan
+atributos de `medir(detalle = "resumen")` más `ejecucion_dbi`. Como ese
+resumen, va a
+[`tablero_calidad()`](https://sebollin.github.io/lupa/reference/tablero_calidad.md),
+[`indice_calidad()`](https://sebollin.github.io/lupa/reference/indice_calidad.md)
+y
+[`semaforo_calidad()`](https://sebollin.github.io/lupa/reference/semaforo_calidad.md),
+y [`evaluar()`](https://sebollin.github.io/lupa/reference/evaluar.md),
+[`agregar()`](https://sebollin.github.io/lupa/reference/agregar.md),
+[`historico_calidad()`](https://sebollin.github.io/lupa/reference/historico_calidad.md)
+y [`reportar()`](https://sebollin.github.io/lupa/reference/reportar.md)
+lo rechazan diciendo qué hacer. En SQLite, donde la corrida preguntó si
+una columna de afinidad numérica guarda texto,
+`ejecucion_dbi$texto_guardado` dice la respuesta por tabla y columna
+(`texto`, `sin_texto`, `blob` o `desconocido`): la columna que guarda
+texto se mide sobre su lectura como texto con la conversión de SQLite
+(`CAST(x AS TEXT)`), y lo que necesita números sobre ella se declara
+`no_medible`. Cada fila sale de una sola lectura, y cada lectura de una
+tabla queda en `attr(x, "lecturas")`: si dos lecturas de la misma tabla
+en la corrida ven distinto número de filas, sus cifras quedan
 `no_cierran` y `medir_dbi()` avisa. Ese control ve filas agregadas o
 quitadas, no un `UPDATE` que no cambia el conteo; donde el motor ofrece
 un contador de modificaciones que lupa lee, se compara también ese
@@ -253,10 +263,12 @@ y por `columnas_personales`, sin leer filas de la base.
 ## See also
 
 [`plan_medicion_dbi()`](https://sebollin.github.io/lupa/reference/plan_medicion_dbi.md),
+[`conformidad_dbi()`](https://sebollin.github.io/lupa/reference/conformidad_dbi.md),
 [`medir()`](https://sebollin.github.io/lupa/reference/medir.md),
 [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md),
 [`tablero_calidad()`](https://sebollin.github.io/lupa/reference/tablero_calidad.md),
-[`indice_calidad()`](https://sebollin.github.io/lupa/reference/indice_calidad.md)
+[`indice_calidad()`](https://sebollin.github.io/lupa/reference/indice_calidad.md),
+[`semaforo_calidad()`](https://sebollin.github.io/lupa/reference/semaforo_calidad.md)
 
 ## Examples
 

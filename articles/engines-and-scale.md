@@ -103,6 +103,7 @@ default is shown and, in parentheses, the others.
 | `aplicabilidad` | `NULL` | `NULL` |
 | `sentinelas_numericos` | `c(-9, -99, -999, -9999, 999)` | `c(-9, -99, -999, -9999, 999)` |
 | `estrategia_no_sql` | `c("no_medible", "bloques")` | `c("no_medible", "bloques")` |
+| `cuentas_tabla_entera` | `TRUE` | `TRUE` |
 | `cadenas_ausencia` | — | `NULL` |
 | `clave` | — | `NULL` |
 | `compilar` | — | `FALSE` |

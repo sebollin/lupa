@@ -17,7 +17,7 @@ Perfilar datos y descubrir su estructura.
   : Declarar una organización y las colecciones que le pertenecen
 
 - [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
-  : Perfilar una muestra leída mediante DBI
+  : Perfilar una tabla dentro de una base de datos DBI
 
 - [`plan_perfilado_dbi()`](https://sebollin.github.io/lupa/reference/plan_perfilado_dbi.md)
   :
@@ -230,7 +230,7 @@ Revisar y aplicar planes trazables sin mutación implícita.
   Sentinelas numéricos publicados por
   [naniar](https://github.com/njtierney/naniar)
 
-## Triaje de hallazgos
+## Decidir sobre hallazgos
 
 Decidir sobre los hallazgos y que la decisión valga en la corrida
 siguiente.

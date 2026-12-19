@@ -89,14 +89,21 @@ las filas; su cobertura (<code><a href="accesores_perfil.html">cobertura()</a></
 pudieron evaluar, con su motivo, y que nunca cuentan como cero. La viñeta
 "Empezar en diez minutos" (<code><a href="../articles/lupa.html">vignette("lupa")</a></code>) recorre el primer uso, y
 "Leer un perfil" (<code><a href="../articles/leer-un-perfil.html">vignette("leer-un-perfil")</a></code>) explica cada parte.</p>
-<p>Desde el perfil, el recorrido sigue estas etapas, cada una con su guía:</p><ol><li><p>explorar columnas y reunir el diagnóstico en un objeto con <code><a href="analizar.html">analizar()</a></code>,
+<p>Desde el perfil, el recorrido sigue estas etapas, cada una con su guía:</p><ol><li><p>decidir sobre los hallazgos una vez, con su motivo, y que la decisión
+valga en la entrega siguiente: <code><a href="decidir_hallazgos.html">decidir_hallazgos()</a></code>,
+<code><a href="guardar_decisiones.html">guardar_decisiones()</a></code> y <code><a href="aplicar_decisiones.html">aplicar_decisiones()</a></code>;</p></li>
+<li><p>explorar columnas y reunir el diagnóstico en un objeto con <code><a href="analizar.html">analizar()</a></code>,
 y compartirlo en un HTML autocontenido con <code><a href="reportar.html">reportar()</a></code>;</p></li>
 <li><p>perfilar dentro de una base con <code><a href="perfilar_dbi.html">perfilar_dbi()</a></code>, o una colección de
-tablas con <code><a href="perfilar_coleccion.html">perfilar_coleccion()</a></code>;</p></li>
+tablas con <code><a href="perfilar_coleccion.html">perfilar_coleccion()</a></code>, y proponer desde sus tablas de códigos
+qué valores declarar como ausencia (<code><a href="detectar_tablas_codigos.html">detectar_tablas_codigos()</a></code>);</p></li>
 <li><p>limpiar una copia con un plan editable: <code><a href="planificar_limpieza.html">planificar_limpieza()</a></code> y
 <code><a href="planificar_limpieza.html">aplicar()</a></code>;</p></li>
 <li><p>convertir lo confirmado en mediciones explícitas y evaluarlas:
-<code><a href="proponer_modelo.html">proponer_modelo()</a></code>, <code><a href="modelo_calidad.html">modelo()</a></code>, <code><a href="medir.html">medir()</a></code> y <code><a href="evaluar.html">evaluar()</a></code>;</p></li>
+<code><a href="proponer_modelo.html">proponer_modelo()</a></code>, <code><a href="modelo_calidad.html">modelo()</a></code>, <code><a href="medir.html">medir()</a></code> y <code><a href="evaluar.html">evaluar()</a></code>; medirlas dentro
+de la base con <code><a href="medir_dbi.html">medir_dbi()</a></code> (y comprobar con <code><a href="conformidad_dbi.html">conformidad_dbi()</a></code> que el
+motor cuenta igual que R); y clasificar las cifras con cortes propios con
+<code><a href="semaforo_calidad.html">semaforo_calidad()</a></code>;</p></li>
 <li><p>comparar entregas y seguir la calidad en el tiempo con
 <code><a href="comparar_perfiles.html">comparar_perfiles()</a></code> y <code><a href="historico_calidad.html">historico_calidad()</a></code>.</p></li>
 </ol><p>Un marco de calidad es una taxonomía que se declara con <code><a href="marco_calidad.html">marco_calidad()</a></code>.

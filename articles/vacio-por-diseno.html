@@ -104,7 +104,9 @@ si no se declara;</li>
 declarar;</li>
 <li>cómo declaramos el universo de una columna, y qué error nuevo se
 vuelve visible;</li>
-<li>todo lo que se le puede declarar al paquete, en una sola tabla.</li>
+<li>todo lo que se le puede declarar al paquete, en una sola tabla;</li>
+<li>cómo una tabla de códigos de la base propone qué códigos significan
+“sin dato”.</li>
 </ul>
 </blockquote>
 <div class="section level2">
@@ -421,7 +423,9 @@ cada entidad; sus valores se sortean:</p>
 <span><span class="co">#&gt;                            2                            1                            2</span></span></code></pre></div>
 <p>Por grupo, cada atributo se perfila contra su propio dominio. Las
 columnas enteramente ausentes dentro del grupo se descartan antes de
-perfilar, y ése es el paso que desactiva el faltante falso.</p>
+perfilar, y ése es el paso que desactiva el faltante falso. Una columna
+vacía en toda la tabla, que todos los grupos descartan, no se pierde:
+<code>attr(por_grupo, "hallazgos_tabla")</code> la informa una vez.</p>
 <div class="sourceCode" id="cb11"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">por_grupo</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/perfilar_por.html">perfilar_por</a></span><span class="op">(</span></span>
 <span>  <span class="va">largo</span>, <span class="st">"atributo"</span>, clave <span class="op">=</span> <span class="st">"entidad"</span>, min_filas <span class="op">=</span> <span class="fl">30</span>,</span>
@@ -547,7 +551,9 @@ escala nominal</td>
 </tr>
 <tr class="even">
 <td>qué números significan “sin dato”</td>
-<td><code>sentinelas_numericos</code></td>
+<td>
+<code>sentinelas_numericos</code> (un vector para toda la tabla, o
+una lista por columna: <code>list(edad = 999)</code>)</td>
 <td>se cuentan como faltantes disfrazados y ninguna otra familia los lee
 como valor: salen de media, mediana, mínimo, máximo, desvío, de los
 cuantiles de <code><a href="../reference/analizar.html">analizar()</a></code>, de los patrones, las reglas entre
@@ -558,7 +564,9 @@ la celda guardada</td>
 </tr>
 <tr class="odd">
 <td>qué textos significan “sin dato”</td>
-<td><code>cadenas_ausencia</code></td>
+<td>
+<code>cadenas_ausencia</code> (vector o lista por columna, como el
+anterior)</td>
 <td>se suman a los que el paquete reconoce, se cuentan como faltantes
 disfrazados y, como los centinelas declarados, ninguna otra familia los
 lee como valor</td>
@@ -584,7 +592,10 @@ alcanza para edades, porcentajes, coordenadas y fechas;
 <tr class="even">
 <td>qué fechas significan “sin dato”</td>
 <td><code>centinelas_fecha</code></td>
-<td>se acusan como <code>error</code> desde la primera aparición</td>
+<td>se acusan como <code>error</code>, en <code>fecha_centinela</code>,
+desde la primera aparición. No son ausencia declarada como las 2
+anteriores: siguen en el rango de la columna y no cuentan como
+faltantes</td>
 </tr>
 <tr class="odd">
 <td>qué columnas son el inicio y el fin de un período</td>
@@ -655,10 +666,14 @@ del resumen:</p>
 <span><span class="co">#&gt;   columna n_faltantes_disfrazados     media maximo n_valores_excluidos_resumen</span></span>
 <span><span class="co">#&gt; 1    edad                       3 328.30000    999                           0</span></span>
 <span><span class="co">#&gt; 2    edad                       3  40.85714     62                           3</span></span></code></pre></div>
-<p><code>sentinelas_numericos</code> reemplaza la lista entera:
-declaramos exactamente los valores que valen como “sin dato” en nuestros
-datos. El paquete trae además <code>sentinelas_naniar</code>, una lista
-más amplia. Se pide de manera explícita, porque valores como
+<p>Un vector en <code>sentinelas_numericos</code> reemplaza la lista
+entera, en todas las columnas: declaramos exactamente los valores que
+valen como “sin dato” en nuestros datos. Una lista por columna,
+<code>list(edad = 999)</code>, la reemplaza sólo en las columnas que
+nombra; las demás conservan la lista por omisión, con su reserva. Sirve
+cuando un <code>99</code> es «no sabe» en una columna y una edad en la
+de al lado. El paquete trae además <code>sentinelas_naniar</code>, una
+lista más amplia. Se pide de manera explícita, porque valores como
 <code>66</code>, <code>77</code> y <code>88</code> pueden ser datos
 legítimos:</p>
 <div class="sourceCode" id="cb16"><pre class="downlit sourceCode r">
@@ -672,6 +687,74 @@ legítimos:</p>
 <span><span class="op">)</span></span>
 <span><span class="co">#&gt; por_omision      naniar </span></span>
 <span><span class="co">#&gt;           0           2</span></span></code></pre></div>
+<div class="section level3">
+<h3 id="una-tabla-de-códigos-que-dice-qué-es-sin-dato">Una tabla de códigos que dice qué es “sin dato”<a class="anchor" aria-label="anchor" href="#una-tabla-de-c%C3%B3digos-que-dice-qu%C3%A9-es-sin-dato"></a>
+</h3>
+<p>En una base, los códigos suelen tener su propia tabla, con una
+etiqueta por código. Si la etiqueta dice «No sabe» o «Sin dato», esa
+tabla ya sabe qué declarar. <code><a href="../reference/detectar_tablas_codigos.html">detectar_tablas_codigos()</a></code> busca
+en una colección las tablas chicas que otras usan como códigos, lee sus
+etiquetas y <strong>propone</strong> declarar esos códigos como ausencia
+en cada columna que los usa. No aplica nada: cada propuesta nace con
+<code>incluir = FALSE</code>.</p>
+<div class="sourceCode" id="cb17"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">con</span> <span class="op">&lt;-</span> <span class="fu">DBI</span><span class="fu">::</span><span class="fu"><a href="https://dbi.r-dbi.org/reference/dbConnect.html" class="external-link">dbConnect</a></span><span class="op">(</span><span class="fu">RSQLite</span><span class="fu">::</span><span class="fu"><a href="https://rsqlite.r-dbi.org/reference/SQLite.html" class="external-link">SQLite</a></span><span class="op">(</span><span class="op">)</span>, <span class="st">":memory:"</span><span class="op">)</span></span>
+<span><span class="va">sql</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span></span>
+<span>  <span class="st">"CREATE TABLE nivel (cod INTEGER PRIMARY KEY, etiqueta TEXT)"</span>,</span>
+<span>  <span class="fu"><a href="https://rdrr.io/r/base/paste.html" class="external-link">paste</a></span><span class="op">(</span><span class="st">"INSERT INTO nivel VALUES (1, 'Primaria'), (2, 'Secundaria'),"</span>,</span>
+<span>        <span class="st">"(9, 'No sabe'), (999, 'Nivel completo')"</span><span class="op">)</span>,</span>
+<span>  <span class="st">"CREATE TABLE personas (id INTEGER, nivel INTEGER REFERENCES nivel (cod))"</span></span>
+<span><span class="op">)</span></span>
+<span><span class="kw">for</span> <span class="op">(</span><span class="va">sentencia</span> <span class="kw">in</span> <span class="va">sql</span><span class="op">)</span> <span class="fu"><a href="https://rdrr.io/r/base/invisible.html" class="external-link">invisible</a></span><span class="op">(</span><span class="fu">DBI</span><span class="fu">::</span><span class="fu"><a href="https://dbi.r-dbi.org/reference/dbExecute.html" class="external-link">dbExecute</a></span><span class="op">(</span><span class="va">con</span>, <span class="va">sentencia</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="va">personas</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>id <span class="op">=</span> <span class="fl">1</span><span class="op">:</span><span class="fl">40</span>, nivel <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">1L</span>, <span class="fl">2L</span>, <span class="fl">9L</span>, <span class="fl">999L</span><span class="op">)</span>, <span class="fl">10</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/invisible.html" class="external-link">invisible</a></span><span class="op">(</span><span class="fu">DBI</span><span class="fu">::</span><span class="fu"><a href="https://dbi.r-dbi.org/reference/dbAppendTable.html" class="external-link">dbAppendTable</a></span><span class="op">(</span><span class="va">con</span>, <span class="st">"personas"</span>, <span class="va">personas</span><span class="op">)</span><span class="op">)</span></span>
+<span></span>
+<span><span class="va">base</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/coleccion.html">coleccion</a></span><span class="op">(</span><span class="va">con</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"nivel"</span>, <span class="st">"personas"</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="va">tablas_codigos</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/detectar_tablas_codigos.html">detectar_tablas_codigos</a></span><span class="op">(</span></span>
+<span>  <span class="va">base</span>, <span class="fu"><a href="../reference/perfilar_coleccion.html">perfilar_coleccion</a></span><span class="op">(</span><span class="va">base</span>, bloque_muestra <span class="op">=</span> <span class="st">"solo_agregados"</span><span class="op">)</span></span>
+<span><span class="op">)</span></span>
+<span><span class="va">propuesta</span> <span class="op">&lt;-</span> <span class="va">tablas_codigos</span><span class="op">$</span><span class="va">propuesta</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/as.data.frame.html" class="external-link">as.data.frame</a></span><span class="op">(</span><span class="va">propuesta</span><span class="op">)</span><span class="op">[</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"codigo"</span>, <span class="st">"etiqueta"</span>, <span class="st">"columna"</span>, <span class="st">"semantica"</span>,</span>
+<span>                             <span class="st">"incluir"</span>, <span class="st">"n_filas"</span><span class="op">)</span><span class="op">]</span></span>
+<span><span class="co">#&gt;   codigo       etiqueta columna             semantica incluir n_filas</span></span>
+<span><span class="co">#&gt; 1      9        No sabe   nivel           no_responde   FALSE      10</span></span>
+<span><span class="co">#&gt; 2    999 Nivel completo   nivel codigo_valido_contado      NA      10</span></span></code></pre></div>
+<p>El <code>9</code> («No sabe») es una ausencia que nadie declaró. El
+<code>999</code> es al revés: un código válido («Nivel completo») que la
+lista por omisión sospecha. Sale con
+<code>semantica = "codigo_valido_contado"</code> e
+<code>incluir = NA</code>, para que no pase inadvertido. Confirmamos el
+<code>9</code>, y <code><a href="../reference/ausencias_desde_propuesta.html">ausencias_desde_propuesta()</a></code> arma la
+declaración por columna:</p>
+<div class="sourceCode" id="cb18"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">propuesta</span><span class="op">$</span><span class="va">incluir</span> <span class="op">&lt;-</span> <span class="va">propuesta</span><span class="op">$</span><span class="va">semantica</span> <span class="op">==</span> <span class="st">"no_responde"</span></span>
+<span><span class="va">declaracion</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/ausencias_desde_propuesta.html">ausencias_desde_propuesta</a></span><span class="op">(</span><span class="va">propuesta</span>, tabla <span class="op">=</span> <span class="st">"personas"</span><span class="op">)</span></span>
+<span><span class="va">declaracion</span></span>
+<span><span class="co">#&gt; $sentinelas_numericos</span></span>
+<span><span class="co">#&gt; $sentinelas_numericos$nivel</span></span>
+<span><span class="co">#&gt; [1] 9</span></span>
+<span><span class="va">disfrazados</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">perfil</span><span class="op">)</span> <span class="op">{</span></span>
+<span>  <span class="va">h</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/accesores_perfil.html">hallazgos</a></span><span class="op">(</span><span class="va">perfil</span><span class="op">)</span></span>
+<span>  <span class="va">h</span><span class="op">$</span><span class="va">evidencia</span><span class="op">[</span><span class="va">h</span><span class="op">$</span><span class="va">tipo_hallazgo</span> <span class="op">==</span> <span class="st">"faltantes_disfrazados"</span> <span class="op">&amp;</span> <span class="va">h</span><span class="op">$</span><span class="va">columna</span> <span class="op">==</span> <span class="st">"nivel"</span><span class="op">]</span></span>
+<span><span class="op">}</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span></span>
+<span>  por_omision <span class="op">=</span> <span class="fu">disfrazados</span><span class="op">(</span><span class="fu"><a href="../reference/perfilar.html">perfilar</a></span><span class="op">(</span><span class="va">personas</span>, analizar_dependencias <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span><span class="op">)</span>,</span>
+<span>  declarado <span class="op">=</span> <span class="fu">disfrazados</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/do.call.html" class="external-link">do.call</a></span><span class="op">(</span></span>
+<span>    <span class="va">perfilar</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="va">personas</span>, analizar_dependencias <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span>, <span class="va">declaracion</span><span class="op">)</span></span>
+<span>  <span class="op">)</span><span class="op">)</span></span>
+<span><span class="op">)</span></span>
+<span><span class="co">#&gt; por_omision   declarado </span></span>
+<span><span class="co">#&gt;  "999 (10)"    "9 (10)"</span></span>
+<span><span class="fu">DBI</span><span class="fu">::</span><span class="fu"><a href="https://dbi.r-dbi.org/reference/dbDisconnect.html" class="external-link">dbDisconnect</a></span><span class="op">(</span><span class="va">con</span><span class="op">)</span></span></code></pre></div>
+<p>Por omisión, el perfil contaba como faltante el <code>999</code>, que
+es un nivel válido, y no veía el <code>9</code>. Con la declaración
+cuenta el <code>9</code>, y el <code>999</code> deja de contarse: la
+entrada de una columna reemplaza la lista por omisión sólo en ella. La
+misma declaración sirve para <code><a href="../reference/perfilar_dbi.html">perfilar_dbi()</a></code>, y sin
+<code>tabla</code>, <code><a href="../reference/ausencias_desde_propuesta.html">ausencias_desde_propuesta()</a></code> la arma por
+tabla para <code><a href="../reference/perfilar_coleccion.html">perfilar_coleccion()</a></code>. Cómo se reconoce una tabla
+de códigos y qué etiquetas cuentan está en
+<code><a href="../reference/detectar_tablas_codigos.html">?detectar_tablas_codigos</a></code> y en el artículo <a href="https://sebollin.github.io/lupa/articles/colecciones.html">Colecciones</a>.</p>
 <p>El artículo <a href="https://sebollin.github.io/lupa/articles/alcance-y-cobertura.html">Alcance
 y cobertura</a> trae los detalles de cada declaración:</p>
 <ul>
@@ -679,6 +762,7 @@ y cobertura</a> trae los detalles de cada declaración:</p>
 <li>cómo se reconoce una numeración sin declararla;</li>
 <li>qué se enmascara.</li>
 </ul>
+</div>
 </div>
 <div class="section level2">
 <h2 id="resumen">Resumen<a class="anchor" aria-label="anchor" href="#resumen"></a>
@@ -697,7 +781,9 @@ algo.</li>
 <li>Declarar el universo hace visible
 <code>valor_fuera_de_aplicabilidad</code>, el error del otro lado.</li>
 <li>Códigos, centinelas, claves, datos personales y unidades se declaran
-igual: el paquete no los adivina.</li>
+igual: el paquete no los adivina. Los centinelas se declaran para toda
+la tabla o por columna, y una tabla de códigos de la base puede
+proponerlos (<code><a href="../reference/detectar_tablas_codigos.html">detectar_tablas_codigos()</a></code>).</li>
 </ul>
 </div>
 <div class="section level2">

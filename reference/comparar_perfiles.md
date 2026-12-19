@@ -204,24 +204,26 @@ quedar del otro lado del tope que las separa.
 
 Los patrones se buscan en las filas leídas, así que uno que está en un
 solo perfil sale `aparecido` sólo si la lectura anterior cubría su tabla
-y `desaparecido` sólo si la cubre la nueva; si no, sale `no_comparable`
-con sus dos valores y la severidad que tenía —un formato que desaparece
-de toda la columna sigue siendo un `error`, aunque no se afirme—. Vale
-también con la misma cantidad de filas leídas, y entonces sin fila
-`muestra`: dos muestras del mismo tamaño no son las mismas filas cuando
-la tabla cambió —una fila vieja sale de la muestra desplazada por una
-nueva, y entra cuando otras cambian o se van—. La proporción de uno que
-está en los dos es la de las filas leídas: con esa cuenta, la de la
-tabla puede estar entre dos cotas, y el cambio se afirma si las de una
-entrega y las de la otra no se tocan (al nivel 0,001, con la
-distribución hipergeométrica: cuenta cuántas filas quedaron sin leer).
-Si se tocan, la diferencia cabe en lo que cambia una muestra de las
-mismas filas a otra, y la fila sale `no_comparable` con su `delta`, su
-severidad y las cotas. Con 100.000 filas leídas, la `muestra` por
-omisión, las cotas están a menos de un punto; con 35, a más de veinte.
-La severidad de un cambio afirmado es la del cambio que esas cotas
-prueban y no la de `delta`: si la muestra ve 20,2 puntos y prueba 17,5,
-es `sospechoso`, y `evidencia` lo dice.
+y `desaparecido` sólo si la cubre la nueva. Si no, y las cotas de las
+dos lecturas (abajo) prueban que su proporción cambió en las tablas,
+sale `modificado` con el patrón en los dos valores: la tabla que no se
+leyó entera puede tenerlo en las filas que no se leyeron. Si no lo
+prueban, o el cambio no llega a `umbral_cambio`, sale `no_comparable`
+con sus dos valores, y no es un `error`. Vale también con la misma
+cantidad de filas leídas, y entonces sin fila `muestra`: dos muestras
+del mismo tamaño no son las mismas filas cuando la tabla cambió —una
+fila vieja sale de la muestra desplazada por una nueva, y entra cuando
+otras cambian o se van—. La proporción de uno que está en los dos es la
+de las filas leídas: con esa cuenta, la de la tabla puede estar entre
+dos cotas, y el cambio se afirma si las de una entrega y las de la otra
+no se tocan (al nivel 0,001, con la distribución hipergeométrica: cuenta
+cuántas filas quedaron sin leer). Si se tocan, la diferencia cabe en lo
+que cambia una muestra de las mismas filas a otra, y la fila sale
+`no_comparable` con su `delta`, su severidad y las cotas. Con 100.000
+filas leídas, la `muestra` por omisión, las cotas están a menos de un
+punto; con 35, a más de veinte. La severidad de un cambio afirmado es la
+del cambio que esas cotas prueban y no la de `delta`: si la muestra ve
+20,2 puntos y prueba 17,5, es `sospechoso`, y `evidencia` lo dice.
 
 Que un patrón sea **raro** también es un juicio sobre esa proporción: el
 que es el 4 % de una muestra puede ser el 6 % de la tabla, y no ser
@@ -1094,7 +1096,11 @@ contra un perfil de la 0.1.2, pueden salir por un cambio del paquete y
 no de los datos: `outliers` `aparecido` en una columna de texto con
 enteros de más de 2^53, que antes no se miraba, y
 `casi_duplicados_vocabulario` `resuelto` entre dos valores de una sola
-letra, que ya no se agrupan.
+letra, que ya no se agrupan. Y una `posible_ausencia_estructural` de la
+0.1.2 sale `no_comparable`, y no `resuelto`, si el perfil nuevo tiene
+bloques de `faltantes_conjuntos`: una columna que un bloque cubre ya no
+se examina de a una, y la condición que la decidía va en la evidencia
+del bloque.
 
 Los hallazgos que cuentan filas de la tabla y no pertenecen a una
 columna concreta tampoco se declaran resueltos si aparecieron o

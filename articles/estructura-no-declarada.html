@@ -246,6 +246,16 @@ imputar un valor faltante desde los propios datos, como se ve en <a href="limpia
 </ul>
 <p>Una entrega futura puede contradecirlas. La documentación del sistema
 es la que puede confirmarlas como reglas.</p>
+<p>En una base de datos, parte de esa documentación está en el catálogo
+del motor. <code><a href="../reference/perfilar_dbi.html">perfilar_dbi()</a></code> lee la clave primaria, las claves
+únicas, las claves foráneas y las columnas <code>NOT NULL</code>, y las
+publica en <code>resumen_tabla$meta$catalogo</code>, con lo que el motor
+garantiza de cada una: lo garantizado no se vuelve a medir. Declarado
+tampoco quiere decir validado. SQLite, por ejemplo, no comprueba las
+claves foráneas si la conexión no lo pide
+(<code>PRAGMA foreign_keys</code>), y el catálogo lo dice: la clave
+figura con <code>validada = FALSE</code>. Cómo se lee está en <a href="https://sebollin.github.io/lupa/articles/perfilar-una-base.html">10.
+Perfilar una base</a>.</p>
 </div>
 <div class="section level2">
 <h2 id="resumen">Resumen<a class="anchor" aria-label="anchor" href="#resumen"></a>
@@ -263,7 +273,8 @@ cuántas filas quedan huérfanas, y cuáles.</li>
 determinan a otras; <code><a href="../reference/perfilar.html">perfilar()</a></code> las busca por su
 cuenta.</li>
 <li>Lo que los datos cumplen hoy lo confirma la documentación del
-sistema, no el paquete.</li>
+sistema, no el paquete. En una base, <code><a href="../reference/perfilar_dbi.html">perfilar_dbi()</a></code> lee del
+catálogo lo que el motor declara y si lo valida.</li>
 </ul>
 </div>
 <div class="section level2">

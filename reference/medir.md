@@ -503,6 +503,7 @@ no lo trae.
 [`plan_medicion_dbi()`](https://sebollin.github.io/lupa/reference/plan_medicion_dbi.md),
 [`tablero_calidad()`](https://sebollin.github.io/lupa/reference/tablero_calidad.md),
 [`indice_calidad()`](https://sebollin.github.io/lupa/reference/indice_calidad.md),
+[`semaforo_calidad()`](https://sebollin.github.io/lupa/reference/semaforo_calidad.md),
 [`evaluar()`](https://sebollin.github.io/lupa/reference/evaluar.md),
 [`agregar()`](https://sebollin.github.io/lupa/reference/agregar.md)
 
@@ -514,13 +515,13 @@ especifica <- especializar(nucleo$NoNulo, nombre_especifico = "NoNuloEdad")
 instancia <- instanciar(especifica, "personas", "edad")
 medir(modelo(instancia), data.frame(edad = c(20, NA, 35)))
 #>                                                              id_medida
-#> 1 medicion-20261218T104646.757273-8175-NoNuloEdad@personas.edad-000001
-#> 2 medicion-20261218T104646.757273-8175-NoNuloEdad@personas.edad-000002
-#> 3 medicion-20261218T104646.757273-8175-NoNuloEdad@personas.edad-000003
+#> 1 medicion-20261219T010443.796304-8224-NoNuloEdad@personas.edad-000001
+#> 2 medicion-20261219T010443.796304-8224-NoNuloEdad@personas.edad-000002
+#> 3 medicion-20261219T010443.796304-8224-NoNuloEdad@personas.edad-000003
 #>                            id_medicion               fecha metrica
-#> 1 medicion-20261218T104646.757273-8175 2026-12-18 10:46:46  NoNulo
-#> 2 medicion-20261218T104646.757273-8175 2026-12-18 10:46:46  NoNulo
-#> 3 medicion-20261218T104646.757273-8175 2026-12-18 10:46:46  NoNulo
+#> 1 medicion-20261219T010443.796304-8224 2026-12-19 01:04:43  NoNulo
+#> 2 medicion-20261219T010443.796304-8224 2026-12-19 01:04:43  NoNulo
+#> 3 medicion-20261219T010443.796304-8224 2026-12-19 01:04:43  NoNulo
 #>   metrica_especifica      metrica_instanciada   dimension   factor orientacion
 #> 1         NoNuloEdad NoNuloEdad@personas.edad Completitud Densidad conformidad
 #> 2         NoNuloEdad NoNuloEdad@personas.edad Completitud Densidad conformidad

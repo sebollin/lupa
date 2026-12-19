@@ -148,8 +148,10 @@ resultado de <code><a href="perfilar_por.html">perfilar_por()</a></code>, que no
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
     <p>Una tabla <code>decisiones_hallazgos</code>: una fila por hallazgo decidido, con
 <code>id_hallazgo</code>, <code>tabla</code>, <code>grupo</code>, <code>columna</code>, <code>tipo_hallazgo</code>, <code>decision</code>,
-<code>motivo</code>, <code>quien</code>, <code>fecha</code> y lo visto al decidir (<code>severidad</code>,
-<code>n_afectados</code>, <code>evidencia</code>).</p>
+<code>motivo</code>, <code>quien</code>, <code>fecha</code> y lo visto al decidir: <code>severidad</code>,
+<code>n_afectados</code>, <code>evidencia</code>, las huellas <code>huella_valores</code>, <code>huella_filas</code> y
+<code>huella_estructura</code> (<code>NA</code> la que no se pudo calcular) y <code>detalle</code>, el
+desglose de la ausencia en <code>faltantes</code> y <code>faltantes_disfrazados</code>.</p>
     </div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
@@ -193,8 +195,7 @@ pueden cambiar sin que cambie la cuenta: en los hallazgos de valores
 (<code>outliers</code>, dominios, patrones, <code>faltantes_disfrazados</code>, casi duplicados...),
 los valores; en <code>faltantes</code>, las filas y el detalle; en <code>filas_duplicadas</code> y
 otros de filas, las filas (o los valores de las filas completas); en los
-estructurales, la estructura. Está escrito en una tabla cerrada, y una
-prueba avisa si el paquete publica un tipo que no está. Con todo lo requerido
+estructurales, la estructura. Con todo lo requerido
 comparado y coincidente la decisión queda verificada; si algún componente
 comparado difiere, es <code>revisar</code> (sólo significa «cambió»); si algún
 requerido no se guardó al decidir, no se pudo calcular ahora o no se puede
@@ -214,7 +215,8 @@ sin verificar. Los hallazgos que cambian con la misma cuenta sin filas
 columna: el valor constante o la moda, su frecuencia y los distintos.
 Con la protección de datos personales activa,
 los datos que conserva <code><a href="analizar.html">analizar()</a></code> están enmascarados y no se usan para la
-huella de valores. <strong>Límites:</strong> en <code><a href="perfilar_dbi.html">perfilar_dbi()</a></code> sin <code>orden_muestra</code>, la
+huella de valores. <strong>Límites:</strong> en <code><a href="perfilar_dbi.html">perfilar_dbi()</a></code> sin <code>orden_muestra</code> ni
+una clave (la declarada en <code>clave</code> o la que garantiza el catálogo), la
 muestra puede cambiar de filas entre corridas y el detalle con ella; el
 motivo de una decisión se publica tal cual en <code><a href="reportar.html">reportar()</a></code>, también con
 <code>proteger_datos_personales</code>: no conviene escribir en él valores de columnas
@@ -246,7 +248,7 @@ menos un criterio, y debe coincidir al menos un hallazgo.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span>                                              motivo           quien</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 1 La columna es opcional por diseño del formulario. equipo de datos</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>                  fecha  severidad n_afectados</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 1 2026-12-18T10:46:38Z sospechoso           2</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 1 2026-12-19T01:04:33Z sospechoso           2</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>                                             evidencia huella_valores</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 1 0 ausentes reales y 2 disfrazados (0.154 del total)           &lt;NA&gt;</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   huella_filas                                                    detalle</span>

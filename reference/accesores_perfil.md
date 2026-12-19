@@ -96,7 +96,9 @@ y no había nada.
 
 [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md),
 [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md),
-[`perfilar_coleccion()`](https://sebollin.github.io/lupa/reference/perfilar_coleccion.md)
+[`perfilar_coleccion()`](https://sebollin.github.io/lupa/reference/perfilar_coleccion.md),
+[`identificar_hallazgos()`](https://sebollin.github.io/lupa/reference/identificar_hallazgos.md),
+[`aplicar_decisiones()`](https://sebollin.github.io/lupa/reference/aplicar_decisiones.md)
 
 ## Examples
 

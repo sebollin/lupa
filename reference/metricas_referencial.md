@@ -110,11 +110,11 @@ fuerte <- instanciar(especializar(m$CorrectitudSemFuerte),
   "personas", "id", referencial = ref)
 medir(modelo(fuerte), data.frame(id = c(1, 4)))
 #>                                                                      id_medida
-#> 1 medicion-20261218T104647.410313-8175-CorrectitudSemFuerte@personas.id-000001
-#> 2 medicion-20261218T104647.410313-8175-CorrectitudSemFuerte@personas.id-000002
+#> 1 medicion-20261219T010444.534014-8224-CorrectitudSemFuerte@personas.id-000001
+#> 2 medicion-20261219T010444.534014-8224-CorrectitudSemFuerte@personas.id-000002
 #>                            id_medicion               fecha              metrica
-#> 1 medicion-20261218T104647.410313-8175 2026-12-18 10:46:47 CorrectitudSemFuerte
-#> 2 medicion-20261218T104647.410313-8175 2026-12-18 10:46:47 CorrectitudSemFuerte
+#> 1 medicion-20261219T010444.534014-8224 2026-12-19 01:04:44 CorrectitudSemFuerte
+#> 2 medicion-20261219T010444.534014-8224 2026-12-19 01:04:44 CorrectitudSemFuerte
 #>     metrica_especifica              metrica_instanciada dimension
 #> 1 CorrectitudSemFuerte CorrectitudSemFuerte@personas.id Exactitud
 #> 2 CorrectitudSemFuerte CorrectitudSemFuerte@personas.id Exactitud

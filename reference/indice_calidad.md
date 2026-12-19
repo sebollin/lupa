@@ -70,7 +70,8 @@ declarar.
 
 ## See also
 
-[`tablero_calidad()`](https://sebollin.github.io/lupa/reference/tablero_calidad.md)
+[`tablero_calidad()`](https://sebollin.github.io/lupa/reference/tablero_calidad.md),
+[`semaforo_calidad()`](https://sebollin.github.io/lupa/reference/semaforo_calidad.md)
 
 ## Examples
 

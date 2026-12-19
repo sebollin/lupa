@@ -1,8 +1,8 @@
 # Crear un reporte HTML autocontenido
 
-Genera un unico archivo HTML en espanol usando solo funciones de R base.
+Genera un único archivo HTML en español usando solo funciones de R base.
 El estilo se incluye dentro del documento: no requiere red, navegador
-especial, conversor externo ni archivos auxiliares. Cada valor dinamico
+especial, conversor externo ni archivos auxiliares. Cada valor dinámico
 se escapa antes de incorporarlo al documento.
 
 ## Usage
@@ -46,7 +46,7 @@ reportar(
 
 - titulo:
 
-  Titulo visible del reporte.
+  Título visible del reporte.
 
 - fecha:
 
@@ -55,12 +55,12 @@ reportar(
 
 - max_filas:
 
-  Maximo de filas por tabla y de columnas del perfil cuyos patrones se
+  Máximo de filas por tabla y de columnas del perfil cuyos patrones se
   detallan. Las omisiones se informan dentro del reporte.
 
 - max_patrones:
 
-  Maximo de patrones mostrados por columna. Las omisiones se informan
+  Máximo de patrones mostrados por columna. Las omisiones se informan
   dentro del reporte.
 
 - proteger_datos_personales:
@@ -91,7 +91,7 @@ reportar(
   [`subset()`](https://rdrr.io/r/base/subset.html) y
   [`rbind()`](https://rdrr.io/r/base/cbind.html) conservan. En el
   historico, una medida suprimida por una regla se enmascara como en la
-  evaluacion. Un perfil -o un analisis que no conserva la tabla- armado
+  evaluación. Un perfil -o un análisis que no conserva la tabla- armado
   con la proteccion desactivada se vuelve a proteger con lo que
   conserva, y su seccion lo declara: sin la tabla, una variante de un
   valor protegido escrita en otra columna puede quedar a la vista. Para
@@ -171,7 +171,9 @@ abrevia por cifras enteras.
 [`evaluar()`](https://sebollin.github.io/lupa/reference/evaluar.md),
 [`historico_calidad()`](https://sebollin.github.io/lupa/reference/historico_calidad.md),
 [`comparar_perfiles()`](https://sebollin.github.io/lupa/reference/comparar_perfiles.md),
-[`planificar_limpieza()`](https://sebollin.github.io/lupa/reference/planificar_limpieza.md)
+[`planificar_limpieza()`](https://sebollin.github.io/lupa/reference/planificar_limpieza.md),
+[`aplicar()`](https://sebollin.github.io/lupa/reference/planificar_limpieza.md),
+[`perfilar_coleccion()`](https://sebollin.github.io/lupa/reference/perfilar_coleccion.md)
 
 ## Examples
 

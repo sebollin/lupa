@@ -237,9 +237,12 @@ afirma el cambio de una lectura a la otra, ni si con las cotas de su
 proporción la tabla puede quedar del otro lado del tope que las separa.</p>
 <p>Los patrones se buscan en las filas leídas, así que uno que está en un solo
 perfil sale <code>aparecido</code> sólo si la lectura anterior cubría su tabla y
-<code>desaparecido</code> sólo si la cubre la nueva; si no, sale <code>no_comparable</code> con
-sus dos valores y la severidad que tenía —un formato que desaparece de toda
-la columna sigue siendo un <code>error</code>, aunque no se afirme—. Vale también con
+<code>desaparecido</code> sólo si la cubre la nueva. Si no, y las cotas de las dos
+lecturas (abajo) prueban que su proporción cambió en las tablas, sale
+<code>modificado</code> con el patrón en los dos valores: la tabla que no se leyó entera
+puede tenerlo en las filas que no se leyeron. Si no lo prueban, o el cambio
+no llega a <code>umbral_cambio</code>, sale <code>no_comparable</code> con sus dos valores, y no es
+un <code>error</code>. Vale también con
 la misma cantidad de filas leídas, y entonces sin fila <code>muestra</code>: dos
 muestras del mismo tamaño no son las mismas filas cuando la tabla cambió
 —una fila vieja sale de la muestra desplazada por una nueva, y entra cuando
@@ -1008,7 +1011,10 @@ no se sabe si es nuevo en los datos. De un perfil que no lo registra se lee
 salir por un cambio del paquete y no de los datos: <code>outliers</code> <code>aparecido</code> en
 una columna de texto con enteros de más de 2^53, que antes no se miraba, y
 <code>casi_duplicados_vocabulario</code> <code>resuelto</code> entre dos valores de una sola letra,
-que ya no se agrupan.</p>
+que ya no se agrupan. Y una <code>posible_ausencia_estructural</code> de la 0.1.2 sale
+<code>no_comparable</code>, y no <code>resuelto</code>, si el perfil nuevo tiene bloques de
+<code>faltantes_conjuntos</code>: una columna que un bloque cubre ya no se examina de a
+una, y la condición que la decidía va en la evidencia del bloque.</p>
 <p>Los hallazgos que cuentan filas de la tabla y no pertenecen a una columna
 concreta tampoco se declaran resueltos si aparecieron o desaparecieron
 columnas entre las corridas: cambio el universo que define esas filas. En

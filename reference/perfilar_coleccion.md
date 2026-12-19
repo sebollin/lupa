@@ -371,7 +371,9 @@ tabla, si se reusó o se perfiló y por qué.
 ## See also
 
 [`coleccion()`](https://sebollin.github.io/lupa/reference/coleccion.md),
-[`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
+[`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md),
+[`relaciones_coleccion()`](https://sebollin.github.io/lupa/reference/relaciones_coleccion.md),
+[`detectar_tablas_codigos()`](https://sebollin.github.io/lupa/reference/detectar_tablas_codigos.md)
 
 ## Examples
 
