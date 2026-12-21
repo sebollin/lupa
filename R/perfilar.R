@@ -2273,9 +2273,12 @@
 #'   texto dice cuántas más faltan en esas mismas filas. Una columna cuya
 #'   ausencia cae entera en grupos conjuntos no se examina además como
 #'   `posible_ausencia_estructural`: si otra columna predice en qué filas falta
-#'   el grupo entero, con la misma búsqueda y el mismo 99 %, la evidencia del
-#'   grupo publica la condición y cuántas de sus filas explica, y la sugerencia
-#'   trae la línea de `aplicabilidad` para cada columna. Si no hay regla y el
+#'   el grupo entero, con la misma búsqueda y el mismo 99 % sobre la tabla y
+#'   sobre las filas del grupo, la evidencia del grupo publica la condición y
+#'   cuántas de sus filas explica, y la sugerencia trae la línea de
+#'   `aplicabilidad` para cada columna. Un identificador no es condición, y si
+#'   dos grupos que comparten una columna piden reglas distintas no se publica
+#'   ninguna. Si no hay regla y el
 #'   tope de 30 determinantes dejó columnas sin probar, la evidencia lo dice.
 #'   Para la dependencia se exige una diferencia de al menos 20 puntos entre
 #'   dos grupos de otra
@@ -2301,7 +2304,7 @@
 #'   riesgos, y no cambia el universo automáticamente; la combinación necesita
 #'   además una V de Cramér de 0,23 o más y que el efecto se sostenga en dos
 #'   mitades de cada celda.
-#'   El examen se detiene en 40 columnas candidatas y 40 determinantes, y lo que
+#'   El examen se detiene en 40 columnas candidatas y 30 determinantes, y lo que
 #'   queda afuera se declara en `cobertura_diagnosticos`. Los tres patrones usan
 #'   este mismo interruptor y `FALSE` los apaga junto con
 #'   `posible_ausencia_estructural`.

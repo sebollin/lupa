@@ -100,11 +100,16 @@
         !is.data.frame(otro) ||
         !any(as.character(otro$tipo_hallazgo) %in% "faltantes_conjuntos")) next
     version <- as.character(lados[[lado]]$meta[["version", exact = TRUE]])
+    # Solo las columnas de algun bloque: la regla de una columna que ningun bloque
+    # toca se sigue comparando, y si se resolvio, se dice.
+    en_bloques <- unique(unlist(strsplit(as.character(
+      otro$columna[as.character(otro$tipo_hallazgo) %in% "faltantes_conjuntos"]
+    ), ",", fixed = TRUE)))
     salida[[length(salida) + 1L]] <- list(
       argumentos = "version", fila = NA_character_,
       tipos = "posible_ausencia_estructural",
-      corte = .alcance_corte("posible_ausencia_estructural"), lado = lado,
-      excepto = character(), tabla = TRUE,
+      corte = .alcance_corte("posible_ausencia_estructural", columnas = en_bloques),
+      lado = lado, excepto = character(), tabla = FALSE,
       motivo = paste0(
         "el perfil ", lado, " es de una versi\u00f3n del paquete que no buscaba ",
         "faltantes conjuntos",

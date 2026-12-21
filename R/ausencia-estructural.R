@@ -1783,6 +1783,12 @@
       .filas_ausencia_explicada(presente, det, ajuste), bloque$filas
     )
     if (!length(explicadas)) next
+    # La regla se publica como la que decide el bloque, asi que tiene que
+    # explicarlo: el 99 % se pide tambien sobre sus filas, no solo sobre la tabla.
+    # Medido: con 100.000 filas, un bloque de 2.000 cumplia el 99 % global con 500
+    # de sus filas mal predichas, y la linea de `aplicabilidad` sugerida dejaba
+    # esas 500 como faltantes.
+    if (length(explicadas) < .min_determinacion_ausencia * length(bloque$filas)) next
     # Entre dos que predicen igual gana la de menos niveles, como en la columna.
     if (is.null(mejor) || ajuste$cumplimiento > mejor$ajuste$cumplimiento ||
         (ajuste$cumplimiento == mejor$ajuste$cumplimiento &&
@@ -1831,6 +1837,11 @@
       ". La regla explica ", condicion$n_explicadas, " de las ", interseccion,
       " filas del bloque. Las columnas corresponden cuando ",
       .criterio_ausencia_determinada(ajuste, determinante_texto), "."
+    )
+  } else if (isTRUE(condicion$en_conflicto)) {
+    paste0(
+      " Otra columna decide dónde falta otro bloque que comparte columnas con ",
+      "este, y las dos reglas se contradicen: no se publica ninguna."
     )
   } else if (isTRUE(condicion$cortado)) {
     paste0(
@@ -2406,14 +2417,42 @@
   bloques <- if (hacer_conjuntos) {
     .bloques_faltantes_conjuntos(ausentes, indices, n_ausentes, n, vacias)
   } else list()
-  for (bloque in bloques) {
+  # Un identificador no decide donde falta un bloque: `id >= 31` solo dice que el
+  # bloque estaba al principio de la carga. Es la misma exclusion que la ausencia
+  # dependiente (`.preparar_dependencia_ausencia()`).
+  excluir_determinante <- vapply(seq_along(nombres), function(j) {
+    r <- resultados[[j]]
+    isTRUE(posicion_marca[j]) || (!is.null(r) && (
+      isTRUE(r$casi_clave$es_casi_clave) ||
+        isTRUE(.decision_identificador_numerico(r$fila)$posible)))
+  }, logical(1L))
+  condiciones <- lapply(bloques, function(bloque) {
+    .condicion_faltantes_conjuntos(
+      datos, nombres, ausentes, bloque, excluir_determinante, medidos
+    )
+  })
+  # Una columna en dos bloques no puede recibir dos reglas distintas: las dos
+  # lineas de `aplicabilidad` se contradicen. Ninguna de las dos se publica.
+  regla_de <- function(k) {
+    c <- condiciones[[k]]
+    if (is.null(c$ajuste)) NA_character_ else
+      paste(c$indice, .formula_ausencia_determinada(c$ajuste, "x"))
+  }
+  reglas <- vapply(seq_along(bloques), regla_de, character(1L))
+  for (j in unique(unlist(lapply(bloques, `[[`, "indices")))) {
+    en <- which(vapply(bloques, function(b) j %in% b$indices, logical(1L)) &
+                  !is.na(reglas))
+    if (length(unique(reglas[en])) > 1L) {
+      for (k in en) condiciones[[k]] <- list(cortado = FALSE, en_conflicto = TRUE)
+    }
+  }
+  for (k in seq_along(bloques)) {
+    bloque <- bloques[[k]]
     columnas_extra <- nombres[indices_extra[vapply(
       indices_extra, function(j) all(ausentes[[j]][bloque$filas]), logical(1L)
     )]]
     nombres_grupo <- nombres[bloque$indices]
-    condicion <- .condicion_faltantes_conjuntos(
-      datos, nombres, ausentes, bloque, posicion_marca, medidos
-    )
+    condicion <- condiciones[[k]]
     hallazgos[[length(hallazgos) + 1L]] <- .con_filas_de_ausencia(
       .hallazgo_faltantes_conjuntos(
         nombres_grupo, n_ausentes[bloque$indices], bloque$interseccion, n,

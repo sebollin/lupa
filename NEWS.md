@@ -71,8 +71,12 @@ que siguen.
   `faltantes_conjuntos` (ver «Perfilado»): dos columnas que faltan juntas salían como
   dos ausencias estructurales. La condición que predice el bloque, si la hay, va en la
   evidencia del bloque, con las filas que explica, y su sugerencia trae la línea de
-  `aplicabilidad` para cada columna. La severidad de los `faltantes` de esas columnas
-  no cambia: la regla tampoco la bajaba.
+  `aplicabilidad` para cada columna. La condición tiene que explicar el 99 % de la
+  tabla y también el 99 % de las filas del bloque; un identificador de fila no es
+  condición, y si dos bloques que comparten una columna piden reglas distintas no se
+  publica ninguna. La severidad de los `faltantes` de esas columnas no cambia: la
+  regla tampoco la bajaba. Al comparar con un perfil de la 0.1.2, sólo las columnas de
+  un bloque dejan de afirmar que su regla se resolvió.
 - **Los espacios que no son ASCII en el borde de una celda cuentan como los demás**: el
   espacio duro y los que traen las planillas. Un `s/d` con un espacio duro detrás es un
   faltante disfrazado, una celda que sólo tiene espacios duros es un blanco, y un `30`
