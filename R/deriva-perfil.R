@@ -4815,7 +4815,9 @@ rbind.deriva_perfil <- function(..., deparse.level = 1) {
 #' fila —sólo se informa en la evidencia, como distancia de variación total—:
 #' la misma distribución de cuatro categorías remuestreada en 200 filas lo mueve
 #' 0,06 de mediana, y esa alarma sería del azar; por eso dos valores que
-#' intercambian su peso sin que aparezca ni desaparezca ninguno no dan fila.
+#' intercambian su peso sin que aparezca ni desaparezca ninguno no dan fila de
+#' vocabulario. El cambio de la distribución lo mide `deriva_categorias`, más
+#' abajo.
 #' No se compara el vocabulario de una columna con cardinalidad alta —con el
 #' mismo criterio que su hallazgo `alta_cardinalidad`— ni el de una cuyos valores
 #' son todos distintos, que es un identificador y renueva sus valores en cada

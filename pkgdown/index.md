@@ -168,7 +168,7 @@ controladores y la fecha de cada corrida están en
 cruza columnas y filas, y devuelve los hallazgos como una tabla: tipo,
 severidad, evidencia, conteos, una sugerencia y la trazabilidad hasta las filas.
 Un tipo de hallazgo que no aparece es un diagnóstico que corrió y no encontró
-nada; lo que no corrió está en `cobertura()`.
+nada, o uno que no corrió: lo que no corrió, y por qué, está en `cobertura()`.
 
 Entre las salidas de esa corrida aparecen:
 

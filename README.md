@@ -168,8 +168,8 @@ the date of each run are in
 `summary()` describes columns one at a time. `lupa` compares representations
 and cross-checks columns and rows. It returns its findings as a table: type,
 severity, evidence, counts, a suggestion and traceability down to the rows.
-A finding type that does not appear is a diagnostic that ran and found nothing;
-what did not run is in `cobertura()`.
+A finding type that does not appear is a diagnostic that ran and found nothing,
+or one that did not run: what did not run, and why, is in `cobertura()`.
 
 Among the outputs of that run are:
 
