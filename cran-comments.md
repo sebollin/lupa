@@ -1,3 +1,41 @@
+## Resubmission
+
+This is a resubmission of 0.1.3. I withdrew the first submission (sources
+`6040d773`, sent on 2026-12-18) the same day, before it was reviewed, and the
+cancellation was confirmed. That day a user reported that `perfilar_dbi()`
+could not profile a SQL Server table read through RJDBC. I reproduced it with
+that submission and with 0.1.2: RJDBC's `dbListFields()` sends
+`SELECT * FROM t LIMIT 0`, which SQL Server rejects, and the user saw
+`attempt to set an attribute on NULL`. The columns are now listed with a
+zero-row query that is valid in every engine, and a `bit` column read through
+RJDBC is profiled as logical, as it is through ODBC. On that user's production
+SQL Server, read through RJDBC, `perfilar_dbi()` now profiles the table; 0.1.2
+still fails there.
+
+Besides that fix, the sources got the corrections below. 0.1.2 and this
+version were run side by side again on the same eleven production tables, with
+no figure against 0.1.2; the condition of columns missing together and the last
+documentation corrections came after that run, from checking the documentation
+against the code.
+
+* `comparar_perfiles()`: a value pattern that one side only saw in its sample
+  is reported as changed, not as appeared or disappeared, unless the counts
+  prove it.
+* `perfilar_dbi()`: on PostgreSQL up to 12 the mode is counted by sorting
+  rather than by grouping in memory, and the new
+  `cuentas_tabla_entera = FALSE` leaves out the two counts that read the whole
+  table.
+* Type inference: declared missing-value strings no longer decide the type of
+  a column, and numbers followed by the same unit are read as quantities.
+* Columns that are missing together: the column that decides where a block is
+  missing is published only when it explains at least 99 % of the block's
+  rows, when it is not an identifier, and when it does not contradict another
+  block.
+* Documentation: statements in the help pages, the README and the NEWS file
+  that did not match the code were corrected.
+
+The NEWS file has each change.
+
 ## Update
 
 This is an update from 0.1.2, published on 2026-11-17. It corrects values that
@@ -30,7 +68,10 @@ different result on the same data. The changes a user is most likely to meet:
 * **Speed.** On tables larger than the profiling sample, `perfilar()` takes 1 %
   to 32 % less time than 0.1.2 (`benchmark/medir_costo_huella.R` in the
   repository); a column of 64-bit integers is no longer turned into text one
-  value at a time.
+  value at a time. `perfilar_dbi()` now also counts, by default, duplicate rows
+  and disguised missing values over the whole table, and on the largest
+  production tables it took up to 1.4 times as long as 0.1.2;
+  `cuentas_tabla_entera = FALSE` leaves those two counts out.
 
 New in this version: `medir_dbi()` measures quality metrics inside the
 database; `perfilar_dbi()` counts exact duplicate rows and disguised missing
@@ -38,13 +79,16 @@ values over the whole table; and `comparar_perfiles()` accepts the objects
 returned by `perfilar_dbi()`.
 
 <!-- RELOJ:INICIO -->
-On win-builder the check time is 536 s on R-devel and 556 s on R release, each
-with `Status: 1 NOTE` (the URLs listed below); 0.1.2 took 567 s and 547 s there.
-`checking R code for possible problems` grows with the amount of code (265 s on
-R-devel), and the tests that run on CRAN were reduced to compensate: 67 s on
-R-devel, against 118 s for 0.1.2. The R oldrelease queue took 1109 s on the same
-day, with every timed step about twice as long as on the other two, examples and
-vignettes included.
+On win-builder the check time is 519 s on R-devel, 502 s on R release and
+607 s on R oldrelease, each with `Status: 1 NOTE` (the URLs listed below);
+0.1.2 took 567 s and 547 s on R-devel and R release. `checking R code for
+possible problems` grows with the amount of code (267 s on R-devel), and the
+tests that run on CRAN were reduced to compensate: 74 s on R-devel, against
+118 s for 0.1.2. These times move with the load of the service: on 2026-12-19
+an intermediate build of these sources took 682 and 877 s on R release and 815
+and 844 s on R-devel; in the second run every timed step took 1.6 to 1.9 times
+as long as on 2026-12-18, `checking R code` included (440 s on R-devel), while
+the same checks on this machine did not change.
 <!-- RELOJ:FIN -->
 
 ## R CMD check results
@@ -54,7 +98,7 @@ vignettes included.
 * The incoming check lists URLs that refuse automated clients or did not answer
   (see below); none of them is wrong or dead.
 
-The sources submitted are those of `6040d773154ecc05f80f138c9c1d1b34ee9c3308`.
+The sources submitted are those of `24b550f4f6eb4cd2da373466a7cd3c10f25ba1d4`.
 
 A local run additionally reports `Skipping checking HTML validation: no command
 'tidy' found`, which is a property of that machine: the win-builder runs, which
@@ -63,14 +107,14 @@ have `tidy`, report `checking HTML version of manual ... OK`.
 ### Installed size
 
 <!-- TAMANO:INICIO -->
-The local Linux check reports `installed size is 10.7Mb`, of which `R` is
+The local Linux check reports `installed size is 10.8Mb`, of which `R` is
 8.8Mb; R 4.6 reports it as INFO, and the R 4.2.0 container as a NOTE. On
 win-builder, `checking installed package size` is `OK` on R-devel, R release and
 R oldrelease. For 0.1.2 the local check reported 6.3Mb.
 <!-- TAMANO:FIN -->
 
 The package has no compiled code. The R directory is the byte-compiled code:
-about 157,000 lines of code (90,000 in 0.1.2), 101 exported functions and 47 S3
+about 158,000 lines of code (90,000 in 0.1.2), 101 exported functions and 47 S3
 methods. It grew with the database side (`medir_dbi()`, `conformidad_dbi()`, the
 whole-table counts of `perfilar_dbi()` in six engines) and with the checks that
 compare deliveries. The rest is mostly the help pages and the 6 vignettes.
@@ -92,10 +136,7 @@ publisher's own page for what the package cites or links to:
   Xplore, which answers `202 Accepted` to an automated client.
 * `https://deepwiki.com/sebollin/lupa` (the target of the DeepWiki badge in
   `README.md`, a generated wiki of the repository) answers `429 Too Many
-  Requests` to automated clients; the local incoming check reports it.
-* `https://www.gnu.org/licenses/gpl-3.0.html` (the licence link in `README.md`)
-  did not answer the win-builder R-devel and R release runs of this version
-  (`Timeout was reached`); the local runs reached it.
+  Requests` to automated clients; the three win-builder runs report it.
 * `https://orcid.org/0009-0009-9068-0276` (the maintainer's ORCID, in
   `Authors@R`) answered `403` to the R oldrelease run on win-builder.
 
@@ -154,31 +195,31 @@ publisher's own page for what the package cites or links to:
 
 <!-- MATRIZ:INICIO -->
 
-<!-- GENERATED by notas-desarrollo/matriz-carta.sh from the logs of 6040d773.
+<!-- GENERATED by notas-desarrollo/matriz-carta.sh from the logs of 24b550f4.
      Do not edit by hand: it is regenerated. -->
 
-**Sources: `6040d773154ecc05f80f138c9c1d1b34ee9c3308`.**
+**Sources: `24b550f4f6eb4cd2da373466a7cd3c10f25ba1d4`.**
 
 | environment | result | log |
 | --- | --- | --- |
-| local, `_R_CHECK_DEPENDS_ONLY_=true` `--as-cran` | Status: 2 NOTEs | `verificacion/2026-12-18/check-depends-only.log` |
-| local, `_R_CHECK_CRAN_INCOMING_=false` `--no-manual` | Status: OK | `verificacion/2026-12-18/check-sin-incoming.log` |
-| local, container R 4.2.0 (the declared minimum) | Status: 1 ERROR, 1 WARNING, 4 NOTEs | `verificacion/2026-12-18/contenedor-4.2.0.log` |
-| full test suite inside the R 4.2.0 container | [ FAIL 0 \| WARN 0 \| SKIP 417 \| PASS 79180 ] | `verificacion/2026-12-18/contenedor-4.2.0-suite.log` |
-| local revalidation, all nine steps | Revalidacion local en verde | `verificacion/2026-12-18/revalidacion-completa.log` |
-| engine matrix against real engines | motores medidos: 7 de 7 | `verificacion/2026-12-18/matriz-motores.log` |
-| utility battery (recall and precision) | bateria: recall 26 de 26 columnas \| falsos positivos no explicados: 0 | `verificacion/2026-12-18/bateria-utilidad.log` |
-| GitHub Actions, 4 platforms | platforms with Status: OK: 4 of 4; FAIL 0 \| WARN 0 on all of them; PASS from 81244 to 81307 | `verificacion/2026-12-18/actions-plataformas.log` |
-| GitHub Actions, macOS (deps without pak) | Status: OK | `verificacion/2026-12-18/actions-macos.log` |
-| R-hub v2, Linux (R-devel) | Status: OK | `verificacion/2026-12-18/rhub-linux.log` |
-| R-hub v2, Windows (R-devel) | Status: OK | `verificacion/2026-12-18/rhub-windows.log` |
-| R-hub v2, macOS x86_64 (R-devel) | Failed to install qpdf | `verificacion/2026-12-18/rhub-macos.log` |
-| win-builder release | Status: 1 NOTE | `verificacion/2026-12-18/winbuilder-release.log` |
-| win-builder devel | Status: 1 NOTE | `verificacion/2026-12-18/winbuilder-devel.log` |
+| local, `_R_CHECK_DEPENDS_ONLY_=true` `--as-cran` | Status: 2 NOTEs | `verificacion/2026-12-21/check-depends-only.log` |
+| local, `_R_CHECK_CRAN_INCOMING_=false` `--no-manual` | Status: OK | `verificacion/2026-12-21/check-sin-incoming.log` |
+| local, container R 4.2.0 (the declared minimum) | Status: 1 ERROR, 1 WARNING, 4 NOTEs | `verificacion/2026-12-21/contenedor-4.2.0.log` |
+| full test suite inside the R 4.2.0 container | [ FAIL 0 \| WARN 0 \| SKIP 417 \| PASS 79457 ] | `verificacion/2026-12-21/contenedor-4.2.0-suite.log` |
+| local revalidation, all nine steps | Revalidacion local en verde | `verificacion/2026-12-21/revalidacion-completa.log` |
+| engine matrix against real engines | motores medidos: 7 de 7 | `verificacion/2026-12-21/matriz-motores.log` |
+| utility battery (recall and precision) | bateria: recall 26 de 26 columnas \| falsos positivos no explicados: 0 | `verificacion/2026-12-21/bateria-utilidad.log` |
+| GitHub Actions, 4 platforms | platforms with Status: OK: 4 of 4; FAIL 0 \| WARN 0 on all of them; PASS from 81521 to 81584 | `verificacion/2026-12-21/actions-plataformas.log` |
+| GitHub Actions, macOS (deps without pak) | Status: OK | `verificacion/2026-12-21/actions-macos.log` |
+| R-hub v2, Linux (R-devel) | Status: OK | `verificacion/2026-12-21/rhub-linux.log` |
+| R-hub v2, Windows (R-devel) | Status: OK | `verificacion/2026-12-21/rhub-windows.log` |
+| R-hub v2, macOS x86_64 (R-devel) | Failed to install qpdf | `verificacion/2026-12-21/rhub-macos.log` |
+| win-builder release | Status: 1 NOTE | `verificacion/2026-12-21/winbuilder-release.log` |
+| win-builder devel | Status: 1 NOTE | `verificacion/2026-12-21/winbuilder-devel.log` |
 
 > The container's `WARNING` and `ERROR` come from two consecutive
 > steps: `checking PDF version of manual` reports the `WARNING`, and
-> `checking PDF version of manual without hyperrefs or index` reports
+> `checking PDF version of manual without index` reports
 > the `ERROR`. The log names the cause inside the second one: that
 > image has no LaTeX — `texi2dvi script/program not available` and
 > `pdflatex is not available`. Its four NOTEs are the incoming check
@@ -223,8 +264,8 @@ and on R-hub, where `NOT_CRAN` is `true`. To keep the check within CRAN's time,
 most test files skip on CRAN with `testthat::skip_on_cran()`, and
 `tests/testthat.R` passes `test_check()` a `filter` that leaves out the files
 whose first statement is that skip, so that they are not parsed either. In
-CRAN's configuration (all Suggests installed, `NOT_CRAN` unset) 156 of the 903
-test files in the tarball run, with 1,580 assertions. Among them are the tests
+CRAN's configuration (all Suggests installed, `NOT_CRAN` unset) 163 of the 911
+test files in the tarball run, with 1,786 assertions. Among them are the tests
 that cover profiling, the cleaning plan and its application, the HTML report,
 the package data, the `integer64` guard, and the locale and date tests. Examples
 and vignettes run on CRAN. Two vignette chunks are shown but not evaluated: they
@@ -233,19 +274,19 @@ for an answer.
 
 <!-- TIEMPOS:INICIO -->
 
-<!-- GENERATED by notas-desarrollo/matriz-carta.sh from the logs of 6040d773.
+<!-- GENERATED by notas-desarrollo/matriz-carta.sh from the logs of 24b550f4.
      Do not edit by hand: it is regenerated. -->
 
-| environment | `checking tests` | log |
+| environment | `Running 'testthat.R'` | log |
 | --- | ---: | --- |
-| win-builder, R release | [63s] | `verificacion/2026-12-18/winbuilder-release.log` |
-| win-builder, R-devel | [66s] | `verificacion/2026-12-18/winbuilder-devel.log` |
-| this machine, Suggests installed, `--as-cran` | [22s/22s] | `verificacion/2026-12-18/check-granja.log` |
-| this machine, `_R_CHECK_DEPENDS_ONLY_=true --as-cran` | [18s/18s] | `verificacion/2026-12-18/check-depends-only.log` |
+| win-builder, R release | [79s] | `verificacion/2026-12-21/winbuilder-release.log` |
+| win-builder, R-devel | [73s] | `verificacion/2026-12-21/winbuilder-devel.log` |
+| this machine, Suggests installed, `--as-cran` | [25s/25s] | `verificacion/2026-12-21/check-granja.log` |
+| this machine, `_R_CHECK_DEPENDS_ONLY_=true --as-cran` | [20s/20s] | `verificacion/2026-12-21/check-depends-only.log` |
 
 | the suite behind those runs | result | log |
 | --- | ---: | --- |
-| full suite, this machine | BLOQUES: 6305 FALLOS: 0 ERROR: 0 SKIP: 18 PASS: 107574 | `verificacion/2026-12-18/revalidacion-completa.log` |
+| full suite, this machine | BLOQUES: 6357 FALLOS: 0 ERROR: 0 SKIP: 19 PASS: 108054 | `verificacion/2026-12-21/revalidacion-completa.log` |
 
 > These figures are **not** a guarantee about your machines: they are what
 > each run's own log reports, and they move with the load of the machine
@@ -256,5 +297,5 @@ for an answer.
 
 ## Reverse dependencies
 
-lupa has no reverse dependencies on CRAN (checked on 2026-12-18 with
+lupa has no reverse dependencies on CRAN (checked on 2026-12-21 with
 `tools::package_dependencies(reverse = TRUE, which = "all")`).
