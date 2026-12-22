@@ -311,20 +311,22 @@ no gradúa la fila —sólo se informa en la evidencia, como distancia de
 variación total—: la misma distribución de cuatro categorías
 remuestreada en 200 filas lo mueve 0,06 de mediana, y esa alarma sería
 del azar; por eso dos valores que intercambian su peso sin que aparezca
-ni desaparezca ninguno no dan fila. No se compara el vocabulario de una
-columna con cardinalidad alta —con el mismo criterio que su hallazgo
-`alta_cardinalidad`— ni el de una cuyos valores son todos distintos, que
-es un identificador y renueva sus valores en cada entrega, ni el de una
-con valores de más de 64 caracteres, que es texto. **Límite declarado**:
-el vocabulario se guarda hasta 20 valores distintos. Si un lado tiene
-más de 20, la fila dice `no_comparable` con severidad `ok`; si los dos
-tienen más de 20 no hay fila de vocabulario, así que una columna de 21
-valores que reemplaza uno solo de ellos, o todos por otros de la misma
-forma, puede no dar ninguna fila. Un perfil sin `general$vocabulario` se
-declara con la fila de campos ausentes: `sospechoso` si es de la 0.1.2 o
-anterior, que no lo guardaban, y `error` si su versión sí. El de una
-columna protegida o sin valores publicados (`incluir_valores = FALSE`)
-no se guarda y se declara en `campos_protegidos`.
+ni desaparezca ninguno no dan fila de vocabulario. El cambio de la
+distribución lo mide `deriva_categorias`, más abajo. No se compara el
+vocabulario de una columna con cardinalidad alta —con el mismo criterio
+que su hallazgo `alta_cardinalidad`— ni el de una cuyos valores son
+todos distintos, que es un identificador y renueva sus valores en cada
+entrega, ni el de una con valores de más de 64 caracteres, que es texto.
+**Límite declarado**: el vocabulario se guarda hasta 20 valores
+distintos. Si un lado tiene más de 20, la fila dice `no_comparable` con
+severidad `ok`; si los dos tienen más de 20 no hay fila de vocabulario,
+así que una columna de 21 valores que reemplaza uno solo de ellos, o
+todos por otros de la misma forma, puede no dar ninguna fila. Un perfil
+sin `general$vocabulario` se declara con la fila de campos ausentes:
+`sospechoso` si es de la 0.1.2 o anterior, que no lo guardaban, y
+`error` si su versión sí. El de una columna protegida o sin valores
+publicados (`incluir_valores = FALSE`) no se guarda y se declara en
+`campos_protegidos`.
 
 ### Deriva de la distribución
 

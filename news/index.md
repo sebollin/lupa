@@ -108,8 +108,13 @@ en las secciones que siguen.
   faltan juntas salían como dos ausencias estructurales. La condición
   que predice el bloque, si la hay, va en la evidencia del bloque, con
   las filas que explica, y su sugerencia trae la línea de
-  `aplicabilidad` para cada columna. La severidad de los `faltantes` de
-  esas columnas no cambia: la regla tampoco la bajaba.
+  `aplicabilidad` para cada columna. La condición tiene que explicar el
+  99 % de la tabla y también el 99 % de las filas del bloque; un
+  identificador de fila no es condición, y si dos bloques que comparten
+  una columna piden reglas distintas no se publica ninguna. La severidad
+  de los `faltantes` de esas columnas no cambia: la regla tampoco la
+  bajaba. Al comparar con un perfil de la 0.1.2, sólo las columnas de un
+  bloque dejan de afirmar que su regla se resolvió.
 
 - **Los espacios que no son ASCII en el borde de una celda cuentan como
   los demás**: el espacio duro y los que traen las planillas. Un `s/d`
@@ -221,12 +226,6 @@ en las secciones que siguen.
   salían recortados el mínimo, el máximo y la moda, y con `bloque_filas`
   o la muestra del motor también los distintos, la frecuencia de la moda
   y el desvío. Ahora dan lo mismo que con RMariaDB.
-
-- **Por JDBC, un `bit` de SQL Server se perfila como lógico.** RJDBC lo
-  entrega como el texto `0` o `1`, y
-  [`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
-  publicaba mínimo, máximo, media, desvío y ceros de una columna de
-  verdaderos y falsos, con la moda `1`. Ahora da lo mismo que por ODBC.
 
 - **[`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
   no cuenta lo que el controlador entregó juntado.** Con `bloque_filas`
@@ -1033,8 +1032,8 @@ en las secciones que siguen.
   el esquema de ninguna tabla, también en la 0.1.2: el `dbListFields()`
   de RJDBC manda `SELECT * FROM tabla LIMIT 0`, que SQL Server rechaza.
   Las columnas se listan ahora con una consulta de cero filas que vale
-  en todos los motores. Con RJDBC, una columna `bit` llega como número y
-  se perfila como tal.
+  en todos los motores. Una columna `bit` se perfila como lógico, igual
+  que por ODBC.
 - **Una columna de textos muy largos que empiezan igual ya no cierra la
   sesión de R.** Pasaba en
   [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md)

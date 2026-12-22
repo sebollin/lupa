@@ -187,8 +187,8 @@ escala](https://sebollin.github.io/lupa/articles/motores-y-escala.html#motores-p
 una por una. `lupa` compara representaciones, cruza columnas y filas, y
 devuelve los hallazgos como una tabla: tipo, severidad, evidencia,
 conteos, una sugerencia y la trazabilidad hasta las filas. Un tipo de
-hallazgo que no aparece es un diagnóstico que corrió y no encontró nada;
-lo que no corrió está en
+hallazgo que no aparece es un diagnóstico que corrió y no encontró nada,
+o uno que no corrió: lo que no corrió, y por qué, está en
 [`cobertura()`](https://sebollin.github.io/lupa/reference/accesores_perfil.md).
 
 Entre las salidas de esa corrida aparecen:
