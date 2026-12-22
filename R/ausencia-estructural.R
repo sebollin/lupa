@@ -1840,7 +1840,7 @@
     )
   } else if (isTRUE(condicion$en_conflicto)) {
     paste0(
-      " Otra columna decide dónde falta otro bloque que comparte columnas con ",
+      " Otra columna decide d\u00f3nde falta otro bloque que comparte columnas con ",
       "este, y las dos reglas se contradicen: no se publica ninguna."
     )
   } else if (isTRUE(condicion$cortado)) {
