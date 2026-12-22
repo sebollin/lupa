@@ -703,6 +703,14 @@ que siguen.
 
 ## Correcciones
 
+- **Las celdas marcadas UTF-8 que no son UTF-8 válido se tratan como ilegibles.** Es lo
+  que dejan `readr::read_csv()` por omisión o `read.csv(encoding = "UTF-8")` sobre un
+  CSV en latin-1: la marca dice UTF-8 y los bytes no lo son. Ahora reciben el mismo trato
+  que la celda ilegible sin marca. Con `proteger_datos_personales = TRUE`, `perfilar()`,
+  `perfilar_por()` y `detectar_duplicados_aproximados()` terminan; las acciones de texto
+  de `aplicar()` se ejecutan y dejan esas celdas intactas en vez de quedar `fallida`; y el
+  registro de `aplicar()` ya no publica en su mensaje de error el valor que la protección
+  tapa, como hacía la 0.1.2.
 - **`perfilar_dbi()` lee SQL Server por JDBC.** Con una conexión de RJDBC no llegaba a
   leer el esquema de ninguna tabla, también en la 0.1.2: el `dbListFields()` de RJDBC
   manda `SELECT * FROM tabla LIMIT 0`, que SQL Server rechaza. Las columnas se listan

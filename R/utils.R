@@ -337,9 +337,16 @@
 # y que el reporte escribiera el nombre `Tel<e9>fono` donde una sesion UTF-8
 # escribe `Tel\xe9fono`. Lo nativo de `C` es ASCII: un byte alto tampoco es
 # texto ahi.
+# Tambien cuenta como ilegible lo MARCADO `UTF-8` cuyos bytes no son UTF-8
+# valido: `read.csv(encoding = "UTF-8")` sobre un archivo latin1 marca las
+# celdas sin validarlas, y esas celdas llegaban a `gsub(perl = TRUE)` como texto.
+# `perfilar(proteger_datos_personales = TRUE)` abortaba con "input string 1 is
+# invalid UTF-8", y la 0.1.2 perfilaba la misma tabla. Lo `latin1` no entra:
+# sus bytes son siempre texto en su codificacion.
 .sin_marca_ilegible <- function(x) {
   if (!is.character(x) || !length(x)) return(logical(length(x)))
-  !is.na(x) & Encoding(x) == "unknown" & !validUTF8(x)
+  marca <- Encoding(x)
+  !is.na(x) & (marca == "unknown" | marca == "UTF-8") & !validUTF8(x)
 }
 
 # Rinde un valor para PUBLICARLO. Lo declarado `bytes` pasa a la forma que R
