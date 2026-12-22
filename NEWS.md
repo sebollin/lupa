@@ -150,10 +150,6 @@ que siguen.
   y 1000000.1 y 1000000.2 llegaban iguales: en `perfilar_dbi()` salían recortados el
   mínimo, el máximo y la moda, y con `bloque_filas` o la muestra del motor también los
   distintos, la frecuencia de la moda y el desvío. Ahora dan lo mismo que con RMariaDB.
-- **Por JDBC, un `bit` de SQL Server se perfila como lógico.** RJDBC lo entrega como el
-  texto `0` o `1`, y `perfilar_dbi()` publicaba mínimo, máximo, media, desvío y ceros
-  de una columna de verdaderos y falsos, con la moda `1`. Ahora da lo mismo que por
-  ODBC.
 - **`perfilar_dbi()` no cuenta lo que el controlador entregó juntado.** Con
   `bloque_filas` o `universo = "muestra_motor"` los distintos y la moda se cuentan en R,
   y dos valores distintos contaban como uno: un `numeric` de PostgreSQL sin escala desde
@@ -710,8 +706,8 @@ que siguen.
 - **`perfilar_dbi()` lee SQL Server por JDBC.** Con una conexión de RJDBC no llegaba a
   leer el esquema de ninguna tabla, también en la 0.1.2: el `dbListFields()` de RJDBC
   manda `SELECT * FROM tabla LIMIT 0`, que SQL Server rechaza. Las columnas se listan
-  ahora con una consulta de cero filas que vale en todos los motores. Con RJDBC, una
-  columna `bit` llega como número y se perfila como tal.
+  ahora con una consulta de cero filas que vale en todos los motores. Una columna
+  `bit` se perfila como lógico, igual que por ODBC.
 - **Una columna de textos muy largos que empiezan igual ya no cierra la sesión de R.**
   Pasaba en `perfilar()` y `descubrir_patrones()` con tres o más textos distintos que
   comparten decenas de miles de caracteres iniciales, como las geometrías escritas
