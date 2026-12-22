@@ -1027,6 +1027,22 @@ en las secciones que siguen.
 
 ### Correcciones
 
+- **Las celdas marcadas UTF-8 que no son UTF-8 válido se tratan como
+  ilegibles.** Es lo que dejan `readr::read_csv()` por omisión o
+  `read.csv(encoding = "UTF-8")` sobre un CSV en latin-1: la marca dice
+  UTF-8 y los bytes no lo son. Ahora reciben el mismo trato que la celda
+  ilegible sin marca. Con `proteger_datos_personales = TRUE`,
+  [`perfilar()`](https://sebollin.github.io/lupa/reference/perfilar.md),
+  [`perfilar_por()`](https://sebollin.github.io/lupa/reference/perfilar_por.md)
+  y
+  [`detectar_duplicados_aproximados()`](https://sebollin.github.io/lupa/reference/detectar_duplicados_aproximados.md)
+  terminan; las acciones de texto de
+  [`aplicar()`](https://sebollin.github.io/lupa/reference/planificar_limpieza.md)
+  se ejecutan y dejan esas celdas intactas en vez de quedar `fallida`; y
+  el registro de
+  [`aplicar()`](https://sebollin.github.io/lupa/reference/planificar_limpieza.md)
+  ya no publica en su mensaje de error el valor que la protección tapa,
+  como hacía la 0.1.2.
 - **[`perfilar_dbi()`](https://sebollin.github.io/lupa/reference/perfilar_dbi.md)
   lee SQL Server por JDBC.** Con una conexión de RJDBC no llegaba a leer
   el esquema de ninguna tabla, también en la 0.1.2: el `dbListFields()`
