@@ -93,7 +93,7 @@ leer_decisiones(archivo)
 #>   tipo_hallazgo       decision                 motivo           quien
 #> 1     faltantes falso_positivo Revisado en la fuente. equipo de datos
 #>                  fecha  severidad n_afectados
-#> 1 2026-12-22T19:53:15Z sospechoso           2
+#> 1 2026-12-23T02:43:53Z sospechoso           2
 #>                                             evidencia huella_valores
 #> 1 0 ausentes reales y 2 disfrazados (0.154 del total)           <NA>
 #>   huella_filas                                                    detalle
