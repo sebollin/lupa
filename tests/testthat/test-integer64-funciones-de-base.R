@@ -24,7 +24,7 @@
 # que llega, no el texto del codigo: las mas de cien llamadas a `setdiff()` e
 # `intersect()` sobre nombres de columnas no cuentan.
 #
-# `rank()` no esta: sobre `integer64` da lo mismo que `bit64::rank.integer64()`,
+# `rank()` no esta: sobre `integer64` da lo mismo que `bit64::rank()`,
 # tambien por encima de 2^53 y con empates. `sort()` tampoco: despacha al metodo
 # de bit64. Las dos, ademas, ya pasan por `.orden_por_bytes()` (otra prueba
 # recorre el espacio de nombres).

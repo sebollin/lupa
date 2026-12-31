@@ -45,8 +45,8 @@ test_that("la huella trata integer64 grande sin convertirlo a doble", {
   s1 <- lupa:::.indices_huella_tabla(d1, 20L)$indices
   s2 <- lupa:::.indices_huella_tabla(d2, 20L)$indices
   expect_identical(
-    bit64::as.character.integer64(d1$v[s1]),
-    bit64::as.character.integer64(d2$v[s2])
+    as.character(d1$v[s1]),
+    as.character(d2$v[s2])
   )
 })
 

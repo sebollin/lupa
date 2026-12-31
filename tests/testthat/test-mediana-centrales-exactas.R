@@ -14,7 +14,7 @@ testthat::skip_on_cran()
 
 .mce_exacta_doble <- function(texto) {
   x <- bit64::as.integer64(texto)
-  x <- x[order(bit64::rank.integer64(x))]
+  x <- x[order(bit64::rank(x))]
   n <- length(x)
   centrales <- x[unique(c((n + 1L) %/% 2L, (n + 2L) %/% 2L))]
   # El doble de la mediana exacta, como entero de 64 bits.

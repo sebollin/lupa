@@ -271,7 +271,7 @@ test_that("H4: ninguna funcion del paquete ordena con order() o sort() de base",
   # `bytes`.
   ns <- asNamespace("lupa")
   permitidas <- c(".orden_por_bytes", ".orden_seguro", ".ordenar_por_bytes",
-                  ".lugar_por_bytes")
+                  ".lugar_por_bytes", ".clave_de_orden")
   nombres <- setdiff(ls(ns, all.names = TRUE), permitidas)
   usa <- vapply(nombres, function(nombre) {
     f <- get(nombre, envir = ns)

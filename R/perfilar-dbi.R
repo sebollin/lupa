@@ -15924,22 +15924,11 @@
   if (is.na(original)) return(FALSE)
   if (inherits(original, "integer64")) {
     if (!.bit64_disponible_dbi()) return(FALSE)
-    # El aviso de bit64 -"integer precision lost while converting to double"- es
-    # la perdida que esta funcion mide: se recoge aca y la declara quien llama,
-    # como el resto. El `tryCatch()` solo atrapaba errores: con `warn = 0` el
-    # aviso crudo, en ingles, le llegaba al usuario.
-    avisada <- FALSE
-    regreso <- tryCatch(
-      withCallingHandlers(
-        bit64::as.integer64(as.numeric(original)),
-        warning = function(w) {
-          avisada <<- TRUE
-          invokeRestart("muffleWarning")
-        }
-      ),
-      error = function(e) NULL
-    )
-    return(avisada || is.null(regreso) || is.na(regreso) || regreso != original)
+    # Misma frontera que `.resumen_integer64()`, `.integer64_como_doble_dbi()`
+    # y la rama `double` de abajo (`|x| < 2^53`): no depende del aviso de
+    # `as.numeric()`, que desde bit64 4.9.0 no salta para potencias exactas de
+    # dos como `2^53` o `2^62`.
+    return(!isTRUE(as.logical(.integer64_exacto_en_doble(original))))
   }
   if (!is.double(original) ||
       !(.tipo_declarado_entero_ancho_dbi(tipo_declarado) ||
@@ -30625,7 +30614,7 @@ print.plan_perfilado_dbi <- function(x, ...) {
       )
       texto_convertido <- if (!is.null(convertido)) {
         tryCatch(
-          bit64::as.character.integer64(convertido),
+          as.character(convertido),
           error = function(e) NULL
         )
       } else {

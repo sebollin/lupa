@@ -1017,9 +1017,9 @@
 # `double` daba `-999`: el mismo dato, dos modas, decididas por el
 # almacenamiento.
 #
-# `rank.integer64()` si esta exportada por `bit64` -`order.integer64` no-, y
-# ordenar por el rango da el orden correcto incluso por encima de 2^53, sin
-# convertir a `double` y sin perder precision.
+# `bit64::rank()` despacha al metodo de `integer64`, y ordenar por el rango da
+# el orden correcto incluso por encima de 2^53, sin convertir a `double` y sin
+# perder precision.
 #
 # Es la misma familia que el desempate por locale y que el import de
 # `data.table`: una dependencia que cambia el significado de una funcion basica
@@ -1029,7 +1029,7 @@
     # Si la columna es `integer64`, `bit64` esta necesariamente cargado: el
     # objeto no podria existir si no. Aun asi se cae con elegancia.
     if (requireNamespace("bit64", quietly = TRUE)) {
-      return(tryCatch(order(bit64::rank.integer64(x)),
+      return(tryCatch(order(bit64::rank(x)),
                       error = function(e) seq_along(x)))
     }
     return(seq_along(x))
@@ -1205,7 +1205,7 @@ match <- function(x, table, nomatch = NA_integer_, incomparables = NULL) {
 .clave_de_orden <- function(x) {
   if (inherits(x, "integer64")) {
     if (requireNamespace("bit64", quietly = TRUE)) {
-      rango <- bit64::rank.integer64(x)
+      rango <- bit64::rank(x)
       rango[is.na(x)] <- NA
       return(rango)
     }

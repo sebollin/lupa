@@ -99,7 +99,7 @@
     if (!.bit64_disponible()) {
       return(list(valor = NA_character_, frecuencia = NA_integer_))
     }
-    etiquetas <- bit64::as.character.integer64(x)
+    etiquetas <- as.character(x)
     etiquetas <- etiquetas[validos]
     if (!length(etiquetas)) {
       return(list(valor = NA_character_, frecuencia = 0L))
@@ -109,7 +109,7 @@
     maximas <- which(frecuencias == max(frecuencias))
     if (length(maximas) > 1L) {
       numericos <- bit64::as.integer64(distintos[maximas])
-      maximas <- maximas[.orden_por_bytes(bit64::rank.integer64(numericos))]
+      maximas <- maximas[.orden_por_bytes(numericos)]
     }
     posicion <- maximas[[1L]]
     return(list(valor = distintos[[posicion]],

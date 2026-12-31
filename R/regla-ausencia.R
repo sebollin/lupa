@@ -227,14 +227,14 @@
     identidad <- propios[match(numero, numeros_na[propios])]
   }
   if (inherits(x, "integer64") && .bit64_disponible()) {
-    textos <- bit64::as.character.integer64(x)
+    textos <- as.character(x)
     if (any(dobles)) {
       # Un doble declarado confirma con su propio texto entero, como antes.
       candidatas <- which(!is.na(identidad))
       if (length(candidatas)) {
         referencias <- numeros_na[identidad[candidatas]]
         iguales <- referencias == trunc(referencias) &
-          textos[candidatas] == bit64::as.character.integer64(
+          textos[candidatas] == as.character(
             suppressWarnings(bit64::as.integer64(referencias))
           )
         identidad[candidatas[!(iguales %in% TRUE)]] <- NA_integer_
@@ -699,9 +699,9 @@
   if (inherits(x, "integer64") && .bit64_disponible()) {
     candidatas <- which(!is.na(identidad))
     if (length(candidatas)) {
-      exactos <- bit64::as.character.integer64(x[candidatas])
+      exactos <- as.character(x[candidatas])
       referencias <- numeros_na[identidad[candidatas]]
-      textos_referencia <- bit64::as.character.integer64(
+      textos_referencia <- as.character(
         suppressWarnings(bit64::as.integer64(referencias))
       )
       # Un centinela declarado como `integer64` confirma con sus cifras

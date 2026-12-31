@@ -139,7 +139,7 @@ test_that("con el match() de base que iguala los negativos, el perfil y lo que e
   simulado <- .con_mtfrm_integer64("bits", {
     # La premisa, sobre estos datos: el `match()` de base no empareja como el
     # texto de los valores.
-    texto <- bit64::as.character.integer64(d$neg)
+    texto <- as.character(d$neg)
     expect_false(identical(base::match(d$neg, unique(d$neg)),
                            base::match(texto, unique(texto))))
     correr()

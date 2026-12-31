@@ -87,7 +87,7 @@ sentinelas_naniar <- c(-9, -99, -999, -9999, 9999, 66, 77, 88)
   # `integer64` confirma con ese texto (`.centinela_ausencia()`). Un vector ya
   # normalizado trae el atributo y lo conserva.
   exactos <- if (inherits(valores, "integer64") && .bit64_disponible()) {
-    bit64::as.character.integer64(valores)
+    as.character(valores)
   } else attr(valores, "exactos", exact = TRUE)
   numericos <- suppressWarnings(as.numeric(valores))
   presentes <- !is.na(numericos)
@@ -161,7 +161,7 @@ sentinelas_naniar <- c(-9, -99, -999, -9999, 9999, 66, 77, 88)
   representable <- is.na(exactos)
   if (any(!representable) && .bit64_disponible()) {
     cuales <- which(!representable)
-    ida <- suppressWarnings(bit64::as.character.integer64(
+    ida <- suppressWarnings(as.character(
       bit64::as.integer64(as.numeric(sentinelas[cuales]))
     ))
     representable[cuales] <- !is.na(ida) & ida == exactos[cuales]
@@ -363,7 +363,7 @@ sentinelas_naniar <- c(-9, -99, -999, -9999, 9999, 66, 77, 88)
     # centinela -99 salia `-9.9e+01` en la evidencia, que ademas se relee como
     # lista de marcadores. Un `integer64` la publica con sus digitos exactos.
     etiquetas <- if (es_entero64) {
-      bit64::as.character.integer64(x[mascara])
+      as.character(x[mascara])
     } else {
       .etiqueta_numero_reversible(numero[mascara])
     }

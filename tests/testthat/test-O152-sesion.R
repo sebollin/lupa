@@ -446,8 +446,19 @@ test_that("H8: perfilar_dbi() no deja escapar el aviso crudo de bit64 y declara 
       invokeRestart("muffleWarning")
     }
   )
-  # A mano: 2^53 + 1 no entra en un doble; 12 si.
+  # A mano: 2^53 + 1 no entra en un doble; 12 si. Tambien los valores desde
+  # 2^53 que si tienen representacion binaria exacta (2^53, +-2^62) quedan
+  # fuera de la frontera `|x| < 2^53`, igual que `.integer64_exacto_en_doble()`.
   expect_true(perdida)
+  expect_true(lupa:::.entero_perdido_en_conversion_dbi(
+    list(bit64::as.integer64("9007199254740992"))
+  ))
+  expect_true(lupa:::.entero_perdido_en_conversion_dbi(
+    list(bit64::as.integer64("4611686018427387904"))
+  ))
+  expect_true(lupa:::.entero_perdido_en_conversion_dbi(
+    list(bit64::as.integer64("-4611686018427387904"))
+  ))
   expect_false(lupa:::.entero_perdido_en_conversion_dbi(list(bit64::as.integer64(12))))
   expect_identical(avisos, character())
   con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")

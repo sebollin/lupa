@@ -118,7 +118,7 @@ test_that("la moda de una columna integer64 no depende de bit64 adjunto", {
   # recibe un literal `double` que ya redondeo a 2^53, asi que los dos valores
   # serian el mismo y la prueba no probaria nada.
   columna <- bit64::as.integer64(c("9007199254740992", "9007199254740993"))
-  expect_equal(length(unique(bit64::as.character.integer64(columna))), 2L)
+  expect_equal(length(unique(as.character(columna))), 2L)
 
   # NO se afirma aqui si `bit64` tiene registrados sus metodos S3: eso depende de
   # lo que este adjunto en la sesion -dentro de la suite puede estarlo por otra
